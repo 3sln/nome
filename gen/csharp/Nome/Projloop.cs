@@ -4091,12 +4091,12 @@ internal static class Projloop {
         // D1902: a render whose pages are held lays out its margin boxes
         // only in its last window, every page's (`mg-held-pass`).
         if (Pull.PlHeld(cursorState) == 1) {
-            if (Margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, Port.NewCells(), Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.CellsLen(pagefrags), mode, dir, Pull.PlDocProg(cursorState, Round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
+            if (Margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, Port.NewCells(), Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.CellsLen(pagefrags), mode, dir, Pull.PlDocProg(cursorState, Round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
                 Pageref.XpEnd(nodes, text, xsave);
                 return 0;
             }
         } else {
-            Margin.MgPass(cpg, cdt, cdx, cdb, pview, Port.NewCells(), Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.CellsLen(pagefrags), mode, dir, Pull.PlProg(cursorState, Round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
+            Margin.MgPass(cpg, cdt, cdx, cdb, pview, Port.NewCells(), Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.CellsLen(pagefrags), mode, dir, Pull.PlProg(cursorState, Round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
         }
         PjLagMax(bglag, Port.CellsAt(mlag, 0));
         Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());

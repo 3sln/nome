@@ -4144,12 +4144,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // D1902: a render whose pages are held lays out its margin boxes
     // only in its last window, every page's (`mg-held-pass`).
     if pl_held(cursor_state) == 1 {
-        if mg_held_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_doc_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state) == 0 {
+        if mg_held_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_doc_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state) == 0 {
             xp_end(nodes, text, xsave);
             return 0;
         }
     } else {
-        mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state, pcarry);
+        mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state, pcarry);
     }
     pj_lag_max(bglag, crate::port::cells_at(mlag, 0));
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());

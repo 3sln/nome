@@ -3511,13 +3511,13 @@
       (comment "only in its last window, every page's (`mg-held-pass`).")
       (if (== (pl-held cursor-state) 1)
         (if (== (mg-held-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
-                              text pgen pimg imgs gcx out sizes lens t rows faces fdesc
+                              text pgen pimg imgs gcx out sizes lens wmd t rows faces fdesc
                               fspan uni mtape hmtape relem (cells-len pagefrags) mode dir
                               (pl-doc-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh cimg mkeys
                               tsparse mlag cursor-state) 0)
           (do (xp-end nodes text xsave) (return 0)))
         (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
-                 text pgen pimg imgs gcx out sizes lens t rows faces fdesc
+                 text pgen pimg imgs gcx out sizes lens wmd t rows faces fdesc
                  fspan uni mtape relem (cells-len pagefrags) mode dir
                  (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh cimg mkeys
                  tsparse mlag cursor-state pcarry))

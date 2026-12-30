@@ -2253,7 +2253,11 @@ final class Margin {
             // D1419: and a `float: footnote` copy's `float`: a note in a
             // running element stays in place (SPEC 2.2), an ordinary
             // inline in every margin box that copies it.
-            if (((i < 0) || (s == Usedtext.usPosition())) || ((s == Usedtext.usFloat()) && (Usedtext.utFootnote(t, rows, orig) == 1))) {
+            // D1987: `position` the initial one only on the running element
+            // itself (its `running()` is what took it to the margin): every
+            // descendant's stood, so an absolute, fixed or relative box in
+            // one was laid out as an inline at its static position.
+            if (((i < 0) || ((s == Usedtext.usPosition()) && (c == top))) || ((s == Usedtext.usFloat()) && (Usedtext.utFootnote(t, rows, orig) == 1))) {
                 mgRowInitial(mrows, mt, icache, s, c);
             } else {
                 int at = Port.bytesLen(mt);
@@ -3027,19 +3031,20 @@ final class Margin {
         }
         return (((flexed + gridded) + gridflexed) + shrunk) + tabled;
     }
-    public static int mgPlaceInlineBlocks(Port.Cells frags, Port.Cells links, Port.Cells placed, Port.Cells atomics, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, int mode, int dir) {
+    public static int mgPlaceInlineBlocks(Port.Cells frags, Port.Cells links, Port.Cells placed, Port.Cells atomics, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, Port.Cells wmd, int mode, int dir) {
         // D1985: the margin boxes' atomic inlines placed on their lines, as
         // the flow's (projloop): the pictures, every inline-block with its
         // contents, then the pictures on the inline-blocks' own lines. No
-        // windows (a margin box never breaks), no writing-mode table (each
-        // box in the pass's mode). Answers how many inline-blocks it placed.
-        Round.rdPlaceAtomics(frags, placed, atomics, boxes, model, Port.newCells());
+        // windows (a margin box never breaks). D1989: `wmd` the margin
+        // document's writing-mode table, each clone's mode where it stood.
+        // Answers how many inline-blocks it placed.
+        Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, Port.newCells(), 0, wmd);
         int ibStart = Round.rdFpCount(placed);
-        int got = Round.rdInlineBlocks(frags, links, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), boxes, kids, facts, model, Port.newCells(), Port.newCells(), lns, intr, heights, placed, atomics, Port.newCells(), Port.newCells(), mode, dir);
-        Round.rdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, Port.newCells(), ibStart);
+        int got = Round.rdInlineBlocks(frags, links, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), boxes, kids, facts, model, Port.newCells(), Port.newCells(), lns, intr, heights, placed, atomics, Port.newCells(), wmd, mode, dir);
+        Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, Port.newCells(), ibStart, wmd);
         return got;
     }
-    public static int mgFloatBands(Port.Cells inst, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, Port.Cells atomics, int mode, int dir, Port.Cells rows) {
+    public static int mgFloatBands(Port.Cells inst, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, Port.Cells atomics, Port.Cells wmd, int mode, int dir, Port.Cells rows) {
         // D1979: the float bands of every paragraph in a margin box, from
         // the box's layout at the lines the text pass last broke. A margin
         // box establishes a formatting context (5.3), which contains a float
@@ -3075,10 +3080,184 @@ final class Margin {
         // D1985: AND THE INLINE-BLOCKS ON THEIR LINES, with their contents,
         // so a float in one bands its own lines (D1979's `rd-root-bands`
         // for the flow's).
-        Round.rdInlineBlocks(frags, links, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), boxes, kids, facts, model, Port.newCells(), Port.newCells(), lns, intr, heights, placed, atomics, Port.newCells(), Port.newCells(), mode, dir);
+        Round.rdInlineBlocks(frags, links, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), boxes, kids, facts, model, Port.newCells(), Port.newCells(), lns, intr, heights, placed, atomics, Port.newCells(), wmd, mode, dir);
         return Round.rdParaBandsX(frags, placed, boxes, kids, facts, model, lns, Port.newCells(), Port.newCells(), Port.newCells(), rows);
     }
-    public static int mgBoxes(Port.Cells inst, Port.Cells nodes, Port.Cells text, Port.Cells attrs, Port.Cells pairs, Port.Cells dsizes, Port.Cells dlens, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs, Port.Cells pictures, Port.Cells mrows, Port.Bytes mt, Port.Cells boxes, Port.Cells kids, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells ins, Port.Cells mcimg, Port.Cells mbg, int rel, int docbg, Port.Cells mkeys, int p0, int p1) {
+    public static int mgRootRow(Port.Cells parents, Port.Cells rootrow, int box) {
+        // D1987: the `out` row of the margin box `box` lies in (itself or
+        // an ancestor), or -1.
+        int b = box;
+        int steps = 0;
+        int n = Port.cellsLen(parents);
+        while (((b >= 0) && (b < n)) && (steps <= n)) {
+            if (b < Port.cellsLen(rootrow)) {
+                if (Port.cellsAt(rootrow, b) >= 0) {
+                    return Port.cellsAt(rootrow, b);
+                }
+            }
+            b = Port.cellsAt(parents, b);
+            steps += 1;
+        }
+        return -1;
+    }
+    public static int mgOofRows(Port.Cells inst, Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells parents, Port.Cells fixed, Port.Cells abs, Port.Cells posn, Port.Cells rel, Port.Cells relpct) {
+        // D1987: the margin document's positioned rows (`lo-positioned-rows-in`),
+        // each margin box a containing block (`posn` 1) and each fixed box's
+        // row with the absolute ones, its containing block its margin box
+        // whatever is positioned between (`po-container` reads -2 - box), in
+        // tree order. `parents` comes back the parent index. Answers 1 where
+        // a box of a running element is positioned, else nought.
+        Layoutfill.loPositionedRowsIn(boxes, t, rows, lens, wmd, Port.newCells(), fixed, abs, posn, rel, relpct);
+        int nb = Boxtree.bxCount(boxes);
+        int n = Port.cellsLen(inst) / mgInstStride();
+        Port.Cells mark = Port.newCells();
+        int any = 0;
+        int b = 0;
+        int r = 0;
+        while (b < Port.cellsLen(posn)) {
+            if (Port.cellsAt(posn, b) != 0) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Positioned.poParents(boxes, kids, parents);
+        Port.cellsFill(mark, nb, -1);
+        while (r < n) {
+            int mb = miAt(inst, r, miBox());
+            if ((mb >= 0) && (mb < nb)) {
+                Port.cellsSet(mark, mb, mb);
+                Port.cellsSet(posn, mb, 1);
+            }
+            r += 1;
+        }
+        r = 0;
+        while (r < Round.rdFxCount(fixed)) {
+            int fb = Round.rdFxAt(fixed, r, Round.rdFxBox());
+            int fm = mgRootRow(parents, mark, fb);
+            if (fm >= 0) {
+                Port.cellsSet(posn, fb, -2 - fm);
+                Port.cellsAppend(abs, fixed, r * Round.rdFxStride(), Round.rdFxStride());
+            }
+            r += 1;
+        }
+        Layoutfill.loRankSortRows(boxes, abs, Round.rdFxStride());
+        return 1;
+    }
+    public static int mgAnyOrtho(Port.Cells boxes, Port.Cells model) {
+        // D1989: whether a box is an orthogonal flow root (`bm-ortho-mode`).
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if (Blocklayout.bmOrthoMode(model, b) >= 0) {
+                return 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    public static int mgPosition(Port.Cells inst, Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells cands, Port.Cells flts, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells atomics, Port.Cells stats, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells out, int avail, int room, int mode, int dir) {
+        // D1987: the positioning step the flow runs after its placements
+        // (projloop: `rd-statics`, `rd-absolute`, then CSS 2.1 9.4.3's
+        // shift), run over the margin boxes' placements. A margin box is a
+        // block container whose content is laid out normally (css-page-3
+        // 4.2), so an absolutely positioned box in a running element is
+        // placed in its nearest positioned ancestor's padding box (10.1),
+        // and the margin box is the containing block where no box of the
+        // running element is positioned -- for a fixed box too (SPEC.md,
+        // running elements): the page area, which is the flow's, is another
+        // box tree's. Each margin box is solved in its own frame (its
+        // placement taken off the flow rows and put back on the boxes
+        // placed), because `rd-cb-origin` carries a containing block up its
+        // fragment tree, whose root is the margin box. Answers how many
+        // out-of-flow boxes it placed; nought, and nothing read, where no
+        // box is positioned.
+        Port.Cells fixed = Port.newCells();
+        Port.Cells abs = Port.newCells();
+        Port.Cells posn = Port.newCells();
+        Port.Cells rel = Port.newCells();
+        Port.Cells relpct = Port.newCells();
+        Port.Cells parents = Port.newCells();
+        int nb = Boxtree.bxCount(boxes);
+        if (mgOofRows(inst, boxes, kids, t, rows, lens, wmd, parents, fixed, abs, posn, rel, relpct) == 0) {
+            return 0;
+        }
+        Port.Cells rootrow = Port.newCells();
+        Port.Cells flow = Port.newCells();
+        Port.Cells state = Port.newCells();
+        Port.Cells fch = Port.newCells();
+        Port.Cells oof = Port.newCells();
+        Port.Cells icb = Port.newCells();
+        int nout = Round.rdFpCount(out);
+        int nplaced = Round.rdFpCount(placed);
+        int r = 0;
+        int placedOof = 0;
+        Port.cellsFill(rootrow, nb, -1);
+        while (r < nout) {
+            int rb = Round.rdFpAt(out, r, Round.rdFpBox());
+            if ((rb >= 0) && (rb < nb)) {
+                Port.cellsSet(rootrow, rb, r);
+            }
+            r += 1;
+        }
+        // THE FLOW ROWS IN THEIR MARGIN BOX'S FRAME, and each box's page.
+        Port.cellsFill(state, nb, -1);
+        r = 0;
+        while (r < nplaced) {
+            int pb = Round.rdFpAt(placed, r, Round.rdFpBox());
+            int pr = mgRootRow(parents, rootrow, pb);
+            int dx = 0;
+            int dy = 0;
+            if (pr >= 0) {
+                dx = Round.rdFpAt(out, pr, Round.rdFpInline());
+                dy = Round.rdFpAt(out, pr, Round.rdFpBlock());
+            }
+            Port.cellsPush(flow, Round.rdFpAt(placed, r, Round.rdFpPage()));
+            Port.cellsPush(flow, pb);
+            Port.cellsPush(flow, Round.rdFpAt(placed, r, Round.rdFpFrag()));
+            Port.cellsPush(flow, Round.rdFpAt(placed, r, Round.rdFpInline()) - dx);
+            Port.cellsPush(flow, Round.rdFpAt(placed, r, Round.rdFpBlock()) - dy);
+            if ((pb >= 0) && (pb < nb)) {
+                if (Port.cellsAt(state, pb) < 0) {
+                    Port.cellsSet(state, pb, Round.rdFpAt(placed, r, Round.rdFpPage()));
+                }
+            }
+            r += 1;
+        }
+        Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.newCells(), abs, 1, mode);
+        Round.rdFlowChain(flow, fch);
+        // AN INLINE CONTAINING BLOCK's rectangle from its line pieces
+        // (D1447), in the margin box's frame as the flow rows are.
+        if (Round.rdFxCount(abs) > 0) {
+            Inlinerect.irCbRects(stats, boxes, t, rows, model, frags, flow, Port.newCells(), mode, avail, icb);
+        }
+        int nabs = Round.rdFxCount(abs);
+        placedOof = Round.rdAbsoluteRange(frags, links, results, struts, kidbuf, oof, Port.newCells(), cands, Port.newCells(), Port.newCells(), parents, Port.newCells(), Port.newCells(), fch, boxes, kids, facts, model, flts, Port.newCells(), lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, nabs, Port.newCells());
+        // AND PUT BACK IN THE PAGE AREA'S FRAME, by the margin box's place.
+        r = 0;
+        while (r < placedOof) {
+            int orow = mgRootRow(parents, rootrow, Round.rdFpAt(oof, r, Round.rdFpBox()));
+            if (orow >= 0) {
+                int at = r * Round.rdFpStride();
+                Port.cellsSet(oof, at + Round.rdFpInline(), Port.cellsAt(oof, at + Round.rdFpInline()) + Round.rdFpAt(out, orow, Round.rdFpInline()));
+                Port.cellsSet(oof, at + Round.rdFpBlock(), Port.cellsAt(oof, at + Round.rdFpBlock()) + Round.rdFpAt(out, orow, Round.rdFpBlock()));
+            }
+            r += 1;
+        }
+        int oofStart = Round.rdFpCount(placed);
+        Round.rdPlaceOut(frags, links, oof, placed);
+        // and the atomic inlines on the positioned boxes' own lines.
+        Round.rdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, Port.newCells(), boxes, kids, facts, model, flts, Port.newCells(), lines, intr, heights, placed, atomics, Port.newCells(), wmd, mode, dir, oofStart);
+        Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, Port.newCells(), oofStart, wmd);
+        // AND LAST, 9.4.3's SHIFT, a percentage against the laid-out
+        // containing block (D966).
+        Round.rdRelPercent(rel, relpct, boxes, kids, frags, model, placed, Port.newCells());
+        Round.rdPlaceShift(boxes, kids, rel, Port.newCells(), placed);
+        return placedOof;
+    }
+    public static int mgBoxes(Port.Cells inst, Port.Cells nodes, Port.Cells text, Port.Cells attrs, Port.Cells pairs, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs, Port.Cells pictures, Port.Cells mrows, Port.Bytes mt, Port.Cells boxes, Port.Cells kids, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells ins, Port.Cells mcimg, Port.Cells mbg, int rel, int docbg, Port.Cells mkeys, int p0, int p1) {
         // The synthetic document of pages `p0` to `p1` built, laid out and
         // painted: see `mg-pass`. Answers how many margin boxes it drew, or
         // -1 when it painted no page.
@@ -3114,6 +3293,8 @@ final class Margin {
         Port.Cells gnames = Port.newCells();
         Port.Cells gtext = Port.newCells();
         Port.Cells gridcols = Port.newCells();
+        Port.Cells mstat = Port.newCells();
+        Port.Cells mwmd = Port.newCells();
         int tables = 0;
         int n = Port.cellsLen(inst) / mgInstStride();
         int mroot = -1;
@@ -3145,6 +3326,24 @@ final class Margin {
             }
             pq += 1;
         }
+        // D1989: AND THE WRITING MODE AND DIRECTION THE CASCADE GAVE IT
+        // WHERE IT STOOD (`wmd`, two cells a node): given none, every box
+        // in a margin box was laid out in the pass's horizontal mode, so
+        // a `vertical-rl` inline-block in a running element ran its lines
+        // across the line. A node that is no clone (the root, a margin
+        // box) keeps nought, horizontal and left-to-right, as before.
+        int nw = Port.cellsLen(pairs) / 2;
+        int wq = 0;
+        Port.cellsFill(mwmd, 2 * Dom.nodeCount(nodes), 0);
+        while (wq < nw) {
+            int wo = Port.cellsAt(pairs, wq * 2);
+            int wc = Port.cellsAt(pairs, (wq * 2) + 1);
+            if ((((wo * 2) + 1) < Port.cellsLen(dwmd)) && (((wc * 2) + 1) < Port.cellsLen(mwmd))) {
+                Port.cellsSet(mwmd, wc * 2, Port.cellsAt(dwmd, wo * 2));
+                Port.cellsSet(mwmd, (wc * 2) + 1, Port.cellsAt(dwmd, (wo * 2) + 1));
+            }
+            wq += 1;
+        }
         int re = 0;
         while (re < Dom.nodeCount(nodes)) {
             if (Paintfill.pfImageWidth(imgs, re) >= 0) {
@@ -3162,7 +3361,7 @@ final class Margin {
         // D1558: a flex or grid container's items in order-modified
         // document order, as the document's (`lo-wrap-multicol`).
         Layoutfill.loOrderItems(boxes, kids, tb, mrows);
-        Layoutfill.loLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, Port.newCells(), gnames, gtext, Port.newCells(), mroot, root, facts, model);
+        Layoutfill.loLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, mwmd, gnames, gtext, Port.newCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.bxCount(boxes);
         int bi = 0;
@@ -3188,6 +3387,29 @@ final class Margin {
             }
             ri += 1;
         }
+        // D1988: A `border-box` BLOCK SIZE LESS ITS EDGES, as the flow's
+        // prelude has it (`bm-resolve-blocks`, D883) before the text pass
+        // measures an atomic inline's line: a box under each margin box.
+        // Never resolved, a `<textarea>` (the UA sheet's 30px height,
+        // `border-box` by the cascade) was 6px taller than in the flow,
+        // so its line's baseline, at its bottom margin edge (CSS 2.1
+        // 10.8.1: `overflow: hidden`), sat 6px lower; any `box-sizing:
+        // border-box` height in a running element was its content's. Its
+        // percentage heights resolve against `auto`, as before (the margin
+        // box's height is placed later).
+        i = 0;
+        while (i < n) {
+            int rb = miAt(inst, i, miBox());
+            if (rb >= 0) {
+                int rk = 0;
+                while (rk < Boxtree.bxAt(boxes, rb, Boxtree.bfCount())) {
+                    int rkid = Boxtree.bxKid(boxes, kids, rb, rk);
+                    Blocklayout.bmResolveBlocks(model, facts, boxes, kids, rkid, Sizing.szAuto());
+                    rk += 1;
+                }
+            }
+            i += 1;
+        }
         // D1985: A TABLE'S GRID AND ITS CELLS' EDGES, as the flow's prelude
         // builds them (`tl-prepare`): a table in a running element, inline
         // or block, was laid out as nested blocks, a cell a row.
@@ -3204,7 +3426,7 @@ final class Margin {
         // THE TEXT, then each paragraph's two intrinsic widths up the
         // tree, which the top and bottom edges share their widths by.
         int inline = mgGeo(geo, prog, 0, 0);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
+        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
         Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
         int p = p0;
         while (p < p1) {
@@ -3212,9 +3434,32 @@ final class Margin {
             mgPlaceEdge(inst, model, intr, geo, prog, p, 2, ins);
             p += 1;
         }
+        // D1987: AN ABSOLUTE OR FIXED BOX'S WIDTH before its lines are
+        // broken, as the flow's prelude has it (`pj-abs-widths`, D1240):
+        // CSS 2.1 10.3.7 against its containing block, a margin box where
+        // none of the running element's boxes is positioned.
+        Port.Cells pabs = Port.newCells();
+        Port.Cells pposn = Port.newCells();
+        if (mgOofRows(inst, boxes, kids, tb, mrows, lens, mwmd, Port.newCells(), Port.newCells(), pabs, pposn, Port.newCells(), Port.newCells()) == 1) {
+            Round.rdAbsWidths(model, boxes, kids, intr, pabs, pposn, Port.newCells(), Port.newCells(), Port.newCells(), 0, mroot, inline, dir);
+        }
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
         mgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
+        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
+        // D1989: AN ORTHOGONAL FLOW ROOT'S INLINE SIZE and its turned
+        // contribution (css-writing-modes-4 7.3), as the flow's prelude
+        // has them (`rd-ortho-widths`, `rd-ortho-turn`, B9 D1357 D1359),
+        // its available block size the page area's, the initial
+        // containing block (css-page-3 3).
+        if (mgAnyOrtho(boxes, model) == 1) {
+            Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
+            if (Round.rdOrthoWidths(model, boxes, kids, intr, Port.newCells(), auto, inline, (mgGeo(geo, prog, 0, 1) - mgGeo(geo, prog, 0, 2)) - mgGeo(geo, prog, 0, 4), mode) > 0) {
+                mgClearText(lns, heights, texts, runs, muni, atomics);
+                Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
+                Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
+            }
+            Round.rdOrthoTurn(intr, boxes, kids, facts, model, Port.newCells(), lns, heights, tb, mrows, inline);
+        }
         // D1985: AN `auto` INLINE-BLOCK SHRINKS TO FIT (CSS 2.1 10.3.9),
         // as the flow's and a note's do (D944, D1298): left `auto`, it was
         // no box whose contents are laid out (`rd-is-inline-block`), so
@@ -3228,8 +3473,9 @@ final class Margin {
             int pass = 0;
             while ((moved > 0) && (pass < 4)) {
                 mgClearText(lns, heights, texts, runs, muni, atomics);
-                Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
+                Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
                 Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
+                Round.rdOrthoTurn(intr, boxes, kids, facts, model, Port.newCells(), lns, heights, tb, mrows, inline);
                 moved = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.newCells(), mroot, inline, dir);
                 pass += 1;
             }
@@ -3241,14 +3487,14 @@ final class Margin {
         Port.Cells got = Port.newCells();
         int tries = 0;
         while (tries < 3) {
-            mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, atomics, mode, dir, got);
+            mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, atomics, mwmd, mode, dir, got);
             if (Round.rdBandsSame(got, mbands) == 1) {
                 tries = 3;
             } else {
                 Port.cellsDrop(mbands, 0);
                 Port.cellsAppend(mbands, got, 0, Port.cellsLen(got));
                 mgClearText(lns, heights, texts, runs, muni, atomics);
-                Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root);
+                Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root);
                 tries += 1;
             }
         }
@@ -3307,9 +3553,16 @@ final class Margin {
             i += 1;
         }
         mgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root);
+        // D1987: with the inline rectangles' stats (`ir-image-finish`),
+        // which an inline containing block is read from (`ir-cb-rects`).
+        Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), mstat, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), mroot, mgGeo(geo, prog, 0, 0), dir, root, -1, Port.newCells());
         // AND THE LAST LAYOUT, placed on its page: a placement is in the
         // page AREA's coordinates.
+        // D1987: in fragment arenas of its own, so a box's first fragment
+        // (`rd-first-ix`, which the positioning step reads) is this layout's,
+        // not the content-height pass's.
+        Port.cellsDrop(frags, 0);
+        Port.cellsDrop(flinks, 0);
         i = 0;
         while (i < n) {
             int bl = miAt(inst, i, miBox());
@@ -3334,7 +3587,11 @@ final class Margin {
         // normally (css-page-3 4.2); only the pictures were placed, so an
         // inline-block in a running element drew its own box and none of
         // its contents. No windows: a margin box never breaks.
-        mgPlaceInlineBlocks(frags, flinks, placed, atomics, boxes, kids, facts, model, lns, intr, heights, mode, dir);
+        mgPlaceInlineBlocks(frags, flinks, placed, atomics, boxes, kids, facts, model, lns, intr, heights, mwmd, mode, dir);
+        // D1987: AND THE POSITIONED BOXES, as the flow positions them
+        // (`mg-position`): absolute and fixed boxes in their containing
+        // blocks, relative ones shifted.
+        mgPosition(inst, frags, flinks, results, struts, kidbuf, placed, cands, flts, boxes, kids, facts, model, lns, intr, heights, atomics, mstat, tb, mrows, lens, mwmd, out, mgGeo(geo, prog, 0, 0), mgGeo(geo, prog, 0, 1), mode, dir);
         // AND PAINTED, a tape a page, in the margin tree's paint order --
         // node order, which is the page's boxes clockwise from the top
         // left corner (3.1).
@@ -3880,7 +4137,7 @@ final class Margin {
     public static int mgWindowPages() {
         return 64;
     }
-    public static int mgPassWindow(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, Port.Cells docbg, int p0, int p1, int total, Port.Cells cursorState) {
+    public static int mgPassWindow(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, Port.Cells docbg, int p0, int p1, int total, Port.Cells cursorState) {
         // BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
         // as one synthetic document whose arenas are this call's own, laid
         // out and painted into `mtape` (`mg-boxes`). Answers how many it drew,
@@ -3988,7 +4245,7 @@ final class Margin {
                 bgbase = Port.cellsAt(docbg, 0);
             }
         }
-        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, bgbase, mkeys, p0, p1);
+        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, dwmd, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, bgbase, mkeys, p0, p1);
     }
     public static int mgCellsSame(Port.Cells a, Port.Cells b) {
         if (Port.cellsLen(a) != Port.cellsLen(b)) {
@@ -4003,7 +4260,7 @@ final class Margin {
         }
         return 1;
     }
-    public static int mgPassRun(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, int wpages, int total, Port.Cells cursorState) {
+    public static int mgPassRun(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, int wpages, int total, Port.Cells cursorState) {
         // `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
         // boxes of a window as one synthetic document (`mg-pass-window`), its
         // arenas that call's own. Answers how many margin boxes it drew.
@@ -4028,7 +4285,7 @@ final class Margin {
                 p1 = pages;
             }
             Port.cellsPush(wspan, Port.cellsLen(wuni));
-            int got = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursorState);
+            int got = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursorState);
             if (got >= 0) {
                 drawn += got;
             } else if (Port.cellsLen(mtape) > 0) {
@@ -4077,7 +4334,7 @@ final class Margin {
         }
         return drawn;
     }
-    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState, Port.Cells pcarry) {
+    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState, Port.Cells pcarry) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -4149,7 +4406,7 @@ final class Margin {
             tx += 1;
         }
         // BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
-        int drawn = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, Port.cellsLen(dtext), mgWindowPages(), total, cursorState);
+        int drawn = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, Port.cellsLen(dtext), mgWindowPages(), total, cursorState);
         if (Running.rnBgOracle() == 1) {
             Port.Cells otape = Port.newCells();
             Port.Cells ouni = Port.newCells();
@@ -4160,7 +4417,7 @@ final class Margin {
             Port.cellsAppend(ouni, uni, 0, ustart);
             Running.rnCursorBegin(orc, Port.cellsAt(rx, 0));
             Running.rnCursorBegin(osc, Port.cellsAt(sx, 0));
-            mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, Port.cellsLen(dtext), pages + 1, total, cursorState);
+            mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, Port.cellsLen(dtext), pages + 1, total, cursorState);
             if ((mgCellsSame(otape, mtape) == 0) || ((mgCellsSame(ouni, uni) == 0) || (mgCellsSame(okeys, mkeys) == 0))) {
                 throw new IllegalArgumentException("BG1c oracle: the windowed margin boxes differ from the whole document's");
             }
@@ -4370,7 +4627,7 @@ final class Margin {
         Port.cellsSet(out, count + 1, Port.cellsLen(out));
         return 1;
     }
-    public static int mgHeldPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells held, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
+    public static int mgHeldPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells held, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
         // `mg-pass` for a render whose pages are held (D1902, above): in a
         // window that is not the last, nothing but the checks; in the last,
         // every page's margin boxes with the total known, this window's pages
@@ -4414,7 +4671,7 @@ final class Margin {
         // D1945: from the document's first page, no counter carried in.
         Port.cellsSet(hc, 144, 0);
         mgHeldView(geo, total, view);
-        mgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, Port.newCells());
+        mgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, Port.newCells());
         if ((Port.cellsLen(mkeys) > 0) || (Port.cellsAt(lag, 0) > 0)) {
             Pull.plRefuseHeld(cursorState);
             return 0;

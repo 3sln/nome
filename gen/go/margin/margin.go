@@ -28,6 +28,7 @@ import (
 	"nome/fragment"
 	"nome/generated"
 	"nome/imagemeta"
+	"nome/inlinerect"
 	"nome/intrinsic"
 	"nome/kwtable"
 	"nome/layoutfill"
@@ -38,6 +39,7 @@ import (
 	"nome/pagesize"
 	"nome/paintfill"
 	"nome/port"
+	"nome/positioned"
 	"nome/propname"
 	"nome/props"
 	"nome/pull"
@@ -2419,7 +2421,11 @@ func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, 
 		// D1419: and a `float: footnote` copy's `float`: a note in a
 		// running element stays in place (SPEC 2.2), an ordinary
 		// inline in every margin box that copies it.
-		if ((i < 0) || (s == usedtext.UsPosition())) || ((s == usedtext.UsFloat()) && (usedtext.UtFootnote(t, rows, orig) == 1)) {
+		// D1987: `position` the initial one only on the running element
+		// itself (its `running()` is what took it to the margin): every
+		// descendant's stood, so an absolute, fixed or relative box in
+		// one was laid out as an inline at its static position.
+		if ((i < 0) || ((s == usedtext.UsPosition()) && (c == top))) || ((s == usedtext.UsFloat()) && (usedtext.UtFootnote(t, rows, orig) == 1)) {
 			mgRowInitial(mrows, mt, icache, s, c)
 		} else {
 			var at int32 = port.BytesLen(mt)
@@ -3251,20 +3257,21 @@ func mgWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *por
 	return (((flexed + gridded) + gridflexed) + shrunk) + tabled
 }
 
-func mgPlaceInlineBlocks(frags *port.Cells, links *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32) int32 {
+func mgPlaceInlineBlocks(frags *port.Cells, links *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, wmd *port.Cells, mode int32, dir int32) int32 {
 	// D1985: the margin boxes' atomic inlines placed on their lines, as
 	// the flow's (projloop): the pictures, every inline-block with its
 	// contents, then the pictures on the inline-blocks' own lines. No
-	// windows (a margin box never breaks), no writing-mode table (each
-	// box in the pass's mode). Answers how many inline-blocks it placed.
-	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, port.NewCells())
+	// windows (a margin box never breaks). D1989: `wmd` the margin
+	// document's writing-mode table, each clone's mode where it stood.
+	// Answers how many inline-blocks it placed.
+	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, port.NewCells(), 0, wmd)
 	var ibStart int32 = round.RdFpCount(placed)
-	var got int32 = round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, placed, atomics, port.NewCells(), port.NewCells(), mode, dir)
-	round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, port.NewCells(), ibStart)
+	var got int32 = round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, placed, atomics, port.NewCells(), wmd, mode, dir)
+	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, port.NewCells(), ibStart, wmd)
 	return got
 }
 
-func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, atomics *port.Cells, mode int32, dir int32, rows *port.Cells) int32 {
+func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, atomics *port.Cells, wmd *port.Cells, mode int32, dir int32, rows *port.Cells) int32 {
 	instV := inst.V
 	// D1979: the float bands of every paragraph in a margin box, from
 	// the box's layout at the lines the text pass last broke. A margin
@@ -3301,15 +3308,197 @@ func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 	// D1985: AND THE INLINE-BLOCKS ON THEIR LINES, with their contents,
 	// so a float in one bands its own lines (D1979's `rd-root-bands`
 	// for the flow's).
-	round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, placed, atomics, port.NewCells(), port.NewCells(), mode, dir)
+	round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, placed, atomics, port.NewCells(), wmd, mode, dir)
 	return round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lns, port.NewCells(), port.NewCells(), port.NewCells(), rows)
 }
 
-func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells, mcimg *port.Cells, mbg *port.Cells, rel int32, docbg int32, mkeys *port.Cells, p0 int32, p1 int32) int32 {
+func mgRootRow(parents *port.Cells, rootrow *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	rootrowV := rootrow.V
+	// D1987: the `out` row of the margin box `box` lies in (itself or
+	// an ancestor), or -1.
+	var b int32 = box
+	var steps int32 = 0
+	var n int32 = int32(len(parentsV))
+	for ((b >= 0) && (b < n)) && (steps <= n) {
+		if b < int32(len(rootrowV)) {
+			if rootrowV[b] >= 0 {
+				return rootrowV[b]
+			}
+		}
+		b = parentsV[b]
+		steps += 1
+	}
+	return -1
+}
+
+func mgOofRows(inst *port.Cells, boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, parents *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells, relpct *port.Cells) int32 {
+	instV := inst.V
+	// D1987: the margin document's positioned rows (`lo-positioned-rows-in`),
+	// each margin box a containing block (`posn` 1) and each fixed box's
+	// row with the absolute ones, its containing block its margin box
+	// whatever is positioned between (`po-container` reads -2 - box), in
+	// tree order. `parents` comes back the parent index. Answers 1 where
+	// a box of a running element is positioned, else nought.
+	layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, port.NewCells(), fixed, abs, posn, rel, relpct)
+	var nb int32 = boxtree.BxCount(boxes)
+	var n int32 = int32(len(instV)) / MgInstStride()
+	var mark *port.Cells = port.NewCells()
+	var any int32 = 0
+	var b int32 = 0
+	var r int32 = 0
+	for b < port.CellsLen(posn) {
+		if port.CellsAt(posn, b) != 0 {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	positioned.PoParents(boxes, kids, parents)
+	port.CellsFill(mark, nb, -1)
+	for r < n {
+		var mb int32 = miAt(inst, r, miBox())
+		if (mb >= 0) && (mb < nb) {
+			port.CellsSet(mark, mb, mb)
+			port.CellsSet(posn, mb, 1)
+		}
+		r += 1
+	}
+	r = 0
+	for r < round.RdFxCount(fixed) {
+		var fb int32 = round.RdFxAt(fixed, r, round.RdFxBox())
+		var fm int32 = mgRootRow(parents, mark, fb)
+		if fm >= 0 {
+			port.CellsSet(posn, fb, -2-fm)
+			port.CellsAppend(abs, fixed, r*round.RdFxStride(), round.RdFxStride())
+		}
+		r += 1
+	}
+	layoutfill.LoRankSortRows(boxes, abs, round.RdFxStride())
+	return 1
+}
+
+func mgAnyOrtho(boxes *port.Cells, model *port.Cells) int32 {
+	// D1989: whether a box is an orthogonal flow root (`bm-ortho-mode`).
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		if blocklayout.BmOrthoMode(model, b) >= 0 {
+			return 1
+		}
+		b += 1
+	}
+	return 0
+}
+
+func mgPosition(inst *port.Cells, frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, cands *port.Cells, flts *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, atomics *port.Cells, stats *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, out *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
+	// D1987: the positioning step the flow runs after its placements
+	// (projloop: `rd-statics`, `rd-absolute`, then CSS 2.1 9.4.3's
+	// shift), run over the margin boxes' placements. A margin box is a
+	// block container whose content is laid out normally (css-page-3
+	// 4.2), so an absolutely positioned box in a running element is
+	// placed in its nearest positioned ancestor's padding box (10.1),
+	// and the margin box is the containing block where no box of the
+	// running element is positioned -- for a fixed box too (SPEC.md,
+	// running elements): the page area, which is the flow's, is another
+	// box tree's. Each margin box is solved in its own frame (its
+	// placement taken off the flow rows and put back on the boxes
+	// placed), because `rd-cb-origin` carries a containing block up its
+	// fragment tree, whose root is the margin box. Answers how many
+	// out-of-flow boxes it placed; nought, and nothing read, where no
+	// box is positioned.
+	var fixed *port.Cells = port.NewCells()
+	var abs *port.Cells = port.NewCells()
+	var posn *port.Cells = port.NewCells()
+	var rel *port.Cells = port.NewCells()
+	var relpct *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var nb int32 = boxtree.BxCount(boxes)
+	if mgOofRows(inst, boxes, kids, t, rows, lens, wmd, parents, fixed, abs, posn, rel, relpct) == 0 {
+		return 0
+	}
+	var rootrow *port.Cells = port.NewCells()
+	var flow *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var fch *port.Cells = port.NewCells()
+	var oof *port.Cells = port.NewCells()
+	var icb *port.Cells = port.NewCells()
+	var nout int32 = round.RdFpCount(out)
+	var nplaced int32 = round.RdFpCount(placed)
+	var r int32 = 0
+	var placedOof int32 = 0
+	port.CellsFill(rootrow, nb, -1)
+	for r < nout {
+		var rb int32 = round.RdFpAt(out, r, round.RdFpBox())
+		if (rb >= 0) && (rb < nb) {
+			port.CellsSet(rootrow, rb, r)
+		}
+		r += 1
+	}
+	// THE FLOW ROWS IN THEIR MARGIN BOX'S FRAME, and each box's page.
+	port.CellsFill(state, nb, -1)
+	r = 0
+	for r < nplaced {
+		var pb int32 = round.RdFpAt(placed, r, round.RdFpBox())
+		var pr int32 = mgRootRow(parents, rootrow, pb)
+		var dx int32 = 0
+		var dy int32 = 0
+		if pr >= 0 {
+			dx = round.RdFpAt(out, pr, round.RdFpInline())
+			dy = round.RdFpAt(out, pr, round.RdFpBlock())
+		}
+		port.CellsPush(flow, round.RdFpAt(placed, r, round.RdFpPage()))
+		port.CellsPush(flow, pb)
+		port.CellsPush(flow, round.RdFpAt(placed, r, round.RdFpFrag()))
+		port.CellsPush(flow, round.RdFpAt(placed, r, round.RdFpInline())-dx)
+		port.CellsPush(flow, round.RdFpAt(placed, r, round.RdFpBlock())-dy)
+		if (pb >= 0) && (pb < nb) {
+			if port.CellsAt(state, pb) < 0 {
+				port.CellsSet(state, pb, round.RdFpAt(placed, r, round.RdFpPage()))
+			}
+		}
+		r += 1
+	}
+	round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)
+	round.RdFlowChain(flow, fch)
+	// AN INLINE CONTAINING BLOCK's rectangle from its line pieces
+	// (D1447), in the margin box's frame as the flow rows are.
+	if round.RdFxCount(abs) > 0 {
+		inlinerect.IrCbRects(stats, boxes, t, rows, model, frags, flow, port.NewCells(), mode, avail, icb)
+	}
+	var nabs int32 = round.RdFxCount(abs)
+	placedOof = round.RdAbsoluteRange(frags, links, results, struts, kidbuf, oof, port.NewCells(), cands, port.NewCells(), port.NewCells(), parents, port.NewCells(), port.NewCells(), fch, boxes, kids, facts, model, flts, port.NewCells(), lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, nabs, port.NewCells())
+	// AND PUT BACK IN THE PAGE AREA'S FRAME, by the margin box's place.
+	r = 0
+	for r < placedOof {
+		var orow int32 = mgRootRow(parents, rootrow, round.RdFpAt(oof, r, round.RdFpBox()))
+		if orow >= 0 {
+			var at int32 = r * round.RdFpStride()
+			port.CellsSet(oof, at+round.RdFpInline(), port.CellsAt(oof, at+round.RdFpInline())+round.RdFpAt(out, orow, round.RdFpInline()))
+			port.CellsSet(oof, at+round.RdFpBlock(), port.CellsAt(oof, at+round.RdFpBlock())+round.RdFpAt(out, orow, round.RdFpBlock()))
+		}
+		r += 1
+	}
+	var oofStart int32 = round.RdFpCount(placed)
+	round.RdPlaceOut(frags, links, oof, placed)
+	// and the atomic inlines on the positioned boxes' own lines.
+	round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, port.NewCells(), lines, intr, heights, placed, atomics, port.NewCells(), wmd, mode, dir, oofStart)
+	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, port.NewCells(), oofStart, wmd)
+	// AND LAST, 9.4.3's SHIFT, a percentage against the laid-out
+	// containing block (D966).
+	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
+	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
+	return placedOof
+}
+
+func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, dwmd *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells, mcimg *port.Cells, mbg *port.Cells, rel int32, docbg int32, mkeys *port.Cells, p0 int32, p1 int32) int32 {
 	instV := inst.V
 	pairsV := pairs.V
 	dsizesV := dsizes.V
 	dlensV := dlens.V
+	dwmdV := dwmd.V
 	picturesV := pictures.V
 	// The synthetic document of pages `p0` to `p1` built, laid out and
 	// painted: see `mg-pass`. Answers how many margin boxes it drew, or
@@ -3346,6 +3535,8 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var gnames *port.Cells = port.NewCells()
 	var gtext *port.Cells = port.NewCells()
 	var gridcols *port.Cells = port.NewCells()
+	var mstat *port.Cells = port.NewCells()
+	var mwmd *port.Cells = port.NewCells()
 	var tables int32 = 0
 	var n int32 = int32(len(instV)) / MgInstStride()
 	var mroot int32 = -1
@@ -3377,6 +3568,24 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		pq += 1
 	}
+	// D1989: AND THE WRITING MODE AND DIRECTION THE CASCADE GAVE IT
+	// WHERE IT STOOD (`wmd`, two cells a node): given none, every box
+	// in a margin box was laid out in the pass's horizontal mode, so
+	// a `vertical-rl` inline-block in a running element ran its lines
+	// across the line. A node that is no clone (the root, a margin
+	// box) keeps nought, horizontal and left-to-right, as before.
+	var nw int32 = int32(len(pairsV)) / 2
+	var wq int32 = 0
+	port.CellsFill(mwmd, 2*dom.NodeCount(nodes), 0)
+	for wq < nw {
+		var wo int32 = pairsV[wq*2]
+		var wc int32 = pairsV[(wq*2)+1]
+		if (((wo * 2) + 1) < int32(len(dwmdV))) && (((wc * 2) + 1) < port.CellsLen(mwmd)) {
+			port.CellsSet(mwmd, wc*2, dwmdV[wo*2])
+			port.CellsSet(mwmd, (wc*2)+1, dwmdV[(wo*2)+1])
+		}
+		wq += 1
+	}
 	var re int32 = 0
 	for re < dom.NodeCount(nodes) {
 		if paintfill.PfImageWidth(imgs, re) >= 0 {
@@ -3394,7 +3603,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// D1558: a flex or grid container's items in order-modified
 	// document order, as the document's (`lo-wrap-multicol`).
 	layoutfill.LoOrderItems(boxes, kids, tb, mrows)
-	layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, port.NewCells(), gnames, gtext, port.NewCells(), mroot, root, facts, model)
+	layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, mwmd, gnames, gtext, port.NewCells(), mroot, root, facts, model)
 	// EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
 	var nb int32 = boxtree.BxCount(boxes)
 	var bi int32 = 0
@@ -3420,6 +3629,29 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		ri += 1
 	}
+	// D1988: A `border-box` BLOCK SIZE LESS ITS EDGES, as the flow's
+	// prelude has it (`bm-resolve-blocks`, D883) before the text pass
+	// measures an atomic inline's line: a box under each margin box.
+	// Never resolved, a `<textarea>` (the UA sheet's 30px height,
+	// `border-box` by the cascade) was 6px taller than in the flow,
+	// so its line's baseline, at its bottom margin edge (CSS 2.1
+	// 10.8.1: `overflow: hidden`), sat 6px lower; any `box-sizing:
+	// border-box` height in a running element was its content's. Its
+	// percentage heights resolve against `auto`, as before (the margin
+	// box's height is placed later).
+	i = 0
+	for i < n {
+		var rb int32 = miAt(inst, i, miBox())
+		if rb >= 0 {
+			var rk int32 = 0
+			for rk < boxtree.BxAt(boxes, rb, boxtree.BfCount()) {
+				var rkid int32 = boxtree.BxKid(boxes, kids, rb, rk)
+				blocklayout.BmResolveBlocks(model, facts, boxes, kids, rkid, sizing.SzAuto())
+				rk += 1
+			}
+		}
+		i += 1
+	}
 	// D1985: A TABLE'S GRID AND ITS CELLS' EDGES, as the flow's prelude
 	// builds them (`tl-prepare`): a table in a running element, inline
 	// or block, was laid out as nested blocks, a cell a row.
@@ -3436,7 +3668,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// THE TEXT, then each paragraph's two intrinsic widths up the
 	// tree, which the top and bottom edges share their widths by.
 	var inline int32 = mgGeo(geo, prog, 0, 0)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 	intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
 	var p int32 = p0
 	for p < p1 {
@@ -3444,9 +3676,32 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		mgPlaceEdge(inst, model, intr, geo, prog, p, 2, ins)
 		p += 1
 	}
+	// D1987: AN ABSOLUTE OR FIXED BOX'S WIDTH before its lines are
+	// broken, as the flow's prelude has it (`pj-abs-widths`, D1240):
+	// CSS 2.1 10.3.7 against its containing block, a margin box where
+	// none of the running element's boxes is positioned.
+	var pabs *port.Cells = port.NewCells()
+	var pposn *port.Cells = port.NewCells()
+	if mgOofRows(inst, boxes, kids, tb, mrows, lens, mwmd, port.NewCells(), port.NewCells(), pabs, pposn, port.NewCells(), port.NewCells()) == 1 {
+		round.RdAbsWidths(model, boxes, kids, intr, pabs, pposn, port.NewCells(), port.NewCells(), port.NewCells(), 0, mroot, inline, dir)
+	}
 	// AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	// D1989: AN ORTHOGONAL FLOW ROOT'S INLINE SIZE and its turned
+	// contribution (css-writing-modes-4 7.3), as the flow's prelude
+	// has them (`rd-ortho-widths`, `rd-ortho-turn`, B9 D1357 D1359),
+	// its available block size the page area's, the initial
+	// containing block (css-page-3 3).
+	if mgAnyOrtho(boxes, model) == 1 {
+		intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
+		if round.RdOrthoWidths(model, boxes, kids, intr, port.NewCells(), auto, inline, (mgGeo(geo, prog, 0, 1)-mgGeo(geo, prog, 0, 2))-mgGeo(geo, prog, 0, 4), mode) > 0 {
+			mgClearText(lns, heights, texts, runs, muni, atomics)
+			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+			intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
+		}
+		round.RdOrthoTurn(intr, boxes, kids, facts, model, port.NewCells(), lns, heights, tb, mrows, inline)
+	}
 	// D1985: AN `auto` INLINE-BLOCK SHRINKS TO FIT (CSS 2.1 10.3.9),
 	// as the flow's and a note's do (D944, D1298): left `auto`, it was
 	// no box whose contents are laid out (`rd-is-inline-block`), so
@@ -3460,8 +3715,9 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		var pass int32 = 0
 		for (moved > 0) && (pass < 4) {
 			mgClearText(lns, heights, texts, runs, muni, atomics)
-			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 			intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
+			round.RdOrthoTurn(intr, boxes, kids, facts, model, port.NewCells(), lns, heights, tb, mrows, inline)
 			moved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), mroot, inline, dir)
 			pass += 1
 		}
@@ -3473,14 +3729,14 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var got *port.Cells = port.NewCells()
 	var tries int32 = 0
 	for tries < 3 {
-		mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, atomics, mode, dir, got)
+		mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, atomics, mwmd, mode, dir, got)
 		if round.RdBandsSame(got, mbands) == 1 {
 			tries = 3
 		} else {
 			port.CellsDrop(mbands, 0)
 			port.CellsAppend(mbands, got, 0, port.CellsLen(got))
 			mgClearText(lns, heights, texts, runs, muni, atomics)
-			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root)
+			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root)
 			tries += 1
 		}
 	}
@@ -3539,9 +3795,16 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		i += 1
 	}
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
+	// D1987: with the inline rectangles' stats (`ir-image-finish`),
+	// which an inline containing block is read from (`ir-cb-rects`).
+	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, mwmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mstat, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, mgGeo(geo, prog, 0, 0), dir, root, -1, port.NewCells())
 	// AND THE LAST LAYOUT, placed on its page: a placement is in the
 	// page AREA's coordinates.
+	// D1987: in fragment arenas of its own, so a box's first fragment
+	// (`rd-first-ix`, which the positioning step reads) is this layout's,
+	// not the content-height pass's.
+	port.CellsDrop(frags, 0)
+	port.CellsDrop(flinks, 0)
 	i = 0
 	for i < n {
 		var bl int32 = miAt(inst, i, miBox())
@@ -3566,7 +3829,11 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// normally (css-page-3 4.2); only the pictures were placed, so an
 	// inline-block in a running element drew its own box and none of
 	// its contents. No windows: a margin box never breaks.
-	mgPlaceInlineBlocks(frags, flinks, placed, atomics, boxes, kids, facts, model, lns, intr, heights, mode, dir)
+	mgPlaceInlineBlocks(frags, flinks, placed, atomics, boxes, kids, facts, model, lns, intr, heights, mwmd, mode, dir)
+	// D1987: AND THE POSITIONED BOXES, as the flow positions them
+	// (`mg-position`): absolute and fixed boxes in their containing
+	// blocks, relative ones shifted.
+	mgPosition(inst, frags, flinks, results, struts, kidbuf, placed, cands, flts, boxes, kids, facts, model, lns, intr, heights, atomics, mstat, tb, mrows, lens, mwmd, out, mgGeo(geo, prog, 0, 0), mgGeo(geo, prog, 0, 1), mode, dir)
 	// AND PAINTED, a tape a page, in the margin tree's paint order --
 	// node order, which is the page's boxes clockwise from the top
 	// left corner (3.1).
@@ -4130,7 +4397,7 @@ func MgWindowPages() int32 {
 	return 64
 }
 
-func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, docbg *port.Cells, p0 int32, p1 int32, total int32, cursorState *port.Cells) int32 {
+func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, dwmd *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, docbg *port.Cells, p0 int32, p1 int32, total int32, cursorState *port.Cells) int32 {
 	docbgV := docbg.V
 	cursorStateV := cursorState.V
 	// BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
@@ -4240,7 +4507,7 @@ func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.C
 			bgbase = docbgV[0]
 		}
 	}
-	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, bgbase, mkeys, p0, p1)
+	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, dwmd, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, bgbase, mkeys, p0, p1)
 }
 
 func mgCellsSame(a *port.Cells, b *port.Cells) int32 {
@@ -4259,7 +4526,7 @@ func mgCellsSame(a *port.Cells, b *port.Cells) int32 {
 	return 1
 }
 
-func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, wpages int32, total int32, cursorState *port.Cells) int32 {
+func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, dwmd *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, wpages int32, total int32, cursorState *port.Cells) int32 {
 	// `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
 	// boxes of a window as one synthetic document (`mg-pass-window`), its
 	// arenas that call's own. Answers how many margin boxes it drew.
@@ -4284,7 +4551,7 @@ func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 			p1 = pages
 		}
 		port.CellsPush(wspan, port.CellsLen(wuni))
-		var got int32 = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursorState)
+		var got int32 = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursorState)
 		if got >= 0 {
 			drawn += got
 		} else if port.CellsLen(mtape) > 0 {
@@ -4334,7 +4601,7 @@ func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 	return drawn
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells, pcarry *port.Cells) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, dwmd *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells, pcarry *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
@@ -4407,7 +4674,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		tx += 1
 	}
 	// BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
-	var drawn int32 = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, port.CellsLen(dtext), MgWindowPages(), total, cursorState)
+	var drawn int32 = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, port.CellsLen(dtext), MgWindowPages(), total, cursorState)
 	if running.RnBgOracle() == 1 {
 		var otape *port.Cells = port.NewCells()
 		var ouni *port.Cells = port.NewCells()
@@ -4418,7 +4685,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		port.CellsAppend(ouni, uni, 0, ustart)
 		running.RnCursorBegin(orc, port.CellsAt(rx, 0))
 		running.RnCursorBegin(osc, port.CellsAt(sx, 0))
-		mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, port.CellsLen(dtext), pages+1, total, cursorState)
+		mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, port.CellsLen(dtext), pages+1, total, cursorState)
 		if (mgCellsSame(otape, mtape) == 0) || ((mgCellsSame(ouni, uni) == 0) || (mgCellsSame(okeys, mkeys) == 0)) {
 			panic("BG1c oracle: the windowed margin boxes differ from the whole document's")
 		}
@@ -4644,7 +4911,7 @@ func MgTapeSlice(all *port.Cells, first int32, count int32, skip int32, stop int
 	return 1
 }
 
-func MgHeldPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, held *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells) int32 {
+func MgHeldPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, dwmd *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, held *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// `mg-pass` for a render whose pages are held (D1902, above): in a
 	// window that is not the last, nothing but the checks; in the last,
@@ -4689,7 +4956,7 @@ func MgHeldPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cel
 	// D1945: from the document's first page, no counter carried in.
 	port.CellsSet(hc, 144, 0)
 	mgHeldView(geo, total, view)
-	MgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, port.NewCells())
+	MgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, port.NewCells())
 	if (port.CellsLen(mkeys) > 0) || (port.CellsAt(lag, 0) > 0) {
 		pull.PlRefuseHeld(cursorState)
 		return 0

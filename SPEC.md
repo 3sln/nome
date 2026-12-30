@@ -4547,6 +4547,29 @@ keywords. **A named string** (css-gcpm-3 1.1, D1112) is assigned the same way
 `content()` of the element where it stands -- and `string()` in a margin box
 picks one by the same keywords.
 
+**A running element's positioned boxes** (D1987). css-gcpm-3 and css-page-3
+are silent on them; nome reads css-page-3 4.2 (a margin box is a block
+container whose content is laid out normally) as making the margin box the
+running element's formatting world. Only the running element's own
+`position` -- its `running()` -- is taken back to `static` in the clone; every
+descendant's stands. An absolutely positioned box's containing block is its
+nearest positioned ancestor inside the running element (CSS 2.1 10.1, an
+inline one's rectangle as in the flow), and where there is none, THE MARGIN
+BOX's padding box, not the initial containing block: the page area belongs to
+the flow's box tree, and a box drawn there from a margin box would land over
+the page's content. A `position: fixed` box's containing block is its margin
+box too, whatever is positioned between (each margin box is its copy's
+viewport: the copy is already repeated on every page that names it). A
+relative box is shifted (9.4.3). The margin pass runs the flow's own steps
+for them (`mg-position`: `rd-statics`, `rd-absolute-range`, the shift; the
+widths first, `rd-abs-widths`), each margin box solved in its own frame.
+The clone also keeps the writing mode and direction the cascade gave it where
+it stood (`wmd`, D1989), orthogonal boxes sized as in the flow's prelude
+(css-writing-modes-4 7.3, the page area as the initial containing block), and
+a `box-sizing: border-box` block size is taken to its content box as the
+flow's prelude does (`bm-resolve-blocks`, D1988); a percentage height in a
+running element still resolves against `auto`.
+
 **The passes after the loop are per page, the state carried from page to
 page** (BG1b, D1637; the bulk-generator spike's §5 delta 7). Each pass the
 winner's placements go through -- the placements themselves (`rd-place-page-in`,

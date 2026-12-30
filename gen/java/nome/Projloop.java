@@ -4091,12 +4091,12 @@ final class Projloop {
         // D1902: a render whose pages are held lays out its margin boxes
         // only in its last window, every page's (`mg-held-pass`).
         if (Pull.plHeld(cursorState) == 1) {
-            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plDocProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
+            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plDocProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
                 Pageref.xpEnd(nodes, text, xsave);
                 return 0;
             }
         } else {
-            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
+            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
         }
         pjLagMax(bglag, Port.cellsAt(mlag, 0));
         Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());

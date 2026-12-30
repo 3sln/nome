@@ -12917,6 +12917,99 @@ func main() {
 			check("D1985 a float in a running element's inline-block shortens its lines",
 				xs(`<style>@page{margin-top:60px;@top-left{content:element(h);width:300px;height:60px}}.h{position:running(h);`+font+`}</style><div class=h><div style="display:inline-block;width:200px">`+fl+`</div></div><p style="`+font+`">y</p>`, false),
 				"0 70 70 70 0")
+			// D1987 (parking lot (w)): A RUNNING ELEMENT'S POSITIONED BOXES
+			// ARE POSITIONED. The margin pass reset every clone's `position`
+			// to `static` (meant for the running element's own `running()`),
+			// and had no positioning step, so an absolute, fixed or relative
+			// box in a running element was an inline at its static place.
+			// css-page-3 4.2: a margin box is a block container laid out
+			// normally, so CSS 2.1 10.1's containing block is the nearest
+			// positioned ancestor, and the margin box where none is (SPEC.md:
+			// the initial containing block, the page area, is the flow's
+			// box tree's). Each value is a glyph run's first x,y in px: the
+			// body's `y` (0,19) first, then the running element's in a
+			// 300px `@bottom-left` box whose top is at 40px; each is the same
+			// content's in a 300x60px positioned div in the body, 40px lower.
+			// On main each was laid out in flow at its static place.
+			xy := func(css, inner string) string {
+				doc := mustNome(gengine.Expand(`<style>` + fontCSS + `body{margin:0}@page{margin-bottom:60px;@bottom-left{content:element(h);width:300px;vertical-align:top}}.h{position:running(h);` + font + `}` + css + `</style><div class=h>` + inner + `</div><p style="` + font + `">y</p>`))
+				mustNome(doc.Resolve(gengine))
+				projection, err := gengine.Project(doc, gmedium)
+				if err != nil {
+					return "error"
+				}
+				var out []string
+				for page := int32(0); page < projection.Pages(); page++ {
+					tape := port.NewCells()
+					projection.DisplayList(gengine, doc, page, tape)
+					for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+						if o := displaylist.DlOp(tape, op); (o == displaylist.DlGlyphs() || o == 29) && displaylist.DlGlyphCount(tape, op) > 0 {
+							out = append(out, fmt.Sprintf("%d,%d", displaylist.DlGlyphX(tape, op, 0)/64, displaylist.DlGlyphY(tape, op, 0)/64))
+						}
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			// `right:0; bottom:0` in the margin box (294,57 in the body's
+			// div); in a positioned div with a 20px margin, 5px padding and
+			// a 3px border (`x` at 28,17; `a` 10px and 2px inside its padding
+			// box's far corner: 281,38); in a positioned inline-block (35,11);
+			// in a positioned inline, its rectangle from `x`'s 5px (15,9);
+			// and an absolute box in an absolute box (60,29). On main `a`
+			// at 5,49 | 33,57 | 11,49 | 16,49, and the two boxes stacked
+			// (0,61 0,49).
+			check("D1987 an absolutely positioned box in a running element is placed in its containing block (the margin box; a block; an inline-block; an inline; an absolute box)",
+				xy("", `x<span style="position:absolute;right:0;bottom:0">a</span>`)+" | "+
+					xy("", `<div style="position:relative;margin-left:20px;padding:5px;border:3px solid;height:30px">x<span style="position:absolute;right:10px;bottom:2px">a</span></div>`)+" | "+
+					xy("", `x<div style="display:inline-block;position:relative;width:100px;height:20px">y<span style="position:absolute;left:30px;top:2px">a</span></div>`)+" | "+
+					xy("", `x<span style="position:relative">yy<span style="position:absolute;left:10px;top:0">a</span></span>`)+" | "+
+					xy("", `<div style="position:absolute;left:30px;top:0">a<div style="position:absolute;left:30px;top:20px">b</div></div>`),
+				"0,19 0,49 294,97 | 0,19 28,57 281,78 | 0,19 0,49 5,49 35,51 | 0,19 0,49 5,49 15,49 | 0,19 30,49 60,69")
+			// A fixed box's containing block is the margin box, past a
+			// relative ancestor shifted 20,5 (`x` and the absolute `b` move
+			// with it, the fixed `a` at 30 does not); a relative span shifted
+			// 50,3 (55,52); and an `auto`-width absolute box at `left:250px`
+			// shrinks to the 50px left (CSS 2.1 10.3.7), so fifteen `aaaa`
+			// break into eight lines (the body's eight, 250,9 to 250,93); a
+			// fixed one the same in the margin box (the body's has the page
+			// area's 150px: four). On main `a` and `b` inline (5,49
+			// 11,49), the span unshifted (5,49), and two lines each.
+			words15 := strings.Repeat("aaaa ", 15)
+			lines := func(css, inner string) string { return fmt.Sprint(len(strings.Fields(xy(css, inner))) - 2) }
+			check("D1987 a running element's fixed and relative boxes; an auto-width absolute or fixed box's lines",
+				xy("", `<div style="position:relative;left:20px;top:5px;height:30px">x<span style="position:fixed;left:30px;top:0">a</span><span style="position:absolute;left:30px;top:0">b</span></div>`)+" | "+
+					xy("", `x<span style="position:relative;left:50px;top:3px">a</span>`)+" | "+
+					lines("", `x<span style="position:absolute;left:250px;top:0">`+words15+`</span>`)+" "+
+					lines("", `x<span style="position:fixed;left:250px;top:0">`+words15+`</span>`),
+				"0,19 20,54 30,49 50,54 | 0,19 0,49 55,52 | 8 8")
+			// D1988: A `border-box` HEIGHT IN A RUNNING ELEMENT IS ITS BORDER
+			// BOX's. HTML's UA sheet makes a `<textarea>` `border-box` and
+			// the form sheet gives it a 30px height; the margin pass never
+			// ran the flow's `bm-resolve-blocks`, so its content box was 30px
+			// and its bottom margin edge -- its baseline, `overflow: hidden`
+			// (CSS 2.1 10.8.1) -- 6px lower: `x` at 76, the body's 30 + 40 =
+			// 70. With 10px padding and no border, 70 again (main 90); a
+			// `border-box` block div 30px tall in all (`z` at 79, the body's
+			// 39; main 99).
+			check("D1988 a border-box height in a running element (a textarea; padded; a block)",
+				xy("", `x<textarea>t</textarea>`)+" | "+xy("", `x<textarea style="padding:10px;border:0">t</textarea>`)+" | "+
+					xy("", `<div style="height:30px;padding:10px;box-sizing:border-box">t</div>z`),
+				"0,19 0,70 8,55 | 0,19 0,70 15,62 | 0,19 10,59 0,79")
+			// D1989: A RUNNING ELEMENT'S WRITING MODES. The margin pass had
+			// no writing-mode table and no orthogonal sizing step, so every
+			// box in a margin box was laid out horizontally. An `auto`
+			// `vertical-rl` inline-block (css-writing-modes-4 7.3: the page
+			// area's block size available, `ab` and `cd` in one column at
+			// x 17: the body's 0,26 17,9 17,26); 20px tall (two columns at
+			// 29); `vertical-lr` (17, then 41); a horizontal inline-block in
+			// a `vertical-rl` block (24,9 in the body). On main `0,49 5,49`
+			// three times, then 0,49 11,49: horizontal lines.
+			check("D1989 vertical and orthogonal boxes in a running element (auto and 20px vertical-rl inline-blocks; vertical-lr; horizontal in vertical-rl)",
+				xy("", `x<span style="display:inline-block;writing-mode:vertical-rl">ab cd</span>y`)+" | "+
+					xy("", `x<span style="display:inline-block;writing-mode:vertical-rl;height:20px">ab cd</span>y`)+" | "+
+					xy("", `x<span style="display:inline-block;writing-mode:vertical-lr;height:20px">ab cd</span>y`)+" | "+
+					xy("", `<div style="writing-mode:vertical-rl;height:40px"><span style="display:inline-block;writing-mode:horizontal-tb">ab</span> cd</div>`),
+				"0,19 0,66 17,49 17,66 | 0,19 0,60 29,49 29,61 29,60 | 0,19 0,60 17,49 41,61 29,60 | 0,19 0,49 24,49")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
