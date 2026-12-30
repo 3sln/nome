@@ -257,6 +257,27 @@ internal static class Intrinsic {
         }
         return InIsFloat(facts, model, kid);
     }
+    internal static int InSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
+        // Whether in-flow child `kid` sits beside a float run before it.
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
+            return 1;
+        }
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfReplaced()) == 1) {
+            return 1;
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid)) == 0) {
+            return 0;
+        }
+        return Para.PaContext(boxes, kids, facts, kid);
+    }
+    internal static int InBeside(int run, int c, int beside) {
+        // In-flow contribution `c` after float run `run`: the run plus it
+        // where it sits `beside` the run, else (or `c` negative) the larger.
+        if ((beside == 0) || (c < 0)) {
+            return Lu.LuMax(run, c);
+        }
+        return Lu.LuMax(c, Lu.LuAdd(run, c));
+    }
     internal static int InInnerMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
         // Min-content's fold: the largest of every counted child's outer
         // contribution. A float counts alongside the in-flow (D982) -- it
@@ -284,10 +305,11 @@ internal static class Intrinsic {
         // the widest line through them is their total width. The run resets
         // at a child with `clear` -- a cleared float drops below the ones
         // before it, so it starts a run of its own -- and at an in-flow
-        // block, whose own contribution is `max(run, its own outer max)`
-        // rather than the run plus it: the block's line boxes make room for
-        // the floats beside them instead of being pushed past them (Blink;
-        // css-sizing-3 is silent on the mixed case). A run left dangling at
+        // block, which sits beside the run: its contribution is the run
+        // plus its own outer max where it is beside them (`in-beside`, D1974;
+        // D982's `max(run, it)`
+        // sent the lines of a shrink-to-fit box below its float, CSS 2.1
+        // 10.3.5 and 9.5). A run left dangling at
         // the end -- no in-flow block ever closed it -- still has to reach
         // `wide`.
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
@@ -307,7 +329,7 @@ internal static class Intrinsic {
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, outer);
                 } else {
-                    wide = Lu.LuMax(wide, Lu.LuMax(run, outer));
+                    wide = Lu.LuMax(wide, InBeside(run, outer, InSitsBeside(boxes, kids, facts, model, kid)));
                     run = 0;
                 }
             }
@@ -551,7 +573,7 @@ internal static class Intrinsic {
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, komax);
                 } else {
-                    wmax = Lu.LuMax(wmax, Lu.LuMax(run, komax));
+                    wmax = Lu.LuMax(wmax, InBeside(run, komax, InSitsBeside(boxes, kids, facts, model, kid)));
                     run = 0;
                 }
             }
@@ -628,7 +650,7 @@ internal static class Intrinsic {
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, komax);
                 } else {
-                    wmax = Lu.LuMax(wmax, Lu.LuMax(run, komax));
+                    wmax = Lu.LuMax(wmax, InBeside(run, komax, InSitsBeside(boxes, kids, facts, model, kid)));
                     run = 0;
                 }
             }
@@ -727,7 +749,7 @@ internal static class Intrinsic {
         }
         return a + b;
     }
-    internal static int InFtLeaf(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int at, int kid) {
+    internal static int InFtLeaf(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int at, int kid) {
         // Child `kid`'s summary into the node at `at`: what one step of
         // `in-fill-row`'s loop does with it.
         if ((kid < 0) || (InCounts(facts, model, kid) == 0)) {
@@ -761,9 +783,17 @@ internal static class Intrinsic {
             Port.CellsSet(fc, at + 3, c);
         } else {
             Port.CellsSet(fc, at, 1);
+            // D1974: an in-flow child not cleared that sits beside the run
+            // adds its own max to it (`in-beside`): P is `c` where `c` is
+            // not negative (then max(w, r + c) is the step), and B `c`.
             if (clear != 0) {
                 Port.CellsSet(fc, at + 2, Lu.LuMax(0, c));
             } else {
+                if (c > 0) {
+                    if (InSitsBeside(boxes, kids, facts, model, kid) == 1) {
+                        Port.CellsSet(fc, at + 1, c);
+                    }
+                }
                 Port.CellsSet(fc, at + 2, c);
             }
             Port.CellsSet(fc, at + 3, 0);
@@ -841,9 +871,9 @@ internal static class Intrinsic {
             if (c < many) {
                 int kid2 = Boxtree.BxKid(boxes, kids, box, c);
                 Port.CellsSet(fc, (1 + n) + kid2, c);
-                InFtLeaf(facts, model, intr, fc, at, kid2);
+                InFtLeaf(boxes, kids, facts, model, intr, fc, at, kid2);
             } else {
-                InFtLeaf(facts, model, intr, fc, at, -1);
+                InFtLeaf(boxes, kids, facts, model, intr, fc, at, -1);
             }
             c += 1;
         }
@@ -854,11 +884,11 @@ internal static class Intrinsic {
         }
         return r;
     }
-    internal static int InFtPut(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int c, int kid) {
+    internal static int InFtPut(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int c, int kid) {
         // Leaf `c` from child `kid` again, and the nodes above it.
         int size = Port.CellsAt(fc, r + 1);
         int i = size + c;
-        InFtLeaf(facts, model, intr, fc, InFtNode(r, i), kid);
+        InFtLeaf(boxes, kids, facts, model, intr, fc, InFtNode(r, i), kid);
         i = i / 2;
         while (i >= 1) {
             InFtJoin(fc, InFtNode(r, i), InFtNode(r, i * 2), InFtNode(r, (i * 2) + 1));
@@ -927,7 +957,7 @@ internal static class Intrinsic {
                     int db3 = Port.CellsAt(dlist, d);
                     if ((db3 < Port.CellsLen(parents)) && (Port.CellsAt(parents, db3) == box)) {
                         int leaf = Port.CellsAt(fc, (1 + Port.CellsAt(fc, 0)) + db3);
-                        InFtPut(facts, model, intr, fc, head, leaf, db3);
+                        InFtPut(boxes, kids, facts, model, intr, fc, head, leaf, db3);
                     }
                     d += 1;
                 }

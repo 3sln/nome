@@ -296,6 +296,29 @@ func inCounts(facts *port.Cells, model *port.Cells, kid int32) int32 {
 	return inIsFloat(facts, model, kid)
 }
 
+func inSitsBeside(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, kid int32) int32 {
+	// Whether in-flow child `kid` sits beside a float run before it.
+	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+		return 1
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfReplaced()) == 1 {
+		return 1
+	}
+	if sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 0 {
+		return 0
+	}
+	return para.PaContext(boxes, kids, facts, kid)
+}
+
+func inBeside(run int32, c int32, beside int32) int32 {
+	// In-flow contribution `c` after float run `run`: the run plus it
+	// where it sits `beside` the run, else (or `c` negative) the larger.
+	if (beside == 0) || (c < 0) {
+		return lu.LuMax(run, c)
+	}
+	return lu.LuMax(c, lu.LuAdd(run, c))
+}
+
 func inInnerMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
 	// Min-content's fold: the largest of every counted child's outer
 	// contribution. A float counts alongside the in-flow (D982) -- it
@@ -324,10 +347,11 @@ func inInnerMax(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 	// the widest line through them is their total width. The run resets
 	// at a child with `clear` -- a cleared float drops below the ones
 	// before it, so it starts a run of its own -- and at an in-flow
-	// block, whose own contribution is `max(run, its own outer max)`
-	// rather than the run plus it: the block's line boxes make room for
-	// the floats beside them instead of being pushed past them (Blink;
-	// css-sizing-3 is silent on the mixed case). A run left dangling at
+	// block, which sits beside the run: its contribution is the run
+	// plus its own outer max where it is beside them (`in-beside`, D1974;
+	// D982's `max(run, it)`
+	// sent the lines of a shrink-to-fit box below its float, CSS 2.1
+	// 10.3.5 and 9.5). A run left dangling at
 	// the end -- no in-flow block ever closed it -- still has to reach
 	// `wide`.
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -347,7 +371,7 @@ func inInnerMax(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 			if inIsFloat(facts, model, kid) == 1 {
 				run = lu.LuAdd(run, outer)
 			} else {
-				wide = lu.LuMax(wide, lu.LuMax(run, outer))
+				wide = lu.LuMax(wide, inBeside(run, outer, inSitsBeside(boxes, kids, facts, model, kid)))
 				run = 0
 			}
 		}
@@ -600,7 +624,7 @@ func inFoldEvery(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 			if inIsFloat(facts, model, kid) == 1 {
 				run = lu.LuAdd(run, komax)
 			} else {
-				wmax = lu.LuMax(wmax, lu.LuMax(run, komax))
+				wmax = lu.LuMax(wmax, inBeside(run, komax, inSitsBeside(boxes, kids, facts, model, kid)))
 				run = 0
 			}
 		}
@@ -680,7 +704,7 @@ func inFillFold(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 			if inIsFloat(facts, model, kid) == 1 {
 				run = lu.LuAdd(run, komax)
 			} else {
-				wmax = lu.LuMax(wmax, lu.LuMax(run, komax))
+				wmax = lu.LuMax(wmax, inBeside(run, komax, inSitsBeside(boxes, kids, facts, model, kid)))
 				run = 0
 			}
 		}
@@ -790,7 +814,7 @@ func inFtSum(a int32, b int32) int32 {
 	return a + b
 }
 
-func inFtLeaf(facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.Cells, at int32, kid int32) int32 {
+func inFtLeaf(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.Cells, at int32, kid int32) int32 {
 	fcV := fc.V
 	// Child `kid`'s summary into the node at `at`: what one step of
 	// `in-fill-row`'s loop does with it.
@@ -825,9 +849,17 @@ func inFtLeaf(facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.C
 		fcV[at+3] = c
 	} else {
 		fcV[at] = 1
+		// D1974: an in-flow child not cleared that sits beside the run
+		// adds its own max to it (`in-beside`): P is `c` where `c` is
+		// not negative (then max(w, r + c) is the step), and B `c`.
 		if clear != 0 {
 			fcV[at+2] = lu.LuMax(0, c)
 		} else {
+			if c > 0 {
+				if inSitsBeside(boxes, kids, facts, model, kid) == 1 {
+					fcV[at+1] = c
+				}
+			}
 			fcV[at+2] = c
 		}
 		fcV[at+3] = 0
@@ -909,9 +941,9 @@ func inFtBuild(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 		if c < many {
 			var kid2 int32 = boxtree.BxKid(boxes, kids, box, c)
 			port.CellsSet(fc, (1+n)+kid2, c)
-			inFtLeaf(facts, model, intr, fc, at, kid2)
+			inFtLeaf(boxes, kids, facts, model, intr, fc, at, kid2)
 		} else {
-			inFtLeaf(facts, model, intr, fc, at, -1)
+			inFtLeaf(boxes, kids, facts, model, intr, fc, at, -1)
 		}
 		c += 1
 	}
@@ -923,12 +955,12 @@ func inFtBuild(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	return r
 }
 
-func inFtPut(facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.Cells, r int32, c int32, kid int32) int32 {
+func inFtPut(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.Cells, r int32, c int32, kid int32) int32 {
 	fcV := fc.V
 	// Leaf `c` from child `kid` again, and the nodes above it.
 	var size int32 = fcV[r+1]
 	var i int32 = size + c
-	inFtLeaf(facts, model, intr, fc, inFtNode(r, i), kid)
+	inFtLeaf(boxes, kids, facts, model, intr, fc, inFtNode(r, i), kid)
 	i = i / 2
 	for i >= 1 {
 		inFtJoin(fc, inFtNode(r, i), inFtNode(r, i*2), inFtNode(r, (i*2)+1))
@@ -1000,7 +1032,7 @@ func InFillChangedX(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mode
 				var db3 int32 = port.CellsAt(dlist, d)
 				if (db3 < port.CellsLen(parents)) && (port.CellsAt(parents, db3) == box) {
 					var leaf int32 = port.CellsAt(fc, (1+port.CellsAt(fc, 0))+db3)
-					inFtPut(facts, model, intr, fc, head, leaf, db3)
+					inFtPut(boxes, kids, facts, model, intr, fc, head, leaf, db3)
 				}
 				d += 1
 			}

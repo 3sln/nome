@@ -51,11 +51,14 @@
 ;; outer size, floats included. Max-content is not that fold for floats:
 ;; consecutive floats sit side by side, so their outer max widths SUM into a
 ;; run, and the run resets at a child with `clear` (a cleared float drops
-;; below the ones before it) and at an in-flow block, whose own contribution
-;; is `max(run, its own outer max)` rather than the run plus it -- the block's
-;; line boxes make room for the floats beside them instead of being pushed
-;; past them, which is Blink's behaviour and not CSS-sizing-3's own prose (it
-;; is silent on the mixed case).
+;; below the ones before it) and at an in-flow block. D982 gave that block
+;; `max(run, its own outer max)` (Blink's block-level rule); D1974 makes it
+;; the run plus its own max where it sits beside the floats (`in-beside`):
+;; css-sizing-3 leaves a float's size
+;; to CSS 2.1 10.3.5, whose preferred width formats the content with no line
+;; broken but at forced breaks, and there the block after the floats starts
+;; at their top, its first line (or its formatting context's box) beside them
+;; (9.5).
 ;;
 ;; WHAT IS NOT HERE, named rather than discovered: PERCENTAGES, which resolve against
 ;; a size that does not exist yet and which §5.2.1 says to treat as `auto`;
@@ -80,7 +83,7 @@
                                cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-scale lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
-            [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced]]
+            [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced af-bfc]]
             [nome.blocklayout :refer [bm-at bm-inline-of bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-edge-pct bm-edge-avail-of bm-bb-kept
                                       bm-max-of bm-min-inline-size bm-bound-pct
@@ -355,6 +358,37 @@
 ;; shape `bl-layout` and its own mutual walk have.
 (declarefn in-inner)
 
+;; D1974 (parking lot (p), CSS 2.1 10.3.5 and 9.5): AN IN-FLOW CHILD AFTER A
+;; RUN OF FLOATS THAT SITS BESIDE THEM ADDS TO THE RUN. Shrink-to-fit's
+;; preferred width formats the content breaking lines only at forced breaks;
+;; there the in-flow child after a run of floats starts at their top. Line
+;; boxes beside a float are shortened (9.5), so a paragraph's lines -- an
+;; `auto`-width block holding inline content, the anonymous block of the
+;; floats' own inline formatting context among them -- sit beside the run;
+;; so does a box that may not overlap a float's margin box (9.5: a box that
+;; establishes a formatting context, a block-level replaced element). Any
+;; other block's border box overlaps the float (a `width: 50px` block after a
+;; 300px float: their max, D982's rule, which it keeps). D982 gave every
+;; in-flow child `max(run, its max)`, so a table cell, a float or an
+;; inline-block holding a float and lines came out the float's width and
+;; every line went below the float (a 70px float and six 12px lines broke
+;; 2 / 4 at a 100px page's top, where a 200px cell holds them beside it). The
+;; sum is an upper bound: exact where the child's widest line is beside the
+;; run, wider by at most the run where that line falls below the floats,
+;; whose heights the fold does not know.
+(defn ^I32 in-sits-beside [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^I32 kid]
+  (comment "Whether in-flow child `kid` sits beside a float run before it.")
+  (if (== (af-at facts kid (af-bfc)) 1) (return 1))
+  (if (== (af-at facts kid (af-replaced)) 1) (return 1))
+  (if (== (sz-is-auto (bm-inline-of model kid)) 0) (return 0))
+  (return (pa-context boxes kids facts kid)))
+
+(defn ^I32 in-beside [^I32 run ^I32 c ^I32 beside]
+  (comment "In-flow contribution `c` after float run `run`: the run plus it")
+  (comment "where it sits `beside` the run, else (or `c` negative) the larger.")
+  (if (or (== beside 0) (< c 0)) (return (lu-max run c)))
+  (return (lu-max c (lu-add run c))))
+
 (defn ^I32 in-inner-min [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                          ^Cells intr ^I32 box ^I32 field]
   (comment "Min-content's fold: the largest of every counted child's outer")
@@ -386,10 +420,11 @@
   (comment "the widest line through them is their total width. The run resets")
   (comment "at a child with `clear` -- a cleared float drops below the ones")
   (comment "before it, so it starts a run of its own -- and at an in-flow")
-  (comment "block, whose own contribution is `max(run, its own outer max)`")
-  (comment "rather than the run plus it: the block's line boxes make room for")
-  (comment "the floats beside them instead of being pushed past them (Blink;")
-  (comment "css-sizing-3 is silent on the mixed case). A run left dangling at")
+  (comment "block, which sits beside the run: its contribution is the run")
+  (comment "plus its own outer max where it is beside them (`in-beside`, D1974;")
+  (comment "D982's `max(run, it)`")
+  (comment "sent the lines of a shrink-to-fit box below its float, CSS 2.1")
+  (comment "10.3.5 and 9.5). A run left dangling at")
   (comment "the end -- no in-flow block ever closed it -- still has to reach")
   (comment "`wide`.")
   (let [^I32 n (bx-at boxes box (bf-count))
@@ -410,7 +445,7 @@
                         ^I32 outer (in-outer model kid cv)]
                     (if (== (in-is-float facts model kid) 1)
                       (set run (lu-add run outer))
-                      (do (set wide (lu-max wide (lu-max run outer)))
+                      (do (set wide (lu-max wide (in-beside run outer (in-sits-beside boxes kids facts model kid))))
                           (set run 0)))))))
           (set k (+ k 1))))
     (set wide (lu-max wide run))
@@ -609,7 +644,7 @@
                         ^I32 komax (in-outer model kid kmax)]
                     (if (== (in-is-float facts model kid) 1)
                       (set run (lu-add run komax))
-                      (do (set wmax (lu-max wmax (lu-max run komax))) (set run 0)))))))
+                      (do (set wmax (lu-max wmax (in-beside run komax (in-sits-beside boxes kids facts model kid)))) (set run 0)))))))
           (set c (+ c 1))))
     (cells-push out wmin) (cells-push out (lu-max wmax run)))
   (return 0))
@@ -682,7 +717,7 @@
                         ^I32 komax (in-outer model kid kmax)]
                     (if (== (in-is-float facts model kid) 1)
                       (set run (lu-add run komax))
-                      (do (set wmax (lu-max wmax (lu-max run komax)))
+                      (do (set wmax (lu-max wmax (in-beside run komax (in-sits-beside boxes kids facts model kid))))
                           (set run 0)))))))
           (set c (+ c 1))))
     (set wmax (lu-max wmax run))
@@ -793,7 +828,7 @@
   (if (> a (- (lu-limit) b)) (return (+ (lu-limit) 1)))
   (return (+ a b)))
 
-(defn ^I32 in-ft-leaf [^Cells facts ^Cells model ^Cells intr ^:mut ^Cells fc ^I32 at ^I32 kid]
+(defn ^I32 in-ft-leaf [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells intr ^:mut ^Cells fc ^I32 at ^I32 kid]
   (comment "Child `kid`'s summary into the node at `at`: what one step of")
   (comment "`in-fill-row`'s loop does with it.")
   (if (or (< kid 0) (== (in-counts facts model kid) 0))
@@ -815,9 +850,15 @@
           (cells-set fc (+ at 2) (in-ft-neg))
           (cells-set fc (+ at 3) c))
       (do (cells-set fc at 1)
+          (comment "D1974: an in-flow child not cleared that sits beside the run")
+          (comment "adds its own max to it (`in-beside`): P is `c` where `c` is")
+          (comment "not negative (then max(w, r + c) is the step), and B `c`.")
           (if (!= clear 0)
             (cells-set fc (+ at 2) (lu-max 0 c))
-            (cells-set fc (+ at 2) c))
+            (do (if (> c 0)
+                  (if (== (in-sits-beside boxes kids facts model kid) 1)
+                    (cells-set fc (+ at 1) c)))
+                (cells-set fc (+ at 2) c)))
           (cells-set fc (+ at 3) 0))))
   (return 1))
 
@@ -866,8 +907,8 @@
         (if (< c many)
           (let [^I32 kid2 (bx-kid boxes kids box c)]
             (cells-set fc (+ (+ 1 n) kid2) c)
-            (in-ft-leaf facts model intr fc at kid2))
-          (in-ft-leaf facts model intr fc at -1))
+            (in-ft-leaf boxes kids facts model intr fc at kid2))
+          (in-ft-leaf boxes kids facts model intr fc at -1))
         (set c (+ c 1))))
     (let [^:mut ^I32 i (- size 1)]
       (while (>= i 1)
@@ -875,10 +916,10 @@
             (set i (- i 1)))))
     (return r)))
 
-(defn ^I32 in-ft-put [^Cells facts ^Cells model ^Cells intr ^:mut ^Cells fc ^I32 r ^I32 c ^I32 kid]
+(defn ^I32 in-ft-put [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells intr ^:mut ^Cells fc ^I32 r ^I32 c ^I32 kid]
   (comment "Leaf `c` from child `kid` again, and the nodes above it.")
   (let [^I32 size (cells-at fc (+ r 1)) ^:mut ^I32 i (+ size c)]
-    (in-ft-leaf facts model intr fc (in-ft-node r i) kid)
+    (in-ft-leaf boxes kids facts model intr fc (in-ft-node r i) kid)
     (set i (quot i 2))
     (while (>= i 1)
       (do (in-ft-join fc (in-ft-node r i) (in-ft-node r (* i 2)) (in-ft-node r (+ (* i 2) 1)))
@@ -933,7 +974,7 @@
                 (let [^I32 db3 (cells-at dlist d)]
                   (if (and (< db3 (cells-len parents)) (== (cells-at parents db3) box))
                     (let [^I32 leaf (cells-at fc (+ (+ 1 (cells-at fc 0)) db3))]
-                      (in-ft-put facts model intr fc head leaf db3)))
+                      (in-ft-put boxes kids facts model intr fc head leaf db3)))
                   (set d (+ d 1))))
               (if (== (in-ft-row model intr fc head box) 0)
                 (in-fill-fold boxes kids facts model intr t rows box))

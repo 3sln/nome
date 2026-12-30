@@ -257,6 +257,27 @@ final class Intrinsic {
         }
         return inIsFloat(facts, model, kid);
     }
+    public static int inSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
+        // Whether in-flow child `kid` sits beside a float run before it.
+        if (Adjoin.afAt(facts, kid, Adjoin.afBfc()) == 1) {
+            return 1;
+        }
+        if (Adjoin.afAt(facts, kid, Adjoin.afReplaced()) == 1) {
+            return 1;
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid)) == 0) {
+            return 0;
+        }
+        return Para.paContext(boxes, kids, facts, kid);
+    }
+    public static int inBeside(int run, int c, int beside) {
+        // In-flow contribution `c` after float run `run`: the run plus it
+        // where it sits `beside` the run, else (or `c` negative) the larger.
+        if ((beside == 0) || (c < 0)) {
+            return Lu.luMax(run, c);
+        }
+        return Lu.luMax(c, Lu.luAdd(run, c));
+    }
     public static int inInnerMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
         // Min-content's fold: the largest of every counted child's outer
         // contribution. A float counts alongside the in-flow (D982) -- it
@@ -284,10 +305,11 @@ final class Intrinsic {
         // the widest line through them is their total width. The run resets
         // at a child with `clear` -- a cleared float drops below the ones
         // before it, so it starts a run of its own -- and at an in-flow
-        // block, whose own contribution is `max(run, its own outer max)`
-        // rather than the run plus it: the block's line boxes make room for
-        // the floats beside them instead of being pushed past them (Blink;
-        // css-sizing-3 is silent on the mixed case). A run left dangling at
+        // block, which sits beside the run: its contribution is the run
+        // plus its own outer max where it is beside them (`in-beside`, D1974;
+        // D982's `max(run, it)`
+        // sent the lines of a shrink-to-fit box below its float, CSS 2.1
+        // 10.3.5 and 9.5). A run left dangling at
         // the end -- no in-flow block ever closed it -- still has to reach
         // `wide`.
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -307,7 +329,7 @@ final class Intrinsic {
                 if (inIsFloat(facts, model, kid) == 1) {
                     run = Lu.luAdd(run, outer);
                 } else {
-                    wide = Lu.luMax(wide, Lu.luMax(run, outer));
+                    wide = Lu.luMax(wide, inBeside(run, outer, inSitsBeside(boxes, kids, facts, model, kid)));
                     run = 0;
                 }
             }
@@ -551,7 +573,7 @@ final class Intrinsic {
                 if (inIsFloat(facts, model, kid) == 1) {
                     run = Lu.luAdd(run, komax);
                 } else {
-                    wmax = Lu.luMax(wmax, Lu.luMax(run, komax));
+                    wmax = Lu.luMax(wmax, inBeside(run, komax, inSitsBeside(boxes, kids, facts, model, kid)));
                     run = 0;
                 }
             }
@@ -628,7 +650,7 @@ final class Intrinsic {
                 if (inIsFloat(facts, model, kid) == 1) {
                     run = Lu.luAdd(run, komax);
                 } else {
-                    wmax = Lu.luMax(wmax, Lu.luMax(run, komax));
+                    wmax = Lu.luMax(wmax, inBeside(run, komax, inSitsBeside(boxes, kids, facts, model, kid)));
                     run = 0;
                 }
             }
@@ -727,7 +749,7 @@ final class Intrinsic {
         }
         return a + b;
     }
-    public static int inFtLeaf(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int at, int kid) {
+    public static int inFtLeaf(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int at, int kid) {
         // Child `kid`'s summary into the node at `at`: what one step of
         // `in-fill-row`'s loop does with it.
         if ((kid < 0) || (inCounts(facts, model, kid) == 0)) {
@@ -761,9 +783,17 @@ final class Intrinsic {
             Port.cellsSet(fc, at + 3, c);
         } else {
             Port.cellsSet(fc, at, 1);
+            // D1974: an in-flow child not cleared that sits beside the run
+            // adds its own max to it (`in-beside`): P is `c` where `c` is
+            // not negative (then max(w, r + c) is the step), and B `c`.
             if (clear != 0) {
                 Port.cellsSet(fc, at + 2, Lu.luMax(0, c));
             } else {
+                if (c > 0) {
+                    if (inSitsBeside(boxes, kids, facts, model, kid) == 1) {
+                        Port.cellsSet(fc, at + 1, c);
+                    }
+                }
                 Port.cellsSet(fc, at + 2, c);
             }
             Port.cellsSet(fc, at + 3, 0);
@@ -841,9 +871,9 @@ final class Intrinsic {
             if (c < many) {
                 int kid2 = Boxtree.bxKid(boxes, kids, box, c);
                 Port.cellsSet(fc, (1 + n) + kid2, c);
-                inFtLeaf(facts, model, intr, fc, at, kid2);
+                inFtLeaf(boxes, kids, facts, model, intr, fc, at, kid2);
             } else {
-                inFtLeaf(facts, model, intr, fc, at, -1);
+                inFtLeaf(boxes, kids, facts, model, intr, fc, at, -1);
             }
             c += 1;
         }
@@ -854,11 +884,11 @@ final class Intrinsic {
         }
         return r;
     }
-    public static int inFtPut(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int c, int kid) {
+    public static int inFtPut(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int c, int kid) {
         // Leaf `c` from child `kid` again, and the nodes above it.
         int size = Port.cellsAt(fc, r + 1);
         int i = size + c;
-        inFtLeaf(facts, model, intr, fc, inFtNode(r, i), kid);
+        inFtLeaf(boxes, kids, facts, model, intr, fc, inFtNode(r, i), kid);
         i = i / 2;
         while (i >= 1) {
             inFtJoin(fc, inFtNode(r, i), inFtNode(r, i * 2), inFtNode(r, (i * 2) + 1));
@@ -927,7 +957,7 @@ final class Intrinsic {
                     int db3 = Port.cellsAt(dlist, d);
                     if ((db3 < Port.cellsLen(parents)) && (Port.cellsAt(parents, db3) == box)) {
                         int leaf = Port.cellsAt(fc, (1 + Port.cellsAt(fc, 0)) + db3);
-                        inFtPut(facts, model, intr, fc, head, leaf, db3);
+                        inFtPut(boxes, kids, facts, model, intr, fc, head, leaf, db3);
                     }
                     d += 1;
                 }

@@ -269,6 +269,27 @@ pub(crate) fn in_counts(facts: &mut crate::port::Cells, model: &mut crate::port:
     }
     return in_is_float(facts, model, kid);
 }
+pub(crate) fn in_sits_beside(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // Whether in-flow child `kid` sits beside a float run before it.
+    if af_at(facts, kid, af_bfc()) == 1 {
+        return 1;
+    }
+    if af_at(facts, kid, af_replaced()) == 1 {
+        return 1;
+    }
+    if sz_is_auto(bm_inline_of(model, kid)) == 0 {
+        return 0;
+    }
+    return pa_context(boxes, kids, facts, kid);
+}
+pub(crate) fn in_beside(run: i32, c: i32, beside: i32) -> i32 {
+    // In-flow contribution `c` after float run `run`: the run plus it
+    // where it sits `beside` the run, else (or `c` negative) the larger.
+    if (beside == 0) || (c < 0) {
+        return lu_max(run, c);
+    }
+    return lu_max(c, lu_add(run, c));
+}
 pub(crate) fn in_inner_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // Min-content's fold: the largest of every counted child's outer
     // contribution. A float counts alongside the in-flow (D982) -- it
@@ -296,10 +317,11 @@ pub(crate) fn in_inner_max(boxes: &mut crate::port::Cells, kids: &mut crate::por
     // the widest line through them is their total width. The run resets
     // at a child with `clear` -- a cleared float drops below the ones
     // before it, so it starts a run of its own -- and at an in-flow
-    // block, whose own contribution is `max(run, its own outer max)`
-    // rather than the run plus it: the block's line boxes make room for
-    // the floats beside them instead of being pushed past them (Blink;
-    // css-sizing-3 is silent on the mixed case). A run left dangling at
+    // block, which sits beside the run: its contribution is the run
+    // plus its own outer max where it is beside them (`in-beside`, D1974;
+    // D982's `max(run, it)`
+    // sent the lines of a shrink-to-fit box below its float, CSS 2.1
+    // 10.3.5 and 9.5). A run left dangling at
     // the end -- no in-flow block ever closed it -- still has to reach
     // `wide`.
     let n: i32 = bx_at(boxes, r#box, bf_count());
@@ -319,7 +341,7 @@ pub(crate) fn in_inner_max(boxes: &mut crate::port::Cells, kids: &mut crate::por
             if in_is_float(facts, model, kid) == 1 {
                 run = lu_add(run, outer);
             } else {
-                wide = lu_max(wide, lu_max(run, outer));
+                wide = lu_max(wide, in_beside(run, outer, in_sits_beside(boxes, kids, facts, model, kid)));
                 run = 0;
             }
         }
@@ -563,7 +585,7 @@ pub(crate) fn in_fold_every(boxes: &mut crate::port::Cells, kids: &mut crate::po
             if in_is_float(facts, model, kid) == 1 {
                 run = lu_add(run, komax);
             } else {
-                wmax = lu_max(wmax, lu_max(run, komax));
+                wmax = lu_max(wmax, in_beside(run, komax, in_sits_beside(boxes, kids, facts, model, kid)));
                 run = 0;
             }
         }
@@ -640,7 +662,7 @@ pub(crate) fn in_fill_fold(boxes: &mut crate::port::Cells, kids: &mut crate::por
             if in_is_float(facts, model, kid) == 1 {
                 run = lu_add(run, komax);
             } else {
-                wmax = lu_max(wmax, lu_max(run, komax));
+                wmax = lu_max(wmax, in_beside(run, komax, in_sits_beside(boxes, kids, facts, model, kid)));
                 run = 0;
             }
         }
@@ -739,7 +761,7 @@ pub(crate) fn in_ft_sum(a: i32, b: i32) -> i32 {
     }
     return a + b;
 }
-pub(crate) fn in_ft_leaf(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, at: i32, kid: i32) -> i32 {
+pub(crate) fn in_ft_leaf(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, at: i32, kid: i32) -> i32 {
     // Child `kid`'s summary into the node at `at`: what one step of
     // `in-fill-row`'s loop does with it.
     if (kid < 0) || (in_counts(facts, model, kid) == 0) {
@@ -773,9 +795,17 @@ pub(crate) fn in_ft_leaf(facts: &mut crate::port::Cells, model: &mut crate::port
         crate::port::cells_set(fc, at + 3, c);
     } else {
         crate::port::cells_set(fc, at, 1);
+        // D1974: an in-flow child not cleared that sits beside the run
+        // adds its own max to it (`in-beside`): P is `c` where `c` is
+        // not negative (then max(w, r + c) is the step), and B `c`.
         if clear != 0 {
             crate::port::cells_set(fc, at + 2, lu_max(0, c));
         } else {
+            if c > 0 {
+                if in_sits_beside(boxes, kids, facts, model, kid) == 1 {
+                    crate::port::cells_set(fc, at + 1, c);
+                }
+            }
             crate::port::cells_set(fc, at + 2, c);
         }
         crate::port::cells_set(fc, at + 3, 0);
@@ -853,9 +883,9 @@ pub(crate) fn in_ft_build(boxes: &mut crate::port::Cells, kids: &mut crate::port
         if c < many {
             let kid2: i32 = bx_kid(boxes, kids, r#box, c);
             crate::port::cells_set(fc, (1 + n) + kid2, c);
-            in_ft_leaf(facts, model, intr, fc, at, kid2);
+            in_ft_leaf(boxes, kids, facts, model, intr, fc, at, kid2);
         } else {
-            in_ft_leaf(facts, model, intr, fc, at, -1);
+            in_ft_leaf(boxes, kids, facts, model, intr, fc, at, -1);
         }
         c += 1;
     }
@@ -866,11 +896,11 @@ pub(crate) fn in_ft_build(boxes: &mut crate::port::Cells, kids: &mut crate::port
     }
     return r;
 }
-pub(crate) fn in_ft_put(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, r: i32, c: i32, kid: i32) -> i32 {
+pub(crate) fn in_ft_put(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, r: i32, c: i32, kid: i32) -> i32 {
     // Leaf `c` from child `kid` again, and the nodes above it.
     let size: i32 = crate::port::cells_at(fc, r + 1);
     let mut i: i32 = size + c;
-    in_ft_leaf(facts, model, intr, fc, in_ft_node(r, i), kid);
+    in_ft_leaf(boxes, kids, facts, model, intr, fc, in_ft_node(r, i), kid);
     i = i / 2;
     while i >= 1 {
         in_ft_join(fc, in_ft_node(r, i), in_ft_node(r, i * 2), in_ft_node(r, (i * 2) + 1));
@@ -939,7 +969,7 @@ pub fn in_fill_changed_x(boxes: &mut crate::port::Cells, kids: &mut crate::port:
                 let db3: i32 = crate::port::cells_at(dlist, d);
                 if (db3 < crate::port::cells_len(parents)) && (crate::port::cells_at(parents, db3) == r#box) {
                     let leaf: i32 = crate::port::cells_at(fc, (1 + crate::port::cells_at(fc, 0)) + db3);
-                    in_ft_put(facts, model, intr, fc, head, leaf, db3);
+                    in_ft_put(boxes, kids, facts, model, intr, fc, head, leaf, db3);
                 }
                 d += 1;
             }
