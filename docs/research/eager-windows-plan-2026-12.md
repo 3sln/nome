@@ -6956,3 +6956,152 @@ api-diff`, `seams`, `release-check`, `docs --lint`, `gen kin/hello.kin`,
 - `position: sticky` in a running element is a containing block and no
   more (the flow's `sp-resolve` is not run; with no scrolling it moves
   nothing in print).
+
+## 48. Escaped Prince names and media queries; a pinned paragraph's page is no cut (D1990, D1991)
+
+The parking lot's (x) and (u).
+
+### 48.1 (x): what D1983's canonicalisation left (D1990)
+
+Each claim was checked with an engine row on main (0a8427ce8) before any
+change. Each row compares the escaped spelling with the plain one, after
+first checking that the plain one has an effect.
+
+Already right on main, so no change was needed:
+
+- Prince property names, keywords and the role-map name, escaped or not.
+  `pc-prepare` runs before `css-canon`, but its matches decode as they
+  compare (`pc-same` reads `name-cp`). So `m\61 rgin-inside`,
+  `prince-column-f\6f otnote`, `-prince-pdf-r\6f le-map`, `@\70 rince-pdf`
+  and an escaped name in a `style` attribute or a fetched sheet were all
+  rewritten.
+- Media queries held outside a sheet's rules. That covers `<style media>`,
+  `<link media>` and `@import url() ...`, which are tokenized on their own
+  by `rp-media` and never canonicalised, and `@media` inside the sheet.
+  `parse-media` and `matches` compare decoded names, so these all match:
+  `\70 rint`, `(m\69n-width:1px)`, `\6e ot screen`, `print \61 nd (...)`
+  and the unit `1\70 x`. The parking lot's "unchecked" is now checked.
+
+Wrong on main:
+
+- A role map's type. `-prince-pdf-role-map: aside N\6f te` gave no role.
+  `role-map` reads the type with `xn-role-named` on the source bytes, so
+  `N\6f te` was no structure type.
+
+THE FIX: `rb-prince` (`nome.resolvesheet`) canonicalises the sheet
+(`css-canon`) before `pc-prepare` in both of its doors, `rb-build` and
+`rb-style-attr`. The rewrite therefore reads what every reader after it
+reads. A sheet without a backslash costs one scan and reaches `pc-prepare`
+as its own bytes, so every unescaped sheet is byte-identical. A `style`
+attribute holds no role map, so the canonicalisation in `rb-style-attr`
+shows in no row. It is kept so that both doors read the same text.
+
+Engine rows `D1990`: 18 cases, 36 checks. Eight are Prince cases: a
+property, a property with a backslash before a non-hex character, a
+keyword, a `style` attribute, a fetched sheet, the role map's key, its
+type and its name, and `@prince-pdf` reaching the catalog. Nine are media
+cases: `<style media>` type, feature, `not` and `and`; `<link media>`;
+`@import`'s type and feature; and `@media`'s feature and unit.
+
+### 48.2 (u): seed 60103 (D1991)
+
+Minimized by hand to five units (fuzzdoc's u247 to u251) under its named
+pages. The units are `class='a'`, which is `@page app` with
+`margin-bottom: 23mm`. u249 holds a 110 mm `float: right`. u250 is
+`break-inside: avoid-page`. The 1-page windows fail from `--units 252` on.
+A window can only show the failure where earlier pages give it a cut
+before u250's page.
+
+THE WHOLE RENDER'S PARAGRAPH IS PINNED. The trace through the round loop's
+`tbands`, `tread` and `next` on the frame path went like this:
+
+- Round 1 has no rows. u250 is 8 lines at full width and fits the float's
+  page, so the rows derived from its placement narrow it.
+- Round 2 reads those rows. u250 is 12 narrow lines and does not fit. Its
+  avoid moves it to the next page, which has no float, so it gives no
+  rows.
+- Round 3 is round 1 again, with rows from a slightly different place.
+- Round 4 is a cycle, and D1069 pins u250 to the union of its rows.
+
+`next` then equals `tbands`, so the round is settled, with u250 laid out
+narrow on a page that holds no float. The 1-page window that starts at
+u250's page lays it out without that history, at full width. Its bytes
+differ, and the token cannot see why: no float is live at the edge.
+
+Neither layout is wrong under SPEC 2.2.1. The pin is the round loop's
+tie-break. A window has to give the whole render's tie-break, and it can
+only do that when it holds the page the pinned rows came from.
+
+THE FIX, a token decline (kin, `nome.projloop` and `nome.pull`): in a block
+window, `pj-unsettled-cuts` compares two sets of rows for each paragraph
+named in either one, as a set of rows:
+
+- the rows the settled round was laid out against (`tbands`);
+- the rows its placements give (`bands`).
+
+They differ only for a pinned paragraph, or for one that D1742 settled
+on `tread` in flow 0's page-local fit. Every page such a paragraph is
+placed on gets `pl-token-unsettled`, which marks the page as
+`pl-token-ahead` does: no edge and no cut inside. The window cuts
+elsewhere and holds the page before it. A window with no float has no
+rows, so the check costs nothing there. No whole render changes.
+
+Seed 60103 at 307 units now gives 1- and 2-page windows of 74 and 54,
+both equal, and the production route equal. On 0a8427ce8 it gave 75 and
+54, and both were unequal: since D1983, the 2-page windows fail too,
+which D1981's run had seen equal. At 252 units it now gives 63 and 46,
+both equal, where before it gave 64 and 46, both unequal.
+`kin/scripts/fuzz-known.txt`: the `repro` row became `fixed 60103 --units
+252 --only named,floats,breaks`.
+
+### 48.3 Mutants, gates, inventory, hunt
+
+Each mutant was baked into a snapshot of the rebased branch and run
+remotely:
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| `pj-unsettled-cuts` given no rows (never marks) | RED | 52803495808 | the `fixed` row 60103: go and rust, loop1 and loop2 |
+| `pl-token-unsettled` marks nothing | RED | 52800295295 | the same `fixed` row |
+| `rb-prince` never canonicalises | RED | 52800296256 | engine `D1990 prince-compat: a role map's escaped type` |
+
+A first form of the first mutant, which passed `tbands` twice, was
+refused by Rust (E0499, run 52800296890) and is not counted. Nothing
+discriminates the canonicalisation in `rb-style-attr` (§48.1).
+
+GATES. Run 52799138355 was on the branch rebased onto 73e2acf8e. These all
+passed: `engine`, `unit`, `identity`, `limits`, `cssparse`, `cascade`,
+`computed`, `selectors`, `harnesses`, `driver`, `check`, `fragassert`,
+`bg-stream`, all 8 `eagerwin:--loop` groups, `eagerwin:--fuzz`, `bglazy`
+and `wpt`.
+
+The inventory had 1,915 inputs, all byte-identical on the four hosts,
+with expect identical ([summary](data/d1991/inventory-summary.json)).
+No tracked input pins a paragraph in a block window, and none escapes a
+Prince name or a role type.
+
+Locally: `bb limits`, `bb unit` (1,956 laws a language), `bb api-diff`,
+`bb cssparse` (234 of 234), `bb eagerwin`, `seams`, `release-check`,
+`tables`, `docs --lint` and `gen kin/hello.kin`. The host code is
+unchanged. The rule is in kin, so all four hosts take it from gen/.
+
+THE HUNT. `eagerwin:--fuzz:--seeds:1000:--from:70000` was run 52805729159
+on the same tree. Of the 1,000 seeds, 207 were windowed, 793 declined and
+97 went through EW2's bytes.
+
+There were 0 failures and 0 known.
+
+24 whole renders reached the rounds limit. They are §36.4's budget class
+and are not judged.
+
+By shape, as seeds and how many of them were windowed:
+
+| Shape | Seeds | Windowed |
+|---|---|---|
+| div | 307 | 87 |
+| ledger | 197 | 0 |
+| main | 73 | 25 |
+| ol | 110 | 25 |
+| p | 108 | 40 |
+| section | 98 | 30 |
+| table | 107 | 0 |
