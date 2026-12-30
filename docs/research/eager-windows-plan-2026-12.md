@@ -5170,3 +5170,110 @@ limit, §36.4) PASS; the inventory ([summary](data/d1960/inventory-summary.json)
 1915 inputs, 1915 byte-identical, the four hosts agree -- no tracked input
 reaches a frame cycle that retains no cutoff. Locally `bb limits` and
 `bb unit` (1940 laws, Go, Rust, C#).
+
+## 38. The whole render's 100,000 pages: lines lost beside a float that broke (D1965)
+
+D1952 (§33.4) triaged (m): `fuzzdoc.py 1395 --units 409 --only
+strings,footnotes,floats` (and its 116-row reduction
+[pages-1395-min.html](data/d1952/pages-1395-min.html)) renders empty pages
+until the pages limit, because round 2's flow ends with note 19 called on no
+page and `fl-run`'s loop has nothing left that it can place.
+
+### 38.1 The diagnosis, confirmed and corrected
+
+Instrumented `fl-run` (Go, the minimized document): round 1 calls all 20
+notes on 15 pages. In round 2 note 19's paragraph (the last row's text cell,
+box 897, six lines beside a `float: left` of 21mm) is placed on page 14
+with lines 0-3 (`rd-lw-to` 4; the call is on line 4), and on page 15 the
+cell continues with the float's rest alone -- box 897 is placed on no page
+again, so `fl-page-calls` never finds the call. The flow is done there
+(`done` 1). On every later page the main flow is skipped, so `rootfrag` is
+-1 and the note-only branch (the one that reads `fl-called-prefix`) is never
+reached: the page's count is `fn-place` over `pending`, the called notes not
+yet placed, which is 0 -- no note is placed, `from` stays 19, and the loop
+`(while (or (== done 0) (< from n)))` makes the next page in the same state.
+The pages limit is checked every page (`limit-breach` after each push), so
+the render stops at the limit + 1 -- the default limit is 100,000, which is
+all "past 100,000 pages" was (3,000 in 0.17 s at a 3,000 limit). That is not
+D1942's entry (an eager window loop that can only count its pages as it
+goes): here the check is prompt and the loop has no progress to count.
+
+THE REAL BUG IS NOT A FOOTNOTE'S: the lines are lost with no footnote at
+all. A table cell (or any formatting-context root with a block-end edge: a
+`display: flow-root` with `padding-bottom`) holding a float that breaks at a
+page's foot and lines that break beside it draws the lines after the cut on
+no page. Without the end edge (a bare `flow-root`, a plain `div`) it is
+right. The cause is D1747's `bl-split-holds` (§ B25 leftovers (79)): "a
+formatting context's root holding a float that broke here has not ended",
+so it resumes PAST ITS END (`bl-end-token` + 1) and its end edge follows the
+float's rest. It is right for a root whose in-flow content ended, but it
+never asked: the cell's walk had STOPPED at child 1 (the anonymous block of
+lines, stopped at line 4), and D1730's pending-float block replaced that stop
+with "past the end", so the continuation walked none of the lines. The trace:
+`bl-layout-body` for the cell, `stopped` 1 before the block, 3 (two children
++ 1) after; the cell's continuation placed the float's 1334 LU rest and was
+complete.
+
+### 38.2 The fix
+
+`bl-split-holds` takes the walk's `stopped` and holds only where the root's
+in-flow content ended: `fr-complete`, or a stop at or past its end
+(`bl-end-token`). A stop inside the content goes on from that stop, the
+float's rest beside the lines (css-break-3 2.1: a float and the content
+wrapping it are parallel flows, each fragmented on its own; 5.1 the float's
+continuation). css-gcpm-3 2 then holds by itself: the call is on a placed
+line, so the note goes on its call's page or later. SPEC says nothing that
+contradicts it (no amendment). The minimized repro renders 16 pages, the
+fuzz document 65 (both whole, Go).
+
+### 38.3 The guard
+
+A page after the main flow ended holds notes only; one that places none is
+the page it followed, so the loop cannot end. `fl-progress-check` (footflow)
+makes it a kin `panic` -- an internal error in every SDK, never a hang (owner
+decision 2026-12-03), as D1952's `bl-retreat-check`. With the fix undone and
+the guard kept, the minimized repro is refused at its first such page, in
+0.18 s: `nome internal: a footnote page after the main flow places no note
+(D1965), so the pages would never end`. Every note `from` and after is either
+called (then `pending` > 0 and the page places at least a part of it: a
+note-only page ignores the area cap) or called nowhere, which is now this
+error. Law `test-a-notes-page-that-places-nothing-is-refused`.
+
+### 38.4 The rows
+
+Engine row `D1965 a float that breaks beside lines that break: the lines go
+on ...` (a real face, 400x100px, after a 40px block, a 10px-wide 100px float
+and six 12px lines, glyph runs a page): a 200px table's cell with 5px end
+padding `4 / 2` (main `4 / 0`), the same in a `flow-root` `4 / 2` (main
+`4 / 0`), the cell with a footnote on the last line `4 / 5` (the lines, the
+call, the marker and the body; main the pages limit, 40 in the row), a
+control without the end edge `4 / 2` (main the same). The 60px left take five
+lines and `widows: 2` moves one. `fuzz-known.txt`: a `fixed` row for 1395
+(D1960 made a `fixed` row's whole-render failure a FAIL, so it can fail).
+
+SEEN, NOT FIXED (a second, separate bug; not (m)'s cause): a shrink-to-fit
+box (an `auto`-width table's cell, a float) holding a 70px float and six
+12px lines at a 100px page's top breaks after two lines (2 / 4 runs, on main
+too) where a 200px table, an `inline-block` or a `flow-root` holds all six
+beside the float on one page -- likely the box's width leaves the float no
+room beside the lines (not traced). Recorded, parking lot.
+
+### 38.5 Mutants and gates
+
+Each mutant baked into a snapshot and run remotely: the `stopped` test in
+`bl-split-holds` off -- RED, `engine` (only the D1965 row: `4 / 0 | 4 / 0 |
+error | 4 / 2`) and `eagerwin:--fuzz` (only the 1395 `fixed` row,
+`go:whole,rust:whole`), run 52666610933; the guard never firing
+(`finished` 7) -- RED, `unit` (`test-a-notes-page-that-places-nothing-is-
+refused`), run 52666867063; the guard reading `done` after the page's
+layout instead of at its start -- RED, `engine` (a page that ends the main
+flow placing no note is refused), run 52670163387. With the fix undone and
+the guard kept, the minimized repro is refused in 0.18 s (§38.3).
+
+Run 52666245234 on f385f1951 plus this change: `engine`, `unit`, `identity`,
+`limits`, `footnote`, `fragmentainer`, every `eagerwin:--loop` group and
+`eagerwin:--fuzz` (150 seeds, failures 0; the 1395 fixed repro passes) PASS;
+the inventory ([summary](data/d1965/inventory-summary.json)) 1915 inputs, 0
+changed, against f385f1951 (none of them breaks a float and the lines beside
+it in a root with an end edge). Locally `bb unit` (1941 laws), `bb limits`,
+`bb footnote`, `bb api-diff`, the cheap sweep.
