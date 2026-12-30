@@ -2290,7 +2290,10 @@ final class Flowpage {
         }
         return 1;
     }
-    public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, int floatFree, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
+    public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, int floatFree, Port.Cells windows, Port.Cells origins, Port.Cells bands, Port.Cells probed) {
+        // Answers 1 where D1967's widow probe (`rd-widow-probes`) changed the
+        // bands: a new input to the next round, as a pin is. `probed` is the
+        // run's own, a cell a box: 1 once a paragraph has been probed.
         Port.Cells widths = Port.newCells();
         int emptyFeedback = 0;
         fgContent(model, boxes, kids, root, width, dir, widths);
@@ -2305,7 +2308,9 @@ final class Flowpage {
         }
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
         fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, Port.cellsLen(frames) / Footpayload.fpdFrameStride());
-        int total = Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+        Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+        Port.Cells probes = Port.newCells();
+        int changed = 0;
         if (emptyFeedback == 1) {
             if (Port.cellsLen(bands) > 0) {
                 throw new IllegalArgumentException("D1809: unexpected frame feedback");
@@ -2316,6 +2321,23 @@ final class Flowpage {
                 i += 1;
             }
         }
-        return total;
+        if ((emptyFeedback == 0) && (Round.rdWidowProbes(frags, placed, lines, heights, model, brk, budget, windows, probed, probes) > 0)) {
+            Port.Cells probeBands = Port.newCells();
+            int i = 0;
+            Round.rdWidowProbeApply(placed, lines, heights, model, probes, windows);
+            Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, probeBands);
+            while (Port.cellsLen(probed) < Boxtree.bxCount(boxes)) {
+                Port.cellsPush(probed, 0);
+            }
+            while (i < (Port.cellsLen(probes) / 3)) {
+                Port.cellsSet(probed, Round.rdFpAt(placed, Port.cellsAt(probes, i * 3), Round.rdFpBox()), 1);
+                i += 1;
+            }
+            if (Round.rdBandsSame(probeBands, bands) == 0) {
+                Port.cellsSwap(bands, probeBands);
+                changed = 1;
+            }
+        }
+        return changed;
     }
 }

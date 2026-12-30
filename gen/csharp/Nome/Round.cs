@@ -2918,6 +2918,64 @@ internal static class Round {
         // drops the undo log on acceptance or rolls it back on rejection.
         return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1);
     }
+    public static int RdWidowProbes(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells budget, Port.Cells windows, Port.Cells probed, Port.Cells probes) {
+        Port.CellsDrop(probes, 0);
+        int n = RdFpCount(placed);
+        int nb = Port.CellsLen(lines) / Blocklayout.BlLinesStride();
+        Port.Cells last = Port.NewCells();
+        int q = 0;
+        Port.CellsFill(last, nb, -1);
+        while (q < n) {
+            int box = RdFpAt(placed, q, RdFpBox());
+            if ((box >= 0) && (box < nb)) {
+                if ((RdLwAt(windows, q, RdLwTo()) >= 0) && ((RdLwAt(windows, q, RdLwFrom()) > 0) && ((Port.CellsAt(last, box) >= 0) && ((box >= Port.CellsLen(probed)) || (Port.CellsAt(probed, box) == 0))))) {
+                    int p = Port.CellsAt(last, box);
+                    int page = RdFpAt(placed, p, RdFpPage());
+                    int from = RdLwAt(windows, p, RdLwFrom());
+                    int to = RdLwAt(windows, p, RdLwTo());
+                    int total = Blocklayout.BlLineCount(lines, box);
+                    if ((RdFpAt(placed, q, RdFpPage()) == (page + 1)) && ((RdLwAt(windows, q, RdLwFrom()) == to) && ((to > from) && ((to < total) && (page < Port.CellsLen(budget)))))) {
+                        int py = (RdFpAt(placed, p, RdFpBlock()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart())) + RdLwAt(windows, p, RdLwShift());
+                        int fits = Blocklayout.BlLinesFit(heights, Blocklayout.BlLineFirst(lines, box), Port.CellsAt(budget, page) - py, from, total);
+                        if ((fits > (to - from)) && ((from + fits) < total)) {
+                            if ((Blocklayout.BlLinesLegal(brk, box, fits, from, total, Breaks.BkTypePage(), 0) == Breaks.BkNo()) && (Blocklayout.BlLinesLegal(brk, box, fits, from, total, Breaks.BkTypePage(), 1) != Breaks.BkNo())) {
+                                Port.CellsPush(probes, p);
+                                Port.CellsPush(probes, q);
+                                Port.CellsPush(probes, from + fits);
+                            }
+                        }
+                    }
+                }
+                Port.CellsSet(last, box, q);
+            }
+            q += 1;
+        }
+        return Port.CellsLen(probes) / 3;
+    }
+    public static int RdWidowProbeApply(Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells probes, Port.Cells windows) {
+        // D1967: each probe's windows moved to its take's line: the
+        // placement's band of lines ends there and the next one's begins
+        // there, its shift moving with its band (`rd-line-window-one`).
+        int n = Port.CellsLen(probes) / 3;
+        int i = 0;
+        while (i < n) {
+            int p = Port.CellsAt(probes, i * 3);
+            int q = Port.CellsAt(probes, (i * 3) + 1);
+            int line = Port.CellsAt(probes, (i * 3) + 2);
+            int box = RdFpAt(placed, p, RdFpBox());
+            int edge = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
+            int at = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, Blocklayout.BlLineFirst(lines, box), 0, line));
+            int qat = q * RdLwStride();
+            int was = RdLwAt(windows, q, RdLwLow());
+            int qshift = RdLwAt(windows, q, RdLwShift());
+            Port.CellsSet(windows, (p * RdLwStride()) + RdLwHigh(), at);
+            Port.CellsSet(windows, qat + RdLwFrom(), line);
+            Port.CellsSet(windows, qat + RdLwLow(), at);
+            Port.CellsSet(windows, qat + RdLwShift(), (qshift + was) - at);
+            i += 1;
+        }
+        return 0;
+    }
     public static int RdLwRepeated(Port.Cells windows, int p) {
         // A table-repeat bit shares the column-rule count's sign; its
         // magnitude retains the real rule count, so nested multicol still paints.

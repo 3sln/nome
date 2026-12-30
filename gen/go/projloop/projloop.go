@@ -652,6 +652,13 @@ func pjVaryingInline(geo *port.Cells, mode int32) int32 {
 
 func pjVaryingBlock(geo *port.Cells, model *port.Cells, facts *port.Cells, mode int32) int32 {
 	geoV := geo.V
+	// D1968 (css-page-3 3.2, 4.2.2): A LEFT AND A RIGHT PAGE OF
+	// DIFFERENT BLOCK SIZES take the frames. Flow 0 has one room for
+	// every page after the first (`next-room`, the left page's: the
+	// page sizes' fallback, `rd-page-room`), so from page three every
+	// right page took the left page's room -- an `@page :left {
+	// margin-top: 30mm }` ended page three 51pt early (the fuzz's
+	// 30274). A first page of its own size is page 0's row and stays.
 	if wm.WmVertical(mode) == 1 {
 		return 0
 	}
@@ -659,6 +666,9 @@ func pjVaryingBlock(geo *port.Cells, model *port.Cells, facts *port.Cells, mode 
 	var left int32 = geoV[pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight()]
 	var right int32 = geoV[(2*pagectx.PcxGeoStride())+pagectx.PcxGeoAreaHeight()]
 	var box int32 = 0
+	if left != right {
+		return 1
+	}
 	if (first == left) && (first == right) {
 		return 0
 	}
@@ -3138,6 +3148,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pins *port.Cells = port.NewCells()
 	var shcache *port.Cells = port.NewCells()
 	var relaxed *port.Cells = port.NewCells()
+	var probed *port.Cells = port.NewCells()
+	var probeChanged int32 = 0
 	var next *port.Cells = port.NewCells()
 	var frameCycles *port.Cells = port.NewCells()
 	var origins *port.Cells = port.NewCells()
@@ -3676,11 +3688,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		// EACH PARAGRAPH'S BANDS from this round's placements, read
 		// through each placement's window (D1015).
+		probeChanged = 0
 		if (port.CellsLen(folded) == 0) || (running.RnBgOracle() == 1) {
 			round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced)
 			if flow == 1 {
 				var bandProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-				flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds+1, cacheEarly, rwindows, origins, bands)
+				probeChanged = flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds+1, cacheEarly, rwindows, origins, bands, probed)
 			} else {
 				round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows)
 				round.RdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands)
@@ -3709,7 +3722,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var relaxed0 int32 = port.CellsLen(relaxed)
 		var pins0 int32 = port.CellsLen(pins)
 		round.RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed)
-		if (port.CellsLen(relaxed) > relaxed0) || (port.CellsLen(pins) > pins0) {
+		// D1967: and so does a widow probe that changed the bands.
+		if ((port.CellsLen(relaxed) > relaxed0) || (port.CellsLen(pins) > pins0)) || (probeChanged == 1) {
 			port.CellsDrop(history, 0)
 		}
 		round.RdPushBandDigests(next, boxtree.BxCount(boxes), state)

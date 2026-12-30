@@ -2318,7 +2318,10 @@ pub fn fg_same_widths(lines: &mut crate::port::Cells, widths: &mut crate::port::
     }
     return 1;
 }
-pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, hkeys: &mut crate::port::Cells, hvals: &mut crate::port::Cells, ordinal: i32, float_free: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
+pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, hkeys: &mut crate::port::Cells, hvals: &mut crate::port::Cells, ordinal: i32, float_free: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells, mut probed: &mut crate::port::Cells) -> i32 {
+    // Answers 1 where D1967's widow probe (`rd-widow-probes`) changed the
+    // bands: a new input to the next round, as a pin is. `probed` is the
+    // run's own, a cell a box: 1 once a paragraph has been probed.
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut empty_feedback: i32 = 0;
     fg_content(model, boxes, kids, root, width, dir, widths);
@@ -2333,7 +2336,9 @@ pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     }
     rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     fg_adjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, crate::port::cells_len(frames) / fpd_frame_stride());
-    let total: i32 = rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+    rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+    let probes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut changed: i32 = 0;
     if empty_feedback == 1 {
         if crate::port::cells_len(bands) > 0 {
             panic!("{}", "D1809: unexpected frame feedback");
@@ -2344,5 +2349,22 @@ pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
             i += 1;
         }
     }
-    return total;
+    if (empty_feedback == 0) && (rd_widow_probes(frags, placed, lines, heights, model, brk, budget, windows, probed, probes) > 0) {
+        let probe_bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 0;
+        rd_widow_probe_apply(placed, lines, heights, model, probes, windows);
+        rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, probe_bands);
+        while crate::port::cells_len(probed) < bx_count(boxes) {
+            crate::port::cells_push(probed, 0);
+        }
+        while i < (crate::port::cells_len(probes) / 3) {
+            crate::port::cells_set(probed, rd_fp_at(placed, crate::port::cells_at(probes, i * 3), rd_fp_box()), 1);
+            i += 1;
+        }
+        if rd_bands_same(probe_bands, bands) == 0 {
+            crate::port::cells_swap(bands, probe_bands);
+            changed = 1;
+        }
+    }
+    return changed;
 }

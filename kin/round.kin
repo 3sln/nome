@@ -87,7 +87,7 @@
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build bl-flip bl-flip-start bl-flip-end
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span bl-line-height-at
-                                      bl-lines-stride bl-edge-start bl-decoration bl-tok-set
+                                      bl-lines-stride bl-edge-start bl-decoration bl-tok-set bl-lines-fit bl-lines-legal
                                       bl-pushed bl-frame-unstarted
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
@@ -121,7 +121,7 @@
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
-            [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
+            [nome.breaks :refer [bk-no bk-type-page bk-forces bk-auto bk-combine
                                  bk-left bk-right bk-recto bk-verso
                                  bk-type-column bk-clone]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
@@ -3123,6 +3123,93 @@
   (comment "Carry paragraph continuations across accepted pages. The caller")
   (comment "drops the undo log on acceptance or rolls it back on rejection.")
   (return (rd-line-windows-core frags placed lines heights model brk next windows 1)))
+
+;; D1967: A WIDOW REFUSED AGAINST ANOTHER BREAK'S ROWS (the fuzz's 10717).
+;; A paragraph beside a float is broken with the rows its last placement
+;; gave it (D1015): the lines before its break take the floats of their
+;; page, the lines after it the floats of the next. So the lines its page
+;; could still hold past the break are fitted against the NEXT page's rows,
+;; and a `widows` refusal of the longest take the room allows is judged on
+;; the line count those rows give. Kept on the page, those lines are laid
+;; out beside the page's own float, and the rest after them at the next
+;; page's top: another count. css-break-3 4.4 allows the break where the
+;; lines after it on the next page are `widows` or more -- counted as they
+;; are laid out there, not as another break would lay them -- and
+;; `bl-lines-take` takes the largest allowed. A round map whose rows are the
+;; earlier break's has that break as a fixpoint though the later one is
+;; allowed (5|2 where the page holds 6|2: flow 0's page-local fit refits the
+;; paragraph inside the round and found 6|2; the frame path never laid the
+;; paragraph out at the later break). So the frame path's bands PROBE the
+;; later break once a paragraph: a placement that broke after fewer lines
+;; than its room holds, the longest take refused by rule 3 alone
+;; (`bl-lines-legal` refuses it and allows it relaxed), is read with its
+;; window grown to that take and the next placement's begun there, so the
+;; next round lays the paragraph out with the rows the later break gives
+;; and `bl-lines-take` judges it on its own lines. Where it is allowed the
+;; round settles there; where it is not the paragraph is probed no more
+;; (`probed`) and the rows of the break it takes come back.
+;; `probes` gets three cells a probe: the placement, the next one, and the
+;; take's line.
+(defn ^:pub ^I32 rd-widow-probes [^Cells frags ^Cells placed ^Cells lines ^Cells heights
+                                  ^Cells model ^Cells brk ^Cells budget ^Cells windows
+                                  ^Cells probed ^:mut ^Cells probes]
+  (cells-drop probes 0)
+  (let [^I32 n (rd-fp-count placed)
+        ^I32 nb (quot (cells-len lines) (bl-lines-stride))
+        ^Cells last (new-cells)
+        ^:mut ^I32 q 0]
+    (cells-fill last nb -1)
+    (while (< q n)
+      (let [^I32 box (rd-fp-at placed q (rd-fp-box))]
+        (if (and (>= box 0) (< box nb))
+          (do (if (and (>= (rd-lw-at windows q (rd-lw-to)) 0)
+                       (and (> (rd-lw-at windows q (rd-lw-from)) 0)
+                            (and (>= (cells-at last box) 0)
+                                 (or (>= box (cells-len probed)) (== (cells-at probed box) 0)))))
+                (let [^I32 p (cells-at last box)
+                      ^I32 page (rd-fp-at placed p (rd-fp-page))
+                      ^I32 from (rd-lw-at windows p (rd-lw-from))
+                      ^I32 to (rd-lw-at windows p (rd-lw-to))
+                      ^I32 total (bl-line-count lines box)]
+                  (if (and (== (rd-fp-at placed q (rd-fp-page)) (+ page 1))
+                           (and (== (rd-lw-at windows q (rd-lw-from)) to)
+                                (and (> to from) (and (< to total) (< page (cells-len budget))))))
+                    (let [^I32 py (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                        (bm-at model box (bm-edges-block-start)))
+                                     (rd-lw-at windows p (rd-lw-shift)))
+                          ^I32 fits (bl-lines-fit heights (bl-line-first lines box)
+                                                  (- (cells-at budget page) py) from total)]
+                      (if (and (> fits (- to from)) (< (+ from fits) total))
+                        (if (and (== (bl-lines-legal brk box fits from total (bk-type-page) 0) (bk-no))
+                                 (!= (bl-lines-legal brk box fits from total (bk-type-page) 1) (bk-no)))
+                          (do (cells-push probes p) (cells-push probes q)
+                              (cells-push probes (+ from fits)))))))))
+              (cells-set last box q)))
+        (set q (+ q 1))))
+    (return (quot (cells-len probes) 3))))
+
+(defn ^:pub ^I32 rd-widow-probe-apply [^Cells placed ^Cells lines ^Cells heights
+                                       ^Cells model ^Cells probes ^:mut ^Cells windows]
+  (comment "D1967: each probe's windows moved to its take's line: the")
+  (comment "placement's band of lines ends there and the next one's begins")
+  (comment "there, its shift moving with its band (`rd-line-window-one`).")
+  (let [^I32 n (quot (cells-len probes) 3) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 p (cells-at probes (* i 3))
+            ^I32 q (cells-at probes (+ (* i 3) 1))
+            ^I32 line (cells-at probes (+ (* i 3) 2))
+            ^I32 box (rd-fp-at placed p (rd-fp-box))
+            ^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))
+            ^I32 at (lu-add edge (bl-lines-span heights (bl-line-first lines box) 0 line))
+            ^I32 qat (* q (rd-lw-stride))
+            ^I32 was (rd-lw-at windows q (rd-lw-low))
+            ^I32 qshift (rd-lw-at windows q (rd-lw-shift))]
+        (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-high)) at)
+        (cells-set windows (+ qat (rd-lw-from)) line)
+        (cells-set windows (+ qat (rd-lw-low)) at)
+        (cells-set windows (+ qat (rd-lw-shift)) (- (+ qshift was) at))
+        (set i (+ i 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 rd-lw-repeated [^Cells windows ^I32 p]
   (comment "A table-repeat bit shares the column-rule count's sign; its")

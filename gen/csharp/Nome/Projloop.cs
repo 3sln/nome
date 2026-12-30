@@ -540,6 +540,13 @@ internal static class Projloop {
         return 0;
     }
     internal static int PjVaryingBlock(Port.Cells geo, Port.Cells model, Port.Cells facts, int mode) {
+        // D1968 (css-page-3 3.2, 4.2.2): A LEFT AND A RIGHT PAGE OF
+        // DIFFERENT BLOCK SIZES take the frames. Flow 0 has one room for
+        // every page after the first (`next-room`, the left page's: the
+        // page sizes' fallback, `rd-page-room`), so from page three every
+        // right page took the left page's room -- an `@page :left {
+        // margin-top: 30mm }` ended page three 51pt early (the fuzz's
+        // 30274). A first page of its own size is page 0's row and stays.
         if (Wm.WmVertical(mode) == 1) {
             return 0;
         }
@@ -547,6 +554,9 @@ internal static class Projloop {
         int left = Port.CellsAt(geo, Pagectx.PcxGeoStride() + Pagectx.PcxGeoAreaHeight());
         int right = Port.CellsAt(geo, (2 * Pagectx.PcxGeoStride()) + Pagectx.PcxGeoAreaHeight());
         int box = 0;
+        if (left != right) {
+            return 1;
+        }
         if ((first == left) && (first == right)) {
             return 0;
         }
@@ -2870,6 +2880,8 @@ internal static class Projloop {
         Port.Cells pins = Port.NewCells();
         Port.Cells shcache = Port.NewCells();
         Port.Cells relaxed = Port.NewCells();
+        Port.Cells probed = Port.NewCells();
+        int probeChanged = 0;
         Port.Cells next = Port.NewCells();
         Port.Cells frameCycles = Port.NewCells();
         Port.Cells origins = Port.NewCells();
@@ -3408,11 +3420,12 @@ internal static class Projloop {
             }
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
+            probeChanged = 0;
             if ((Port.CellsLen(folded) == 0) || (Running.RnBgOracle() == 1)) {
                 Round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
                 if (flow == 1) {
                     int bandProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-                    Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands);
+                    probeChanged = Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands, probed);
                 } else {
                     Round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                     Round.RdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
@@ -3441,7 +3454,8 @@ internal static class Projloop {
             int relaxed0 = Port.CellsLen(relaxed);
             int pins0 = Port.CellsLen(pins);
             Round.RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
-            if ((Port.CellsLen(relaxed) > relaxed0) || (Port.CellsLen(pins) > pins0)) {
+            // D1967: and so does a widow probe that changed the bands.
+            if (((Port.CellsLen(relaxed) > relaxed0) || (Port.CellsLen(pins) > pins0)) || (probeChanged == 1)) {
                 Port.CellsDrop(history, 0);
             }
             Round.RdPushBandDigests(next, Boxtree.BxCount(boxes), state);

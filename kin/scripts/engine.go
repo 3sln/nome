@@ -30807,6 +30807,102 @@ func main() {
 		check("D1960 a frame cycle that retains no cutoff ends on the tie-break", got, "2 false 3 0 0")
 	}
 
+	// D1967 (css-break-3 4.4, CSS 2.1 13.3.2): A WIDOW IS COUNTED ON THE
+	// LINES THE BREAK GIVES THE NEXT PAGE, NOT ON ANOTHER BREAK'S. The fuzz's
+	// seed 10717 by hand, in the bundled serif at 10pt on B5 (10mm margins):
+	// the blue paragraph starts at 610.67pt beside a 147mm left float that
+	// breaks at the page area's end, 680.31pt, the float itself beside an
+	// earlier 30mm one, so on page one the lines start past both floats and
+	// on page two past the float's rest at the page's left. Six 11.07pt lines
+	// fit (69.64pt of room) and the two after them on page two meet
+	// `widows: 2`, so flow 0 breaks 6|2. The frame path (any declared page)
+	// laid it out against the rows of a round that broke it 5|..: the sixth
+	// line at page two's width, one line left after it, the widow refused,
+	// 5|2 -- a fixpoint of its round map, never laid out at the later break.
+	// Now the frame path's bands probe the later break once (`rd-widow-probes`):
+	// both flows 6|2, byte for byte. Each row counts the blue lines a page
+	// draws (distinct glyph baselines).
+	if filter == "" || strings.Contains("D1967 a widow counted on another break's rows", filter) {
+		src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1967/widow-probe-min.html"))
+		blue := func(sheet string) (string, []byte) {
+			cfg := nomeapi.NewConfig()
+			if sheet != "" {
+				cfg.Sheet(sheet, 1)
+			}
+			e := mustNome(nomeapi.New(cfg))
+			d := mustNome(e.Expand(string(src)))
+			mustNome(d.Resolve(e))
+			med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+			pr, err := e.Project(d, med)
+			if err != nil {
+				return "error: " + strings.SplitN(err.Error(), "\n", 2)[0], nil
+			}
+			var out []string
+			for pg := int32(0); pg < pr.Pages(); pg++ {
+				t := port.NewCells()
+				pr.DisplayList(e, d, pg, t)
+				ys := map[int32]bool{}
+				for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+					if op := displaylist.DlOp(t, a); (op == displaylist.DlGlyphs() || op == 29) && displaylist.DlGlyphColour(t, a) == -16776961 {
+						for k := int32(0); k < displaylist.DlGlyphCount(t, a); k++ {
+							ys[displaylist.DlGlyphY(t, a, k)] = true
+						}
+					}
+				}
+				out = append(out, fmt.Sprint("p", pg, " ", len(ys)))
+			}
+			pdf, err := e.Render(string(src), med)
+			if err != nil {
+				return "error: " + strings.SplitN(err.Error(), "\n", 2)[0], nil
+			}
+			return strings.Join(out, " "), pdf
+		}
+		if dErr != nil {
+			check("D1967 a widow counted on another break's rows: (control) flow 0 breaks 6|2", fmt.Sprint("unreadable: ", dErr), "")
+		} else {
+			f0, b0 := blue("")
+			f1, b1 := blue("@page nome-flows {} :root { page: nome-flows }")
+			check("D1967 a widow counted on another break's rows: (control) flow 0 breaks 6|2", f0, "p0 6 p1 2")
+			check("D1967 a widow counted on another break's rows, under a declared page: 6|2 as flow 0", f1, "p0 6 p1 2")
+			check("D1967 a widow counted on another break's rows, under a declared page: flow 0's bytes", fmt.Sprint(b0 != nil && bytes.Equal(b0, b1)), "true")
+		}
+	}
+
+	// D1968 (css-page-3 3.2, 4.2.2): A RIGHT PAGE'S ROOM IS THE RIGHT PAGE'S.
+	// 400px pages with no margins, `:left` 100px from the top: a right page's
+	// area is 400px (twenty 20px blocks), a left page's 300px (fifteen).
+	// Seventy blocks from a right first page: 20, 15, 20, 15. Flow 0 gave
+	// every page after the first the left page's room (`next-room`), so page
+	// three held fifteen and a fifth page the last five (the fuzz's 30274);
+	// a left and a right page of different block sizes now take the frames.
+	if filter == "" || strings.Contains("D1968 a right page's room is the right page's", filter) {
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		src := `<style>@page{size:400px 400px;margin:0} @page :left{margin-top:100px} body{margin:0}</style>` + strings.Repeat(`<div style="height:20px;background:blue"></div>`, 70)
+		count := func(html string) string {
+			d := mustNome(e.Expand(html))
+			mustNome(d.Resolve(e))
+			pr, err := e.Project(d, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})
+			if err != nil {
+				return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+			}
+			var out []string
+			for pg := int32(0); pg < pr.Pages(); pg++ {
+				t := port.NewCells()
+				pr.DisplayList(e, d, pg, t)
+				n := 0
+				for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+					if displaylist.DlOp(t, a) == displaylist.DlFill() && displaylist.DlFillColour(t, a) == -16776961 {
+						n++
+					}
+				}
+				out = append(out, fmt.Sprint(n))
+			}
+			return strings.Join(out, " ")
+		}
+		check("D1968 a right page's room is the right page's: twenty blocks on a right page, fifteen on a left", count(src), "20 15 20 15")
+		check("D1968 a right page's room is the right page's: (control) under a declared page the same", count(`<style>@page n {} body{page:n}</style>`+src), "20 15 20 15")
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

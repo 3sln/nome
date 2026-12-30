@@ -515,11 +515,19 @@
   (return 0))
 
 (defn ^I32 pj-varying-block [^Cells geo ^Cells model ^Cells facts ^I32 mode]
+  (comment "D1968 (css-page-3 3.2, 4.2.2): A LEFT AND A RIGHT PAGE OF")
+  (comment "DIFFERENT BLOCK SIZES take the frames. Flow 0 has one room for")
+  (comment "every page after the first (`next-room`, the left page's: the")
+  (comment "page sizes' fallback, `rd-page-room`), so from page three every")
+  (comment "right page took the left page's room -- an `@page :left {")
+  (comment "margin-top: 30mm }` ended page three 51pt early (the fuzz's")
+  (comment "30274). A first page of its own size is page 0's row and stays.")
   (if (== (wm-vertical mode) 1) (return 0))
   (let [^I32 first (cells-at geo (pcx-geo-area-height))
         ^I32 left (cells-at geo (+ (pcx-geo-stride) (pcx-geo-area-height)))
         ^I32 right (cells-at geo (+ (* 2 (pcx-geo-stride)) (pcx-geo-area-height)))
         ^:mut ^I32 box 0]
+    (if (!= left right) (return 1))
     (if (and (== first left) (== first right)) (return 0))
     (while (< box (bm-count model))
       (do (if (== (af-at facts box (af-flow)) 1)
@@ -2464,6 +2472,7 @@
         ^Cells hist (new-cells)
         ^Cells hix (new-cells)
         ^Cells pins (new-cells) ^Cells shcache (new-cells) ^Cells relaxed (new-cells)
+        ^Cells probed (new-cells) ^:mut ^I32 probe-changed 0
         ^Cells next (new-cells)
         ^Cells frame-cycles (new-cells) ^Cells origins (new-cells) ^Cells cuts (new-cells)
         ^Cells tc (new-cells)
@@ -2939,14 +2948,17 @@
                     lines psizes broot inline next-room mode dir))))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
+          (set probe-changed 0)
           (if (or (== (cells-len folded) 0) (== (rn-bg-oracle) 1))
             (do
               (rd-placements-in frags links pagefrags psizes model facts inline next-room rplaced)
               (if (== flow 1)
                 (let [^I32 band-prog (rd-projection-progression brk broot mode dir)]
-                  (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
-                            track-intr gridcols tracks tables pinsets band-prog
-                            broot inline mode dir hkeys hvals (+ rounds 1) cache-early rwindows origins bands))
+                  (set probe-changed
+                       (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
+                                 track-intr gridcols tracks tables pinsets band-prog
+                                 broot inline mode dir hkeys hvals (+ rounds 1) cache-early rwindows origins bands
+                                 probed)))
                 (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
                     (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))))
           (if (> (cells-len folded) 0)
@@ -2968,7 +2980,9 @@
           (comment "pin reads it.")
           (let [^I32 relaxed0 (cells-len relaxed) ^I32 pins0 (cells-len pins)]
             (rd-bands-step-x boxes bands hist hix pins next frame-cycles brk relaxed)
-            (if (or (> (cells-len relaxed) relaxed0) (> (cells-len pins) pins0)) (cells-drop history 0)))
+            (comment "D1967: and so does a widow probe that changed the bands.")
+            (if (or (or (> (cells-len relaxed) relaxed0) (> (cells-len pins) pins0)) (== probe-changed 1))
+              (cells-drop history 0)))
           (rd-push-band-digests next (bx-count boxes) state)
           (comment "THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this")
           (comment "round's pages: a round is a pure function of its bands AND of")

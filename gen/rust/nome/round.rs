@@ -2951,6 +2951,64 @@ pub fn rd_line_windows_trial(frags: &mut crate::port::Cells, placed: &mut crate:
     // drops the undo log on acceptance or rolls it back on rejection.
     return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 1);
 }
+pub fn rd_widow_probes(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, budget: &mut crate::port::Cells, windows: &mut crate::port::Cells, probed: &mut crate::port::Cells, mut probes: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(probes, 0);
+    let n: i32 = rd_fp_count(placed);
+    let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
+    let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    crate::port::cells_fill(last, nb, -1);
+    while q < n {
+        let r#box: i32 = rd_fp_at(placed, q, rd_fp_box());
+        if (r#box >= 0) && (r#box < nb) {
+            if (rd_lw_at(windows, q, rd_lw_to()) >= 0) && ((rd_lw_at(windows, q, rd_lw_from()) > 0) && ((crate::port::cells_at(last, r#box) >= 0) && ((r#box >= crate::port::cells_len(probed)) || (crate::port::cells_at(probed, r#box) == 0)))) {
+                let p: i32 = crate::port::cells_at(last, r#box);
+                let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+                let from: i32 = rd_lw_at(windows, p, rd_lw_from());
+                let to: i32 = rd_lw_at(windows, p, rd_lw_to());
+                let total: i32 = bl_line_count(lines, r#box);
+                if (rd_fp_at(placed, q, rd_fp_page()) == (page + 1)) && ((rd_lw_at(windows, q, rd_lw_from()) == to) && ((to > from) && ((to < total) && (page < crate::port::cells_len(budget))))) {
+                    let py: i32 = (rd_fp_at(placed, p, rd_fp_block()) + bm_at(model, r#box, bm_edges_block_start())) + rd_lw_at(windows, p, rd_lw_shift());
+                    let fits: i32 = bl_lines_fit(heights, bl_line_first(lines, r#box), crate::port::cells_at(budget, page) - py, from, total);
+                    if (fits > (to - from)) && ((from + fits) < total) {
+                        if (bl_lines_legal(brk, r#box, fits, from, total, bk_type_page(), 0) == bk_no()) && (bl_lines_legal(brk, r#box, fits, from, total, bk_type_page(), 1) != bk_no()) {
+                            crate::port::cells_push(probes, p);
+                            crate::port::cells_push(probes, q);
+                            crate::port::cells_push(probes, from + fits);
+                        }
+                    }
+                }
+            }
+            crate::port::cells_set(last, r#box, q);
+        }
+        q += 1;
+    }
+    return crate::port::cells_len(probes) / 3;
+}
+pub fn rd_widow_probe_apply(placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, probes: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // D1967: each probe's windows moved to its take's line: the
+    // placement's band of lines ends there and the next one's begins
+    // there, its shift moving with its band (`rd-line-window-one`).
+    let n: i32 = crate::port::cells_len(probes) / 3;
+    let mut i: i32 = 0;
+    while i < n {
+        let p: i32 = crate::port::cells_at(probes, i * 3);
+        let q: i32 = crate::port::cells_at(probes, (i * 3) + 1);
+        let line: i32 = crate::port::cells_at(probes, (i * 3) + 2);
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
+        let at: i32 = lu_add(edge, bl_lines_span(heights, bl_line_first(lines, r#box), 0, line));
+        let qat: i32 = q * rd_lw_stride();
+        let was: i32 = rd_lw_at(windows, q, rd_lw_low());
+        let qshift: i32 = rd_lw_at(windows, q, rd_lw_shift());
+        crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_high(), at);
+        crate::port::cells_set(windows, qat + rd_lw_from(), line);
+        crate::port::cells_set(windows, qat + rd_lw_low(), at);
+        crate::port::cells_set(windows, qat + rd_lw_shift(), (qshift + was) - at);
+        i += 1;
+    }
+    return 0;
+}
 pub fn rd_lw_repeated(windows: &mut crate::port::Cells, p: i32) -> i32 {
     // A table-repeat bit shares the column-rule count's sign; its
     // magnitude retains the real rule count, so nested multicol still paints.

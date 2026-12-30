@@ -540,6 +540,13 @@ final class Projloop {
         return 0;
     }
     public static int pjVaryingBlock(Port.Cells geo, Port.Cells model, Port.Cells facts, int mode) {
+        // D1968 (css-page-3 3.2, 4.2.2): A LEFT AND A RIGHT PAGE OF
+        // DIFFERENT BLOCK SIZES take the frames. Flow 0 has one room for
+        // every page after the first (`next-room`, the left page's: the
+        // page sizes' fallback, `rd-page-room`), so from page three every
+        // right page took the left page's room -- an `@page :left {
+        // margin-top: 30mm }` ended page three 51pt early (the fuzz's
+        // 30274). A first page of its own size is page 0's row and stays.
         if (Wm.wmVertical(mode) == 1) {
             return 0;
         }
@@ -547,6 +554,9 @@ final class Projloop {
         int left = Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoAreaHeight());
         int right = Port.cellsAt(geo, (2 * Pagectx.pcxGeoStride()) + Pagectx.pcxGeoAreaHeight());
         int box = 0;
+        if (left != right) {
+            return 1;
+        }
         if ((first == left) && (first == right)) {
             return 0;
         }
@@ -2870,6 +2880,8 @@ final class Projloop {
         Port.Cells pins = Port.newCells();
         Port.Cells shcache = Port.newCells();
         Port.Cells relaxed = Port.newCells();
+        Port.Cells probed = Port.newCells();
+        int probeChanged = 0;
         Port.Cells next = Port.newCells();
         Port.Cells frameCycles = Port.newCells();
         Port.Cells origins = Port.newCells();
@@ -3408,11 +3420,12 @@ final class Projloop {
             }
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
+            probeChanged = 0;
             if ((Port.cellsLen(folded) == 0) || (Running.rnBgOracle() == 1)) {
                 Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
                 if (flow == 1) {
                     int bandProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                    Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands);
+                    probeChanged = Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands, probed);
                 } else {
                     Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                     Round.rdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
@@ -3441,7 +3454,8 @@ final class Projloop {
             int relaxed0 = Port.cellsLen(relaxed);
             int pins0 = Port.cellsLen(pins);
             Round.rdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
-            if ((Port.cellsLen(relaxed) > relaxed0) || (Port.cellsLen(pins) > pins0)) {
+            // D1967: and so does a widow probe that changed the bands.
+            if (((Port.cellsLen(relaxed) > relaxed0) || (Port.cellsLen(pins) > pins0)) || (probeChanged == 1)) {
                 Port.cellsDrop(history, 0);
             }
             Round.rdPushBandDigests(next, Boxtree.bxCount(boxes), state);

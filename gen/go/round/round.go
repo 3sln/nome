@@ -3192,6 +3192,71 @@ func RdLineWindowsTrial(frags *port.Cells, placed *port.Cells, lines *port.Cells
 	return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1)
 }
 
+func RdWidowProbes(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, budget *port.Cells, windows *port.Cells, probed *port.Cells, probes *port.Cells) int32 {
+	linesV := lines.V
+	budgetV := budget.V
+	probedV := probed.V
+	port.CellsDrop(probes, 0)
+	var n int32 = RdFpCount(placed)
+	var nb int32 = int32(len(linesV)) / blocklayout.BlLinesStride()
+	var last *port.Cells = port.NewCells()
+	var q int32 = 0
+	port.CellsFill(last, nb, -1)
+	for q < n {
+		var box int32 = RdFpAt(placed, q, RdFpBox())
+		if (box >= 0) && (box < nb) {
+			if (RdLwAt(windows, q, RdLwTo()) >= 0) && ((RdLwAt(windows, q, RdLwFrom()) > 0) && ((port.CellsAt(last, box) >= 0) && ((box >= int32(len(probedV))) || (probedV[box] == 0)))) {
+				var p int32 = port.CellsAt(last, box)
+				var page int32 = RdFpAt(placed, p, RdFpPage())
+				var from int32 = RdLwAt(windows, p, RdLwFrom())
+				var to int32 = RdLwAt(windows, p, RdLwTo())
+				var total int32 = blocklayout.BlLineCount(lines, box)
+				if (RdFpAt(placed, q, RdFpPage()) == (page + 1)) && ((RdLwAt(windows, q, RdLwFrom()) == to) && ((to > from) && ((to < total) && (page < int32(len(budgetV)))))) {
+					var py int32 = (RdFpAt(placed, p, RdFpBlock()) + blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())) + RdLwAt(windows, p, RdLwShift())
+					var fits int32 = blocklayout.BlLinesFit(heights, blocklayout.BlLineFirst(lines, box), budgetV[page]-py, from, total)
+					if (fits > (to - from)) && ((from + fits) < total) {
+						if (blocklayout.BlLinesLegal(brk, box, fits, from, total, breaks.BkTypePage(), 0) == breaks.BkNo()) && (blocklayout.BlLinesLegal(brk, box, fits, from, total, breaks.BkTypePage(), 1) != breaks.BkNo()) {
+							port.CellsPush(probes, p)
+							port.CellsPush(probes, q)
+							port.CellsPush(probes, from+fits)
+						}
+					}
+				}
+			}
+			port.CellsSet(last, box, q)
+		}
+		q += 1
+	}
+	return port.CellsLen(probes) / 3
+}
+
+func RdWidowProbeApply(placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, probes *port.Cells, windows *port.Cells) int32 {
+	probesV := probes.V
+	windowsV := windows.V
+	// D1967: each probe's windows moved to its take's line: the
+	// placement's band of lines ends there and the next one's begins
+	// there, its shift moving with its band (`rd-line-window-one`).
+	var n int32 = int32(len(probesV)) / 3
+	var i int32 = 0
+	for i < n {
+		var p int32 = probesV[i*3]
+		var q int32 = probesV[(i*3)+1]
+		var line int32 = probesV[(i*3)+2]
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		var edge int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()))
+		var at int32 = lu.LuAdd(edge, blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, box), 0, line))
+		var qat int32 = q * RdLwStride()
+		var was int32 = RdLwAt(windows, q, RdLwLow())
+		var qshift int32 = RdLwAt(windows, q, RdLwShift())
+		windowsV[(p*RdLwStride())+RdLwHigh()] = at
+		windowsV[qat+RdLwFrom()] = line
+		windowsV[qat+RdLwLow()] = at
+		windowsV[qat+RdLwShift()] = ((qshift + was) - at)
+		i += 1
+	}
+	return 0
+}
+
 func RdLwRepeated(windows *port.Cells, p int32) int32 {
 	// A table-repeat bit shares the column-rule count's sign; its
 	// magnitude retains the real rule count, so nested multicol still paints.

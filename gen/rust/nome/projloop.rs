@@ -593,6 +593,13 @@ pub(crate) fn pj_varying_inline(geo: &mut crate::port::Cells, mode: i32) -> i32 
     return 0;
 }
 pub(crate) fn pj_varying_block(geo: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mode: i32) -> i32 {
+    // D1968 (css-page-3 3.2, 4.2.2): A LEFT AND A RIGHT PAGE OF
+    // DIFFERENT BLOCK SIZES take the frames. Flow 0 has one room for
+    // every page after the first (`next-room`, the left page's: the
+    // page sizes' fallback, `rd-page-room`), so from page three every
+    // right page took the left page's room -- an `@page :left {
+    // margin-top: 30mm }` ended page three 51pt early (the fuzz's
+    // 30274). A first page of its own size is page 0's row and stays.
     if wm_vertical(mode) == 1 {
         return 0;
     }
@@ -600,6 +607,9 @@ pub(crate) fn pj_varying_block(geo: &mut crate::port::Cells, model: &mut crate::
     let left: i32 = crate::port::cells_at(geo, pcx_geo_stride() + pcx_geo_area_height());
     let right: i32 = crate::port::cells_at(geo, (2 * pcx_geo_stride()) + pcx_geo_area_height());
     let mut r#box: i32 = 0;
+    if left != right {
+        return 1;
+    }
     if (first == left) && (first == right) {
         return 0;
     }
@@ -2923,6 +2933,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let shcache: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let relaxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let probed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut probe_changed: i32 = 0;
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let frame_cycles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3461,11 +3473,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         // EACH PARAGRAPH'S BANDS from this round's placements, read
         // through each placement's window (D1015).
+        probe_changed = 0;
         if (crate::port::cells_len(folded) == 0) || (rn_bg_oracle() == 1) {
             rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, rplaced);
             if flow == 1 {
                 let band_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-                fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cache_early, rwindows, origins, bands);
+                probe_changed = fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cache_early, rwindows, origins, bands, probed);
             } else {
                 rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 rd_para_bands_x(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
@@ -3494,7 +3507,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let relaxed0: i32 = crate::port::cells_len(relaxed);
         let pins0: i32 = crate::port::cells_len(pins);
         rd_bands_step_x(boxes, bands, hist, hix, pins, next, frame_cycles, brk, relaxed);
-        if (crate::port::cells_len(relaxed) > relaxed0) || (crate::port::cells_len(pins) > pins0) {
+        // D1967: and so does a widow probe that changed the bands.
+        if ((crate::port::cells_len(relaxed) > relaxed0) || (crate::port::cells_len(pins) > pins0)) || (probe_changed == 1) {
             crate::port::cells_drop(history, 0);
         }
         rd_push_band_digests(next, bx_count(boxes), state);

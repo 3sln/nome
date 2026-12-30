@@ -2500,9 +2500,12 @@ func FgSameWidths(lines *port.Cells, widths *port.Cells, keys *port.Cells, vals 
 	return 1
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, floatFree int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, floatFree int32, windows *port.Cells, origins *port.Cells, bands *port.Cells, probed *port.Cells) int32 {
 	framesV := frames.V
 	budgetV := budget.V
+	// Answers 1 where D1967's widow probe (`rd-widow-probes`) changed the
+	// bands: a new input to the next round, as a pin is. `probed` is the
+	// run's own, a cell a box: 1 once a paragraph has been probed.
 	var widths *port.Cells = port.NewCells()
 	var emptyFeedback int32 = 0
 	FgContent(model, boxes, kids, root, width, dir, widths)
@@ -2517,7 +2520,9 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 	}
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, int32(len(framesV))/footpayload.FpdFrameStride())
-	var total int32 = round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
+	round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
+	var probes *port.Cells = port.NewCells()
+	var changed int32 = 0
 	if emptyFeedback == 1 {
 		if port.CellsLen(bands) > 0 {
 			panic("D1809: unexpected frame feedback")
@@ -2528,5 +2533,22 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 			i += 1
 		}
 	}
-	return total
+	if (emptyFeedback == 0) && (round.RdWidowProbes(frags, placed, lines, heights, model, brk, budget, windows, probed, probes) > 0) {
+		var probeBands *port.Cells = port.NewCells()
+		var i int32 = 0
+		round.RdWidowProbeApply(placed, lines, heights, model, probes, windows)
+		round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, probeBands)
+		for port.CellsLen(probed) < boxtree.BxCount(boxes) {
+			port.CellsPush(probed, 0)
+		}
+		for i < (port.CellsLen(probes) / 3) {
+			port.CellsSet(probed, round.RdFpAt(placed, port.CellsAt(probes, i*3), round.RdFpBox()), 1)
+			i += 1
+		}
+		if round.RdBandsSame(probeBands, bands) == 0 {
+			port.CellsSwap(bands, probeBands)
+			changed = 1
+		}
+	}
+	return changed
 }
