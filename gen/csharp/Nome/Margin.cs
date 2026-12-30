@@ -2304,6 +2304,12 @@ internal static class Margin {
         if (attached == 1) {
             Dom.AppendChild(nodes, parent, c);
         }
+        // D1985: 2 is a pseudo-element's own node (D1235), detached as the
+        // document's is -- its parent is the element, no child list holds
+        // it -- with the rows the pseudo-element's declarations gave it.
+        if (attached == 2) {
+            Dom.NodePut(nodes, c, Dom.NfParent(), parent);
+        }
         Dom.NodePut(nodes, c, Dom.NfTag(), Dom.NodeAt(dnodes, orig, Dom.NfTag()));
         Port.CellsPush(pairs, orig);
         Port.CellsPush(pairs, c);
@@ -2398,6 +2404,18 @@ internal static class Margin {
         Port.CellsPush(mrows, -1156001);
         return count;
     }
+    internal static int MgOrigWrapper(Port.Cells dpgen, int orig, int slot) {
+        // D1985: the document's own node for `orig`'s ::before (slot 0) or
+        // ::after (1) (D1235), or -1: none, another slot, or a node past the
+        // packed rows.
+        if (slot > 1) {
+            return -1;
+        }
+        if (orig >= Boxtree.PgRowCount(dpgen)) {
+            return -1;
+        }
+        return Boxtree.PgCell(dpgen, orig, Boxtree.PgWrappers(), slot) - 1;
+    }
     internal static int MgCloneGenerated(Port.Cells dnodes, byte[] t, Port.Cells rows, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells nodes, Port.Cells mrows, Port.Bytes mt, Port.Cells icache, Port.Cells pairs, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs) {
         // Remap generated slots and image sizes through the clone pairs.
         int i = 0;
@@ -2410,6 +2428,7 @@ internal static class Margin {
             }
             while (slot < 4) {
                 int dst = (c * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
+                int wrapper = MgOrigWrapper(dpgen, orig, slot);
                 // D1702: the document's `pgen` is packed by now, so read
                 // through `pg-cell`; a node past its rows reads nought, which
                 // copies nothing and names no chain, as the dense test skipped.
@@ -2421,6 +2440,21 @@ internal static class Margin {
                     while (k < 3) {
                         Port.CellsSet(pgen, dst + k, Boxtree.PgCell(dpgen, orig, slot, k));
                         k += 1;
+                    }
+                    // D1985: A ::before OR ::after WITH ITS OWN NODE (D1235)
+                    // is cloned with it: the wrapper and its rows, its content
+                    // the wrapper's children as in the document. Cloned as
+                    // bare content, the clone's pseudo-element box had no style
+                    // of its own -- no width, padding, margin or font size --
+                    // so a generated inline-block in a running element was as
+                    // wide as its text.
+                    if (wrapper >= 0) {
+                        int wc = MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, wrapper, c, c, 2);
+                        if (wc >= 0) {
+                            Port.CellsSet(pgen, ((c * Boxtree.PgStride()) + (Boxtree.PgWrappers() * Boxtree.PgSize())) + slot, wc + 1);
+                            first = Dom.FirstChild(nodes, wc);
+                            old = -1;
+                        }
                     }
                     while (old >= 0) {
                         int fresh = MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, old, c, c, 0);
@@ -2951,7 +2985,61 @@ internal static class Margin {
         }
         return 0;
     }
-    internal static int MgFloatBands(Port.Cells inst, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, int mode, int dir, Port.Cells rows) {
+    internal static int MgAnyShrinks(Port.Cells boxes, Port.Cells model) {
+        // D1985: whether a margin box holds a box whose used widths the
+        // flow's prelude writes and the margin pass did not: an atomic inline
+        // with contents and an `auto` width (an inline-block, inline-flex,
+        // inline-grid or inline table, a button), or a flex or grid
+        // container, inline or block (its items' widths).
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+            if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+                return 1;
+            }
+            if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (inner != Display.ItFlow())) {
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
+                    if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) {
+                        return 1;
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    internal static int MgWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tables, int root, int inline, int dir) {
+        // D1985: the used widths the flow's prelude writes before it lays
+        // out (projloop's order): flex items, grid columns and items, a
+        // grid's flex items, every shrink-to-fit atomic inline, and the
+        // tables' columns. Answers how many it moved; nought means the text
+        // pass need not run again. Once: the grid sizing writes implicit
+        // tracks into `gridcols`; the passes after redo only the shrinking,
+        // as the flow's do.
+        int flexed = Round.RdFlexWidths(model, boxes, kids, facts, intr, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), root, inline, dir, 0);
+        int gridded = Round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), root, inline, dir);
+        int gridflexed = Round.RdFlexWidths(model, boxes, kids, facts, intr, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), root, inline, dir, 1);
+        int shrunk = Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.NewCells(), root, inline, dir);
+        int tabled = 0;
+        if (tables > 0) {
+            tabled = Tablelayout.TlWidths(boxes, kids, facts, intr, root, inline, dir, model);
+        }
+        return (((flexed + gridded) + gridflexed) + shrunk) + tabled;
+    }
+    internal static int MgPlaceInlineBlocks(Port.Cells frags, Port.Cells links, Port.Cells placed, Port.Cells atomics, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, int mode, int dir) {
+        // D1985: the margin boxes' atomic inlines placed on their lines, as
+        // the flow's (projloop): the pictures, every inline-block with its
+        // contents, then the pictures on the inline-blocks' own lines. No
+        // windows (a margin box never breaks), no writing-mode table (each
+        // box in the pass's mode). Answers how many inline-blocks it placed.
+        Round.RdPlaceAtomics(frags, placed, atomics, boxes, model, Port.NewCells());
+        int ibStart = Round.RdFpCount(placed);
+        int got = Round.RdInlineBlocks(frags, links, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), boxes, kids, facts, model, Port.NewCells(), Port.NewCells(), lns, intr, heights, placed, atomics, Port.NewCells(), Port.NewCells(), mode, dir);
+        Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, Port.NewCells(), ibStart);
+        return got;
+    }
+    internal static int MgFloatBands(Port.Cells inst, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, Port.Cells atomics, int mode, int dir, Port.Cells rows) {
         // D1979: the float bands of every paragraph in a margin box, from
         // the box's layout at the lines the text pass last broke. A margin
         // box establishes a formatting context (5.3), which contains a float
@@ -2984,6 +3072,10 @@ internal static class Margin {
             return 0;
         }
         Round.RdPlaceOut(frags, links, @out, placed);
+        // D1985: AND THE INLINE-BLOCKS ON THEIR LINES, with their contents,
+        // so a float in one bands its own lines (D1979's `rd-root-bands`
+        // for the flow's).
+        Round.RdInlineBlocks(frags, links, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), boxes, kids, facts, model, Port.NewCells(), Port.NewCells(), lns, intr, heights, placed, atomics, Port.NewCells(), Port.NewCells(), mode, dir);
         return Round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lns, Port.NewCells(), Port.NewCells(), Port.NewCells(), rows);
     }
     internal static int MgBoxes(Port.Cells inst, Port.Cells nodes, Port.Cells text, Port.Cells attrs, Port.Cells pairs, Port.Cells dsizes, Port.Cells dlens, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs, Port.Cells pictures, Port.Cells mrows, Port.Bytes mt, Port.Cells boxes, Port.Cells kids, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells ins, Port.Cells mcimg, Port.Cells mbg, int rel, int docbg, Port.Cells mkeys, int p0, int p1) {
@@ -3019,6 +3111,10 @@ internal static class Margin {
         Port.Cells placed = Port.NewCells();
         Port.Cells @fixed = Port.NewCells();
         Port.Cells mbands = Port.NewCells();
+        Port.Cells gnames = Port.NewCells();
+        Port.Cells gtext = Port.NewCells();
+        Port.Cells gridcols = Port.NewCells();
+        int tables = 0;
         int n = Port.CellsLen(inst) / MgInstStride();
         int mroot = -1;
         int i = 0;
@@ -3066,7 +3162,7 @@ internal static class Margin {
         // D1558: a flex or grid container's items in order-modified
         // document order, as the document's (`lo-wrap-multicol`).
         Layoutfill.LoOrderItems(boxes, kids, tb, mrows);
-        Layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), mroot, root, facts, model);
+        Layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, Port.NewCells(), gnames, gtext, Port.NewCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.BxCount(boxes);
         int bi = 0;
@@ -3092,6 +3188,10 @@ internal static class Margin {
             }
             ri += 1;
         }
+        // D1985: A TABLE'S GRID AND ITS CELLS' EDGES, as the flow's prelude
+        // builds them (`tl-prepare`): a table in a running element, inline
+        // or block, was laid out as nested blocks, a cell a row.
+        tables = Tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, root, vw, vh, facts, model, Port.NewCells());
         // THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,
         // known before any text is broken.
         i = 0;
@@ -3115,6 +3215,25 @@ internal static class Margin {
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
         MgClearText(lns, heights, texts, runs, muni, atomics);
         Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.NewCells(), auto, links, mroot, inline, dir, root);
+        // D1985: AN `auto` INLINE-BLOCK SHRINKS TO FIT (CSS 2.1 10.3.9),
+        // as the flow's and a note's do (D944, D1298): left `auto`, it was
+        // no box whose contents are laid out (`rd-is-inline-block`), so
+        // none of them was drawn. The same capped loop: fill, shrink, and
+        // the text pass again while a width moves. Only where one is: the
+        // fill would refresh what the side edges are placed by.
+        if ((tables > 0) || (MgAnyShrinks(boxes, model) == 1)) {
+            Intrinsic.InFill(boxes, kids, facts, model, intr, mroot);
+            Layoutfill.LoGridColumns(boxes, tb, mrows, sizes, gnames, gtext, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), root, vw, vh, gridcols);
+            int moved = MgWidths(model, boxes, kids, facts, intr, gridcols, tables, mroot, inline, dir);
+            int pass = 0;
+            while ((moved > 0) && (pass < 4)) {
+                MgClearText(lns, heights, texts, runs, muni, atomics);
+                Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.NewCells(), auto, links, mroot, inline, dir, root);
+                Intrinsic.InFill(boxes, kids, facts, model, intr, mroot);
+                moved = Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.NewCells(), mroot, inline, dir);
+                pass += 1;
+            }
+        }
         // D1979: AND BESIDE THE FLOATS THE BOXES HOLD (`mg-float-bands`),
         // broken again until the bands the lines give back are the ones
         // they were broken against, three times at most. No float, no rows:
@@ -3122,7 +3241,7 @@ internal static class Margin {
         Port.Cells got = Port.NewCells();
         int tries = 0;
         while (tries < 3) {
-            MgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, mode, dir, got);
+            MgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, atomics, mode, dir, got);
             if (Round.RdBandsSame(got, mbands) == 1) {
                 tries = 3;
             } else {
@@ -3206,7 +3325,16 @@ internal static class Margin {
             i += 1;
         }
         Round.RdPlaceOut(frags, flinks, @out, placed);
-        Round.RdPlaceAtomics(frags, placed, atomics, boxes, model, Port.NewCells());
+        // D1985: AND THE ATOMIC INLINES ON THEIR LINES as the flow places
+        // them (projloop's order): the pictures, then every inline-block
+        // laid out and placed with its contents (`rd-inline-blocks`) --
+        // an inline-flex, inline-grid or inline table, a button, a
+        // generated inline-block -- then the pictures on ITS lines. A
+        // margin box is a block container whose content is laid out
+        // normally (css-page-3 4.2); only the pictures were placed, so an
+        // inline-block in a running element drew its own box and none of
+        // its contents. No windows: a margin box never breaks.
+        MgPlaceInlineBlocks(frags, flinks, placed, atomics, boxes, kids, facts, model, lns, intr, heights, mode, dir);
         // AND PAINTED, a tape a page, in the margin tree's paint order --
         // node order, which is the page's boxes clockwise from the top
         // left corner (3.1).
@@ -3229,7 +3357,11 @@ internal static class Margin {
         if (Paintfill.PfCimgCount(mcimg) > 0) {
             Paintfill.PfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn);
         }
-        Emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        // D1985: WITH THE MARGIN DOCUMENT'S ATTRIBUTES AND TEXT, which a
+        // form control's paint reads (`fp-build`: an `<input>`, a
+        // `<textarea>`, an inline table's cells): given none, a running
+        // element holding one indexed an empty arena and the render failed.
+        Emitloop.EpTaggedPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, Port.NewCells(), faces, fdesc, fspan, new byte[0][]);
         if (Port.CellsLen(mbgn) > 0) {
             MgMarginIds(boxes, mbgx, mbgn, mbg, rel, docbg, lattice, mkeys);
         }

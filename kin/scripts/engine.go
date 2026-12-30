@@ -12857,6 +12857,65 @@ func main() {
 			check("D1979 a running element's float in a margin box shortens its lines",
 				xs(`<style>@page{margin-top:60px;@top-left{content:element(h);width:300px}}.h{position:running(h);`+font+`}</style><div class=h>`+fl+`</div><p style="`+font+`">y</p>`, false),
 				"0 70 70 70 0")
+			// D1985 (parking lot (v)): A MARGIN BOX LAYS OUT AND DRAWS ITS
+			// ATOMIC INLINES AS THE FLOW DOES. css-page-3 4.2: a margin box
+			// is a block container whose content is laid out normally. The
+			// margin pass placed only pictures (`rd-place-atomics`): an
+			// inline-block in a running element (css-gcpm-3 1.2) drew its own
+			// box and none of its contents, an `auto` one had no width, a
+			// flex, grid or table container had no item widths or grid, a
+			// form control's paint read an empty attribute arena (the render
+			// failed: `error`), and a `::before` lost its own style (D1235's
+			// wrapper node was not cloned). Each value is a glyph run's first
+			// x in px: the body's `y` (0) first, then the running element's
+			// `x` (0) and what follows it, at the flow's places (the same
+			// content in the body gives the same x's): `a` and `b` stacked
+			// after `x`'s 5px advance; on main only `0 0`.
+			run := func(css, inner string) string {
+				return xs(`<style>@page{margin-top:60px;@top-left{content:element(h);width:300px}}.h{position:running(h);`+font+`}`+css+`</style><div class=h>`+inner+`</div><p style="`+font+`">y</p>`, false)
+			}
+			check("D1985 an inline-block in a running element is drawn with its contents (200px; shrink-to-fit; a button)",
+				run("", `x<div style="display:inline-block;width:200px">a<br>b</div>`)+" | "+
+					run("", `x<div style="display:inline-block">a<br>b</div>`)+" | "+
+					run("", `x<button>b</button>`),
+				"0 0 5 5 | 0 0 5 5 | 0 0 13")
+			// Inline-flex items side by side (`a` 5, `b` after its 6px: 11);
+			// an inline-grid's two rows (5 5) and its two 20px columns (5, 25);
+			// an inline table's two cells (8, 21: 2px spacing and 1px padding
+			// around each); and block ones -- a table's cells (3, 15), a flex
+			// container's items (0, 5). On main: `0 0` for the inline flex and
+			// grids, `error` for both tables (a cell's paint read the empty
+			// attribute arena) and the first flex item 300px wide (`0 0 300`).
+			check("D1985 inline-flex, inline-grid and inline tables in a running element; block tables and flex containers",
+				run("", `x<div style="display:inline-flex"><div>a</div><div>b</div></div>`)+" | "+
+					run("", `x<div style="display:inline-grid"><div>a</div><div>b</div></div>`)+" | "+
+					run("", `x<div style="display:inline-grid;grid-template-columns:20px 20px"><div>a</div><div>b</div></div>`)+" | "+
+					run("", `x<table style="display:inline-table"><tr><td>a</td><td>b</td></tr></table>`)+" | "+
+					run("", `<table><tr><td>a</td><td>b</td></tr></table>`)+" | "+
+					run("", `<div style="display:flex"><div>a</div><div>b</div></div>`),
+				"0 0 5 11 | 0 0 5 5 | 0 0 5 25 | 0 0 8 21 | 0 3 15 | 0 0 5")
+			// Form controls: an input's value (9), a textarea's text (8), a
+			// checkbox (no glyph). On main every one was `error`.
+			check("D1985 form controls in a running element are drawn (input; textarea; checkbox)",
+				run("", `x<input value="v">`)+" | "+run("", `x<textarea>t</textarea>`)+" | "+
+					run("", `x<input type=checkbox checked>`),
+				"0 0 9 | 0 0 8 | 0 0")
+			// A generated inline-block keeps its own width: `q` at 0, `x`
+			// after the 50px box; its own padding-left (50, then `x` at 56)
+			// and margin-left. On main the inline-blocks drew no `q` and put
+			// `x` after a box as wide as `q` (`0 10` twice), and the margin was
+			// lost (`0 0 6`).
+			check("D1985 a running element's ::before keeps its own style (an inline-block's width; padding; margin)",
+				run(`.h::before{content:'q';display:inline-block;width:50px}`, `x`)+" | "+
+					run(`.h::before{content:'q';display:inline-block;padding-left:50px}`, `x`)+" | "+
+					run(`.h::before{content:'q';margin-left:50px}`, `x`),
+				"0 0 50 | 0 50 56 | 0 50 56")
+			// D1979's float, in an inline-block in the running element: its
+			// lines start at the float's 70px edge (on main `0`, nothing of
+			// the inline-block drawn).
+			check("D1985 a float in a running element's inline-block shortens its lines",
+				xs(`<style>@page{margin-top:60px;@top-left{content:element(h);width:300px;height:60px}}.h{position:running(h);`+font+`}</style><div class=h><div style="display:inline-block;width:200px">`+fl+`</div></div><p style="`+font+`">y</p>`, false),
+				"0 70 70 70 0")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

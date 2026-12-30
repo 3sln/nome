@@ -19,6 +19,7 @@ import (
 	"nome/counterstyle"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
@@ -46,6 +47,7 @@ import (
 	"nome/sizing"
 	"nome/stringset"
 	"nome/substitute"
+	"nome/tablelayout"
 	"nome/tagged"
 	"nome/textpass"
 	"nome/unitfaces"
@@ -2469,6 +2471,12 @@ func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, 
 	if attached == 1 {
 		dom.AppendChild(nodes, parent, c)
 	}
+	// D1985: 2 is a pseudo-element's own node (D1235), detached as the
+	// document's is -- its parent is the element, no child list holds
+	// it -- with the rows the pseudo-element's declarations gave it.
+	if attached == 2 {
+		dom.NodePut(nodes, c, dom.NfParent(), parent)
+	}
 	dom.NodePut(nodes, c, dom.NfTag(), dom.NodeAt(dnodes, orig, dom.NfTag()))
 	port.CellsPush(pairs, orig)
 	port.CellsPush(pairs, c)
@@ -2569,6 +2577,19 @@ func mgCloneSparse(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.C
 	return count
 }
 
+func mgOrigWrapper(dpgen *port.Cells, orig int32, slot int32) int32 {
+	// D1985: the document's own node for `orig`'s ::before (slot 0) or
+	// ::after (1) (D1235), or -1: none, another slot, or a node past the
+	// packed rows.
+	if slot > 1 {
+		return -1
+	}
+	if orig >= boxtree.PgRowCount(dpgen) {
+		return -1
+	}
+	return boxtree.PgCell(dpgen, orig, boxtree.PgWrappers(), slot) - 1
+}
+
 func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells) int32 {
 	dpimgV := dpimg.V
 	// Remap generated slots and image sizes through the clone pairs.
@@ -2582,6 +2603,7 @@ func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *por
 		}
 		for slot < 4 {
 			var dst int32 = (c * boxtree.PgStride()) + (slot * boxtree.PgSize())
+			var wrapper int32 = mgOrigWrapper(dpgen, orig, slot)
 			// D1702: the document's `pgen` is packed by now, so read
 			// through `pg-cell`; a node past its rows reads nought, which
 			// copies nothing and names no chain, as the dense test skipped.
@@ -2593,6 +2615,21 @@ func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *por
 				for k < 3 {
 					port.CellsSet(pgen, dst+k, boxtree.PgCell(dpgen, orig, slot, k))
 					k += 1
+				}
+				// D1985: A ::before OR ::after WITH ITS OWN NODE (D1235)
+				// is cloned with it: the wrapper and its rows, its content
+				// the wrapper's children as in the document. Cloned as
+				// bare content, the clone's pseudo-element box had no style
+				// of its own -- no width, padding, margin or font size --
+				// so a generated inline-block in a running element was as
+				// wide as its text.
+				if wrapper >= 0 {
+					var wc int32 = mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, wrapper, c, c, 2)
+					if wc >= 0 {
+						port.CellsSet(pgen, ((c*boxtree.PgStride())+(boxtree.PgWrappers()*boxtree.PgSize()))+slot, wc+1)
+						first = dom.FirstChild(nodes, wc)
+						old = -1
+					}
 				}
 				for old >= 0 {
 					var fresh int32 = mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, old, c, c, 0)
@@ -3170,7 +3207,64 @@ func mgMarginIds(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, mbg *port.
 	return 0
 }
 
-func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, rows *port.Cells) int32 {
+func mgAnyShrinks(boxes *port.Cells, model *port.Cells) int32 {
+	// D1985: whether a margin box holds a box whose used widths the
+	// flow's prelude writes and the margin pass did not: an atomic inline
+	// with contents and an `auto` width (an inline-block, inline-flex,
+	// inline-grid or inline table, a button), or a flex or grid
+	// container, inline or block (its items' widths).
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+			return 1
+		}
+		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (inner != display.ItFlow()) {
+			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+				if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {
+					return 1
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
+func mgWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tables int32, root int32, inline int32, dir int32) int32 {
+	// D1985: the used widths the flow's prelude writes before it lays
+	// out (projloop's order): flex items, grid columns and items, a
+	// grid's flex items, every shrink-to-fit atomic inline, and the
+	// tables' columns. Answers how many it moved; nought means the text
+	// pass need not run again. Once: the grid sizing writes implicit
+	// tracks into `gridcols`; the passes after redo only the shrinking,
+	// as the flow's do.
+	var flexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, inline, dir, 0)
+	var gridded int32 = round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, inline, dir)
+	var gridflexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, inline, dir, 1)
+	var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), root, inline, dir)
+	var tabled int32 = 0
+	if tables > 0 {
+		tabled = tablelayout.TlWidths(boxes, kids, facts, intr, root, inline, dir, model)
+	}
+	return (((flexed + gridded) + gridflexed) + shrunk) + tabled
+}
+
+func mgPlaceInlineBlocks(frags *port.Cells, links *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32) int32 {
+	// D1985: the margin boxes' atomic inlines placed on their lines, as
+	// the flow's (projloop): the pictures, every inline-block with its
+	// contents, then the pictures on the inline-blocks' own lines. No
+	// windows (a margin box never breaks), no writing-mode table (each
+	// box in the pass's mode). Answers how many inline-blocks it placed.
+	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, port.NewCells())
+	var ibStart int32 = round.RdFpCount(placed)
+	var got int32 = round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, placed, atomics, port.NewCells(), port.NewCells(), mode, dir)
+	round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, port.NewCells(), ibStart)
+	return got
+}
+
+func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, atomics *port.Cells, mode int32, dir int32, rows *port.Cells) int32 {
 	instV := inst.V
 	// D1979: the float bands of every paragraph in a margin box, from
 	// the box's layout at the lines the text pass last broke. A margin
@@ -3204,6 +3298,10 @@ func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 		return 0
 	}
 	round.RdPlaceOut(frags, links, out, placed)
+	// D1985: AND THE INLINE-BLOCKS ON THEIR LINES, with their contents,
+	// so a float in one bands its own lines (D1979's `rd-root-bands`
+	// for the flow's).
+	round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, placed, atomics, port.NewCells(), port.NewCells(), mode, dir)
 	return round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lns, port.NewCells(), port.NewCells(), port.NewCells(), rows)
 }
 
@@ -3245,6 +3343,10 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var placed *port.Cells = port.NewCells()
 	var fixed *port.Cells = port.NewCells()
 	var mbands *port.Cells = port.NewCells()
+	var gnames *port.Cells = port.NewCells()
+	var gtext *port.Cells = port.NewCells()
+	var gridcols *port.Cells = port.NewCells()
+	var tables int32 = 0
 	var n int32 = int32(len(instV)) / MgInstStride()
 	var mroot int32 = -1
 	var i int32 = 0
@@ -3292,7 +3394,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// D1558: a flex or grid container's items in order-modified
 	// document order, as the document's (`lo-wrap-multicol`).
 	layoutfill.LoOrderItems(boxes, kids, tb, mrows)
-	layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, root, facts, model)
+	layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, port.NewCells(), gnames, gtext, port.NewCells(), mroot, root, facts, model)
 	// EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
 	var nb int32 = boxtree.BxCount(boxes)
 	var bi int32 = 0
@@ -3318,6 +3420,10 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		ri += 1
 	}
+	// D1985: A TABLE'S GRID AND ITS CELLS' EDGES, as the flow's prelude
+	// builds them (`tl-prepare`): a table in a running element, inline
+	// or block, was laid out as nested blocks, a cell a row.
+	tables = tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, root, vw, vh, facts, model, port.NewCells())
 	// THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,
 	// known before any text is broken.
 	i = 0
@@ -3341,6 +3447,25 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
 	mgClearText(lns, heights, texts, runs, muni, atomics)
 	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	// D1985: AN `auto` INLINE-BLOCK SHRINKS TO FIT (CSS 2.1 10.3.9),
+	// as the flow's and a note's do (D944, D1298): left `auto`, it was
+	// no box whose contents are laid out (`rd-is-inline-block`), so
+	// none of them was drawn. The same capped loop: fill, shrink, and
+	// the text pass again while a width moves. Only where one is: the
+	// fill would refresh what the side edges are placed by.
+	if (tables > 0) || (mgAnyShrinks(boxes, model) == 1) {
+		intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
+		layoutfill.LoGridColumns(boxes, tb, mrows, sizes, gnames, gtext, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, gridcols)
+		var moved int32 = mgWidths(model, boxes, kids, facts, intr, gridcols, tables, mroot, inline, dir)
+		var pass int32 = 0
+		for (moved > 0) && (pass < 4) {
+			mgClearText(lns, heights, texts, runs, muni, atomics)
+			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+			intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
+			moved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), mroot, inline, dir)
+			pass += 1
+		}
+	}
 	// D1979: AND BESIDE THE FLOATS THE BOXES HOLD (`mg-float-bands`),
 	// broken again until the bands the lines give back are the ones
 	// they were broken against, three times at most. No float, no rows:
@@ -3348,7 +3473,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var got *port.Cells = port.NewCells()
 	var tries int32 = 0
 	for tries < 3 {
-		mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, mode, dir, got)
+		mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, atomics, mode, dir, got)
 		if round.RdBandsSame(got, mbands) == 1 {
 			tries = 3
 		} else {
@@ -3432,7 +3557,16 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		i += 1
 	}
 	round.RdPlaceOut(frags, flinks, out, placed)
-	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, port.NewCells())
+	// D1985: AND THE ATOMIC INLINES ON THEIR LINES as the flow places
+	// them (projloop's order): the pictures, then every inline-block
+	// laid out and placed with its contents (`rd-inline-blocks`) --
+	// an inline-flex, inline-grid or inline table, a button, a
+	// generated inline-block -- then the pictures on ITS lines. A
+	// margin box is a block container whose content is laid out
+	// normally (css-page-3 4.2); only the pictures were placed, so an
+	// inline-block in a running element drew its own box and none of
+	// its contents. No windows: a margin box never breaks.
+	mgPlaceInlineBlocks(frags, flinks, placed, atomics, boxes, kids, facts, model, lns, intr, heights, mode, dir)
 	// AND PAINTED, a tape a page, in the margin tree's paint order --
 	// node order, which is the page's boxes clockwise from the top
 	// left corner (3.1).
@@ -3455,7 +3589,11 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	if paintfill.PfCimgCount(mcimg) > 0 {
 		paintfill.PfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn)
 	}
-	emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh)
+	// D1985: WITH THE MARGIN DOCUMENT'S ATTRIBUTES AND TEXT, which a
+	// form control's paint reads (`fp-build`: an `<input>`, a
+	// `<textarea>`, an inline table's cells): given none, a running
+	// element holding one indexed an empty arena and the render failed.
+	emitloop.EpTaggedPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, port.NewCells(), faces, fdesc, fspan, [][]byte{})
 	if port.CellsLen(mbgn) > 0 {
 		mgMarginIds(boxes, mbgx, mbgn, mbg, rel, docbg, lattice, mkeys)
 	}

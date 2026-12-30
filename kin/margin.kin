@@ -31,7 +31,7 @@
 ;; :blank page selection; backgrounds on running clones. Running subtrees
 ;; retain their generated slots, replaced pictures, and resolved lengths.
 (ns nome.margin
-  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop pl-last pl-held-context pl-held-total pl-refuse-held pl-rows-strings pl-rows-digest]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
+  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop pl-last pl-held-context pl-held-total pl-refuse-held pl-rows-strings pl-rows-digest]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-blobs new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob cells-reserve]]
             [nome.pagenames :refer [pn-context pn-span pn-code]]
@@ -45,8 +45,11 @@
                               nf-kind nf-start nf-span nf-next nf-parent nf-first
                               nf-tag nf-ns nf-attrs nf-attrs-last nf-text-alt-at nf-text-alt-span]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
-                                  bx-before bx-after pg-stride pg-size
-                                  pg-before pg-after pg-cell pg-row-count bx-rank bx-ranked]]
+                                  bx-before bx-after pg-stride pg-size pg-wrappers
+                                  pg-before pg-after pg-cell pg-row-count bx-rank bx-ranked
+                                  bf-outer bf-inner]]
+            [nome.display :refer [ot-inline it-flow it-flex it-grid it-table]]
+            [nome.tablelayout :refer [tl-prepare tl-widths]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code cw-page-inset cw-page-border cw-page-border-style cw-page-lh cw-page-lh-ctx]]
@@ -83,7 +86,7 @@
             [nome.usedlen :refer [ul-count ul-stride ul-rec-at ul-own ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
             [nome.background :refer [bg-layer]]
             [nome.unitfaces :refer [uf-used-fill]]
-            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running lo-order-items
+            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running lo-order-items lo-grid-columns
                                      lo-sparse-nodes lo-sparse-running lo-sparse-sets]]
             [nome.textpass :refer [tp-text-pass]]
             [nome.intrinsic :refer [in-fill]]
@@ -112,8 +115,10 @@
                                   pcx-used]]
             [nome.pagesize :refer [pz-marks-none pz-bleed-auto pz-used-bleed pz-auto pz-upright]]
             [nome.cssvalues :refer [ctx-fill ev-length ev-number ev-percent]]
-            [nome.round :refer [rd-page-left rd-place-out rd-place-atomics rd-para-bands-x rd-bands-same]]
-            [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
+            [nome.round :refer [rd-page-left rd-place-out rd-place-atomics rd-place-atomics-from
+                                rd-inline-blocks rd-fp-count rd-shrink-inline-blocks
+                                rd-flex-widths rd-grid-widths rd-para-bands-x rd-bands-same]]
+            [nome.emitloop :refer [ep-tagged-paint-inputs ep-page-geo]]
             [nome.dlbuild :refer [db-page-ix im-stride bg-none bi-stride]]
             [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride pf-space pf-layer-tables pf-bg-pictures]]
             [nome.borderimage :refer [be-prefix]]
@@ -1949,6 +1954,10 @@
         (do (node-put nodes c (nf-text-alt-at) (node-at dnodes orig (nf-text-alt-at)))
             (node-put nodes c (nf-text-alt-span) (node-at dnodes orig (nf-text-alt-span)))))
       (if (== attached 1) (append-child nodes parent c))
+      (comment "D1985: 2 is a pseudo-element's own node (D1235), detached as the")
+      (comment "document's is -- its parent is the element, no child list holds")
+      (comment "it -- with the rows the pseudo-element's declarations gave it.")
+      (if (== attached 2) (node-put nodes c (nf-parent) parent))
       (node-put nodes c (nf-tag) (node-at dnodes orig (nf-tag)))
       (cells-push pairs orig)
       (cells-push pairs c)
@@ -2046,6 +2055,14 @@
       (cells-push mrows -1156001)
       (return count))))
 
+(defn ^I32 mg-orig-wrapper [^Cells dpgen ^I32 orig ^I32 slot]
+  (comment "D1985: the document's own node for `orig`'s ::before (slot 0) or")
+  (comment "::after (1) (D1235), or -1: none, another slot, or a node past the")
+  (comment "packed rows.")
+  (if (> slot 1) (return -1))
+  (if (>= orig (pg-row-count dpgen)) (return -1))
+  (return (- (pg-cell dpgen orig (pg-wrappers) slot) 1)))
+
 (defn ^I32 mg-clone-generated [^Cells dnodes ^Blob t ^Cells rows
                                 ^Cells dpgen ^Cells dpimg ^Cells dimgs
                                 ^:mut ^Cells nodes ^:mut ^Cells mrows
@@ -2061,7 +2078,8 @@
         (while (< (cells-len pgen) (* (+ c 1) (pg-stride)))
           (cells-push pgen 0))
         (while (< slot 4)
-          (let [^I32 dst (+ (* c (pg-stride)) (* slot (pg-size)))]
+          (let [^I32 dst (+ (* c (pg-stride)) (* slot (pg-size)))
+                ^I32 wrapper (mg-orig-wrapper dpgen orig slot)]
             (comment "D1702: the document's `pgen` is packed by now, so read")
             (comment "through `pg-cell`; a node past its rows reads nought, which")
             (comment "copies nothing and names no chain, as the dense test skipped.")
@@ -2074,6 +2092,21 @@
                   (do (cells-set pgen (+ dst k) (pg-cell dpgen orig slot k))
                       (set k (+ k 1))))
 
+                (comment "D1985: A ::before OR ::after WITH ITS OWN NODE (D1235)")
+                (comment "is cloned with it: the wrapper and its rows, its content")
+                (comment "the wrapper's children as in the document. Cloned as")
+                (comment "bare content, the clone's pseudo-element box had no style")
+                (comment "of its own -- no width, padding, margin or font size --")
+                (comment "so a generated inline-block in a running element was as")
+                (comment "wide as its text.")
+                (if (>= wrapper 0)
+                  (let [^I32 wc (mg-clone dnodes t rows nodes mrows mt icache
+                                          pairs wrapper c c 2)]
+                    (if (>= wc 0)
+                      (do (cells-set pgen (+ (+ (* c (pg-stride)) (* (pg-wrappers) (pg-size))) slot)
+                                     (+ wc 1))
+                          (set first (first-child nodes wc))
+                          (set old -1)))))
                 (while (>= old 0)
                   (let [^I32 fresh (mg-clone dnodes t rows nodes mrows mt icache
                                              pairs old c c 0)]
@@ -2512,9 +2545,74 @@
           (set r (+ r 1))))))
   (return 0))
 
+(defn ^I32 mg-any-shrinks [^Cells boxes ^Cells model]
+  (comment "D1985: whether a margin box holds a box whose used widths the")
+  (comment "flow's prelude writes and the margin pass did not: an atomic inline")
+  (comment "with contents and an `auto` width (an inline-block, inline-flex,")
+  (comment "inline-grid or inline table, a button), or a flex or grid")
+  (comment "container, inline or block (its items' widths).")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (let [^I32 inner (bx-at boxes b (bf-inner))]
+        (if (or (== inner (it-flex)) (== inner (it-grid)))
+          (return 1))
+        (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= inner (it-flow)))
+          (if (> (bx-at boxes b (bf-count)) 0)
+            (if (== (sz-is-auto (bm-inline-of model b)) 1)
+              (return 1))))
+        (set b (+ b 1))))
+    (return 0)))
+
+(defn ^I32 mg-widths [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells facts
+                      ^Cells intr ^Cells gridcols ^I32 tables ^I32 root
+                      ^I32 inline ^I32 dir]
+  (comment "D1985: the used widths the flow's prelude writes before it lays")
+  (comment "out (projloop's order): flex items, grid columns and items, a")
+  (comment "grid's flex items, every shrink-to-fit atomic inline, and the")
+  (comment "tables' columns. Answers how many it moved; nought means the text")
+  (comment "pass need not run again. Once: the grid sizing writes implicit")
+  (comment "tracks into `gridcols`; the passes after redo only the shrinking,")
+  (comment "as the flow's do.")
+  (let [^I32 flexed (rd-flex-widths model boxes kids facts intr
+                                    (new-cells) (new-cells) (new-cells)
+                                    (new-cells) (new-cells) (new-cells)
+                                    (new-cells) (new-cells) root inline dir 0)
+        ^I32 gridded (rd-grid-widths model boxes kids facts intr
+                                     gridcols (new-cells) (new-cells)
+                                     (new-cells) (new-cells) (new-cells)
+                                     (new-cells) (new-cells) (new-cells)
+                                     (new-cells) (new-cells) root inline dir)
+        ^I32 gridflexed (rd-flex-widths model boxes kids facts intr
+                                        (new-cells) (new-cells) (new-cells)
+                                        (new-cells) (new-cells) (new-cells)
+                                        (new-cells) (new-cells) root inline dir 1)
+        ^I32 shrunk (rd-shrink-inline-blocks model boxes kids facts intr
+                                             (new-cells) root inline dir)
+        ^:mut ^I32 tabled 0]
+    (if (> tables 0) (set tabled (tl-widths boxes kids facts intr root inline dir model)))
+    (return (+ (+ (+ (+ flexed gridded) gridflexed) shrunk) tabled))))
+
+(defn ^I32 mg-place-inline-blocks [^:mut ^Cells frags ^:mut ^Cells links
+                                  ^:mut ^Cells placed ^Cells atomics
+                                  ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                  ^Cells lns ^Cells intr ^Cells heights ^I32 mode ^I32 dir]
+  (comment "D1985: the margin boxes' atomic inlines placed on their lines, as")
+  (comment "the flow's (projloop): the pictures, every inline-block with its")
+  (comment "contents, then the pictures on the inline-blocks' own lines. No")
+  (comment "windows (a margin box never breaks), no writing-mode table (each")
+  (comment "box in the pass's mode). Answers how many inline-blocks it placed.")
+  (rd-place-atomics frags placed atomics boxes model (new-cells))
+  (let [^I32 ib-start (rd-fp-count placed)
+        ^I32 got (rd-inline-blocks frags links (new-cells) (new-cells) (new-cells)
+                                   (new-cells) (new-cells) boxes kids facts model
+                                   (new-cells) (new-cells) lns intr heights placed atomics
+                                   (new-cells) (new-cells) mode dir)]
+    (rd-place-atomics-from frags placed atomics boxes model (new-cells) ib-start)
+    (return got)))
+
 (defn ^I32 mg-float-bands [^Cells inst ^Cells boxes ^Cells kids ^Cells facts
                           ^Cells model ^Cells lns ^Cells intr ^Cells heights
-                          ^I32 mode ^I32 dir ^:mut ^Cells rows]
+                          ^Cells atomics ^I32 mode ^I32 dir ^:mut ^Cells rows]
   (comment "D1979: the float bands of every paragraph in a margin box, from")
   (comment "the box's layout at the lines the text pass last broke. A margin")
   (comment "box establishes a formatting context (5.3), which contains a float")
@@ -2543,6 +2641,13 @@
           (set i (+ i 1))))
     (if (== (cells-len out) 0) (return 0))
     (rd-place-out frags links out placed)
+    (comment "D1985: AND THE INLINE-BLOCKS ON THEIR LINES, with their contents,")
+    (comment "so a float in one bands its own lines (D1979's `rd-root-bands`")
+    (comment "for the flow's).")
+    (rd-inline-blocks frags links (new-cells) (new-cells) (new-cells)
+                      (new-cells) (new-cells) boxes kids facts model
+                      (new-cells) (new-cells) lns intr heights placed atomics
+                      (new-cells) (new-cells) mode dir)
     (return (rd-para-bands-x frags placed boxes kids facts model lns (new-cells)
                              (new-cells) (new-cells) rows))))
 
@@ -2588,6 +2693,10 @@
         ^Cells placed (new-cells)
         ^Cells fixed (new-cells)
         ^Cells mbands (new-cells)
+        ^Cells gnames (new-cells)
+        ^Cells gtext (new-cells)
+        ^Cells gridcols (new-cells)
+        ^:mut ^I32 tables 0
         ^I32 n (quot (cells-len inst) (mg-inst-stride))
         ^:mut ^I32 mroot -1
         ^:mut ^I32 i 0]
@@ -2630,7 +2739,7 @@
     (comment "document order, as the document's (`lo-wrap-multicol`).")
     (lo-order-items boxes kids tb mrows)
     (lo-layout-facts boxes kids nodes text tb mrows sizes lens imgs (new-cells)
-                     (new-cells) (new-cells) (new-cells) mroot root facts
+                     gnames gtext (new-cells) mroot root facts
                      model)
     (comment "EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.")
     (let [^I32 nb (bx-count boxes)
@@ -2653,6 +2762,11 @@
                             (af-set facts bi (af-bfc) 1))))
                     (set j (+ j 1)))))
             (set ri (+ ri 1)))))
+    (comment "D1985: A TABLE'S GRID AND ITS CELLS' EDGES, as the flow's prelude")
+    (comment "builds them (`tl-prepare`): a table in a running element, inline")
+    (comment "or block, was laid out as nested blocks, a cell a row.")
+    (set tables (tl-prepare boxes kids nodes attrs text tb mrows sizes lens root vw vh
+                            facts model (new-cells)))
     (comment "THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,")
     (comment "known before any text is broken.")
     (set i 0)
@@ -2679,13 +2793,38 @@
                     (new-cells) imgs faces fdesc fspan facts model lns
                     heights texts runs muni atomics intr (new-cells) auto links
                     mroot inline dir root)
+      (comment "D1985: AN `auto` INLINE-BLOCK SHRINKS TO FIT (CSS 2.1 10.3.9),")
+      (comment "as the flow's and a note's do (D944, D1298): left `auto`, it was")
+      (comment "no box whose contents are laid out (`rd-is-inline-block`), so")
+      (comment "none of them was drawn. The same capped loop: fill, shrink, and")
+      (comment "the text pass again while a width moves. Only where one is: the")
+      (comment "fill would refresh what the side edges are placed by.")
+      (if (or (> tables 0) (== (mg-any-shrinks boxes model) 1))
+        (do (in-fill boxes kids facts model intr mroot)
+            (lo-grid-columns boxes tb mrows sizes gnames gtext (new-cells)
+                             (new-cells) (new-cells) (new-cells) (new-cells)
+                             (new-cells) (new-cells) (new-cells) root vw vh
+                             gridcols)
+            (let [^:mut ^I32 moved (mg-widths model boxes kids facts intr gridcols tables
+                                              mroot inline dir)
+                  ^:mut ^I32 pass 0]
+              (while (and (> moved 0) (< pass 4))
+                (do (mg-clear-text lns heights texts runs muni atomics)
+                    (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
+                                  (new-cells) imgs faces fdesc fspan facts model lns
+                                  heights texts runs muni atomics intr (new-cells) auto links
+                                  mroot inline dir root)
+                    (in-fill boxes kids facts model intr mroot)
+                    (set moved (rd-shrink-inline-blocks model boxes kids facts intr (new-cells)
+                                                        mroot inline dir))
+                    (set pass (+ pass 1)))))))
       (comment "D1979: AND BESIDE THE FLOATS THE BOXES HOLD (`mg-float-bands`),")
       (comment "broken again until the bands the lines give back are the ones")
       (comment "they were broken against, three times at most. No float, no rows:")
       (comment "nothing is broken again.")
       (let [^Cells got (new-cells) ^:mut ^I32 tries 0]
         (while (< tries 3)
-          (do (mg-float-bands inst boxes kids facts model lns intr heights mode dir got)
+          (do (mg-float-bands inst boxes kids facts model lns intr heights atomics mode dir got)
               (if (== (rd-bands-same got mbands) 1)
                 (set tries 3)
                 (do (cells-drop mbands 0)
@@ -2768,7 +2907,16 @@
                                    (mg-geo geo prog pi 2))))))
           (set i (+ i 1))))
     (rd-place-out frags flinks out placed)
-    (rd-place-atomics frags placed atomics boxes model (new-cells))
+    (comment "D1985: AND THE ATOMIC INLINES ON THEIR LINES as the flow places")
+    (comment "them (projloop's order): the pictures, then every inline-block")
+    (comment "laid out and placed with its contents (`rd-inline-blocks`) --")
+    (comment "an inline-flex, inline-grid or inline table, a button, a")
+    (comment "generated inline-block -- then the pictures on ITS lines. A")
+    (comment "margin box is a block container whose content is laid out")
+    (comment "normally (css-page-3 4.2); only the pictures were placed, so an")
+    (comment "inline-block in a running element drew its own box and none of")
+    (comment "its contents. No windows: a margin box never breaks.")
+    (mg-place-inline-blocks frags flinks placed atomics boxes kids facts model lns intr heights mode dir)
     (comment "AND PAINTED, a tape a page, in the margin tree's paint order --")
     (comment "node order, which is the page's boxes clockwise from the top")
     (comment "left corner (3.1).")
@@ -2787,9 +2935,14 @@
           ^:mut ^I32 pg p0]
       (comment "B23: the margin boxes' background layers, from `mg-margin-cimg`.")
       (if (> (pf-cimg-count mcimg) 0) (pf-layer-tables nodes tb mrows mcimg mbgx mbgl mbgn))
-      (ep-paint-inputs boxes kids nodes tb mrows sizes lens imgs
-                       mbgx mbgl placed texts steps colours borders radii images lattice
-                       index root vw vh)
+      (comment "D1985: WITH THE MARGIN DOCUMENT'S ATTRIBUTES AND TEXT, which a")
+      (comment "form control's paint reads (`fp-build`: an `<input>`, a")
+      (comment "`<textarea>`, an inline table's cells): given none, a running")
+      (comment "element holding one indexed an empty arena and the render failed.")
+      (ep-tagged-paint-inputs boxes kids nodes tb mrows sizes lens imgs
+                              mbgx mbgl placed texts steps colours borders radii images lattice
+                              index root vw vh attrs text (new-cells)
+                              faces fdesc fspan (new-blobs))
       (if (> (cells-len mbgn) 0) (mg-margin-ids boxes mbgx mbgn mbg rel docbg lattice mkeys))
       (let [^:mut ^I32 ib 0]
         (while (< ib (bx-count boxes))
