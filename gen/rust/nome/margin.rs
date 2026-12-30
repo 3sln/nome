@@ -939,7 +939,29 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     let mut page: i32 = -1;
     let mut leads: i32 = 1;
     let mut b: i32 = 0;
-    // D1667: the first such box in ORDER (ranks).
+    // D1996: AN ELEMENT WITH A PLACED BOX OF ITS OWN IS ON ITS FIRST
+    // BOX'S PAGE (D1957's `xp-page-index` reading): node order is not
+    // document order for a late node -- `<details>`' shadow tree
+    // (`sr-ua-details`) is appended after every element, its boxes
+    // early in rank order -- so `a node at or after it` took every
+    // earlier element's assignment to the details' page (fuzz 41578:
+    // `string(chapter, last)` named chapter 139 from the details' page
+    // 18 on). Only an element with no box looks further.
+    while (b < nb) && (page < 0) {
+        let rb: i32 = bx_ranked(boxes, b);
+        let e: i32 = bx_at(boxes, rb, bf_el());
+        if e == el {
+            if rb < crate::port::cells_len(state) {
+                if crate::port::cells_at(state, rb) >= 0 {
+                    page = crate::port::cells_at(state, rb);
+                }
+            }
+        }
+        b += 1;
+    }
+    mg_tally(tally, b);
+    // D1667: else the first box in ORDER (ranks) of a node after it.
+    b = 0;
     while (b < nb) && (page < 0) {
         let rb: i32 = bx_ranked(boxes, b);
         let e: i32 = bx_at(boxes, rb, bf_el());
@@ -1025,6 +1047,9 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::
             crate::port::cells_set(ax, 1 + e1, rb1);
         }
     }
+    // D1996: an element with a placed box keeps its own (D1957's
+    // `xp-page-index` reading, `mg-assigned-scan`); the suffix minimum
+    // is an element's with none.
     let mut es: i32 = ne - 1;
     let mut first: i32 = -1;
     while es >= 0 {
@@ -1034,7 +1059,9 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::
                 first = v;
             }
         }
-        crate::port::cells_set(ax, 1 + es, first);
+        if v < 0 {
+            crate::port::cells_set(ax, 1 + es, first);
+        }
         es -= 1;
     }
     let off: i32 = 2 + ne;

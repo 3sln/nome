@@ -889,7 +889,29 @@ internal static class Margin {
         int page = -1;
         int leads = 1;
         int b = 0;
-        // D1667: the first such box in ORDER (ranks).
+        // D1996: AN ELEMENT WITH A PLACED BOX OF ITS OWN IS ON ITS FIRST
+        // BOX'S PAGE (D1957's `xp-page-index` reading): node order is not
+        // document order for a late node -- `<details>`' shadow tree
+        // (`sr-ua-details`) is appended after every element, its boxes
+        // early in rank order -- so `a node at or after it` took every
+        // earlier element's assignment to the details' page (fuzz 41578:
+        // `string(chapter, last)` named chapter 139 from the details' page
+        // 18 on). Only an element with no box looks further.
+        while ((b < nb) && (page < 0)) {
+            int rb = Boxtree.BxRanked(boxes, b);
+            int e = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
+            if (e == el) {
+                if (rb < Port.CellsLen(state)) {
+                    if (Port.CellsAt(state, rb) >= 0) {
+                        page = Port.CellsAt(state, rb);
+                    }
+                }
+            }
+            b += 1;
+        }
+        MgTally(tally, b);
+        // D1667: else the first box in ORDER (ranks) of a node after it.
+        b = 0;
         while ((b < nb) && (page < 0)) {
             int rb = Boxtree.BxRanked(boxes, b);
             int e = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
@@ -975,6 +997,9 @@ internal static class Margin {
                 Port.CellsSet(ax, 1 + e1, rb1);
             }
         }
+        // D1996: an element with a placed box keeps its own (D1957's
+        // `xp-page-index` reading, `mg-assigned-scan`); the suffix minimum
+        // is an element's with none.
         int es = ne - 1;
         int first = -1;
         while (es >= 0) {
@@ -984,7 +1009,9 @@ internal static class Margin {
                     first = v;
                 }
             }
-            Port.CellsSet(ax, 1 + es, first);
+            if (v < 0) {
+                Port.CellsSet(ax, 1 + es, first);
+            }
             es -= 1;
         }
         int off = 2 + ne;

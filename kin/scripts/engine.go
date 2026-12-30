@@ -25295,6 +25295,17 @@ func main() {
 			ss(`hd content()`, `string(hd,first-except)`, sTwo, 0), "")
 		check("string: and empty before anything is assigned",
 			ss(`hd content()`, `string(hd)`, cs(5)+`<div class="s">a</div>`, 0), "")
+		// D1996: AN ELEMENT WITH A BOX IS ASSIGNED ON ITS OWN BOX'S PAGE.
+		// `<details>`' shadow tree is appended after every element with its
+		// boxes early in box order, so `the first box of a node at or after
+		// it` put `b`'s assignment, a page later, on the details' page 0
+		// (fuzz 41578): page 0's exit value was `b`. The walk (`mg-few`
+		// assignments or fewer) and the index (more) both.
+		sDet := `<details open><summary>s</summary>d</details><div class="s">a</div>` + cs(5)
+		check("string: an element after a details is assigned on its own page (the walk)",
+			ss(`hd content()`, `string(hd,last)`, sDet+`<div class="s">b</div>`, 0), "68@0,-2880")
+		check("string: an element after a details is assigned on its own page (the index)",
+			ss(`hd content()`, `string(hd,last)`, sDet+strings.Repeat(`<div class="s">b</div>`, 5), 0), "68@0,-2880")
 		// AND A COUNTER IN A STRING IS THE ELEMENT'S (D1116), from the same
 		// resolution the generated content reads, and an `attr()` its
 		// attribute.

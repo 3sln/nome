@@ -742,7 +742,24 @@
         ^:mut ^I32 page -1
         ^:mut ^I32 leads 1
         ^:mut ^I32 b 0]
-    (comment "D1667: the first such box in ORDER (ranks).")
+    (comment "D1996: AN ELEMENT WITH A PLACED BOX OF ITS OWN IS ON ITS FIRST")
+    (comment "BOX'S PAGE (D1957's `xp-page-index` reading): node order is not")
+    (comment "document order for a late node -- `<details>`' shadow tree")
+    (comment "(`sr-ua-details`) is appended after every element, its boxes")
+    (comment "early in rank order -- so `a node at or after it` took every")
+    (comment "earlier element's assignment to the details' page (fuzz 41578:")
+    (comment "`string(chapter, last)` named chapter 139 from the details' page")
+    (comment "18 on). Only an element with no box looks further.")
+    (while (and (< b nb) (< page 0))
+      (do (let [^I32 rb (bx-ranked boxes b) ^I32 e (bx-at boxes rb (bf-el))]
+            (if (== e el)
+              (if (< rb (cells-len state))
+                (if (>= (cells-at state rb) 0)
+                  (set page (cells-at state rb))))))
+          (set b (+ b 1))))
+    (mg-tally tally b)
+    (comment "D1667: else the first box in ORDER (ranks) of a node after it.")
+    (set b 0)
     (while (and (< b nb) (< page 0))
       (do (let [^I32 rb (bx-ranked boxes b) ^I32 e (bx-at boxes rb (bf-el))]
             (if (>= e el)
@@ -802,12 +819,15 @@
           (let [^I32 rb1 (bx-ranked boxes b) ^I32 e1 (bx-at boxes rb1 (bf-el))]
             (if (and (>= e1 0) (>= (cells-at state rb1) 0))
               (cells-set ax (+ 1 e1) rb1)))))
+    (comment "D1996: an element with a placed box keeps its own (D1957's")
+    (comment "`xp-page-index` reading, `mg-assigned-scan`); the suffix minimum")
+    (comment "is an element's with none.")
     (let [^:mut ^I32 es (- ne 1) ^:mut ^I32 first -1]
       (while (>= es 0)
         (do (let [^I32 v (cells-at ax (+ 1 es))]
               (if (>= v 0)
                 (if (or (< first 0) (< (bx-rank boxes v) (bx-rank boxes first))) (set first v)))
-              (cells-set ax (+ 1 es) first))
+              (if (< v 0) (cells-set ax (+ 1 es) first)))
             (set es (- es 1)))))
     (let [^I32 off (+ 2 ne) ^Cells cur (new-cells) ^:mut ^I32 pg 0]
       (comment "`np`, then the offsets: page p's boxes are `off + p` to")

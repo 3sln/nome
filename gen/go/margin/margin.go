@@ -985,7 +985,29 @@ func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pag
 	var page int32 = -1
 	var leads int32 = 1
 	var b int32 = 0
-	// D1667: the first such box in ORDER (ranks).
+	// D1996: AN ELEMENT WITH A PLACED BOX OF ITS OWN IS ON ITS FIRST
+	// BOX'S PAGE (D1957's `xp-page-index` reading): node order is not
+	// document order for a late node -- `<details>`' shadow tree
+	// (`sr-ua-details`) is appended after every element, its boxes
+	// early in rank order -- so `a node at or after it` took every
+	// earlier element's assignment to the details' page (fuzz 41578:
+	// `string(chapter, last)` named chapter 139 from the details' page
+	// 18 on). Only an element with no box looks further.
+	for (b < nb) && (page < 0) {
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var e int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
+		if e == el {
+			if rb < int32(len(stateV)) {
+				if stateV[rb] >= 0 {
+					page = stateV[rb]
+				}
+			}
+		}
+		b += 1
+	}
+	MgTally(tally, b)
+	// D1667: else the first box in ORDER (ranks) of a node after it.
+	b = 0
 	for (b < nb) && (page < 0) {
 		var rb int32 = boxtree.BxRanked(boxes, b)
 		var e int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
@@ -1073,6 +1095,9 @@ func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 			port.CellsSet(ax, 1+e1, rb1)
 		}
 	}
+	// D1996: an element with a placed box keeps its own (D1957's
+	// `xp-page-index` reading, `mg-assigned-scan`); the suffix minimum
+	// is an element's with none.
 	var es int32 = ne - 1
 	var first int32 = -1
 	for es >= 0 {
@@ -1082,7 +1107,9 @@ func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 				first = v
 			}
 		}
-		port.CellsSet(ax, 1+es, first)
+		if v < 0 {
+			port.CellsSet(ax, 1+es, first)
+		}
 		es -= 1
 	}
 	var off int32 = 2 + ne
