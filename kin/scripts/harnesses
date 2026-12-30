@@ -171,7 +171,15 @@ for f in kin/scripts/*.go; do
   # `main`: `kin/scripts/substitute.go` is `package nome` (the Go resolver the
   # hosts ran before D1106, `bb computed`'s and `bb absolute`'s reference), and
   # the wrappers copy it into `$work/nome/`.
-  for g in $(sed -n 's|^ *cp kin/scripts/\(.*\.go\) "\$work/\([a-z]*\)/".*|\1:\2|p' "$w"); do
+  # OR UNDER A NAME OF ITS OWN (`cp kin/scripts/ewprobe.go
+  # "$work/nome/zz_ewprobe.go"`, D1970): the first form only matched a bare
+  # directory, so `bb eagerwin`'s harness compiled `package nome` beside
+  # `main` and this gate went red on a wrapper that runs fine.
+  for g in $(sed -n 's|^ *cp kin/scripts/\(.*\.go\) "\$work/\([a-z]*\)/[A-Za-z0-9_.]*".*|\1:\2|p' "$w"); do
+    # A PACKAGE ONLY IF ONE IS THERE: a four-language wrapper copies its Go
+    # arm's files to `$work/go/` (its main directory, not a module), and those
+    # stay beside `main`.
+    [ -d "$work/${g##*:}" ] || continue
     rm -f "$work/harness/${g%%:*}"
     cp "kin/scripts/${g%%:*}" "$work/${g##*:}/${g%%:*}"
   done
