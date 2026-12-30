@@ -5557,12 +5557,39 @@ fills): "D1967 a widow counted on another break's rows" (control flow 0
 6|2; under a declared page 6|2; flow 0's bytes), "D1967 flow 0 probes a
 widow's later break" (11|2 on both flows), "D1968 a right page's room is
 the right page's" (20 15 20 15, and the same under a declared page).
-`fuzz-known.txt`: `fixed` 10717 and 30274; `repro` 20586 and 30328 ((o)'s
-other two, not this cause and still failing).
+`fuzz-known.txt`: `fixed` 10717, 30274 and 40016; `repro` 20586 and 30328
+((o)'s other two, not this cause and still failing).
 
-MUTANTS
+Mutants. Each was baked into a snapshot and run remotely through `engine`
+and `eagerwin:--fuzz`:
 
-GATES
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| `rd-widow-probes` answers 0 (first version) | RED | 52674422790 | The D1967 rows (declared page 5\|2, bytes); fixed 10717 on every arm |
+| `pj-varying-block` without the left/right test | RED | 52685442355 | D1968 `20 15 15 15 5`; fixed 30274 on every arm |
+| no flow-0 probe | RED | 52685774675 | D1967 flow 0 `[1 x10 \| 7,4]` |
+| no fixpoint gate | RED | 52686029634 | D1960 `2 false 4 0 0` |
+| no band-history restart | RED | 52686732503 | D1965 `5 / 4`; fixed 5955 loop2 |
+| the limit not counted from the probe | RED | 52695086132 | fixed 40016 `go:whole,rust:whole` |
+| the rows-same drop off | SURVIVED | 52686275023 | Also 1,600 scratch documents; the rule is removed (§39.4) |
+
+On the first version, before the fixpoint gate, two mutants were tried
+locally only and survived the repros: `q`'s window not moved, and no
+state-history drop. Neither was rerun on the final code.
+
+Gates. Run 52694677832 on f687f215b, base 5e3dc1b74: `engine`, `unit`,
+`identity`, `limits`, `floats`, `pagefloat`, `fragmentainer`, `namedpage`,
+every `eagerwin:--loop` group, `--slice`, `--flows`, `--fuzz`,
+`fragassert`, `pagesel`, `pagebox`, `driver`, `check`, `harnesses` and
+`footnote` all PASS. The inventory has 1915 inputs, 1915 byte-identical,
+and the four hosts agree. No tracked input has a widow refused beside a
+float that breaks, and none has `:left`/`:right` rooms that differ under
+flow 0, so the inventory does not reach either change. The first version
+changed one input (`test/driver/render/doc.html`, `@page :left {
+margin-left: 48px }` and `:first { margin-top: 10% }`) and took
+`realistic/96` to the rounds limit. Final run 52698706396 (the same gates, rebased onto 59dd96352, the base for the inventory): every gate PASS but `harnesses`, which fails on main too (D1970's `kin/scripts/ewprobe.go`, `package nome`, beside `ewslice.go`'s `package main`: "found packages nome and main"; no file of this change). The inventory ([summary](data/d1967/inventory-summary.json)) has 1915 inputs, 1915 byte-identical, and the four hosts agree. Locally on the final code:
+`bb unit` (1945 laws, Go, Rust and C#), `bb limits` (exit 0, no FAIL) and
+`bb api-diff`.
 
 ### 39.7 Left
 
@@ -5573,7 +5600,13 @@ GATES
 - The probe can add a round. In the 800-document differential, rounds grew
   on 16 documents (none past the limit that was not past it before). The
   default budget is still the owner question of §36.4.
-- HUNT
+- Hunts over seeds 40000-40499 (`eagerwin:--fuzz:--seeds:500:--from:40000`).
+  First version (run 52674087713): one failure, 40436, a whole render at
+  the rounds limit on flow 1, the same on main. Second version (run
+  52686957752): 0 failures, but 17 whole renders at the limit, six of them
+  new (§39.4). Final (run 52695108867): 0 failures, 98 windowed, 40 through
+  EW2's bytes, 11 whole renders at the limit (not judged). Main also fails
+  11 of the second hunt's 17 locally; the seeds were not matched one by one.
 
 ## 40. EW5's window loop in the Java and C# hosts (D1970)
 
