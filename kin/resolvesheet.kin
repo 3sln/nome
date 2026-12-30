@@ -51,6 +51,18 @@
       (return (rb-parse-plain (bytes-blob canon) out rules decls sels toks cnames ctext))))
   (return (rb-parse-plain src out rules decls sels toks cnames ctext)))
 
+(defn ^I32 rb-prince [^Blob src ^I32 style ^:mut ^Cells pcseen ^:mut ^Bytes pre]
+  (comment "`prince-compat`'s rewrite (`pc-prepare`, B26) of the sheet the")
+  (comment "parse reads: D1990, its names unescaped first (`css-canon`), so the")
+  (comment "rewrite sees what every reader after it does. Its own name matches")
+  (comment "decode (`pc-same`), but a role map's type was read as written")
+  (comment "(`xn-role-named`: `N\\6f te` was no type). 1 when `pre` holds a")
+  (comment "changed sheet; a sheet without a backslash is the bytes it was.")
+  (let [^Bytes canon (new-bytes)]
+    (if (== (css-canon src canon) 1)
+      (return (pc-prepare (bytes-blob canon) style pcseen pre))))
+  (return (pc-prepare src style pcseen pre)))
+
 (defn ^:pub ^I32 rb-blank [^Blob b]
   (comment "1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,")
   (comment "space) -- an empty `style` attribute declares nothing and is no")
@@ -102,11 +114,11 @@
   (comment "`--x` set only in a `style` attribute reached no `var()` and no")
   (comment "`style()` query.")
   (comment "With `prince-compat` on, its Prince names are rewritten first")
-  (comment "(`pc-prepare`, B26) and reported into the document's `pcseen`.")
+  (comment "(`rb-prince`, B26) and reported into the document's `pcseen`.")
   (if (== (rb-blank attr) 1) (return -1))
   (if (== (sk-prince-compat-on) 1)
     (let [^Bytes pre (new-bytes)]
-      (if (== (pc-prepare attr 1 pcseen pre) 1)
+      (if (== (rb-prince attr 1 pcseen pre) 1)
         (return (rb-style-body (bytes-blob pre) out rules decls sels toks cnames ctext)))))
   (return (rb-style-body attr out rules decls sels toks cnames ctext)))
 
@@ -140,11 +152,11 @@
   (comment "by `vh` page, the medium before any projection names one; a")
   (comment "projection marks them again against its own (`rb-mark`, D1227).")
   (comment "With `prince-compat` on, a sheet the cache does not hold has its")
-  (comment "Prince names rewritten before the parse (`pc-prepare`, B26).")
+  (comment "Prince names rewritten before the parse (`rb-prince`, B26).")
   (if (== (sc-load src out rules decls sels toks) 0)
     (if (== (sk-prince-compat-on) 1)
       (let [^Bytes pre (new-bytes)]
-        (if (== (pc-prepare src 0 pcseen pre) 1)
+        (if (== (rb-prince src 0 pcseen pre) 1)
           (rb-parse (bytes-blob pre) out rules decls sels toks cnames ctext)
           (rb-parse src out rules decls sels toks cnames ctext)))
       (rb-parse src out rules decls sels toks cnames ctext)))

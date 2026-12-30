@@ -35,6 +35,19 @@ internal static class Resolvesheet {
         }
         return RbParsePlain(src, @out, rules, decls, sels, toks, cnames, ctext);
     }
+    internal static int RbPrince(byte[] src, int style, Port.Cells pcseen, Port.Bytes pre) {
+        // `prince-compat`'s rewrite (`pc-prepare`, B26) of the sheet the
+        // parse reads: D1990, its names unescaped first (`css-canon`), so the
+        // rewrite sees what every reader after it does. Its own name matches
+        // decode (`pc-same`), but a role map's type was read as written
+        // (`xn-role-named`: `N\6f te` was no type). 1 when `pre` holds a
+        // changed sheet; a sheet without a backslash is the bytes it was.
+        Port.Bytes canon = Port.NewBytes();
+        if (Csstokens.CssCanon(src, canon) == 1) {
+            return Prince.PcPrepare(Port.BytesBlob(canon), style, pcseen, pre);
+        }
+        return Prince.PcPrepare(src, style, pcseen, pre);
+    }
     public static int RbBlank(byte[] b) {
         // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
         // space) -- an empty `style` attribute declares nothing and is no
@@ -86,13 +99,13 @@ internal static class Resolvesheet {
         // `--x` set only in a `style` attribute reached no `var()` and no
         // `style()` query.
         // With `prince-compat` on, its Prince names are rewritten first
-        // (`pc-prepare`, B26) and reported into the document's `pcseen`.
+        // (`rb-prince`, B26) and reported into the document's `pcseen`.
         if (RbBlank(attr) == 1) {
             return -1;
         }
         if (Settings.SkPrinceCompatOn() == 1) {
             Port.Bytes pre = Port.NewBytes();
-            if (Prince.PcPrepare(attr, 1, pcseen, pre) == 1) {
+            if (RbPrince(attr, 1, pcseen, pre) == 1) {
                 return RbStyleBody(Port.BytesBlob(pre), @out, rules, decls, sels, toks, cnames, ctext);
             }
         }
@@ -126,11 +139,11 @@ internal static class Resolvesheet {
         // by `vh` page, the medium before any projection names one; a
         // projection marks them again against its own (`rb-mark`, D1227).
         // With `prince-compat` on, a sheet the cache does not hold has its
-        // Prince names rewritten before the parse (`pc-prepare`, B26).
+        // Prince names rewritten before the parse (`rb-prince`, B26).
         if (Sheetcache.ScLoad(src, @out, rules, decls, sels, toks) == 0) {
             if (Settings.SkPrinceCompatOn() == 1) {
                 Port.Bytes pre = Port.NewBytes();
-                if (Prince.PcPrepare(src, 0, pcseen, pre) == 1) {
+                if (RbPrince(src, 0, pcseen, pre) == 1) {
                     RbParse(Port.BytesBlob(pre), @out, rules, decls, sels, toks, cnames, ctext);
                 } else {
                     RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);

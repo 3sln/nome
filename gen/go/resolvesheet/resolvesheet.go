@@ -54,6 +54,20 @@ func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 	return rbParsePlain(src, out, rules, decls, sels, toks, cnames, ctext)
 }
 
+func rbPrince(src []byte, style int32, pcseen *port.Cells, pre *port.Bytes) int32 {
+	// `prince-compat`'s rewrite (`pc-prepare`, B26) of the sheet the
+	// parse reads: D1990, its names unescaped first (`css-canon`), so the
+	// rewrite sees what every reader after it does. Its own name matches
+	// decode (`pc-same`), but a role map's type was read as written
+	// (`xn-role-named`: `N\6f te` was no type). 1 when `pre` holds a
+	// changed sheet; a sheet without a backslash is the bytes it was.
+	var canon *port.Bytes = port.NewBytes()
+	if csstokens.CssCanon(src, canon) == 1 {
+		return prince.PcPrepare(port.BytesBlob(canon), style, pcseen, pre)
+	}
+	return prince.PcPrepare(src, style, pcseen, pre)
+}
+
 func RbBlank(b []byte) int32 {
 	// 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
 	// space) -- an empty `style` attribute declares nothing and is no
@@ -108,13 +122,13 @@ func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Ce
 	// `--x` set only in a `style` attribute reached no `var()` and no
 	// `style()` query.
 	// With `prince-compat` on, its Prince names are rewritten first
-	// (`pc-prepare`, B26) and reported into the document's `pcseen`.
+	// (`rb-prince`, B26) and reported into the document's `pcseen`.
 	if RbBlank(attr) == 1 {
 		return -1
 	}
 	if settings.SkPrinceCompatOn() == 1 {
 		var pre *port.Bytes = port.NewBytes()
-		if prince.PcPrepare(attr, 1, pcseen, pre) == 1 {
+		if rbPrince(attr, 1, pcseen, pre) == 1 {
 			return rbStyleBody(port.BytesBlob(pre), out, rules, decls, sels, toks, cnames, ctext)
 		}
 	}
@@ -150,11 +164,11 @@ func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 	// by `vh` page, the medium before any projection names one; a
 	// projection marks them again against its own (`rb-mark`, D1227).
 	// With `prince-compat` on, a sheet the cache does not hold has its
-	// Prince names rewritten before the parse (`pc-prepare`, B26).
+	// Prince names rewritten before the parse (`rb-prince`, B26).
 	if sheetcache.ScLoad(src, out, rules, decls, sels, toks) == 0 {
 		if settings.SkPrinceCompatOn() == 1 {
 			var pre *port.Bytes = port.NewBytes()
-			if prince.PcPrepare(src, 0, pcseen, pre) == 1 {
+			if rbPrince(src, 0, pcseen, pre) == 1 {
 				RbParse(port.BytesBlob(pre), out, rules, decls, sels, toks, cnames, ctext)
 			} else {
 				RbParse(src, out, rules, decls, sels, toks, cnames, ctext)

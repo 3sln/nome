@@ -31398,6 +31398,83 @@ func main() {
 		}
 	}
 
+	// D1990 (css-syntax-3 4.3.7, 4.3.11; mediaqueries-4 3): AN ESCAPED NAME IS
+	// ITS VALUE OUTSIDE A SHEET'S RULES TOO. D1983 parsed a sheet as its names
+	// unescaped (`css-canon`), but `prince-compat`'s rewrite (`pc-prepare`) ran
+	// on the source bytes before it, so `m\61 rgin-inside` was no Prince name,
+	// and a media query held in an attribute (`<style media>`, `<link media>`)
+	// is tokenized on its own (`rp-media`). Each row's answer is the plain
+	// spelling's, and the plain spelling is first shown to have an effect.
+	if filter == "" || strings.Contains("D1990 escaped prince names and media queries", filter) {
+		ycfg := nomeapi.NewConfig()
+		ycfg.Setting("prince-compat", "on")
+		ycfg.Resolver("mem", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, "red") {
+				return resources.Outcome{Kind: resources.Found, Bytes: []byte(`#a{color:red}`)}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: []byte(`#a{m\61 rgin-inside:23px}`)}
+		})
+		ye := mustNome(nomeapi.New(ycfg))
+		yval := func(html, prop string) string {
+			d := mustNome(ye.Expand(`<html lang=en>` + html + `<body><div id=a>x</div></body>`))
+			mustNome(d.Resolve(ye))
+			return d.Value(byID(d, "a"), prop)
+		}
+		for _, tc := range []struct{ name, plain, escaped, prop string }{
+			{"prince-compat: an escaped Prince property", `<style>#a{margin-inside:17px}</style>`, `<style>#a{m\61 rgin-inside:17px}</style>`, "-nome-inset-inside"},
+			{"prince-compat: a Prince property, a backslash before a non-hex character", `<style>#a{margin-inside:17px}</style>`, `<style>#a{margin-in\side:17px}</style>`, "-nome-inset-inside"},
+			{"prince-compat: an escaped Prince keyword", `<style>#a{float:prince-column-footnote}</style>`, `<style>#a{float:prince-column-f\6f otnote}</style>`, "float"},
+			{"prince-compat: an escaped Prince property in a style attribute", `<p></p>|style="margin-inside:17px"`, `<p></p>|style="m\61 rgin-inside:17px"`, "-nome-inset-inside"},
+			{"media: <style media> type", `<style media="print">#a{color:red}</style>`, `<style media="\70 rint">#a{color:red}</style>`, "color"},
+			{"media: <style media> feature", `<style media="(min-width:1px)">#a{color:red}</style>`, `<style media="(m\69n-width:1px)">#a{color:red}</style>`, "color"},
+			{"media: <style media> keyword", `<style media="not screen">#a{color:red}</style>`, `<style media="\6e ot screen">#a{color:red}</style>`, "color"},
+			{"media: <style media> and", `<style media="print and (min-width:1px)">#a{color:red}</style>`, `<style media="print \61 nd (min-width:1px)">#a{color:red}</style>`, "color"},
+			{"media: <link media> feature", `<link rel=stylesheet href="mem:red" media="(min-width:1px)">`, `<link rel=stylesheet href="mem:red" media="(m\69n-width:1px)">`, "color"},
+			{"media: @import's media type", `<style>@import url(mem:red) print;</style>`, `<style>@import url(mem:red) \70 rint;</style>`, "color"},
+			{"media: @import's media feature", `<style>@import url(mem:red) (min-width:1px);</style>`, `<style>@import url(mem:red) (m\69n-width:1px);</style>`, "color"},
+			{"media: @media's feature", `<style>@media (min-width:1px){#a{color:red}}</style>`, `<style>@media (m\69n-width:1px){#a{color:red}}</style>`, "color"},
+			{"media: @media's feature value's unit", `<style>@media (min-width:1px){#a{color:red}}</style>`, `<style>@media (min-width:1\70 x){#a{color:red}}</style>`, "color"},
+		} {
+			get := func(src string) string {
+				if p := strings.SplitN(src, "|", 2); len(p) == 2 {
+					d := mustNome(ye.Expand(`<html lang=en><body><div id=a ` + p[1] + `>x</div></body>`))
+					mustNome(d.Resolve(ye))
+					return d.Value(byID(d, "a"), tc.prop)
+				}
+				return yval(src, tc.prop)
+			}
+			plain := get(tc.plain)
+			check("D1990 "+tc.name+": the plain spelling styles", fmt.Sprint(plain != yval("", tc.prop)), "true")
+			check("D1990 "+tc.name, get(tc.escaped), plain)
+		}
+		// `-prince-pdf-role-map` copies its keys and types into rules it
+		// adds, and an `@prince-pdf` rule is found by its name.
+		yrole := func(css string) string {
+			d := mustNome(ye.Expand(`<html lang=en><style>` + css + `</style><body><aside id=a>a</aside></body>`))
+			mustNome(d.Resolve(ye))
+			return d.Value(byID(d, "a"), "-nome-pdf-role")
+		}
+		for _, tc := range []struct{ name, plain, escaped string }{
+			{"prince-compat: a role map's escaped key", `@prince-pdf{-prince-pdf-role-map:aside Note}`, `@prince-pdf{-prince-pdf-role-map:\61 side Note}`},
+			{"prince-compat: a role map's escaped type", `@prince-pdf{-prince-pdf-role-map:aside Note}`, `@prince-pdf{-prince-pdf-role-map:aside N\6f te}`},
+			{"prince-compat: an escaped role map name", `@prince-pdf{-prince-pdf-role-map:aside Note}`, `@prince-pdf{-prince-pdf-r\6f le-map:aside Note}`},
+			{"prince-compat: an escaped @prince-pdf", `@prince-pdf{-prince-pdf-role-map:aside Note}`, `@\70 rince-pdf{-prince-pdf-role-map:aside Note}`},
+		} {
+			plain := yrole(tc.plain)
+			check("D1990 "+tc.name+": the plain spelling styles", fmt.Sprint(plain != yrole("")), "true")
+			check("D1990 "+tc.name, yrole(tc.escaped), plain)
+		}
+		ycat := func(css string) string {
+			pdf := mustNome(ye.Render(`<style>`+css+`</style><p>x</p>`, nomeapi.Medium{Inline: 12800, FirstRoom: 12800, NextRoom: 12800}))
+			return fmt.Sprint(bytes.Contains(pdf, []byte("/PageMode /UseOutlines")))
+		}
+		check("D1990 prince-compat: an escaped @prince-pdf reaches the catalog",
+			ycat(`@prince-pdf{-prince-pdf-page-mode:show-bookmarks}`)+" "+ycat(`@\70 rince-pdf{-prince-pdf-page-mode:show-bookm\61 rks}`)+" "+ycat(""), "true true false")
+		// A fetched sheet goes through the same door (`rb-build`).
+		check("D1990 prince-compat: an escaped Prince property in a fetched sheet",
+			yval(`<link rel=stylesheet href="mem:prince">`, "-nome-inset-inside"), "23px")
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

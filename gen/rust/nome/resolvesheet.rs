@@ -47,6 +47,19 @@ pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
     }
     return rb_parse_plain(src, out, rules, decls, sels, toks, cnames, ctext);
 }
+pub(crate) fn rb_prince(src: &[u8], style: i32, mut pcseen: &mut crate::port::Cells, mut pre: &mut Vec<u8>) -> i32 {
+    // `prince-compat`'s rewrite (`pc-prepare`, B26) of the sheet the
+    // parse reads: D1990, its names unescaped first (`css-canon`), so the
+    // rewrite sees what every reader after it does. Its own name matches
+    // decode (`pc-same`), but a role map's type was read as written
+    // (`xn-role-named`: `N\6f te` was no type). 1 when `pre` holds a
+    // changed sheet; a sheet without a backslash is the bytes it was.
+    let canon: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if css_canon(src, canon) == 1 {
+        return pc_prepare(&(canon)[..], style, pcseen, pre);
+    }
+    return pc_prepare(src, style, pcseen, pre);
+}
 pub fn rb_blank(b: &[u8]) -> i32 {
     // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
     // space) -- an empty `style` attribute declares nothing and is no
@@ -98,13 +111,13 @@ pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::
     // `--x` set only in a `style` attribute reached no `var()` and no
     // `style()` query.
     // With `prince-compat` on, its Prince names are rewritten first
-    // (`pc-prepare`, B26) and reported into the document's `pcseen`.
+    // (`rb-prince`, B26) and reported into the document's `pcseen`.
     if rb_blank(attr) == 1 {
         return -1;
     }
     if sk_prince_compat_on() == 1 {
         let pre: &mut Vec<u8> = &mut Vec::<u8>::new();
-        if pc_prepare(attr, 1, pcseen, pre) == 1 {
+        if rb_prince(attr, 1, pcseen, pre) == 1 {
             return rb_style_body(&(pre)[..], out, rules, decls, sels, toks, cnames, ctext);
         }
     }
@@ -138,11 +151,11 @@ pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
     // by `vh` page, the medium before any projection names one; a
     // projection marks them again against its own (`rb-mark`, D1227).
     // With `prince-compat` on, a sheet the cache does not hold has its
-    // Prince names rewritten before the parse (`pc-prepare`, B26).
+    // Prince names rewritten before the parse (`rb-prince`, B26).
     if sc_load(src, out, rules, decls, sels, toks) == 0 {
         if sk_prince_compat_on() == 1 {
             let pre: &mut Vec<u8> = &mut Vec::<u8>::new();
-            if pc_prepare(src, 0, pcseen, pre) == 1 {
+            if rb_prince(src, 0, pcseen, pre) == 1 {
                 rb_parse(&(pre)[..], out, rules, decls, sels, toks, cnames, ctext);
             } else {
                 rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
