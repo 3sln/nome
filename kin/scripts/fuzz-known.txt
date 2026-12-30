@@ -10,8 +10,6 @@
 # Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
 # run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason); D1960: a
 # whole render that fails (a limit) is no pass there.
-48	D1948 (d), traced D1997: the whole render's other fixpoint, a paragraph pushed whole off a float's page keeps no rows (the frame path's widow probe takes only a split one)
-repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d), traced D1997: u31's text pushed whole at full width in the whole, split 2|2 beside the float in a window (note §50.2)
 fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
 fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
 fixed	55 --units 271 --only ,	D1956 (c): the last window's trailing margin page (pl-trailing-page, 45)
@@ -35,3 +33,4 @@ fixed	20586 --units 299 --only toc,floats,breaks,escape	D1981 (o): a carried pre
 fixed	50270 --units 167 --only floats	D1981 (t): D1974's hunt's 50270 minimized, a carried predecessor's float (pl-pred-floats-end)
 fixed	60103 --units 252 --only named,floats,breaks	D1991 (u): a pinned paragraph (D1069: a break-inside: avoid-page item narrowed by the float of the page it left) laid out on a page no window starting there pins; its pages are no cut (pl-token-unsettled)
 fixed	41578 --units 146 --only strings,forms	D1996 (q)(3): an element after <details>' late shadow nodes is assigned its named string on its own box's page (mg-assigned-scan, mg-assign-index; the whole render was wrong)
+fixed	48 --units 36 --only footnotes,headings,floats,selectors	D1997 (d): fixed by D1994 -- u31's text pushed whole by its widows off the float's page is probed beside the floats it left (rd-push-probe-rows); a window anchored there had split it 2|2 (note §50.2)
