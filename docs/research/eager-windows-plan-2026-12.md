@@ -5932,7 +5932,9 @@ steps after.
 What is left: the cascade matches in ranges of positions, with a fresh memo
 for each (`cw-sheet-match`). So the first row of each range (about 290 rows
 here) walks back to the `tbody`'s start. That is O(rows² / 290) and predates
-D1972: about 6e7 steps at 193,000 rows.
+D1972: about 6e7 steps at 193,000 rows. **D1977 removes it**: each sheet's
+memo is carried from one range to the next of the same pass (measured
+66.5 M -> 2.5 M steps at 10,000 pages; stress-financial §23).
 
 ### 41.6 Mutants
 

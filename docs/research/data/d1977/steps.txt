@@ -1,0 +1,21 @@
+d2000 whole before cascades 1 steps 3698708 els 601933 (sha 5b69522304e70107)
+d2000 whole after cascades 1 steps 558919 els 601933 (sha 5b69522304e70107)
+d2000 win before cascades 35 steps 709360 els 649775 max-steps 35057
+err=<nil> sha256=5b69522304e70107 peak_heap_MiB=167.6        49.34 real        49.21 user         0.82 sys         817891020355  instructions retired 
+d2000 win after cascades 35 steps 602705 els 649775 max-steps 26855
+err=<nil> sha256=5b69522304e70107 peak_heap_MiB=189.2        49.66 real        49.60 user         0.87 sys         818140274540  instructions retired 
+d10000 win before cascades 156 steps 3141314 els 2888192 max-steps 35057
+err=<nil> sha256=26ca0ec0c89b10ac peak_heap_MiB=431.3       230.34 real       223.11 user         2.54 sys        3644546748425  instructions retired 
+d10000 win after cascades 156 steps 2678962 els 2888192 max-steps 26855
+err=<nil> sha256=26ca0ec0c89b10ac peak_heap_MiB=437.9       258.27 real       226.45 user         3.28 sys        3648523672084  instructions retired 
+d10000 whole before cascades 1 steps 66527153 els 2707631 max-steps 66527153
+err=<nil> sha256=26ca0ec0c89b10ac peak_heap_MiB=5660.5       390.27 real       219.00 user         4.66 sys        3326772808751  instructions retired 
+d10000 whole after cascades 1 steps 2514210 els 2707631 max-steps 2514210
+err=<nil> sha256=26ca0ec0c89b10ac peak_heap_MiB=5703.5       260.31 real       206.28 user         4.09 sys        3318466796532  instructions retired 
+done
+l2000 whole before cascades 1 steps 11137703 els 601933
+err=<nil> sha256=9b54d06e544669d7 peak_heap_MiB=1341.1
+l2000 whole after cascades 1 steps 1719728 els 601933
+err=<nil> sha256=9b54d06e544669d7 peak_heap_MiB=1251.3
+l10000 whole after cascades 1 steps 7736008 els 2707631
+err=the stage ms limit is 300000 and this document reached 300001. Raise it with NOME_LIMIT_STAGE_MS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document. sha256=e3b0c44298fc1c14 peak_heap_MiB=5703.4

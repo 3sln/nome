@@ -2055,3 +2055,103 @@ thousand rows.
 The cascade's fresh memo for each range of positions still makes the
 first row of each range walk to the `tbody`'s start. That is about 6e7
 steps at 193,000 rows, and it predates D1972.
+
+## 23. The batches carry the sibling memo (D1977, 2026-12-30)
+
+§22.2 left one term: the batched cascade (`cw-sheet-range`, EW10/D1912)
+made a fresh ST15 sibling memo for every range of 4,096 positions (about
+290 ledger rows). The first row of each range then walked back over every
+row before it to its `tbody`'s start, and a `:nth-last-child` question walked
+back to the start and forward to the end. That is O(rows² / rows a batch).
+
+D1977 keeps each sheet's memo in the batch state `cbs` after its range
+(`cw-memo-out`, kin/cascadeloop.kin). The next range of the same pass takes
+it up (`cw-memo-in`), but only when its `lo` is the last range's `hi`. A
+pass's first range (`lo` 0) starts fresh, and so does `cw-pseudo-batch`'s
+re-match. `cw-batch-begin` empties them all. The memo is a cache of the DOM,
+and no batch changes the DOM, so no answer changes. The memo also counts the
+siblings its walks step over (`sib-memo-steps`, one cell after the four
+questions), so the probe and the law can see the walks. The change is in kin
+only, and the four hosts get it unchanged (`cbs` is already their argument).
+
+Scripts and raw lines are in [data/d1977](data/d1977/). Each probe ran one
+render at a time per host on a loaded machine (load 8-41).
+
+### 23.1 Steps
+
+`stepbuild.sh` builds the Go probe with `cascadeBatched` printing the sum of
+`cw-memo-steps` over the sheets. "Before" is this tree with `cw-memo-in`
+never carrying (main's fresh memo a range, counted the same way). The
+inputs are `financial.py --pages P --widths declared`. The `nth-last` rows
+add `--css 'tbody tr:nth-last-child(3n) td:nth-last-child(2) { color:
+#000001 }'`, which makes the windows decline.
+
+| Input | Form | Cascades | Elements | Steps before | Steps after | After an element |
+|---|---|---:|---:|---:|---:|---:|
+| 2,000 | whole | 1 | 601,933 | 3,698,708 | 558,919 | 0.93 |
+| 10,000 | whole | 1 | 2,707,631 | 66,527,153 | 2,514,210 | 0.93 |
+| 2,000 | windowed | 35 | 649,775 | 709,360 | 602,705 | 0.93 |
+| 10,000 | windowed | 156 | 2,888,192 | 3,141,314 | 2,678,962 | 0.93 |
+| 2,000 nth-last | whole | 1 | 601,933 | 11,137,703 | 1,719,728 | 2.86 |
+| 10,000 nth-last | whole | 1 | 2,707,631 | not run | 7,736,008 | 2.86 |
+
+The whole render's term was 64.0 M steps at 10,000 pages, as D1973
+estimated (~6e7), against 3.1 M at 2,000 pages: 20x for 4.5x the
+elements, the square. After the fix it is
+0.93 steps an element at both sizes. `:nth-last-child` is linear too: 2.86
+steps an element at both sizes. Its first row walks forward over the
+`tbody` once a pass, not once a range. The 10,000-page nth-last probe was
+stopped by the stage limit (300 s, machine load) after its cascade, so it
+has a step count and no file.
+
+**The other places a memo starts fresh are linear here.** Each window
+cascades its own DOM: 0.93 steps an element over 35 and 156 windows, and
+its largest cascade fell from 35,057 to 26,855 steps (a window's few
+batches). A cascade that is not batched (`cw-sheet`, under 4,096 elements)
+makes one memo a sheet for the whole pass. A re-cascade is a new pass over
+the same list, linear like the first. Not measured: `nome.expand`'s `query`
+and `closest` (an expander's `ctx.query`) and `nome.svgstyle` answer one
+element at a time through the public `matches`, with a fresh memo each. A
+`:nth-child` there still walks an element's siblings. No ledger reaches
+them.
+
+### 23.2 CPU and instructions (main 6258fe139 against D1977)
+
+The Rust and Go probes are D1972's (`build.sh`, `gobuild.sh`, `run.sh`),
+built from main's `gen/` and `host/` and from this tree's, run interleaved
+(`qr.sh`, `qg.sh`).
+
+| Pages asked | Host | Form | Pages | CPU s main | CPU s D1977 | Instr G main | Instr G D1977 | SHA-256 |
+|---:|---|---|---:|---:|---:|---:|---:|---|
+| 2,000 | Rust | whole | 2,224 | 26.7, 26.7 | 25.6, 25.8 | 388.6, 389.0 | 388.6, 388.8 | `5b69522304e70107` |
+| 2,000 | Go | whole | 2,224 | 47.1 | 46.3 | 737.5 | 737.5 | `5b69522304e70107` |
+| 10,000 | Rust | whole | 9,994 | 130.9 | 121.8 | 1,754.8 | 1,753.7 | `26ca0ec0c89b10ac` |
+| 10,000 | Go | whole | 9,994 | 233.8 | 216.0 | 3,337.2 | 3,321.3 | `26ca0ec0c89b10ac` |
+| 10,000 | Rust | windowed | 9,994 | 132.7 | 132.8 | 1,928.1 | 1,928.5 | `26ca0ec0c89b10ac` |
+| 10,000 | Go | windowed | 9,994 | 240.1 | 239.8 | 3,658.4 | 3,654.6 | `26ca0ec0c89b10ac` |
+| 50,000 | Rust | windowed | 49,668 | 663.9 | 656.7 | 9,596.5 | 9,595.2 | `583276ad7a559253` |
+| 50,000 | Go | windowed | 49,668 | 1,174.5 | 1,153.8 | 18,167.5 | 18,143.6 | `583276ad7a559253` |
+
+**The bytes did not change.** Main and D1977 write the same file at each
+size, and windowed equals whole where both ran: `26ca0ec0…` is D1950's and §22's
+10,000-page file. Rust and Go agree.
+
+**At 10,000 pages the term was small.** The 64 M steps cost 1.1 G
+instructions on Rust (0.06%) and 15.9 G on Go (0.5%). CPU time is too noisy
+at this load to show it; the instruction counts are the measure. But it was
+quadratic: at 50,000 pages a whole render would walk about 25 x 64 M =
+1.6e9 steps (an estimate from the measured term, not run: a 50,000-page
+whole render needs ~20 GB on Rust). Windowed renders never had it, since
+each window's DOM holds a few thousand rows: at 50,000 pages they moved
+1.3 G (Rust) and 23.9 G (Go) of 9.6 and 18.2 T instructions (0.01% and
+0.13%), with the same live peak (Rust 1,400 MiB, Go heap 1,674 MiB).
+
+### 23.3 Gates
+
+Remote run 52739200546, on the tree rebased on cf9b74a74: every gate passed,
+with no FAIL in any output (engine, unit, identity, limits, selectors,
+cascade, computed, bglazy, `eagerwin:--loop` with 8 of 8 groups, the gates
+`bb ci reach` names, ua, driver and check). The inventory
+([summary](data/d1977/inventory-summary.json)) found all 1,915 inputs
+byte-identical, and the four hosts agree. The law and its mutants are in the
+D1977 decisions row.
