@@ -2065,6 +2065,17 @@ pub fn tp_line_owners(out: &mut crate::port::Cells, owner: &mut crate::port::Cel
     crate::port::cells_push(lownat, crate::port::cells_len(lown));
     return crate::port::cells_len(lown);
 }
+pub(crate) fn tp_drawn_width(out: &mut crate::port::Cells, i: i32, stretch: i32) -> i32 {
+    // How wide line `i` is DRAWN: its stretched width when it is
+    // justified, its own otherwise. A hyphenated line's hyphen is set
+    // at this end less its advance (D2004): set at the line's own
+    // width, it stood the justification's slack short of the last
+    // letter's end and was drawn over it.
+    if stretch != -1 {
+        return pa_stretch_width(stretch);
+    }
+    return ln_line_width(out, i);
+}
 pub fn tp_on_line(lown: &mut crate::port::Cells, lownat: &mut crate::port::Cells, i: i32, who: i32) -> i32 {
     // 1 when box `who` owns a character of line `i`: `tp-line-owners`.
     let mut k: i32 = crate::port::cells_at(lownat, i);
@@ -2688,7 +2699,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                                     if crate::port::cells_at(hmarks, mark_row) == tb {
                                         let mut first: i32 = crate::port::cells_at(hmarks, mark_row + 1);
                                         let end: i32 = crate::port::cells_at(hmarks, mark_row + 2);
-                                        let lw: i32 = ln_line_width(out, i);
+                                        let lw: i32 = tp_drawn_width(out, i, stretch);
                                         let start_x: i32 = (lx + lw) - crate::port::cells_at(hadvances, marker - 1);
                                         while first < end {
                                             crate::port::cells_push(run, crate::port::cells_at(hglyphs, first));
@@ -2711,7 +2722,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                                     let lend: i32 = ln_line_end(out, i);
                                     if lend > 0 {
                                         if crate::port::cells_at(owner, lend - 1) == tb {
-                                            let lw: i32 = ln_line_width(out, i);
+                                            let lw: i32 = tp_drawn_width(out, i, stretch);
                                             crate::port::cells_push(run, hglyph + ((pface + 1) * sh_face_unit()));
                                             crate::port::cells_push(run, (lx + lw) - hyw);
                                             crate::port::cells_push(run, ly);

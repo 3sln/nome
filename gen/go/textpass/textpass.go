@@ -2203,6 +2203,18 @@ func TpLineOwners(out *port.Cells, owner *port.Cells, count int32, lown *port.Ce
 	return port.CellsLen(lown)
 }
 
+func tpDrawnWidth(out *port.Cells, i int32, stretch int32) int32 {
+	// How wide line `i` is DRAWN: its stretched width when it is
+	// justified, its own otherwise. A hyphenated line's hyphen is set
+	// at this end less its advance (D2004): set at the line's own
+	// width, it stood the justification's slack short of the last
+	// letter's end and was drawn over it.
+	if stretch != -1 {
+		return para.PaStretchWidth(stretch)
+	}
+	return lines.LnLineWidth(out, i)
+}
+
 func TpOnLine(lown *port.Cells, lownat *port.Cells, i int32, who int32) int32 {
 	lownV := lown.V
 	lownatV := lownat.V
@@ -2864,7 +2876,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 									if hmarksV[markRow] == tb {
 										var first int32 = hmarksV[markRow+1]
 										var end int32 = hmarksV[markRow+2]
-										var lw int32 = lines.LnLineWidth(out, i)
+										var lw int32 = tpDrawnWidth(out, i, stretch)
 										var startX int32 = (lx + lw) - hadvancesV[marker-1]
 										for first < end {
 											port.CellsPush(run, hglyphsV[first])
@@ -2887,7 +2899,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 									var lend int32 = lines.LnLineEnd(out, i)
 									if lend > 0 {
 										if ownerV[lend-1] == tb {
-											var lw int32 = lines.LnLineWidth(out, i)
+											var lw int32 = tpDrawnWidth(out, i, stretch)
 											port.CellsPush(run, hglyph+((pface+1)*shape.ShFaceUnit()))
 											port.CellsPush(run, (lx+lw)-hyw)
 											port.CellsPush(run, ly)

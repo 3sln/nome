@@ -7205,7 +7205,9 @@ add letters before the hyphen: Hungarian `asszony` breaks as `asz-szony`.
 The added letters take the case of the letter before the break, are
 measured with the hyphen string, and print with it. Only that shape is
 read; a change that removes letters or rewrites the text after the break is
-refused by the generator. Kin generates the pattern tables and
+refused by the generator. A hyphenated line's hyphen string ends at the
+line's end as drawn: on a justified line the expansion falls between the
+line's own glyphs and the hyphen follows the last of them (D2004). Kin generates the pattern tables and
 exceptions from pinned sources, each dictionary a trie of its patterns in
 six-bit units that the matcher walks where it lies, with nothing decoded
 first. An alphabet of up to 63 characters numbers each in one unit; a

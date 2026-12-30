@@ -2006,6 +2006,17 @@ final class Textpass {
         Port.cellsPush(lownat, Port.cellsLen(lown));
         return Port.cellsLen(lown);
     }
+    public static int tpDrawnWidth(Port.Cells out, int i, int stretch) {
+        // How wide line `i` is DRAWN: its stretched width when it is
+        // justified, its own otherwise. A hyphenated line's hyphen is set
+        // at this end less its advance (D2004): set at the line's own
+        // width, it stood the justification's slack short of the last
+        // letter's end and was drawn over it.
+        if (stretch != -1) {
+            return Para.paStretchWidth(stretch);
+        }
+        return Lines.lnLineWidth(out, i);
+    }
     public static int tpOnLine(Port.Cells lown, Port.Cells lownat, int i, int who) {
         // 1 when box `who` owns a character of line `i`: `tp-line-owners`.
         int k = Port.cellsAt(lownat, i);
@@ -2629,7 +2640,7 @@ final class Textpass {
                                         if (Port.cellsAt(hmarks, markRow) == tb) {
                                             int first = Port.cellsAt(hmarks, markRow + 1);
                                             int end = Port.cellsAt(hmarks, markRow + 2);
-                                            int lw = Lines.lnLineWidth(out, i);
+                                            int lw = tpDrawnWidth(out, i, stretch);
                                             int startX = (lx + lw) - Port.cellsAt(hadvances, marker - 1);
                                             while (first < end) {
                                                 Port.cellsPush(run, Port.cellsAt(hglyphs, first));
@@ -2652,7 +2663,7 @@ final class Textpass {
                                         int lend = Lines.lnLineEnd(out, i);
                                         if (lend > 0) {
                                             if (Port.cellsAt(owner, lend - 1) == tb) {
-                                                int lw = Lines.lnLineWidth(out, i);
+                                                int lw = tpDrawnWidth(out, i, stretch);
                                                 Port.cellsPush(run, hglyph + ((pface + 1) * Shape.shFaceUnit()));
                                                 Port.cellsPush(run, (lx + lw) - hyw);
                                                 Port.cellsPush(run, ly);

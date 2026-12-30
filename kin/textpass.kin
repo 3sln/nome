@@ -1925,6 +1925,15 @@
     (cells-push lownat (cells-len lown))
     (return (cells-len lown))))
 
+(defn ^I32 tp-drawn-width [^Cells out ^I32 i ^I32 stretch]
+  (comment "How wide line `i` is DRAWN: its stretched width when it is")
+  (comment "justified, its own otherwise. A hyphenated line's hyphen is set")
+  (comment "at this end less its advance (D2004): set at the line's own")
+  (comment "width, it stood the justification's slack short of the last")
+  (comment "letter's end and was drawn over it.")
+  (if (!= stretch -1) (return (pa-stretch-width stretch)))
+  (return (ln-line-width out i)))
+
 (defn ^:pub ^I32 tp-on-line [^Cells lown ^Cells lownat ^I32 i ^I32 who]
   (comment "1 when box `who` owns a character of line `i`: `tp-line-owners`.")
   (let [^:mut ^I32 k (cells-at lownat i)
@@ -2480,7 +2489,7 @@
                                           (if (== (cells-at hmarks mark-row) tb)
                                             (let [^:mut ^I32 first (cells-at hmarks (+ mark-row 1))
                                                   ^I32 end (cells-at hmarks (+ mark-row 2))
-                                                  ^I32 lw (ln-line-width out i)
+                                                  ^I32 lw (tp-drawn-width out i stretch)
                                                   ^I32 start-x (- (+ lx lw) (cells-at hadvances (- marker 1)))]
                                               (while (< first end)
                                                 (do (cells-push run (cells-at hglyphs first))
@@ -2496,7 +2505,7 @@
                                       (let [^I32 lend (ln-line-end out i)]
                                         (if (> lend 0)
                                           (if (== (cells-at owner (- lend 1)) tb)
-                                            (let [^I32 lw (ln-line-width out i)]
+                                            (let [^I32 lw (tp-drawn-width out i stretch)]
                                               (cells-push run
                                                           (+ hglyph
                                                              (* (+ pface 1)

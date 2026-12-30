@@ -2006,6 +2006,17 @@ internal static class Textpass {
         Port.CellsPush(lownat, Port.CellsLen(lown));
         return Port.CellsLen(lown);
     }
+    internal static int TpDrawnWidth(Port.Cells @out, int i, int stretch) {
+        // How wide line `i` is DRAWN: its stretched width when it is
+        // justified, its own otherwise. A hyphenated line's hyphen is set
+        // at this end less its advance (D2004): set at the line's own
+        // width, it stood the justification's slack short of the last
+        // letter's end and was drawn over it.
+        if (stretch != -1) {
+            return Para.PaStretchWidth(stretch);
+        }
+        return Lines.LnLineWidth(@out, i);
+    }
     public static int TpOnLine(Port.Cells lown, Port.Cells lownat, int i, int who) {
         // 1 when box `who` owns a character of line `i`: `tp-line-owners`.
         int k = Port.CellsAt(lownat, i);
@@ -2629,7 +2640,7 @@ internal static class Textpass {
                                         if (Port.CellsAt(hmarks, markRow) == tb) {
                                             int first = Port.CellsAt(hmarks, markRow + 1);
                                             int end = Port.CellsAt(hmarks, markRow + 2);
-                                            int lw = Lines.LnLineWidth(@out, i);
+                                            int lw = TpDrawnWidth(@out, i, stretch);
                                             int startX = (lx + lw) - Port.CellsAt(hadvances, marker - 1);
                                             while (first < end) {
                                                 Port.CellsPush(run, Port.CellsAt(hglyphs, first));
@@ -2652,7 +2663,7 @@ internal static class Textpass {
                                         int lend = Lines.LnLineEnd(@out, i);
                                         if (lend > 0) {
                                             if (Port.CellsAt(owner, lend - 1) == tb) {
-                                                int lw = Lines.LnLineWidth(@out, i);
+                                                int lw = TpDrawnWidth(@out, i, stretch);
                                                 Port.CellsPush(run, hglyph + ((pface + 1) * Shape.ShFaceUnit()));
                                                 Port.CellsPush(run, (lx + lw) - hyw);
                                                 Port.CellsPush(run, ly);

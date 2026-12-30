@@ -19513,6 +19513,48 @@ func main() {
 		fmt.Sprint(g1-g0 == l1-1), "true")
 	check("and a document of no known language is not hyphenated",
 		fmt.Sprint(l2), "1")
+	// AND A JUSTIFIED LINE'S HYPHEN ENDS AT THE LINE'S END (D2004). It was set
+	// at the line's own width less its advance, the justification's slack
+	// short of the last letter, and drawn over it ("inci-" with the hyphen on
+	// the i). A right-aligned line ends at the same edge with no stretch, so
+	// each line's last glyph stands at one x in both; a left-aligned one
+	// stands further left, which says the justified lines did stretch. In a
+	// monospace face `hyphenate-character: '='` breaks where the hyphen does,
+	// so its per-point glyphs (the other path) end at the same x again. And
+	// `hyphens: manual` breaks elsewhere, which says the paragraph hyphenated.
+	hyEnds := func(align, extra string) string {
+		pdf := dtDoc(`<p lang="en" style="font:16px monospace;width:200px;text-align:` + align +
+			`;hyphens:auto;` + extra + `">Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do ` +
+			`eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis ` +
+			`nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure ` +
+			`dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.</p>`)
+		last := map[string]float64{}
+		var ys []string
+		for _, m := range regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllSubmatch(pdf, -1) {
+			x, _ := strconv.ParseFloat(string(m[1]), 64)
+			y := string(m[2])
+			if old, ok := last[y]; !ok {
+				ys = append(ys, y)
+				last[y] = x
+			} else if x > old {
+				last[y] = x
+			}
+		}
+		var xs []string
+		for k, y := range ys {
+			if k < len(ys)-1 {
+				xs = append(xs, fmt.Sprintf("%.3f", last[y]))
+			}
+		}
+		return strings.Join(xs, " ")
+	}
+	hyJ, hyR, hyL := hyEnds("justify", ""), hyEnds("right", ""), hyEnds("left", "")
+	hyM := hyEnds("justify", "hyphens:manual")
+	hyJE, hyRE := hyEnds("justify", "hyphenate-character:'='"), hyEnds("right", "hyphenate-character:'='")
+	check("a justified line's hyphen ends where a right-aligned one's does",
+		fmt.Sprint(hyJ == hyR, hyJ != hyL, hyJ != hyM), "true true true")
+	check("and so do a hyphenate-character's own glyphs",
+		fmt.Sprint(hyJE == hyRE, hyJE == hyJ), "true true")
 	// Cousine at 16px advances 9.6px per glyph. A broken line has room for
 	// seven letters and the hyphen. The dictionary oracle gives the points.
 	for _, tc := range []struct {
