@@ -9992,3 +9992,174 @@ no FAIL.
 - A ruby in an inline-block does not count toward its shrink-to-fit (the
   ruby containing-block test's wrappers are nought wide).
 - `rd-static-in-atomic` is for horizontal pages only.
+
+## 68. §66.5's leftovers: a stretched or flexed grid at its final size, a kept `calc()` limit, a static box in an atomic on a vertical page; the ruby shrink-to-fit read (D2056-D2058)
+
+Traced on 0ceec364f with a scratch Go probe over the generated Go (glyph
+runs' first x,y on 400x100px pages, `font: 10px/12px`, as the engine rows
+read them).
+
+### 68.1 A grid that is a stretched or flexed item (D2056)
+
+css-flexbox-1 9.8 makes a flexed item's main size and a stretched item's
+cross size definite, and 9.4 step 11 lays the item out again at it; css-grid-2
+11 and 6.6 the same for a grid area. A grid that is such an item was laid out
+once at its content size and its fragment grown (`bl-flex-redo`: flex
+containers only), so its `auto` rows stayed at their content (12.8's stretch
+needs a definite size), its `fr` rows did not share it (12.7), `align-content`
+had no free space, and its items kept their content size: `z` at the end of a
+column flex item in a `flex: 1` grid of a 40px column at 9, at 37 with the
+grid's `height: 40px`. D2052 held such a grid only where an item had a kept
+percentage child.
+
+The fix lays the grid out again where a flex container is. `bl-relay-redo`
+answers for `bl-flex-relay`, `bl-grid-relay` and a flex row's window: a flex
+container as `bl-flex-redo` did, or a grid whose `height` is `auto`, whose
+final size differs from its content size, which is whole (its fragment
+complete, not a continuation: a continuation's rows are its fragment's, and
+`bl-grid-at`'s token cases are not `bl-grid-run`'s) and not a row subgrid.
+`bl-flex-again` runs such a grid through `bl-grid-run` with the forced size,
+which `bl-grid-own` reads where the run read a definite `height`: the
+flexible rows' definiteness (`gfdef`), the `fr` share, 12.6's free space
+(`bl-grid-maximise-in`), `align-content`'s own size, and the grid's own
+extent (no min/max clamp: the forced size is already clamped). A grid or
+flex item stretched to the rows is then laid out again in turn
+(`bl-grid-relay`). A flex row's line split across pages lays a grid item out
+at its content size as before (`wfx` is for flex containers only).
+
+The first try relayed a column's flexed grid that broke across pages, its
+continuation too: `bl-grid-run` read the continuation's row token past its
+rows (`index out of range`, engine's D1815 `flexed rest of grid`). Hence the
+whole-grid guard; mutant M10 below removes it.
+
+Cost: only where a grid is a stretched or flexed item sized otherwise than
+its content -- one more grid layout there, and the container's other items
+laid out again with it as for a flex container (D999). A 400-row document
+of flex rows each holding two `width: 100px` grids (999 pages): 1.74-1.81s
+against 1.70-2.95s on the base binary (noise; the projection dominates), the
+same document with blocks for grids 1.71-1.79s both.
+
+### 68.2 A kept `calc()` percentage minimum or maximum (D2057)
+
+D2046 kept a bare percentage `min-height`/`max-height` under a pending item
+(a stretched row item, a column's flexed item) and spent a `calc()` one:
+what `calc()` adds is in the limit's cell (`bm-min-block`/`bm-max-block`),
+which is also the meantime value, so keeping the percentage left a
+meantime minimum of the add alone or lost it. `min-height: calc(50% +
+2px)` was spent nought (`z` at 9 where `22px` gives 31), `max-height:
+calc(50% + 1px)` `none` (39 for 31).
+
+Now `bm-kept-add` stashes the add in `bm-abs-min-add`/`bm-abs-max-add` (the
+cells a spent percentage leaves its add in, D2027), marks it with bit
+1048576 or 2097152 of `bm-border-box`, and sets the cell nought or `none`,
+as a spent one's (CSS 2.1 10.7); the percentage stays kept. Before the walk
+reads a kept limit (`bm-resolve-blocks-in`), `bm-kept-add-back` puts the
+add back in the cell, so the resolving walk adds it as before and a walk
+that keeps it again stashes it again. `bm-spend-pending` leaves the
+meantime values. Under `border-box` the kept edges come off as for a bare
+one.
+
+### 68.3 A static box in an atomic on a vertical page (D2058)
+
+`rd-static-in-atomic` (D2051) returned nought on any vertical page: a
+placement (`rd-fp-*`) is the fragment's physical corner, which D2051 read as
+the inline (x) and block (y) offsets. On `vertical-rl` and `vertical-lr`
+pages `TT` after `x` in an inline-block sat in the first line's column
+(390,20 and 2,20 with `text-orientation: upright`; in a span, 366,42 and
+26,42), and alone in an empty inline-block at the page's corner. `rd-fp-logical`
+reads a placement back: horizontal x/y; vertical inline y, block x on
+`vertical-lr` and, on `vertical-rl`, the page's room less the fragment's
+right edge (`rd-place-descend` measures that page from its area's right
+edge). Differences between two placements on one page (the in-flow
+containing block's case) cancel the room. Not on `sideways-*` pages (their
+inline axis runs bottom to top there) nor where the parent's fragment is not
+in the page's mode (orthogonal): those still answer nought.
+
+### 68.4 A ruby in an inline-block: not a bug (no decision)
+
+§66.4 read `contain-paint-ignored-cases-ruby-containing-block-001`'s wrappers
+as nought wide because a ruby is not counted in an inline-block's
+shrink-to-fit. It is counted: `a<inline-block><ruby>XY<rt>z</rt></ruby></inline-block>b`
+puts `b` where an inline-block holding `XY` does (18,9), a wide annotation
+(`X` over `zzzzzz`) where the bare ruby does (20), in `rb`, `rbc`, `rtc`
+and `rt` forms. The wrappers are nought because each holds only an
+`&emsp;` (in `rt`, `rtc`, `rb`, `rbc`): U+2003 is an other space separator
+at the end of the line, which css-text-3 4.1.3 hangs under `white-space:
+normal` and 8.2 leaves out of the intrinsic sizes. The same without ruby:
+`a<inline-block>&emsp;</inline-block>b` puts `b` at 5 (as an empty one),
+`W&emsp;` as `W` (15); with `white-space: pre` the em space counts (15).
+No change.
+
+Seen on the way, not fixed (parking lot):
+
+- An intrinsic `width` keyword (`min-content`, `max-content`,
+  `fit-content`) on an inline-block, a float or a flex item takes no room in
+  its line or its container: `a<inline-block style="width:min-content">XY</inline-block>b`
+  draws `b` at 5 (at 18 for `width: auto`), a `width: min-content` float
+  lets `b` sit at 0, a flex item of that width lets the next item start at 0.
+  D2051's textinput probes are this (they lay out, the line does not make
+  room).
+- A `minmax(10px, 30px)` row in a 60px grid (`align-content: start`) is
+  12px, its item's content, where 12.4 makes its base 10px and 12.6 grows it
+  to its 30px limit (`z` in the next row at 21, not 39); also at `height:
+  60px`, so not D2056's.
+
+### 68.5 Rows, mutants, gates
+
+Rows (kin/scripts/engine.go): D2056 the eight forms against the grid at the
+explicit height (a column's flexed grid, a stretched row item,
+`align-content: end`, `1fr 1fr`, a 10px row gap in a 60px column, a grid in
+a stretched grid, a grid in a 40px grid area, `align-content: start`), and
+the two indefinite forms (an `auto`-height column's `flex: 1` grid, a row
+item under `align-items: flex-start`) against a grid that is no item; D2057
+the four `calc()` forms (plus, a maximum, minus, `border-box`) in a column
+and a row against their lengths; D2058 `vertical-rl` and `vertical-lr`, after
+`x` and on a relative block, against a span.
+
+Mutants, each in a throwaway worktree off the code commit (removed after),
+run remotely (`engine:D205`, M10 `engine:D1815`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `bl-relay-redo` answers 0 for a grid | 53006429737 | D2056 |
+| M2 `bl-grid-own` ignores `forced` | 53006475974 | D2056 |
+| M3 `align-content`'s own size not the forced one | 53006521524 | D2056 |
+| M4 the `fr` share from `bl-grid-definite` | 53006574378 | D2056 |
+| M5 `gfdef` from `bl-grid-definite` | 53006624187 | survived, an equivalent mutant: the definite `fr` share (M4's) re-sizes every flexible row from the same size afterwards, as under a `height` (same glyphs in twelve `fr`/`max-height`/implicit-row forms, local probe) |
+| M6 a `calc()` limit spent (no `bm-kept-add`) | 53006672510 | D2057 |
+| M7 no `bm-kept-add-back` | 53006723769 | D2057 |
+| M8 `rd-fp-logical` reads every page as horizontal | 53006776272 | D2058 |
+| M9 `vertical-rl` read as `vertical-lr` | 53006817532 | D2058 |
+| M10 no whole-grid guard in `bl-relay-redo` | 53006870347 | D1815 (index out of range) |
+
+Gates: run 53007905933 (base 0ceec364f, the code commit before the D1407
+row below): every gate PASS but `engine` -- `unit`, `identity`, `limits`,
+the grid and flex gates (`gridplace`, `gridtrack`, `gridline`, `gridgap`,
+`subgrid`, `flexline`, `flexcross`, `flexmain`), `linebox`, `driver`,
+`harnesses`, all 8 `eagerwin:--loop` groups, `eagerwin:--fuzz`,
+`eagerwin:--flows`, `bb ci reach`'s (`positioned`, `absolute`, `bg-stream`,
+`bglazy`, `cascade`, `computed`, `shape`), `fragassert`, `driverboxtree`,
+`driverrows`, `driverdocs` (cascade, computed), `check`, `values`, `tables`,
+`running`, `pagebox`, `xref`, `footnote`, `logical`, `automin`, `multicol`;
+the inventory 1,916 inputs, 0 changed, the four hosts agree. `engine` (8,108
+of 8,109) failed D1407's `subgrid rows: (control) its own rows without
+subgrid`: a grid item spanning the parent's two `auto` rows (50px and 10px)
+whose own rows are its 20px and 30px items. Stretched to its 60px area it is
+now laid out at that definite height, and its two `auto` rows share the 10px
+(12.8): its second item at 25px, not 20px. The row pinned the old
+content-sized rows; it now reads 25px (`1600`). Run 53013353720 on the final tree
+(code commit 09f829c31): `engine` 8,109 of 8,109 and `subgrid` PASS.
+Locally on the final tree: `bb unit`, `bb limits`, `bb api-diff`, `bb
+eagerwin`: exit 0, no FAIL. (The first remote attempt, 53006226653, was
+cancelled: `bm-kept-add-back` read `model` twice in one call, which Rust
+refuses (E0499); bound to a local.)
+
+### 68.6 Left
+
+- PageOf has no fragment of a box an offset carries past its containing
+  block's first page (§66.5, unchanged).
+- A grid item of a flex row's line split across pages, and a grid that broke
+  or is a continuation, is not laid out again at its final size.
+- `rd-static-in-atomic` on `sideways-*` pages and for an orthogonal parent.
+- The intrinsic `width` keyword on an atomic, float or flex item, and the
+  `minmax()` row, above.

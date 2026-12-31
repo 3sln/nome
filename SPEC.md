@@ -1842,7 +1842,9 @@ This stage owns:
   or of a wrapping row, is laid out again at its used size (§9.4 step 11,
   D1457)**: a child's percentage height under it is kept, not spent, when
   percentages resolve, and a bare percentage `min-height` or `max-height`
-  (D2046; nought and `none` meanwhile; a `calc()` one is still spent), a
+  (D2046; nought and `none` meanwhile) or a `calc()` one (D2057: what it
+  adds stashed meanwhile, `calc(50% + 2px)` is the percentage plus 2px once it
+  resolves), a
   `border-box` one's block edges taken off when it resolves; the document is laid out once, unpaginated, and the
   item's first fragment's size (less its edges) is what such children
   resolve against, a percentage of one of them too. The item keeps that
@@ -1865,9 +1867,17 @@ This stage owns:
   rows and stretched items stayed at their content, so an item's kept
   percentage child read that; where an item of it has one, the grid takes its
   size as its `min-height` and `max-height` and the item waits for the next
-  layout, in which the rows stretch to it (css-grid-2 12.8). A grid with no
-  such percentage is still not laid out again at its final size, its `auto`
-  rows not stretched (open). **A `display: table`
+  layout, in which the rows stretch to it (css-grid-2 12.8). **And a grid
+  that is a flexed or stretched item with an `auto` height is laid out again
+  at its final size (D2056)**, as a flex container is, that size definite as
+  its `height` would be (css-flexbox-1 9.8, css-grid-2 11 and 6.6): its
+  `auto` rows stretch to it under `align-content: normal`/`stretch` (12.8),
+  its `fr` rows share it (12.7), `align-content` aligns the rows in it, and a
+  grid or flex item stretched to those rows is laid out again in turn. Only
+  where its final size differs from its content size, and not on a flex
+  row's line split across pages (laid out there at its content size) nor
+  where the grid itself breaks or continues across pages; not a row subgrid,
+  whose rows are its parent's. **A `display: table`
   item is stretched (D1627, css-flexbox-1 4):** its wrapper is the item and
   takes the table's `align-self` and, in a flex container, its `flex-grow`,
   `flex-shrink` and `flex-basis` (D1838: `the flex longhands apply to the
@@ -2213,8 +2223,11 @@ This stage owns:
   atomic's origin and the first page. A box whose STATIC POSITION is in an
   atomic its containing block is outside (an inline-block's line, an inline
   flex container's sole item) is carried through the atomic's flow placement
-  on its line (D2051), on horizontal pages: it was drawn at its offset inside
-  the atomic from the containing block's corner. A relatively positioned inline's glyphs, decorations and
+  on its line (D2051), on horizontal and (D2058) `vertical-rl`/`vertical-lr`
+  pages, the placement's physical corner read back to logical offsets (the
+  block axis of a `vertical-rl` page from its area's right edge); not on a
+  `sideways-*` page or where the parent's mode is not the page's: it was
+  drawn at its offset inside the atomic from the containing block's corner. A relatively positioned inline's glyphs, decorations and
   background move in every writing mode (`left` across the line, `top` along
   it), and a percentage offset -- negative too, on any box -- is of the
   nearest block container's physical width or height, `auto` where that is
