@@ -576,9 +576,9 @@
   (comment "D2013 (plan note §53): and, right after it, a shadow tree of one")
   (comment "bare default slot that closes the template (`<slot></slot></template>`,")
   (comment "tag 99, ASCII case folded): the host's light children -- the")
-  (comment "table, its rows -- are what the slot projects, so every window")
-  (comment "document is the light ledger's in a host whose box is a plain")
-  (comment "block. Any other slot (a name, an attribute, fallback content,")
+  (comment "table, its rows -- are what the slot projects (a `display:")
+  (comment "contents` box), so every window parses the same frame and its rows")
+  (comment "are light rows. Any other slot (a name, an attribute, fallback content,")
   (comment "a shadow node beside it) is `<slot` and still refuses.")
   (let [^:mut ^I32 i 0 ^:mut ^I32 at -1]
     (while (< i head)

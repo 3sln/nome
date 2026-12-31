@@ -722,7 +722,9 @@ tree made must be numbered after everything that outlives it.
   written exactly `<template shadowrootmode="open">` or `"closed">` as the
   first child of a custom element's bare start tag -- every window then
   parses the same shadow root and its rows are the shadow tree's, as a
-  generator's are, §2.0.5), the bytes between it and the last `</tbody></table>` pass
+  generator's are, §2.0.5; since D2013, the shadow root may instead be one
+  bare default slot closing it, `<slot></slot></template>` in any ASCII case,
+  whose light table the slot projects into the host), the bytes between it and the last `</tbody></table>` pass
   `pl-chunk` (plain `tr`/`td` rows of text), and the rest after it passes
   `pl-safe`. The engine must have no expander or generator, no `Packs`, at most
   one user sheet, no setting but `eager-window-pages`, and a job of inputs the

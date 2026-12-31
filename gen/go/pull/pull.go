@@ -841,9 +841,9 @@ func plSafeHead(src []byte, head int32) int32 {
 	// D2013 (plan note §53): and, right after it, a shadow tree of one
 	// bare default slot that closes the template (`<slot></slot></template>`,
 	// tag 99, ASCII case folded): the host's light children -- the
-	// table, its rows -- are what the slot projects, so every window
-	// document is the light ledger's in a host whose box is a plain
-	// block. Any other slot (a name, an attribute, fallback content,
+	// table, its rows -- are what the slot projects (a `display:
+	// contents` box), so every window parses the same frame and its rows
+	// are light rows. Any other slot (a name, an attribute, fallback content,
 	// a shadow node beside it) is `<slot` and still refuses.
 	var i int32 = 0
 	var at int32 = -1
