@@ -1,6 +1,8 @@
 # nome — VT (HTML to video) SPECIFICATION — DRAFT
 
-**DRAFT, branch `vt`.** Nothing here is implemented yet; each section lands
+**DRAFT, branch `vt`.** §1-§3 (without spans and animations), §6's
+`scene`/`state_at`/`render_frame`/`render_frames`/`diagnostics`/`canonical`
+and `nome timeline check|fmt`, and §7 are implemented (VT1); the rest lands
 with its slice (docs/research/vt-design-2026-12.md §10). It is a separate
 file rather than a SPEC.md section while VT is on its own branch: SPEC.md
 changes daily on main, and a separate draft merges without conflicts. When
@@ -16,12 +18,19 @@ time; a render without one is the document exactly as without VT (VT-2).
 nome reads no clock. Times are exact rationals (`nome.vtime`); frame `i`
 of a sequence at `fps = N/D` from `s` is at `s + i*D/N`.
 
+**The scene medium (VT-23).** A frame evaluates media queries as `screen`,
+`update: fast`, with `(-nome-video)` true; outside a scene `(-nome-video)` is
+false. A render with no `time` setting is the print render it was.
+
 ## 2. The timeline
 
 A JSON object (RFC 8259; `nome.json`): `nome-timeline: 1`, optional `fps`,
 `size`, `duration`, `marks`, `lanes`, `meta`, and `cues`. Unknown keys are
 refused (`vt-key-unknown`). A time is `<decimal>s`, `<decimal>ms`,
-`<integer>f`, a mark, or a mark `+`/`-` an offset.
+`<integer>f`, `N/Ds` (exact, VT-25), a mark, or a mark `+`/`-` an offset.
+`fps` is an integer, `N/D`, an NTSC alias (`29.97` is `30000/1001`; info
+`vt-fps-alias`) or an exact decimal; canonical form writes `N/D` (VT-24).
+`fmt` is idempotent and keeps the event list.
 
 A cue is `{id, at, dur?, lane?, optional?, target, op, ...parameters, note?,
 meta?}`. Operations: `insert` (`html` | `template`; `position` append,
@@ -88,7 +97,7 @@ produces no samples.
 
 A frame is page 1 of the state at `t` on the frame medium (page = `size`,
 margins 0, 96 dpi; `@page` applies over it, D959), rasterised by the PNG
-path. Pages past the first are not shown (`vt-frame-overflow`).
+path. Pages past the first are not shown (`vt-frame-overflow`, from VT2).
 
 **`Encoder` port**: `name`, `begin(header, writer)` with `{width, height,
 fps, frames, alpha, audio}`, `frame(index, time, rgba, repeat_of)` in index
@@ -98,7 +107,14 @@ host.
 
 ## 6. API and CLI
 
-`Engine.scene(source, timeline?) -> Scene`; `Scene.diagnostics`,
+`Engine.scene(source, timeline?) -> Scene` (a scene with errors is made;
+renders refuse with its first error, VT-28). `render_frame(t, settings)`
+takes setting names per call (`output-format`, `output-scale` as a rational
+or same-aspect `WxH`, scaling the raster only; VT-26).
+`render_frames(times, settings, each)` takes unsorted, repeated times and
+calls `each(index, bytes)` once per requested index, first requested time
+first, then in time order; `each` answering true cancels (VT-27).
+`Scene.diagnostics`,
 `canonical`, `summary`, `state_at`, `render_frame`, `frames`, `encode`,
 `audio`, `thumbnails`, `node_origin`; same shape on every host (`bb
 embedders`). Settings: `time`, `fps`, `frame-size`, `strict-timeline`.

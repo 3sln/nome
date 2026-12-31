@@ -89,6 +89,17 @@ must gain. A **new** interface is justified in one line.
 | Animation and transition evaluation | `animation-*`/`transition-*` longhands and shorthands already parse (`kin/shorthand.kin`, D550); `@property` registration exists; the property table (`kin/scripts/properties.py`) | `@keyframes`, `@starting-style`, the timing model, interpolation: the spike's tier 1, new evaluators over existing tables; the property table gains each property's animation type and a `paint-only` bit |
 | API surface parity | `bb embedders` + `host/api-differences.txt` (SPEC §8.1) | the `Scene` surface (§6) listed there so a missing accessor in one host is a gate failure |
 
+**As built in VT1** (each new surface's one line):
+
+| VT1 surface | Reuses | New, and why |
+| --- | --- | --- |
+| `Engine.scene(source, timeline?)` | the engine's config, settings, resolvers and compile path (`compileHTML` → stage 0 → resolve → project → emit), unchanged | `Scene`: a document whose tree changes between renders is new state no existing type holds |
+| `Scene.render_frame(t, settings)` / `render_frames(times, settings, each)` | ordinary setting names (`output-format`, `output-scale`, `raster-dpi`, ...) through `config.setting`, the PNG/SVG/PDF emitters, the Packs callback shape (`each` answers true to cancel) | none beyond the two methods |
+| `Time` | nome.vtime's text form | a value type: a host float cannot carry `1001/30000 s` exactly |
+| `Diagnostic` | `nome.diag`'s `name: message` and its kinds; the refusal is a `refused`/`config` error like any other | a record with cue, RFC 6901 pointer, line and column, which the existing `name: message` string has no room for |
+| scene medium | media-query evaluation (`md-fill`), settings kinds | one settings kind `sk-scene` (VT-23), set only by a scene |
+| CLI `--timeline`/`--at`/`--size`, `nome timeline check|fmt` | the one CLI parser, D2007's `-o` inference (.png/.svg/.pdf), the subcommand pattern of `nome resources` | none |
+
 Not reused, on purpose: the spike's OTIO-subset manifest is not an input
 format (VT-12); `--frame` is taken (the generator frame file), so the single
 time flag is `--at`.
@@ -659,14 +670,14 @@ Wasm surface `bb wasm`.
 
 | # | slice | contents | gates | size |
 | --- | --- | --- | --- | --- |
-| VT1 | **Morph + one frame** | `nome.json` (positions), `nome.vtime`, timeline parse/validate/canonical, events and ordering, ops `insert` (html, local template) / `remove` / `replace` / `attr` / `class` / `style` / `text`, targets incl. `{cue}`, node identity, `time`/`frame-size` settings, in-document script, `Scene` with `state_at`/`render_frame`/`diagnostics`/`canonical` on 4 hosts, CLI `--timeline --at --size`, `nome timeline check|fmt`; base animations NOT evaluated yet | `bb vt` goldens (one frame each of ~12 morph fixtures), diagnostics text identical on 4 hosts, `fmt` idempotence + event-list equality over every fixture, `bb embedders`, `bb limits`, `bb cli` additions | M |
+| VT1 (**done**, branch `vt1`) | **Morph + one frame** | `nome.json` (positions), `nome.vtime`, timeline parse/validate/canonical, events and ordering, ops `insert` (html, local template) / `remove` / `replace` / `attr` / `class` / `style` / `text`, targets incl. `{cue}`, node identity, `time`/`frame-size` settings, in-document script, `Scene` with `state_at`/`render_frame`/`diagnostics`/`canonical` on 4 hosts, CLI `--timeline --at --size`, `nome timeline check|fmt`; base animations NOT evaluated yet | `bb vt` goldens (one frame each of ~12 morph fixtures), diagnostics text identical on 4 hosts, `fmt` idempotence + event-list equality over every fixture, `bb embedders`, `bb limits`, `bb cli` additions | M |
 | VT2 | **Spans and marks** | `dur`, end events and undo rules, `marks`, `lanes`, `vt-span-*` diagnostics, external `template: url#id` via `Resource` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`), overlap warnings | S |
 | VT3 | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
 | VT4 | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
 | VT5 | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
 | VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
 | VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
-| VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]`, a deck card with an inline Wasm scrubber (memory: deck site) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
+| VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]` (the editor itself is out of scope, VT-36: the surface is the API only, no deck scrubber card) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
 | VT9 | **Paint-only fast path** | `paint-only` bit, layout reuse within a group, display-list overlay | `bb identity` + `bb vt`: fast path bytes == full path bytes over every fixture (a check setting forces the full path); bench | L |
 
 VT1 is the smallest useful slice: an agent can already write a base
@@ -722,13 +733,77 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   `Resource`; no decoder means posters.
 - **VT-16 nome mixes nothing**: audio is a segment list for the encoder.
 - **VT-17 Frame medium** = page 1 at `size`, margins 0, 96 dpi; `@page`
-  still wins (D959); media type stays `print`.
+  still wins (D959); media type stays `print` (superseded by VT-23: `screen`).
 - **VT-18 Extend the existing CLI command** (D2007 inference, `exec:` argv
   rule) rather than a `nome video` verb; `nome timeline` for tooling.
 - **VT-19 Paint-only frames skip layout**, decided by a property-table bit;
   equivalence with the full path is gated.
 - **VT-20 GIF quantiser**: per-frame median cut + ordered dithering in kin,
   for identity and stable deltas (answers the spike's question 5).
+
+### VT1's decisions (VT-21 .. VT-49 belong to VT1 and its follow-ups)
+
+- **VT-21 Range.** A time is `|t| <= 2^30 s` with a reduced denominator
+  `<= 2^30`; a rate's terms are `<= 2^20`. Past them `vt-time-range`, never
+  a wrapped integer.
+- **VT-22 The morph runs on the compiled tree**, after the HTML tree is built
+  and before stage 0, so inserted custom elements expand as base ones do and
+  nothing after stage 0 knows a timeline exists.
+- **VT-23 The scene medium** (owner, 2026-12-31, superseding VT-17's `print`):
+  a frame evaluates media queries as `screen` with `update: fast` and a vendor
+  feature `(-nome-video)` that is true only in a scene and false (known, not
+  unknown) everywhere else, whatever the extensions flag. It is a settings
+  kind (`sk-scene`, 15) that only a scene sets; `md-fill` reads it. No time
+  setting is today's print render, byte for byte (the inventory gate).
+- **VT-24 Rates follow VT-50**: an integer, `N/D`, the NTSC aliases (29.97 →
+  `30000/1001`, with `vt-fps-alias` info), other decimals exactly; canonical
+  form writes `N/D`.
+- **VT-25 An exact time form `N/Ds`** (`1001/30000s`), so every frame time has
+  a text; canonical form uses it only when the reduced denominator has a
+  prime other than 2 and 5, else the shortest decimal.
+- **VT-26 Frame settings are setting names.** `render_frame(t, settings)` takes
+  the same name/value pairs as `config.setting`, per call; the default
+  output is PNG; `output-scale` (a rational or `WxH` of the same aspect)
+  scales only the raster (layout stays at `size`). VT1 accepts scales whose
+  raster dpi is whole (96 × scale in 1..2400); rational dpi is VT-71's.
+  Presets and `frame-format` slot into the same map (VT-70+).
+- **VT-27 One kin walk, three calls** (`vt-prepare`, `vt-due`, `vt-apply`):
+  the host keeps the live tree, applies only the cue groups between
+  consecutive times, keeps a checkpoint every 16 groups and the live state
+  across batches; a batch sorts and dedups, renders its first requested time
+  first (VT-76), then the rest in time order; two times with the same due
+  count share one frame. `render_frame` is the one-element batch.
+- **VT-28 A scene with errors is still made** and reports them through
+  `diagnostics()`; every render refuses with the first error. Editors read
+  every problem at once; a render never starts on a broken timeline.
+- **VT-29 Warnings are the scene's.** The creation walk applies every event
+  once and collects every warning (a missing target, a missing template);
+  a frame adds none of its own, so a warning never depends on which time was
+  asked first.
+- **VT-30 `time` takes `s`/`ms`/`N/Ds` only.** `f` needs an fps and a mark
+  needs a timeline, and a setting has neither in hand when it is read.
+- **VT-31 Not yet, by name**: spans (`dur`), in-document `src`, URL templates
+  (VT2), media commands (VT6), CSS animation timing (VT3) refuse with
+  `vt-not-yet` rather than half-working.
+- **VT-32 `marks` and `lanes` landed in VT1** (validated, canonicalised;
+  marks resolve in times), as they cost little and the format is fixed.
+- **VT-33 `:scope` in a cue select is the cue's root**; the select matches
+  inside each still-connected inserted root (strict descendants plus
+  `:scope`), as `querySelectorAll` would from that root.
+- **VT-34 In-document positions** are found by locating the script's text in
+  the source, so its diagnostics carry the document's line and column.
+- **VT-35 Frame size**: the timeline's `size` wins over `frame-size`, which
+  wins over 1920x1080. A frame is page 1 for PNG/SVG; a PDF frame is the
+  whole file. `vt-frame-overflow` (content past page 1) is not reported
+  yet; it arrives with VT2's span edges.
+- **VT-36 The editor is out of scope** (owner): the surface is the API. VT8
+  drops its Wasm scrubber card.
+- **VT-37 The CLI extends the one command** (owner; VT-18): `--timeline`,
+  `--at`, `--size` and D2007's `-o`; libraries require an encoder for video.
+- **VT-38 No shims** (owner, 2026-12-31): seams change cleanly and in-tree
+  callers move with them; Rust's `batch`/`next_frame` iterator is the only
+  host-specific surface, because the Wasm C ABI cannot take a callback
+  (listed in `host/api-differences.txt`).
 
 ## 12. Owner questions (each has a default; work proceeds on it)
 
