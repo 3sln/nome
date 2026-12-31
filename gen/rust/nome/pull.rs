@@ -354,7 +354,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 161;
+    return 288;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -1783,6 +1783,85 @@ pub fn pl_token_unsettled(mut splits: &mut crate::port::Cells, page: i32) -> i32
     let rec: i32 = pl_rec_of(splits, page);
     return pl_token_ahead(splits, rec);
 }
+pub fn pl_pin_lost() -> i32 {
+    return 104;
+}
+pub fn pl_pins_two() -> i32 {
+    return 105;
+}
+pub fn pl_pin_clear(mut st: &mut crate::port::Cells) -> i32 {
+    // D2029: no paragraph named to the next window yet.
+    crate::port::cells_set(st, 284, 0);
+    crate::port::cells_set(st, 285, 0);
+    crate::port::cells_set(st, 286, 0);
+    return 0;
+}
+pub fn pl_pin_box(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // D2029: the paragraph the window before named (cells 280-282), its
+    // box in this window: -2 none named, -3 one the cut passed, -1 one
+    // this window does not lay out.
+    if (crate::port::cells_len(st) < pl_head()) || (pl_kind(st) != 2) {
+        return -2;
+    }
+    let f: i32 = crate::port::cells_at(st, 280);
+    if f == 0 {
+        return -2;
+    }
+    if f == 2 {
+        return -3;
+    }
+    let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let u: i32 = crate::port::cells_at(st, 281);
+    let off: i32 = crate::port::cells_at(st, 282);
+    if pl_unit_boxes(st, boxes, ub) == 0 {
+        return -3;
+    }
+    if (u < 0) || (u >= crate::port::cells_len(ub)) {
+        return -1;
+    }
+    let r: i32 = bx_rank(boxes, crate::port::cells_at(ub, u)) + off;
+    if r >= bx_count(boxes) {
+        return -1;
+    }
+    return bx_ranked(boxes, r);
+}
+pub fn pl_pin_keep(mut st: &mut crate::port::Cells, u: i32, off: i32) -> i32 {
+    // D2029: unit u's paragraph at rank `off` named to the next window;
+    // 0 where another is named already.
+    if crate::port::cells_at(st, 284) == 0 {
+        crate::port::cells_set(st, 284, 1);
+        crate::port::cells_set(st, 285, u);
+        crate::port::cells_set(st, 286, off);
+        return 1;
+    }
+    if (crate::port::cells_at(st, 285) == u) && (crate::port::cells_at(st, 286) == off) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pl_pin_name(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, b: i32) -> i32 {
+    // D2029: name box b's paragraph to the next window: its unit (the
+    // last whose principal box is at or before it in tree order) and its
+    // rank past that box. Answers 0 where another is named already, or
+    // where no unit holds it.
+    let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rb: i32 = bx_rank(boxes, b);
+    let mut u: i32 = -1;
+    let mut i: i32 = 0;
+    if pl_unit_boxes(st, boxes, ub) == 0 {
+        return 0;
+    }
+    while i < crate::port::cells_len(ub) {
+        if bx_rank(boxes, crate::port::cells_at(ub, i)) <= rb {
+            u = i;
+        }
+        i += 1;
+    }
+    if u < 0 {
+        return 0;
+    }
+    return pl_pin_keep(st, u, rb - bx_rank(boxes, crate::port::cells_at(ub, u)));
+}
 pub(crate) fn pl_tok_at() -> i32 {
     return 29;
 }
@@ -2559,6 +2638,18 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
     crate::port::cells_set(st, 12, ((wp2 + spare) + replay) * rate);
     let tu: i32 = crate::port::cells_at(st, t) - skip;
     crate::port::cells_set(st, t, tu);
+    // D2029: and the paragraph pinned past the cut, its unit rebased.
+    let pf: i32 = crate::port::cells_at(st, 284);
+    let pu: i32 = crate::port::cells_at(st, 285) - skip;
+    let po: i32 = crate::port::cells_at(st, 286);
+    if (pf == 1) && (pu < 0) {
+        crate::port::cells_set(st, 280, 2);
+    } else {
+        crate::port::cells_set(st, 280, pf);
+    }
+    crate::port::cells_set(st, 281, pu);
+    crate::port::cells_set(st, 282, po);
+    pl_pin_clear(st);
     crate::port::cells_drop(st, pl_head());
     return skip;
 }

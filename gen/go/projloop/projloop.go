@@ -1999,8 +1999,10 @@ func pjSortCells(boxes *port.Cells, a *port.Cells) int32 {
 	return int32(len(aV))
 }
 
-func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, placed *port.Cells, splits *port.Cells) int32 {
-	// Answers how many records it marked.
+func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, placed *port.Cells, splits *port.Cells, odds *port.Cells) int32 {
+	// Answers how many records it marked. D2029: `odds` the paragraphs,
+	// boxes ascending.
+	port.CellsDrop(odds, 0)
 	if (port.CellsLen(read) == 0) && (port.CellsLen(derived) == 0) {
 		return 0
 	}
@@ -2059,6 +2061,13 @@ func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, p
 	if any == 0 {
 		return 0
 	}
+	var ob int32 = 0
+	for ob < nbx {
+		if port.CellsAt(odd, ob) == 1 {
+			port.CellsPush(odds, ob)
+		}
+		ob += 1
+	}
 	// Every page such a paragraph is placed on.
 	var i int32 = 0
 	for i < round.RdFpCount(placed) {
@@ -2071,6 +2080,75 @@ func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, p
 		i += 1
 	}
 	return marked
+}
+
+func pjPlacedOn(placed *port.Cells, b int32, lo int32, hi int32) int32 {
+	// 1 when box b has a placement on a page in [lo, hi).
+	var i int32 = 0
+	for i < round.RdFpCount(placed) {
+		if round.RdFpAt(placed, i, round.RdFpBox()) == b {
+			var pg int32 = round.RdFpAt(placed, i, round.RdFpPage())
+			if (pg >= lo) && (pg < hi) {
+				return 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func pjPinCarry(boxes *port.Cells, odds *port.Cells, placed *port.Cells, st *port.Cells) int32 {
+	oddsV := odds.V
+	stV := st.V
+	var lo int32 = stV[5]
+	var hi int32 = stV[6]
+	var pb int32 = pull.PlPinBox(st, boxes)
+	var far int32 = 2147483647
+	var i int32 = 0
+	pull.PlPinClear(st)
+	if pb == -3 {
+		stV[8] = pull.PlPinLost()
+		return 0
+	}
+	if pb == -1 {
+		pull.PlPinKeep(st, stV[281], stV[282])
+	}
+	if pb >= 0 {
+		if pjPlacedOn(placed, pb, lo, hi) == 1 {
+			var has int32 = 0
+			var k int32 = 0
+			for k < int32(len(oddsV)) {
+				if oddsV[k] == pb {
+					has = 1
+				}
+				k += 1
+			}
+			if has == 0 {
+				stV[8] = pull.PlPinLost()
+				return 0
+			}
+		} else {
+			if pjPlacedOn(placed, pb, 0, lo) == 1 {
+				stV[8] = pull.PlPinLost()
+				return 0
+			}
+			pull.PlPinKeep(st, stV[281], stV[282])
+		}
+	}
+	if pull.PlLast(st) == 1 {
+		return 1
+	}
+	for i < int32(len(oddsV)) {
+		var b int32 = oddsV[i]
+		if (pjPlacedOn(placed, b, 0, hi) == 0) && (pjPlacedOn(placed, b, hi, far) == 1) {
+			if pull.PlPinName(st, boxes, b) == 0 {
+				stV[8] = pull.PlPinsTwo()
+				return 0
+			}
+		}
+		i += 1
+	}
+	return 1
 }
 
 func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, psizes *port.Cells, broot int32, inline int32, room int32, mode int32, dir int32, shapes *port.Cells, tbands *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, tff *port.Cells, tfnm *port.Cells, tftx *port.Cells, tcover *port.Cells, tranges *port.Cells, tmemo *port.Cells, tpd *port.Cells, twc *port.Cells, root int32, tkept *port.Cells, tlmpost *port.Cells, tlbpost *port.Cells, trtexts *port.Cells, roundIntr *port.Cells, intrParents *port.Cells, intrDirty *port.Cells, pins *port.Cells, rnd int32, shix *port.Cells, relaxed *port.Cells) int32 {
@@ -4100,13 +4178,20 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		// D1991: a page whose paragraph is laid out against rows its
 		// placements do not give (a pin) is no cut (`pj-unsettled-cuts`).
+		var podds *port.Cells = port.NewCells()
 		if pull.PlKind(cursorState) == 2 {
-			PjUnsettledCuts(boxes, tbands, bands, rplaced, splits)
+			PjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds)
 		}
 		var lbox *port.Cells = port.NewCells()
 		pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox)
 		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits, lbox) == 0 {
 			return 0
+		}
+		// D2029: the window that commits a pinned paragraph's page pins it.
+		if pull.PlKind(cursorState) == 2 {
+			if pjPinCarry(boxes, podds, rplaced, cursorState) == 0 {
+				return 0
+			}
 		}
 		// EW7 (b) (D1918): the page base was set where the window's
 		// anchored unit starts, and no page reads a side from insets.

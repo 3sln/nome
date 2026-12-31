@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.pull :refer [pl-kind pl-rounds-window pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
-                                 pl-token-unsettled pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
+                                 pl-token-unsettled pl-pin-lost pl-pins-two pl-pin-clear pl-pin-box pl-pin-keep pl-pin-name pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -1582,8 +1582,10 @@
 ;; on flow 0's page-local fit, one D1742 settles on `tread`. Nothing to
 ;; compare without a float: no cost then.
 (defn ^:pub ^I32 pj-unsettled-cuts [^Cells boxes ^Cells read ^Cells derived ^Cells placed
-                                    ^:mut ^Cells splits]
-  (comment "Answers how many records it marked.")
+                                    ^:mut ^Cells splits ^:mut ^Cells odds]
+  (comment "Answers how many records it marked. D2029: `odds` the paragraphs,")
+  (comment "boxes ascending.")
+  (cells-drop odds 0)
   (if (and (== (cells-len read) 0) (== (cells-len derived) 0)) (return 0))
   (let [^I32 nbx (bx-count boxes) ^I32 w (rd-bands-stride)
         ^Cells seen (new-cells) ^Cells odd (new-cells)
@@ -1616,6 +1618,10 @@
             (set r (+ r 1))))
         (set side (+ side 1))))
     (if (== any 0) (return 0))
+    (let [^:mut ^I32 ob 0]
+      (while (< ob nbx)
+        (do (if (== (cells-at odd ob) 1) (cells-push odds ob))
+            (set ob (+ ob 1)))))
     (comment "Every page such a paragraph is placed on.")
     (let [^:mut ^I32 i 0]
       (while (< i (rd-fp-count placed))
@@ -1625,6 +1631,47 @@
               (set marked (+ marked (pl-token-unsettled splits (rd-fp-at placed i (rd-fp-page)))))))
           (set i (+ i 1)))))
     (return marked)))
+
+;; D2029 (plan note §59, `pl-pin-lost`): A PINNED PARAGRAPH'S PAGE IS
+;; COMMITTED BY A WINDOW THAT PINS IT. Once `pl-pages` has cut a block
+;; window (its committed pages [cell 5, cell 6)): the paragraph the window
+;; before named, where this window places it on a page it commits, must be
+;; one of `odds` (`pj-unsettled-cuts`) -- else the document declines; where
+;; it places it on a page after them, or not at all, it is named on. Each of
+;; `odds` placed after the committed pages and on none of them is named to
+;; the next window. Answers 0 on a decline (cell 8).
+(defn ^I32 pj-placed-on [^Cells placed ^I32 b ^I32 lo ^I32 hi]
+  (comment "1 when box b has a placement on a page in [lo, hi).")
+  (let [^:mut ^I32 i 0]
+    (while (< i (rd-fp-count placed))
+      (do (if (== (rd-fp-at placed i (rd-fp-box)) b)
+            (let [^I32 pg (rd-fp-at placed i (rd-fp-page))]
+              (if (and (>= pg lo) (< pg hi)) (return 1))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pj-pin-carry [^Cells boxes ^Cells odds ^Cells placed ^:mut ^Cells st]
+  (let [^I32 lo (cells-at st 5) ^I32 hi (cells-at st 6) ^I32 pb (pl-pin-box st boxes)
+        ^I32 far 2147483647 ^:mut ^I32 i 0]
+    (pl-pin-clear st)
+    (if (== pb -3) (do (cells-set st 8 (pl-pin-lost)) (return 0)))
+    (if (== pb -1) (pl-pin-keep st (cells-at st 281) (cells-at st 282)))
+    (if (>= pb 0)
+      (if (== (pj-placed-on placed pb lo hi) 1)
+        (let [^:mut ^I32 has 0 ^:mut ^I32 k 0]
+          (while (< k (cells-len odds))
+            (do (if (== (cells-at odds k) pb) (set has 1))
+                (set k (+ k 1))))
+          (if (== has 0) (do (cells-set st 8 (pl-pin-lost)) (return 0))))
+        (do (if (== (pj-placed-on placed pb 0 lo) 1) (do (cells-set st 8 (pl-pin-lost)) (return 0)))
+            (pl-pin-keep st (cells-at st 281) (cells-at st 282)))))
+    (if (== (pl-last st) 1) (return 1))
+    (while (< i (cells-len odds))
+      (let [^I32 b (cells-at odds i)]
+        (if (and (== (pj-placed-on placed b 0 hi) 0) (== (pj-placed-on placed b hi far) 1))
+          (if (== (pl-pin-name st boxes b) 0) (do (cells-set st 8 (pl-pins-two)) (return 0))))
+        (set i (+ i 1))))
+    (return 1)))
 
 (defn ^I32 pj-page-local [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                           ^:mut ^Cells struts ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
@@ -3295,12 +3342,16 @@
               (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0))))
           (comment "D1991: a page whose paragraph is laid out against rows its")
           (comment "placements do not give (a pin) is no cut (`pj-unsettled-cuts`).")
-          (if (== (pl-kind cursor-state) 2)
-            (pj-unsettled-cuts boxes tbands bands rplaced splits))
-          (let [^Cells lbox (new-cells)]
-            (pj-link-boxes boxes kids model tlinks brk pfbase lbox)
-            (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
-              (return 0)))
+          (let [^Cells podds (new-cells)]
+            (if (== (pl-kind cursor-state) 2)
+              (pj-unsettled-cuts boxes tbands bands rplaced splits podds))
+            (let [^Cells lbox (new-cells)]
+              (pj-link-boxes boxes kids model tlinks brk pfbase lbox)
+              (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
+                (return 0)))
+            (comment "D2029: the window that commits a pinned paragraph's page pins it.")
+            (if (== (pl-kind cursor-state) 2)
+              (if (== (pj-pin-carry boxes podds rplaced cursor-state) 0) (return 0))))
           (comment "EW7 (b) (D1918): the page base was set where the window's")
           (comment "anchored unit starts, and no page reads a side from insets.")
           (if (== (pl-base-check cursor-state pbase (cells-len pinsets)) 0) (return 0))

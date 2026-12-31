@@ -704,14 +704,6 @@ internal static class Eagerwin {
         }
         return 0;
     }
-    public static int EwFloatForward(int raw) {
-        // 1 when the units' reasons before the carried ones are lifted hold
-        // both an in-flow float and a page reference.
-        if (((raw & ErFloat()) > 0) && ((raw & ErForward()) > 0)) {
-            return 1;
-        }
-        return 0;
-    }
     public static int EwUnitForward() {
         return ErForward();
     }
@@ -729,7 +721,6 @@ internal static class Eagerwin {
         int sk = 0;
         int dw = 0;
         int rows = EwRowsSpine(tree, spine);
-        int raw = 0;
         int m = Port.CellsLen(skel);
         int r = 0;
         while (r < m) {
@@ -760,7 +751,6 @@ internal static class Eagerwin {
             if (w > window) {
                 why |= ErBigUnit();
             }
-            raw |= why;
             // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
             // across a cut (`ew-unit-carried`); one in the skeleton is not.
             why &= -1 - EwUnitCarried();
@@ -773,9 +763,6 @@ internal static class Eagerwin {
             all |= why;
             total += w;
             u += 1;
-        }
-        if (EwFloatForward(raw) == 1) {
-            dw |= ErFloat();
         }
         if ((doc & EdNotOwned()) > 0) {
             dw |= ErNotOwned();

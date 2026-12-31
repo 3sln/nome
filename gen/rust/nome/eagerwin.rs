@@ -708,14 +708,6 @@ pub(crate) fn ew_rows_spine(tree: &mut crate::port::Cells, spine: i32) -> i32 {
     }
     return 0;
 }
-pub fn ew_float_forward(raw: i32) -> i32 {
-    // 1 when the units' reasons before the carried ones are lifted hold
-    // both an in-flow float and a page reference.
-    if ((raw & er_float()) > 0) && ((raw & er_forward()) > 0) {
-        return 1;
-    }
-    return 0;
-}
 pub fn ew_unit_forward() -> i32 {
     return er_forward();
 }
@@ -733,7 +725,6 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
     let mut sk: i32 = 0;
     let mut dw: i32 = 0;
     let rows: i32 = ew_rows_spine(tree, spine);
-    let mut raw: i32 = 0;
     let m: i32 = crate::port::cells_len(skel);
     let mut r: i32 = 0;
     while r < m {
@@ -764,7 +755,6 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
         if w > window {
             why |= er_big_unit();
         }
-        raw |= why;
         // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
         // across a cut (`ew-unit-carried`); one in the skeleton is not.
         why &= -1 - ew_unit_carried();
@@ -777,9 +767,6 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
         all |= why;
         total += w;
         u += 1;
-    }
-    if ew_float_forward(raw) == 1 {
-        dw |= er_float();
     }
     if (doc & ed_not_owned()) > 0 {
         dw |= er_not_owned();

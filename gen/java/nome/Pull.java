@@ -343,7 +343,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 161;
+        return 288;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -1772,6 +1772,85 @@ final class Pull {
         int rec = plRecOf(splits, page);
         return plTokenAhead(splits, rec);
     }
+    public static int plPinLost() {
+        return 104;
+    }
+    public static int plPinsTwo() {
+        return 105;
+    }
+    public static int plPinClear(Port.Cells st) {
+        // D2029: no paragraph named to the next window yet.
+        Port.cellsSet(st, 284, 0);
+        Port.cellsSet(st, 285, 0);
+        Port.cellsSet(st, 286, 0);
+        return 0;
+    }
+    public static int plPinBox(Port.Cells st, Port.Cells boxes) {
+        // D2029: the paragraph the window before named (cells 280-282), its
+        // box in this window: -2 none named, -3 one the cut passed, -1 one
+        // this window does not lay out.
+        if ((Port.cellsLen(st) < plHead()) || (plKind(st) != 2)) {
+            return -2;
+        }
+        int f = Port.cellsAt(st, 280);
+        if (f == 0) {
+            return -2;
+        }
+        if (f == 2) {
+            return -3;
+        }
+        Port.Cells ub = Port.newCells();
+        int u = Port.cellsAt(st, 281);
+        int off = Port.cellsAt(st, 282);
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            return -3;
+        }
+        if ((u < 0) || (u >= Port.cellsLen(ub))) {
+            return -1;
+        }
+        int r = Boxtree.bxRank(boxes, Port.cellsAt(ub, u)) + off;
+        if (r >= Boxtree.bxCount(boxes)) {
+            return -1;
+        }
+        return Boxtree.bxRanked(boxes, r);
+    }
+    public static int plPinKeep(Port.Cells st, int u, int off) {
+        // D2029: unit u's paragraph at rank `off` named to the next window;
+        // 0 where another is named already.
+        if (Port.cellsAt(st, 284) == 0) {
+            Port.cellsSet(st, 284, 1);
+            Port.cellsSet(st, 285, u);
+            Port.cellsSet(st, 286, off);
+            return 1;
+        }
+        if ((Port.cellsAt(st, 285) == u) && (Port.cellsAt(st, 286) == off)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int plPinName(Port.Cells st, Port.Cells boxes, int b) {
+        // D2029: name box b's paragraph to the next window: its unit (the
+        // last whose principal box is at or before it in tree order) and its
+        // rank past that box. Answers 0 where another is named already, or
+        // where no unit holds it.
+        Port.Cells ub = Port.newCells();
+        int rb = Boxtree.bxRank(boxes, b);
+        int u = -1;
+        int i = 0;
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            return 0;
+        }
+        while (i < Port.cellsLen(ub)) {
+            if (Boxtree.bxRank(boxes, Port.cellsAt(ub, i)) <= rb) {
+                u = i;
+            }
+            i += 1;
+        }
+        if (u < 0) {
+            return 0;
+        }
+        return plPinKeep(st, u, rb - Boxtree.bxRank(boxes, Port.cellsAt(ub, u)));
+    }
     public static int plTokAt() {
         return 29;
     }
@@ -2548,6 +2627,18 @@ final class Pull {
         Port.cellsSet(st, 12, ((wp2 + spare) + replay) * rate);
         int tu = Port.cellsAt(st, t) - skip;
         Port.cellsSet(st, t, tu);
+        // D2029: and the paragraph pinned past the cut, its unit rebased.
+        int pf = Port.cellsAt(st, 284);
+        int pu = Port.cellsAt(st, 285) - skip;
+        int po = Port.cellsAt(st, 286);
+        if ((pf == 1) && (pu < 0)) {
+            Port.cellsSet(st, 280, 2);
+        } else {
+            Port.cellsSet(st, 280, pf);
+        }
+        Port.cellsSet(st, 281, pu);
+        Port.cellsSet(st, 282, po);
+        plPinClear(st);
         Port.cellsDrop(st, plHead());
         return skip;
     }

@@ -635,11 +635,11 @@ func floatRefDoc(tt *port.Cells, refBits int32) int32 {
 	return main
 }
 
-func TestAFloatBesideAPageReferenceIsTheDocumentSReason(t *testing.T) {
-	// D1956: a float in one unit and a page reference in another, each
-	// carried alone, are the document's `er-float` together: a window's
-	// rounds start its references from the forward table, the whole's from
-	// nothing, and a float's layout follows the rounds (fuzz seed 4353).
+func TestAFloatBesideAPageReferenceIsCarried(t *testing.T) {
+	// D2029 (plan note §59): a float in one unit and a page reference in
+	// another are each carried, and together no document reason: D1956's
+	// `er-float` for the two (`ew-float-forward`) is lifted, the pin it
+	// stood for declined by the window loop (`pl-pin-lost`).
 	var tt *port.Cells = port.NewCells()
 	var sums *port.Cells = port.NewCells()
 	var units *port.Cells = port.NewCells()
@@ -648,16 +648,8 @@ func TestAFloatBesideAPageReferenceIsTheDocumentSReason(t *testing.T) {
 	var main int32 = floatRefDoc(tt, eagerwin.EbForward())
 	port.AssertEq(t, census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main")
 	port.AssertEq(t, port.CellsAt(out, 0), 0, "no unit reason: each is carried")
-	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErFloat(), "the two together are the document's")
-	port.AssertEq(t, eagerwin.EwAdmits(out), 0, "so the document stays whole")
-	var t2 *port.Cells = port.NewCells()
-	var sums2 *port.Cells = port.NewCells()
-	var units2 *port.Cells = port.NewCells()
-	var skel2 *port.Cells = port.NewCells()
-	var out2 *port.Cells = port.NewCells()
-	var main2 int32 = floatRefDoc(t2, eagerwin.EbLink())
-	port.AssertEq(t, census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main")
-	port.AssertEq(t, port.CellsAt(out2, 2)&eagerwin.ErFloat(), 0, "a link beside the float is not a page reference")
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "and the two together are not the document's")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 1, "so the window loop takes the document")
 }
 
 func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {

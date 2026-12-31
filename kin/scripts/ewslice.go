@@ -452,17 +452,16 @@ func loopMain(rows []row, list [][3]string) {
 				// `-refused` is built to be declined (`pfloat-defer-refused`:
 				// an authored `float-defer`, plan note §29.5), so one that
 				// windows is the fault.
-				// D1958 (plan note §35.5): a realistic book is declined
-				// since, its `.aside` floats beside its `target-counter()`
-				// references (`ew-float-forward`, the document's `er-float`:
-				// a window's rounds and the whole's settle on different float
-				// layouts), so one that windows is the fault.
-				if (g == "block" && strings.HasSuffix(s.name, "-refused")) || strings.HasPrefix(s.name, "realistic/") {
+				// D1958 declined a realistic book (its `.aside` floats beside
+				// its `target-counter()` references, `ew-float-forward`);
+				// D2029 (plan note §59) lifted that, so it windows again,
+				// like a bench book.
+				if g == "block" && strings.HasSuffix(s.name, "-refused") {
 					if s.windows[i] != 0 {
 						fmt.Printf("FAIL %s: the %d-page windows took a document built to be refused (%d windows)\n", s.name, i+1, s.windows[i])
 						bad++
 					}
-				} else if (g == "block" || g == "book") && s.windows[i] < 2 {
+				} else if (g == "block" || g == "book" || strings.HasPrefix(s.name, "realistic/")) && s.windows[i] < 2 {
 					fmt.Printf("FAIL %s: the %d-page windows declined or did not cut (%d windows)\n", s.name, i+1, s.windows[i])
 					bad++
 				}

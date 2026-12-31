@@ -381,7 +381,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 161
+	return 288
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -1967,6 +1967,94 @@ func PlTokenUnsettled(splits *port.Cells, page int32) int32 {
 	return PlTokenAhead(splits, rec)
 }
 
+func PlPinLost() int32 {
+	return 104
+}
+
+func PlPinsTwo() int32 {
+	return 105
+}
+
+func PlPinClear(st *port.Cells) int32 {
+	stV := st.V
+	// D2029: no paragraph named to the next window yet.
+	stV[284] = 0
+	stV[285] = 0
+	stV[286] = 0
+	return 0
+}
+
+func PlPinBox(st *port.Cells, boxes *port.Cells) int32 {
+	stV := st.V
+	// D2029: the paragraph the window before named (cells 280-282), its
+	// box in this window: -2 none named, -3 one the cut passed, -1 one
+	// this window does not lay out.
+	if (int32(len(stV)) < plHead()) || (PlKind(st) != 2) {
+		return -2
+	}
+	var f int32 = stV[280]
+	if f == 0 {
+		return -2
+	}
+	if f == 2 {
+		return -3
+	}
+	var ub *port.Cells = port.NewCells()
+	var u int32 = stV[281]
+	var off int32 = stV[282]
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		return -3
+	}
+	if (u < 0) || (u >= port.CellsLen(ub)) {
+		return -1
+	}
+	var r int32 = boxtree.BxRank(boxes, port.CellsAt(ub, u)) + off
+	if r >= boxtree.BxCount(boxes) {
+		return -1
+	}
+	return boxtree.BxRanked(boxes, r)
+}
+
+func PlPinKeep(st *port.Cells, u int32, off int32) int32 {
+	stV := st.V
+	// D2029: unit u's paragraph at rank `off` named to the next window;
+	// 0 where another is named already.
+	if stV[284] == 0 {
+		stV[284] = 1
+		stV[285] = u
+		stV[286] = off
+		return 1
+	}
+	if (stV[285] == u) && (stV[286] == off) {
+		return 1
+	}
+	return 0
+}
+
+func PlPinName(st *port.Cells, boxes *port.Cells, b int32) int32 {
+	// D2029: name box b's paragraph to the next window: its unit (the
+	// last whose principal box is at or before it in tree order) and its
+	// rank past that box. Answers 0 where another is named already, or
+	// where no unit holds it.
+	var ub *port.Cells = port.NewCells()
+	var rb int32 = boxtree.BxRank(boxes, b)
+	var u int32 = -1
+	var i int32 = 0
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		return 0
+	}
+	for i < port.CellsLen(ub) {
+		if boxtree.BxRank(boxes, port.CellsAt(ub, i)) <= rb {
+			u = i
+		}
+		i += 1
+	}
+	if u < 0 {
+		return 0
+	}
+	return PlPinKeep(st, u, rb-boxtree.BxRank(boxes, port.CellsAt(ub, u)))
+}
+
 func plTokAt() int32 {
 	return 29
 }
@@ -2796,6 +2884,18 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 	port.CellsSet(st, 12, ((wp2+spare)+replay)*rate)
 	var tu int32 = port.CellsAt(st, t) - skip
 	port.CellsSet(st, t, tu)
+	// D2029: and the paragraph pinned past the cut, its unit rebased.
+	var pf int32 = port.CellsAt(st, 284)
+	var pu int32 = port.CellsAt(st, 285) - skip
+	var po int32 = port.CellsAt(st, 286)
+	if (pf == 1) && (pu < 0) {
+		port.CellsSet(st, 280, 2)
+	} else {
+		port.CellsSet(st, 280, pf)
+	}
+	port.CellsSet(st, 281, pu)
+	port.CellsSet(st, 282, po)
+	PlPinClear(st)
 	port.CellsDrop(st, plHead())
 	return skip
 }

@@ -16,7 +16,8 @@
                                pl-token-push pl-tok-depth pl-tok-inside pl-tok-unforced pl-tok-forced
                                pl-token-floats pl-link-split pl-set-plain pl-page-base pl-base-anchor pl-prog pl-doc-prog
                                pl-base-check pl-spine-path pl-groups-anchor pl-groups-out pl-insets-refused
-                               pl-base-missed pl-token-notes pl-token-pfloats pl-fwd-next pl-fwd-unsettled pl-fwd-mismatch]]
+                               pl-base-missed pl-token-notes pl-token-pfloats pl-fwd-next pl-fwd-unsettled pl-fwd-mismatch
+                               pl-pin-keep pl-pin-box pl-pin-clear]]
             [nome.round :refer [rd-page-right]]
             [nome.pageref :refer [xp-footnote-values xp-footnote-values-from xp-footnote-carry
                                   xp-fwd-open xp-fwd-window xp-fwd-pass xp-fwd-page xp-fwd-out xp-fwd-local
@@ -105,6 +106,39 @@
     (assert-eq (pl-total st) 5 "three pages and two")
     (assert-eq (cells-at st 2) 0 "the write pass counts from the first page")
     (assert-eq (pl-target st) 1 "and starts at the first target again")))
+
+;; D2029 (plan note §59): A PINNED PARAGRAPH PAST THE CUT IS NAMED TO THE
+;; NEXT WINDOW. The cursor names one (cells 284-286: its unit and its rank
+;; past the unit's box); a second, other paragraph is refused (`pl-pins-two`'s
+;; decline); the commit moves it down, its unit rebased onto the next
+;; window's suffix, and one whose unit the cut passed is lost (`pl-pin-box`
+;; -3, `pl-pin-lost`'s decline). Nothing named, the next window has none.
+(deftest test-a-pinned-paragraph-past-the-cut-is-named-to-the-next-window
+  (let [^Cells st (new-cells) ^Cells none (new-cells)]
+    (pl-open-units st 2 1)
+    (pl-push-unit st 7) (pl-push-unit st 8) (pl-push-unit st 9) (pl-push-unit st 10)
+    (assert-eq (pl-pin-box st none) -2 "nothing named into the first window")
+    (assert-eq (pl-pin-keep st 6 3) 1 "unit 6's paragraph, three boxes past its own")
+    (assert-eq (pl-pin-keep st 6 3) 1 "the same one again")
+    (assert-eq (pl-pin-keep st 6 4) 0 "another is refused")
+    (cells-set st 5 1) (cells-set st 6 4) (cells-set st 7 5)
+    (assert-eq (pl-unit-advance st 3000) 4 "four units skipped")
+    (assert-eq (cells-at st 280) 1 "named into the next window")
+    (assert-eq (cells-at st 281) 2 "unit 6 is the next suffix's unit 2")
+    (assert-eq (cells-at st 282) 3 "at the same rank past it")
+    (assert-eq (cells-at st 284) 0 "and the next window names none yet")
+    (pl-push-unit st 11) (pl-push-unit st 12) (pl-push-unit st 13)
+    (pl-pin-keep st 1 0)
+    (cells-set st 5 1) (cells-set st 6 4) (cells-set st 7 4)
+    (assert-eq (pl-unit-advance st 3000) 3 "three units skipped")
+    (assert-eq (cells-at st 280) 2 "unit 1 is before the next suffix: lost")
+    (assert-eq (pl-pin-box st none) -3 "which the next window declines")
+    (pl-push-unit st 14) (pl-push-unit st 15) (pl-push-unit st 16)
+    (pl-pin-clear st)
+    (cells-set st 5 1) (cells-set st 6 4) (cells-set st 7 3)
+    (pl-unit-advance st 3000)
+    (assert-eq (cells-at st 280) 0 "none named, none carried")
+    (assert-eq (pl-pin-box st none) -2 "so the next window checks none")))
 
 (defn ^I32 verdict [^Cells uni ^I32 cut ^I32 force ^I32 raw]
   (let [^Cells keys (new-cells) ^Cells vals (new-cells)]

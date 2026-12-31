@@ -465,6 +465,21 @@ def variant(name, units):
     if name == "fuzz-5756":
         import fuzzdoc
         return fuzzdoc.render(fuzzdoc.build(5756, 137, ["footnotes", "headings", "pfloat", "breaks", "widows"])[0])
+    # D2029 (plan note §59): fuzz seed 4581 (192 units, `tc-page, floats,
+    # breaks`) with its page references written as the whole render gives
+    # them, plain `attr()` text: no page reference is left, and the census
+    # admits it. Its `break-inside: avoid-page` u151, after u150's 60 mm
+    # float, is pinned narrow by the whole render and by the 1-page window
+    # anchored at u116, which cuts before its page (D1991), but the window
+    # anchored at u150 settles it wide, unpinned: a pinned paragraph's page
+    # committed by a window that does not pin it declines (`pl-pin-lost`).
+    if name == "pin-lost-refused":
+        import fuzzdoc
+        import re
+        d = fuzzdoc.render(fuzzdoc.build(4581, 192, ["tc-page", "floats", "breaks"])[0])
+        pages = iter("A O K L D Y U O A G H F Y AB Y O Q F P".split())
+        d = re.sub(r"<a class=r", lambda m: m.group(0) + " data-p='%s'" % next(pages), d)
+        return d.replace("target-counter(attr(href), page, upper-alpha)", "attr(data-p)")
     # D1954: footnotes whose glyphs only the windows' merge names. The
     # ToUnicode map and the plain-glyph verdict (D1920) read the windows'
     # body pairs merged as the writer merges them (`ef-merge-map`), each
@@ -831,7 +846,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused",
             "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused",
-            "contents-pseudo", "contents-pseudo-mid-refused"]
+            "contents-pseudo", "contents-pseudo-mid-refused", "pin-lost-refused"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

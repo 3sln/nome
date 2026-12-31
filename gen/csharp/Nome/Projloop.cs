@@ -1801,8 +1801,10 @@ internal static class Projloop {
         }
         return Port.CellsLen(a);
     }
-    public static int PjUnsettledCuts(Port.Cells boxes, Port.Cells read, Port.Cells derived, Port.Cells placed, Port.Cells splits) {
-        // Answers how many records it marked.
+    public static int PjUnsettledCuts(Port.Cells boxes, Port.Cells read, Port.Cells derived, Port.Cells placed, Port.Cells splits, Port.Cells odds) {
+        // Answers how many records it marked. D2029: `odds` the paragraphs,
+        // boxes ascending.
+        Port.CellsDrop(odds, 0);
         if ((Port.CellsLen(read) == 0) && (Port.CellsLen(derived) == 0)) {
             return 0;
         }
@@ -1861,6 +1863,13 @@ internal static class Projloop {
         if (any == 0) {
             return 0;
         }
+        int ob = 0;
+        while (ob < nbx) {
+            if (Port.CellsAt(odd, ob) == 1) {
+                Port.CellsPush(odds, ob);
+            }
+            ob += 1;
+        }
         // Every page such a paragraph is placed on.
         int i = 0;
         while (i < Round.RdFpCount(placed)) {
@@ -1873,6 +1882,71 @@ internal static class Projloop {
             i += 1;
         }
         return marked;
+    }
+    internal static int PjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
+        // 1 when box b has a placement on a page in [lo, hi).
+        int i = 0;
+        while (i < Round.RdFpCount(placed)) {
+            if (Round.RdFpAt(placed, i, Round.RdFpBox()) == b) {
+                int pg = Round.RdFpAt(placed, i, Round.RdFpPage());
+                if ((pg >= lo) && (pg < hi)) {
+                    return 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int PjPinCarry(Port.Cells boxes, Port.Cells odds, Port.Cells placed, Port.Cells st) {
+        int lo = Port.CellsAt(st, 5);
+        int hi = Port.CellsAt(st, 6);
+        int pb = Pull.PlPinBox(st, boxes);
+        int far = 2147483647;
+        int i = 0;
+        Pull.PlPinClear(st);
+        if (pb == -3) {
+            Port.CellsSet(st, 8, Pull.PlPinLost());
+            return 0;
+        }
+        if (pb == -1) {
+            Pull.PlPinKeep(st, Port.CellsAt(st, 281), Port.CellsAt(st, 282));
+        }
+        if (pb >= 0) {
+            if (PjPlacedOn(placed, pb, lo, hi) == 1) {
+                int has = 0;
+                int k = 0;
+                while (k < Port.CellsLen(odds)) {
+                    if (Port.CellsAt(odds, k) == pb) {
+                        has = 1;
+                    }
+                    k += 1;
+                }
+                if (has == 0) {
+                    Port.CellsSet(st, 8, Pull.PlPinLost());
+                    return 0;
+                }
+            } else {
+                if (PjPlacedOn(placed, pb, 0, lo) == 1) {
+                    Port.CellsSet(st, 8, Pull.PlPinLost());
+                    return 0;
+                }
+                Pull.PlPinKeep(st, Port.CellsAt(st, 281), Port.CellsAt(st, 282));
+            }
+        }
+        if (Pull.PlLast(st) == 1) {
+            return 1;
+        }
+        while (i < Port.CellsLen(odds)) {
+            int b = Port.CellsAt(odds, i);
+            if ((PjPlacedOn(placed, b, 0, hi) == 0) && (PjPlacedOn(placed, b, hi, far) == 1)) {
+                if (Pull.PlPinName(st, boxes, b) == 0) {
+                    Port.CellsSet(st, 8, Pull.PlPinsTwo());
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
     }
     internal static int PjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd, Port.Cells shix, Port.Cells relaxed) {
         // Answers how many times it went back to lay pages out again.
@@ -3828,13 +3902,20 @@ internal static class Projloop {
             }
             // D1991: a page whose paragraph is laid out against rows its
             // placements do not give (a pin) is no cut (`pj-unsettled-cuts`).
+            Port.Cells podds = Port.NewCells();
             if (Pull.PlKind(cursorState) == 2) {
-                PjUnsettledCuts(boxes, tbands, bands, rplaced, splits);
+                PjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds);
             }
             Port.Cells lbox = Port.NewCells();
             PjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
             if (Pull.PlPages(cursorState, boxes, kids, model, @out, Port.CellsLen(pagefrags), splits, lbox) == 0) {
                 return 0;
+            }
+            // D2029: the window that commits a pinned paragraph's page pins it.
+            if (Pull.PlKind(cursorState) == 2) {
+                if (PjPinCarry(boxes, podds, rplaced, cursorState) == 0) {
+                    return 0;
+                }
             }
             // EW7 (b) (D1918): the page base was set where the window's
             // anchored unit starts, and no page reads a side from insets.

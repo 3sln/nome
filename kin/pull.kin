@@ -290,8 +290,13 @@
 ;; 153-159 the same for the next window, which a commit moves down. Then
 ;; D1956's: 160 the digest (plus one) of the named strings and running
 ;; elements a byte-row window's document assigns (`mg-rows-carried`), the
-;; first window's, 0 until one is taken.
-(defn ^I32 pl-head [] (return 161))
+;; first window's, 0 until one is taken. Then D2029's (`pl-pin-box`): 280
+;; whether an earlier window found a paragraph pinned past its cut (0 none, 1
+;; one, 2 one whose unit the cut passed), 281 its unit (a suffix index,
+;; rebased as the window advances), 282 its box's rank past the unit's
+;; principal box; 284-286 the same for the next window, which a commit moves
+;; down (161-279 and 283, 287 unused).
+(defn ^I32 pl-head [] (return 288))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -1408,6 +1413,67 @@
   (let [^I32 rec (pl-rec-of splits page)]
     (return (pl-token-ahead splits rec))))
 
+;; 104 (D2029, plan note §59): A PINNED PARAGRAPH'S PAGE IS COMMITTED BY A
+;; WINDOW THAT PINS IT. D1991's mark makes such a paragraph's pages no cut,
+;; so the window cuts before them and the next window lays the paragraph out
+;; again from an anchor the pinning window did not have -- and the pin is
+;; the round loop's tie-break, a function of the rounds before it (SPEC
+;; 2.2.1): fuzz seed 4581's `break-inside: avoid-page` item (192 units, 1-page
+;; windows) was pinned narrow by the window anchored at u116 and by the whole
+;; render, but the window anchored at u150, holding the float's page and the
+;; item's, settled with it wide on the next page, unpinned. A window that
+;; pins a paragraph it does not commit names it to the next window (cells
+;; 284-286), and the window that commits a page the paragraph is placed on
+;; must pin it too (`pj-unsettled-cuts` lists it); else the document
+;; declines, in the count pass, before any byte. One whose unit the cut
+;; passed, or which lands on a page an earlier window committed, is lost the
+;; same way.
+(defn ^:pub ^I32 pl-pin-lost [] (return 104))
+;; 105 (D2029): a window pins a second paragraph past its cut while another is
+;; carried: the cursor names one.
+(defn ^:pub ^I32 pl-pins-two [] (return 105))
+
+(defn ^:pub ^I32 pl-pin-clear [^:mut ^Cells st]
+  (comment "D2029: no paragraph named to the next window yet.")
+  (cells-set st 284 0) (cells-set st 285 0) (cells-set st 286 0)
+  (return 0))
+
+(defn ^:pub ^I32 pl-pin-box [^Cells st ^Cells boxes]
+  (comment "D2029: the paragraph the window before named (cells 280-282), its")
+  (comment "box in this window: -2 none named, -3 one the cut passed, -1 one")
+  (comment "this window does not lay out.")
+  (if (or (< (cells-len st) (pl-head)) (!= (pl-kind st) 2)) (return -2))
+  (let [^I32 f (cells-at st 280)]
+    (if (== f 0) (return -2))
+    (if (== f 2) (return -3))
+    (let [^Cells ub (new-cells) ^I32 u (cells-at st 281) ^I32 off (cells-at st 282)]
+      (if (== (pl-unit-boxes st boxes ub) 0) (return -3))
+      (if (or (< u 0) (>= u (cells-len ub))) (return -1))
+      (let [^I32 r (+ (bx-rank boxes (cells-at ub u)) off)]
+        (if (>= r (bx-count boxes)) (return -1))
+        (return (bx-ranked boxes r))))))
+
+(defn ^:pub ^I32 pl-pin-keep [^:mut ^Cells st ^I32 u ^I32 off]
+  (comment "D2029: unit u's paragraph at rank `off` named to the next window;")
+  (comment "0 where another is named already.")
+  (if (== (cells-at st 284) 0)
+    (do (cells-set st 284 1) (cells-set st 285 u) (cells-set st 286 off) (return 1)))
+  (if (and (== (cells-at st 285) u) (== (cells-at st 286) off)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pl-pin-name [^:mut ^Cells st ^Cells boxes ^I32 b]
+  (comment "D2029: name box b's paragraph to the next window: its unit (the")
+  (comment "last whose principal box is at or before it in tree order) and its")
+  (comment "rank past that box. Answers 0 where another is named already, or")
+  (comment "where no unit holds it.")
+  (let [^Cells ub (new-cells) ^I32 rb (bx-rank boxes b) ^:mut ^I32 u -1 ^:mut ^I32 i 0]
+    (if (== (pl-unit-boxes st boxes ub) 0) (return 0))
+    (while (< i (cells-len ub))
+      (do (if (<= (bx-rank boxes (cells-at ub i)) rb) (set u i))
+          (set i (+ i 1))))
+    (if (< u 0) (return 0))
+    (return (pl-pin-keep st u (- rb (bx-rank boxes (cells-at ub u)))))))
+
 ;; THE CURSOR'S TOKEN CELLS (kind 2): 27 the replay (pages the window lays out
 ;; again past its anchor's page before the first page it commits), 28 the
 ;; anchor's break kind, then the token the window resumes at: 29 its unit (an
@@ -1939,6 +2005,11 @@
       (let [^I32 wp2 (pl-window st) ^I32 replay (cells-at st 27) ^I32 spare (pl-unit-spare st)]
         (cells-set st 12 (* (+ (+ wp2 spare) replay) rate)))
       (let [^I32 tu (- (cells-at st t) skip)] (cells-set st t tu))
+      (comment "D2029: and the paragraph pinned past the cut, its unit rebased.")
+      (let [^I32 pf (cells-at st 284) ^I32 pu (- (cells-at st 285) skip) ^I32 po (cells-at st 286)]
+        (if (and (== pf 1) (< pu 0)) (cells-set st 280 2) (cells-set st 280 pf))
+        (cells-set st 281 pu) (cells-set st 282 po)
+        (pl-pin-clear st))
       (cells-drop st (pl-head))
       (return skip))))
 

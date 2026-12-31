@@ -611,11 +611,11 @@ pub(crate) fn float_ref_doc(mut tt: &mut crate::port::Cells, ref_bits: i32) -> i
     return main;
 }
 #[test]
-fn test_a_float_beside_a_page_reference_is_the_document_s_reason() {
-    // D1956: a float in one unit and a page reference in another, each
-    // carried alone, are the document's `er-float` together: a window's
-    // rounds start its references from the forward table, the whole's from
-    // nothing, and a float's layout follows the rounds (fuzz seed 4353).
+fn test_a_float_beside_a_page_reference_is_carried() {
+    // D2029 (plan note §59): a float in one unit and a page reference in
+    // another are each carried, and together no document reason: D1956's
+    // `er-float` for the two (`ew-float-forward`) is lifted, the pin it
+    // stood for declined by the window loop (`pl-pin-lost`).
     let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -624,16 +624,8 @@ fn test_a_float_beside_a_page_reference_is_the_document_s_reason() {
     let main: i32 = float_ref_doc(tt, eb_forward());
     crate::port::assert_eq(census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "no unit reason: each is carried");
-    crate::port::assert_eq(crate::port::cells_at(out, 2), er_float(), "the two together are the document's");
-    crate::port::assert_eq(ew_admits(out), 0, "so the document stays whole");
-    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sums2: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let units2: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let skel2: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let main2: i32 = float_ref_doc(t2, eb_link());
-    crate::port::assert_eq(census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
-    crate::port::assert_eq(crate::port::cells_at(out2, 2) & er_float(), 0, "a link beside the float is not a page reference");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "and the two together are not the document's");
+    crate::port::assert_eq(ew_admits(out), 1, "so the window loop takes the document");
 }
 #[test]
 fn test_each_feature_reason_fires_in_its_unit_alone() {

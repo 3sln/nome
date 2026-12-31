@@ -826,9 +826,19 @@ tree made must be numbered after everything that outlives it.
   (D1908 lifted it only under a declared page, while a block window's
   named-page flow and a whole render's flow 0 broke a paragraph beside a
   float differently; D1916 and D1921 made them agree); a float in the
-  skeleton stays `er-float`. A
+  skeleton stays `er-float`, and one beside a page reference is no reason
+  (D2029 lifted D1956's `er-float` for the two). A
   window with floats lays out its own rounds (`pj-window-ok`,
-  `nome.projloop`). Each page's token also records the float state
+  `nome.projloop`). A PINNED PARAGRAPH (D1991, D2029) -- one a window's
+  settled round laid out against rows its placements do not give, a D1069
+  pin, the round loop's tie-break and a function of the rounds before it --
+  makes the pages it is placed on no cut (`pl-token-unsettled`), and the
+  window that commits a page it is placed on must pin it too: a window
+  that pins one it does not commit names it to the next (its unit and its
+  box's rank past the unit's, `pl-pin-name`, `nome.pull`), and a window
+  that commits it unpinned, or finds its unit cut past, declines
+  (`pl-pin-lost`), as does one that pins a second while one is named
+  (`pl-pins-two`). Each page's token also records the float state
   (`pl-token-floats`): the floats live beside the token's path -- deferred
   whole or broken and resuming -- counted and digested by their unit
   relative to the token's, their pre-order place in it and their consumed

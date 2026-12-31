@@ -94,6 +94,48 @@ fn test_a_committed_block_window_carries_one_predecessor() {
     crate::port::assert_eq(crate::port::cells_at(st, 2), 0, "the write pass counts from the first page");
     crate::port::assert_eq(pl_target(st), 1, "and starts at the first target again");
 }
+#[test]
+fn test_a_pinned_paragraph_past_the_cut_is_named_to_the_next_window() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pl_open_units(st, 2, 1);
+    pl_push_unit(st, 7);
+    pl_push_unit(st, 8);
+    pl_push_unit(st, 9);
+    pl_push_unit(st, 10);
+    crate::port::assert_eq(pl_pin_box(st, none), -2, "nothing named into the first window");
+    crate::port::assert_eq(pl_pin_keep(st, 6, 3), 1, "unit 6's paragraph, three boxes past its own");
+    crate::port::assert_eq(pl_pin_keep(st, 6, 3), 1, "the same one again");
+    crate::port::assert_eq(pl_pin_keep(st, 6, 4), 0, "another is refused");
+    crate::port::cells_set(st, 5, 1);
+    crate::port::cells_set(st, 6, 4);
+    crate::port::cells_set(st, 7, 5);
+    crate::port::assert_eq(pl_unit_advance(st, 3000), 4, "four units skipped");
+    crate::port::assert_eq(crate::port::cells_at(st, 280), 1, "named into the next window");
+    crate::port::assert_eq(crate::port::cells_at(st, 281), 2, "unit 6 is the next suffix's unit 2");
+    crate::port::assert_eq(crate::port::cells_at(st, 282), 3, "at the same rank past it");
+    crate::port::assert_eq(crate::port::cells_at(st, 284), 0, "and the next window names none yet");
+    pl_push_unit(st, 11);
+    pl_push_unit(st, 12);
+    pl_push_unit(st, 13);
+    pl_pin_keep(st, 1, 0);
+    crate::port::cells_set(st, 5, 1);
+    crate::port::cells_set(st, 6, 4);
+    crate::port::cells_set(st, 7, 4);
+    crate::port::assert_eq(pl_unit_advance(st, 3000), 3, "three units skipped");
+    crate::port::assert_eq(crate::port::cells_at(st, 280), 2, "unit 1 is before the next suffix: lost");
+    crate::port::assert_eq(pl_pin_box(st, none), -3, "which the next window declines");
+    pl_push_unit(st, 14);
+    pl_push_unit(st, 15);
+    pl_push_unit(st, 16);
+    pl_pin_clear(st);
+    crate::port::cells_set(st, 5, 1);
+    crate::port::cells_set(st, 6, 4);
+    crate::port::cells_set(st, 7, 3);
+    pl_unit_advance(st, 3000);
+    crate::port::assert_eq(crate::port::cells_at(st, 280), 0, "none named, none carried");
+    crate::port::assert_eq(pl_pin_box(st, none), -2, "so the next window checks none");
+}
 pub(crate) fn verdict(uni: &mut crate::port::Cells, cut: i32, force: i32, raw: i32) -> i32 {
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();

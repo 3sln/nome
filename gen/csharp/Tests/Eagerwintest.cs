@@ -609,11 +609,11 @@ public static class Eagerwintest {
         return main;
     }
     [Xunit.Fact]
-    public static void TestAFloatBesideAPageReferenceIsTheDocumentSReason() {
-        // D1956: a float in one unit and a page reference in another, each
-        // carried alone, are the document's `er-float` together: a window's
-        // rounds start its references from the forward table, the whole's from
-        // nothing, and a float's layout follows the rounds (fuzz seed 4353).
+    public static void TestAFloatBesideAPageReferenceIsCarried() {
+        // D2029 (plan note §59): a float in one unit and a page reference in
+        // another are each carried, and together no document reason: D1956's
+        // `er-float` for the two (`ew-float-forward`) is lifted, the pin it
+        // stood for declined by the window loop (`pl-pin-lost`).
         Port.Cells tt = Port.NewCells();
         Port.Cells sums = Port.NewCells();
         Port.Cells units = Port.NewCells();
@@ -622,16 +622,8 @@ public static class Eagerwintest {
         int main = FloatRefDoc(tt, Eagerwin.EbForward());
         Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
         Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason: each is carried");
-        Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErFloat(), "the two together are the document's");
-        Port.AssertEq(Eagerwin.EwAdmits(@out), 0, "so the document stays whole");
-        Port.Cells t2 = Port.NewCells();
-        Port.Cells sums2 = Port.NewCells();
-        Port.Cells units2 = Port.NewCells();
-        Port.Cells skel2 = Port.NewCells();
-        Port.Cells out2 = Port.NewCells();
-        int main2 = FloatRefDoc(t2, Eagerwin.EbLink());
-        Port.AssertEq(Census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
-        Port.AssertEq(Port.CellsAt(out2, 2) & Eagerwin.ErFloat(), 0, "a link beside the float is not a page reference");
+        Port.AssertEq(Port.CellsAt(@out, 2), 0, "and the two together are not the document's");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 1, "so the window loop takes the document");
     }
     [Xunit.Fact]
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {

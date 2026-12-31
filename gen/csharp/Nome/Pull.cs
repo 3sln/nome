@@ -343,7 +343,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 161;
+        return 288;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -1772,6 +1772,85 @@ internal static class Pull {
         int rec = PlRecOf(splits, page);
         return PlTokenAhead(splits, rec);
     }
+    public static int PlPinLost() {
+        return 104;
+    }
+    public static int PlPinsTwo() {
+        return 105;
+    }
+    public static int PlPinClear(Port.Cells st) {
+        // D2029: no paragraph named to the next window yet.
+        Port.CellsSet(st, 284, 0);
+        Port.CellsSet(st, 285, 0);
+        Port.CellsSet(st, 286, 0);
+        return 0;
+    }
+    public static int PlPinBox(Port.Cells st, Port.Cells boxes) {
+        // D2029: the paragraph the window before named (cells 280-282), its
+        // box in this window: -2 none named, -3 one the cut passed, -1 one
+        // this window does not lay out.
+        if ((Port.CellsLen(st) < PlHead()) || (PlKind(st) != 2)) {
+            return -2;
+        }
+        int f = Port.CellsAt(st, 280);
+        if (f == 0) {
+            return -2;
+        }
+        if (f == 2) {
+            return -3;
+        }
+        Port.Cells ub = Port.NewCells();
+        int u = Port.CellsAt(st, 281);
+        int off = Port.CellsAt(st, 282);
+        if (PlUnitBoxes(st, boxes, ub) == 0) {
+            return -3;
+        }
+        if ((u < 0) || (u >= Port.CellsLen(ub))) {
+            return -1;
+        }
+        int r = Boxtree.BxRank(boxes, Port.CellsAt(ub, u)) + off;
+        if (r >= Boxtree.BxCount(boxes)) {
+            return -1;
+        }
+        return Boxtree.BxRanked(boxes, r);
+    }
+    public static int PlPinKeep(Port.Cells st, int u, int off) {
+        // D2029: unit u's paragraph at rank `off` named to the next window;
+        // 0 where another is named already.
+        if (Port.CellsAt(st, 284) == 0) {
+            Port.CellsSet(st, 284, 1);
+            Port.CellsSet(st, 285, u);
+            Port.CellsSet(st, 286, off);
+            return 1;
+        }
+        if ((Port.CellsAt(st, 285) == u) && (Port.CellsAt(st, 286) == off)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PlPinName(Port.Cells st, Port.Cells boxes, int b) {
+        // D2029: name box b's paragraph to the next window: its unit (the
+        // last whose principal box is at or before it in tree order) and its
+        // rank past that box. Answers 0 where another is named already, or
+        // where no unit holds it.
+        Port.Cells ub = Port.NewCells();
+        int rb = Boxtree.BxRank(boxes, b);
+        int u = -1;
+        int i = 0;
+        if (PlUnitBoxes(st, boxes, ub) == 0) {
+            return 0;
+        }
+        while (i < Port.CellsLen(ub)) {
+            if (Boxtree.BxRank(boxes, Port.CellsAt(ub, i)) <= rb) {
+                u = i;
+            }
+            i += 1;
+        }
+        if (u < 0) {
+            return 0;
+        }
+        return PlPinKeep(st, u, rb - Boxtree.BxRank(boxes, Port.CellsAt(ub, u)));
+    }
     internal static int PlTokAt() {
         return 29;
     }
@@ -2548,6 +2627,18 @@ internal static class Pull {
         Port.CellsSet(st, 12, ((wp2 + spare) + replay) * rate);
         int tu = Port.CellsAt(st, t) - skip;
         Port.CellsSet(st, t, tu);
+        // D2029: and the paragraph pinned past the cut, its unit rebased.
+        int pf = Port.CellsAt(st, 284);
+        int pu = Port.CellsAt(st, 285) - skip;
+        int po = Port.CellsAt(st, 286);
+        if ((pf == 1) && (pu < 0)) {
+            Port.CellsSet(st, 280, 2);
+        } else {
+            Port.CellsSet(st, 280, pf);
+        }
+        Port.CellsSet(st, 281, pu);
+        Port.CellsSet(st, 282, po);
+        PlPinClear(st);
         Port.CellsDrop(st, PlHead());
         return skip;
     }

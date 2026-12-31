@@ -76,6 +76,48 @@ public static class Ewlooptest {
         Port.AssertEq(Port.CellsAt(st, 2), 0, "the write pass counts from the first page");
         Port.AssertEq(Pull.PlTarget(st), 1, "and starts at the first target again");
     }
+    [Xunit.Fact]
+    public static void TestAPinnedParagraphPastTheCutIsNamedToTheNextWindow() {
+        Port.Cells st = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Pull.PlOpenUnits(st, 2, 1);
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Pull.PlPushUnit(st, 9);
+        Pull.PlPushUnit(st, 10);
+        Port.AssertEq(Pull.PlPinBox(st, none), -2, "nothing named into the first window");
+        Port.AssertEq(Pull.PlPinKeep(st, 6, 3), 1, "unit 6's paragraph, three boxes past its own");
+        Port.AssertEq(Pull.PlPinKeep(st, 6, 3), 1, "the same one again");
+        Port.AssertEq(Pull.PlPinKeep(st, 6, 4), 0, "another is refused");
+        Port.CellsSet(st, 5, 1);
+        Port.CellsSet(st, 6, 4);
+        Port.CellsSet(st, 7, 5);
+        Port.AssertEq(Pull.PlUnitAdvance(st, 3000), 4, "four units skipped");
+        Port.AssertEq(Port.CellsAt(st, 280), 1, "named into the next window");
+        Port.AssertEq(Port.CellsAt(st, 281), 2, "unit 6 is the next suffix's unit 2");
+        Port.AssertEq(Port.CellsAt(st, 282), 3, "at the same rank past it");
+        Port.AssertEq(Port.CellsAt(st, 284), 0, "and the next window names none yet");
+        Pull.PlPushUnit(st, 11);
+        Pull.PlPushUnit(st, 12);
+        Pull.PlPushUnit(st, 13);
+        Pull.PlPinKeep(st, 1, 0);
+        Port.CellsSet(st, 5, 1);
+        Port.CellsSet(st, 6, 4);
+        Port.CellsSet(st, 7, 4);
+        Port.AssertEq(Pull.PlUnitAdvance(st, 3000), 3, "three units skipped");
+        Port.AssertEq(Port.CellsAt(st, 280), 2, "unit 1 is before the next suffix: lost");
+        Port.AssertEq(Pull.PlPinBox(st, none), -3, "which the next window declines");
+        Pull.PlPushUnit(st, 14);
+        Pull.PlPushUnit(st, 15);
+        Pull.PlPushUnit(st, 16);
+        Pull.PlPinClear(st);
+        Port.CellsSet(st, 5, 1);
+        Port.CellsSet(st, 6, 4);
+        Port.CellsSet(st, 7, 3);
+        Pull.PlUnitAdvance(st, 3000);
+        Port.AssertEq(Port.CellsAt(st, 280), 0, "none named, none carried");
+        Port.AssertEq(Pull.PlPinBox(st, none), -2, "so the next window checks none");
+    }
     internal static int Verdict(Port.Cells uni, int cut, int force, int raw) {
         Port.Cells keys = Port.NewCells();
         Port.Cells vals = Port.NewCells();

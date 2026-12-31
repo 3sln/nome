@@ -1801,8 +1801,10 @@ final class Projloop {
         }
         return Port.cellsLen(a);
     }
-    public static int pjUnsettledCuts(Port.Cells boxes, Port.Cells read, Port.Cells derived, Port.Cells placed, Port.Cells splits) {
-        // Answers how many records it marked.
+    public static int pjUnsettledCuts(Port.Cells boxes, Port.Cells read, Port.Cells derived, Port.Cells placed, Port.Cells splits, Port.Cells odds) {
+        // Answers how many records it marked. D2029: `odds` the paragraphs,
+        // boxes ascending.
+        Port.cellsDrop(odds, 0);
         if ((Port.cellsLen(read) == 0) && (Port.cellsLen(derived) == 0)) {
             return 0;
         }
@@ -1861,6 +1863,13 @@ final class Projloop {
         if (any == 0) {
             return 0;
         }
+        int ob = 0;
+        while (ob < nbx) {
+            if (Port.cellsAt(odd, ob) == 1) {
+                Port.cellsPush(odds, ob);
+            }
+            ob += 1;
+        }
         // Every page such a paragraph is placed on.
         int i = 0;
         while (i < Round.rdFpCount(placed)) {
@@ -1873,6 +1882,71 @@ final class Projloop {
             i += 1;
         }
         return marked;
+    }
+    public static int pjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
+        // 1 when box b has a placement on a page in [lo, hi).
+        int i = 0;
+        while (i < Round.rdFpCount(placed)) {
+            if (Round.rdFpAt(placed, i, Round.rdFpBox()) == b) {
+                int pg = Round.rdFpAt(placed, i, Round.rdFpPage());
+                if ((pg >= lo) && (pg < hi)) {
+                    return 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int pjPinCarry(Port.Cells boxes, Port.Cells odds, Port.Cells placed, Port.Cells st) {
+        int lo = Port.cellsAt(st, 5);
+        int hi = Port.cellsAt(st, 6);
+        int pb = Pull.plPinBox(st, boxes);
+        int far = 2147483647;
+        int i = 0;
+        Pull.plPinClear(st);
+        if (pb == -3) {
+            Port.cellsSet(st, 8, Pull.plPinLost());
+            return 0;
+        }
+        if (pb == -1) {
+            Pull.plPinKeep(st, Port.cellsAt(st, 281), Port.cellsAt(st, 282));
+        }
+        if (pb >= 0) {
+            if (pjPlacedOn(placed, pb, lo, hi) == 1) {
+                int has = 0;
+                int k = 0;
+                while (k < Port.cellsLen(odds)) {
+                    if (Port.cellsAt(odds, k) == pb) {
+                        has = 1;
+                    }
+                    k += 1;
+                }
+                if (has == 0) {
+                    Port.cellsSet(st, 8, Pull.plPinLost());
+                    return 0;
+                }
+            } else {
+                if (pjPlacedOn(placed, pb, 0, lo) == 1) {
+                    Port.cellsSet(st, 8, Pull.plPinLost());
+                    return 0;
+                }
+                Pull.plPinKeep(st, Port.cellsAt(st, 281), Port.cellsAt(st, 282));
+            }
+        }
+        if (Pull.plLast(st) == 1) {
+            return 1;
+        }
+        while (i < Port.cellsLen(odds)) {
+            int b = Port.cellsAt(odds, i);
+            if ((pjPlacedOn(placed, b, 0, hi) == 0) && (pjPlacedOn(placed, b, hi, far) == 1)) {
+                if (Pull.plPinName(st, boxes, b) == 0) {
+                    Port.cellsSet(st, 8, Pull.plPinsTwo());
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
     }
     public static int pjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd, Port.Cells shix, Port.Cells relaxed) {
         // Answers how many times it went back to lay pages out again.
@@ -3828,13 +3902,20 @@ final class Projloop {
             }
             // D1991: a page whose paragraph is laid out against rows its
             // placements do not give (a pin) is no cut (`pj-unsettled-cuts`).
+            Port.Cells podds = Port.newCells();
             if (Pull.plKind(cursorState) == 2) {
-                pjUnsettledCuts(boxes, tbands, bands, rplaced, splits);
+                pjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds);
             }
             Port.Cells lbox = Port.newCells();
             pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
             if (Pull.plPages(cursorState, boxes, kids, model, out, Port.cellsLen(pagefrags), splits, lbox) == 0) {
                 return 0;
+            }
+            // D2029: the window that commits a pinned paragraph's page pins it.
+            if (Pull.plKind(cursorState) == 2) {
+                if (pjPinCarry(boxes, podds, rplaced, cursorState) == 0) {
+                    return 0;
+                }
             }
             // EW7 (b) (D1918): the page base was set where the window's
             // anchored unit starts, and no page reads a side from insets.
