@@ -411,33 +411,33 @@ final class Vtime {
             if ((to - dot) > 7) {
                 return vrRange();
             }
-            long n = (long) 0;
-            long d = (long) 1;
-            int j = from;
-            while (j < to) {
-                if (j != dot) {
-                    if (n > ((long) vtMaxRate())) {
+            long dn = (long) 0;
+            long dd = (long) 1;
+            int dj = from;
+            while (dj < to) {
+                if (dj != dot) {
+                    if (dn > ((long) vtMaxRate())) {
                         return vrRange();
                     }
-                    n = (n * ((long) 10)) + ((long) (Port.blobU8(b, j) - 48));
+                    dn = (dn * ((long) 10)) + ((long) (Port.blobU8(b, dj) - 48));
                 }
-                if (j > dot) {
-                    d *= (long) 10;
+                if (dj > dot) {
+                    dd *= (long) 10;
                 }
-                j += 1;
+                dj += 1;
             }
-            if (n == ((long) 0)) {
+            if (dn == ((long) 0)) {
                 return vrRange();
             }
-            long g = vtGcd(n, d);
-            if ((n / g) > ((long) vtMaxRate())) {
+            long dg = vtGcd(dn, dd);
+            if ((dn / dg) > ((long) vtMaxRate())) {
                 return vrRange();
             }
-            if ((d / g) > ((long) vtMaxRate())) {
+            if ((dd / dg) > ((long) vtMaxRate())) {
                 return vrRange();
             }
-            Port.cellsPush(out, (int) (n / g));
-            Port.cellsPush(out, (int) (d / g));
+            Port.cellsPush(out, (int) (dn / dg));
+            Port.cellsPush(out, (int) (dd / dg));
             return vrOk();
         }
         int slash = -1;
@@ -537,12 +537,19 @@ final class Vtime {
         // The time num/den in canonical text: a terminating decimal of
         // seconds (`2.5s`, `0s`, `0.001s`), or `N/Ds` when den has a
         // prime factor other than 2 and 5. Answers 1 for a decimal.
+        // REDUCED FIRST, so one time has one text: 3/24 is `0.125s`.
         long n = num;
+        long rd = den;
         if (n < ((long) 0)) {
             Port.bytesPush(out, 45);
             n = ((long) 0) - n;
         }
-        long d = den;
+        long g = vtGcd(n, rd);
+        if (g > ((long) 1)) {
+            n = n / g;
+            rd = rd / g;
+        }
+        long d = rd;
         int twos = 0;
         int fives = 0;
         while ((d % ((long) 2)) == ((long) 0)) {
@@ -556,13 +563,13 @@ final class Vtime {
         if (d != ((long) 1)) {
             putDigits(out, n);
             Port.bytesPush(out, 47);
-            putDigits(out, den);
+            putDigits(out, rd);
             Port.bytesPush(out, 115);
             return 0;
         }
         int places = twos;
         long scaled = n;
-        long toTen = den;
+        long toTen = rd;
         if (fives > places) {
             places = fives;
         }
@@ -572,7 +579,7 @@ final class Vtime {
             p *= (long) 10;
             k += 1;
         }
-        scaled = n * (p / den);
+        scaled = n * (p / rd);
         toTen = p;
         putDigits(out, scaled / toTen);
         long f = scaled % toTen;

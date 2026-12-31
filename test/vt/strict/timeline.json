@@ -1,0 +1,12 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "gone",
+      "at": "1s",
+      "op": "remove",
+      "target": "#nothing"
+    }
+  ]
+}

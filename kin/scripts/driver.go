@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"nome/annot"
 	"nome/bidi"
@@ -597,6 +598,10 @@ func main() {
 	eng := mustNome(nomeapi.New(cfg))
 	if o.stage == "scene" {
 		sceneStage(eng, string(src), o)
+		return
+	}
+	if o.stage == "scene-probe" {
+		sceneProbe(eng, string(src), o)
 		return
 	}
 	if o.stage == "render" && os.Getenv("NOME_RENDER_LAZY") == "1" {
@@ -3417,4 +3422,49 @@ func sceneStage(eng *nomeapi.Engine, src string, o opts) {
 		}
 		fmt.Printf("frame %s %d %s\n", t.String(), len(one), fnv64(one))
 	}
+}
+
+// sceneProbe is `bb vt --probe`'s measurement (not a check): the `--at`
+// times as one batch on one scene, against each time as its own scene's
+// render_frame -- what an editor sending thumbnails one by one would pay.
+func sceneProbe(eng *nomeapi.Engine, src string, o opts) {
+	var tl *string
+	if o.timeline != "" {
+		b, err := os.ReadFile(o.timeline)
+		if err != nil {
+			die(err.Error())
+		}
+		s := string(b)
+		tl = &s
+	}
+	set := map[string]string{}
+	for _, kv := range o.frame {
+		set[kv[0]] = kv[1]
+	}
+	var times []nomeapi.Time
+	for _, a := range strings.Split(o.at, ",") {
+		if a != "" {
+			times = append(times, mustNome(nomeapi.ParseTime(a)))
+		}
+	}
+	started := time.Now()
+	sc := mustNome(eng.Scene(src, tl))
+	n := 0
+	mustNome(0, sc.RenderFrames(times, set, func(int, []byte) bool { n++; return false }))
+	batch := time.Since(started)
+	started = time.Now()
+	for _, t := range times {
+		one := mustNome(eng.Scene(src, tl))
+		mustNome(one.RenderFrame(t, set))
+	}
+	separate := time.Since(started)
+	started = time.Now()
+	calls := mustNome(eng.Scene(src, tl))
+	for _, t := range times {
+		mustNome(calls.RenderFrame(t, set))
+	}
+	oneScene := time.Since(started)
+	fmt.Printf("probe %d times: one batch %d ms; %d render_frame calls on one scene %d ms (%.1fx); %d fresh scenes %d ms (%.1fx)\n",
+		n, batch.Milliseconds(), len(times), oneScene.Milliseconds(), float64(oneScene)/float64(batch),
+		len(times), separate.Milliseconds(), float64(separate)/float64(batch))
 }

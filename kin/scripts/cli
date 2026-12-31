@@ -357,6 +357,51 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:
     except Exception as e:  # noqa: BLE001
         check(False, 'package cli_checks', repr(e))
 
+# --- VT1: a scene's frame, `nome timeline check|fmt` --------------------------
+with tempfile.TemporaryDirectory(prefix='nome-cli-vt-') as tmp:
+    app = Path(tmp)
+    fx = ROOT / 'test/vt/template'
+    tl = app / 't.json'
+    tl.write_text((fx / 'timeline.json').read_text())
+    def nome(*a): return subprocess.run([str(binary), *map(str, a)], capture_output=True, text=True)
+    r = nome(fx / 'base.html', '--timeline', tl, '--at', '1s', '-o', app / 'f.png')
+    png = (app / 'f.png').read_bytes() if (app / 'f.png').exists() else b''
+    check(r.returncode == 0 and png.startswith(b'\x89PNG') and png.count(b'IEND') == 1,
+          '--timeline --at -o .png writes one frame, page 1 only', r.stderr)
+    r0 = nome(fx / 'base.html', '--timeline', tl, '--at', '0s', '-o', app / 'f0.png')
+    check(r0.returncode == 0 and (app / 'f0.png').read_bytes() != png, 'the frame at 0s is not the frame at 1s')
+    r = nome(fx / 'base.html', '--timeline', tl, '--at', '1s', '--size', '480x320', '-o', app / 'big.png')
+    big = (app / 'big.png').read_bytes() if (app / 'big.png').exists() else b''
+    check(r.returncode == 0 and big[16:24] == (480).to_bytes(4, 'big') + (320).to_bytes(4, 'big'),
+          '--size WxH is the frame\'s pixels', r.stderr)
+    r = nome(fx / 'base.html', '--timeline', tl, '--at', '1s', '--size', '481x320', '-o', app / 'bad.png')
+    check(r.returncode != 0 and 'vt-aspect-mismatch' in r.stderr, '--size of another aspect is refused', r.stderr)
+    r = nome(fx / 'base.html', '--timeline', tl, '--at', '1', '-o', app / 'bad.png')
+    check(r.returncode != 0 and 'vt-time' in r.stderr, 'an --at with no unit is refused by name', r.stderr)
+    r = nome(fx / 'base.html', '--timeline', tl, '--at', '3s', '-o', app / 'f3.png')
+    check(r.returncode == 0 and 'warning: vt-template-missing' in r.stderr, 'a scene\'s warnings are printed', r.stderr)
+    r = nome('timeline', 'check', tl)
+    check(r.returncode == 0 and r.stdout == '', 'check: a sound timeline says nothing (no --html: no target warnings)', r.stdout + r.stderr)
+    r = nome('timeline', 'check', tl, '--html', fx / 'base.html')
+    check(r.returncode == 0 and ':vt-template-missing' not in r.stdout and 'warning: vt-template-missing' in r.stdout,
+          'check --html: the document\'s warnings, at FILE:LINE:COL', r.stdout)
+    broken = app / 'bad.json'
+    broken.write_text('{"nome-timeline": 1,\n "cues": [{"at": "1x", "op": "remove", "target": "p"}]}\n')
+    r = nome('timeline', 'check', broken)
+    check(r.returncode != 0 and f'{broken}:2:' in r.stdout and 'error: vt-time' in r.stdout,
+          'check: an error at its line, exit 1', r.stdout + r.stderr)
+    r = nome('timeline', 'check', tl, '--html', ROOT / 'test/vt/missing/base.html', '--strict')
+    check(r.returncode != 0, 'check --strict: a missing target is an error', r.stdout)
+    r1 = nome('timeline', 'fmt', tl)
+    (app / 'c.json').write_text(r1.stdout)
+    r2 = nome('timeline', 'fmt', app / 'c.json')
+    check(r1.returncode == 0 and r1.stdout and r1.stdout == r2.stdout and r1.stdout != tl.read_text(),
+          'fmt is canonical and idempotent', r1.stderr + r2.stderr)
+    r = nome('timeline', 'fmt', '-w', app / 'c.json')
+    check(r.returncode == 0 and (app / 'c.json').read_text() == r1.stdout, 'fmt -w writes the canonical form back')
+    r = nome('timeline', 'fmt', broken)
+    check(r.returncode != 0 and 'vt-time' in r.stderr, 'fmt refuses a timeline with errors', r.stderr)
+
 # --- B26 (D1418): nome migrate --from prince, and --prince-compat -------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:
     app = Path(tmp)

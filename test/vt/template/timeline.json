@@ -1,0 +1,27 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "t",
+      "at": "1s",
+      "op": "insert",
+      "target": "#box",
+      "template": "#card"
+    },
+    {
+      "id": "t2",
+      "at": "2s",
+      "op": "insert",
+      "target": "#box",
+      "template": "#card"
+    },
+    {
+      "id": "miss",
+      "at": "3s",
+      "op": "insert",
+      "target": "#box",
+      "template": "#nope"
+    }
+  ]
+}

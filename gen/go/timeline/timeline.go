@@ -2410,7 +2410,7 @@ func readCue(diag *port.Bytes, hd *port.Cells, b []byte, t *port.Cells, marks *p
 func TlBefore(cues *port.Cells, x int32, y int32) int32 {
 	// 1 when cue `x`'s start event comes before cue `y`'s (VT-5: time,
 	// then file order).
-	var r int32 = vtime.VtCmpAt(cues, (x*TcStride())+TcAt(), cues, (y*TcStride())+TcAt())
+	var r int32 = vtime.VtCmp(vtime.VtNum(cues, (x*TcStride())+TcAt()), vtime.VtDen(cues, (x*TcStride())+TcAt()), vtime.VtNum(cues, (y*TcStride())+TcAt()), vtime.VtDen(cues, (y*TcStride())+TcAt()))
 	if r < 0 {
 		return 1
 	}

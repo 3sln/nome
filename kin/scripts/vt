@@ -1,0 +1,120 @@
+#!/bin/sh
+# Does every host make the same frames of the same scene (VT1)?
+#
+#     kin/scripts/vt              build the four drivers, check every fixture
+#     kin/scripts/vt --write      rewrite each fixture's expect.txt from Go
+#     kin/scripts/vt --probe      also print the batch cost probe
+#
+# A FIXTURE IS A SCENE AND ITS ANSWER: test/vt/<name>/ holds base.html, an
+# optional timeline.json (else the document's own script), `args` (the
+# driver flags: `--at=...`, `--frame-setting=...`), an optional `settings`
+# (the engine's `name=value;...`, through every driver's existing
+# NOME_JOB_SETTINGS, D1377 -- `strict-timeline` is an engine setting) and
+# expect.txt, the `--stage=scene` stdout: the diagnostics, the canonical
+# timeline's fingerprint, and each requested time's frame as length and
+# FNV-1a. Every driver -- Go, Rust, C#, Java -- must print expect.txt
+# exactly. Each driver renders its times once as ONE batch and again one by
+# one, and dies if a frame differs, so a batch is checked against
+# `render_frame` on every host, unsorted, repeated and far-apart times
+# included (fixture `batch`).
+#
+# A FIXTURE THAT CANNOT FAIL IS NOT ONE (docs/agent-brief.md, mutation
+# norm): `mutate` names the cue the fixture is about, and the gate deletes
+# that cue and requires Go's frames to change. A golden that the cue it
+# tests does not move is a golden of the base document.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+nome_cap="$repo/kin/scripts/cap"
+write=0; probe=0
+for a in "$@"; do
+  case "$a" in
+    --write) write=1 ;;
+    --probe) probe=1 ;;
+    *) echo "vt: unknown flag $a"; exit 2 ;;
+  esac
+done
+
+out=$(./kin/scripts/driver build | sed -n 's/.* in \(.*\)$/\1/p;s/.* into \(.*\)$/\1/p' | tail -1)
+[ -x "$out/driver-go" ] || { echo "  FAIL no drivers in '$out'"; exit 1; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-vt.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+fails=0
+
+scene() {                       # scene <driver> <fixture dir> [timeline]
+  d=$1; f=$2; tl=${3:-$f/timeline.json}
+  set -- --stage=scene
+  [ -f "$tl" ] && set -- "$@" "--timeline=$tl"
+  job=""; [ -f "$f/settings" ] && job=$(cat "$f/settings")
+  # STDOUT AND THE EXIT STATUS ARE THE ANSWER; stderr is shown on a failure
+  # but never compared, because `cap`'s own watcher can print a job-control
+  # line into it under load that no driver wrote.
+  rc=0
+  # shellcheck disable=SC2046
+  NOME_JOB_SETTINGS="$job" "$nome_cap" 900 "$d" "$@" $(cat "$f/args") "$f/base.html" \
+    2> "$work/$(basename "$d").err" || rc=$?
+  [ "$rc" = 0 ] || echo "exit $rc"
+}
+
+why() {                         # why <driver>: its stderr, for a failure
+  grep -v 'kin/scripts/cap: line\|^ *kill -0\|^done; kill' "$work/$1.err" 2> /dev/null | head -4 | sed 's/^/    stderr: /'
+}
+
+for f in test/vt/*/; do
+  f=${f%/}; name=$(basename "$f")
+  if [ "$write" = 1 ]; then
+    scene "$out/driver-go" "$f" > "$f/expect.txt"
+    echo "  wrote $name"
+    continue
+  fi
+  bad=0
+  for arm in driver-go driver-rust driver-csharp render-java; do
+    scene "$out/$arm" "$f" > "$work/$arm.txt"
+    if ! cmp -s "$work/$arm.txt" "$f/expect.txt"; then
+      echo "  FAIL $name: $arm differs from expect.txt"
+      diff "$f/expect.txt" "$work/$arm.txt" | head -8 | sed 's/^/    /'
+      why "$arm"
+      bad=1
+    fi
+  done
+  # THE DECISIVE CUE, deleted: the frames must move.
+  if [ -f "$f/mutate" ]; then
+    cue=$(cat "$f/mutate")
+    src="$f/timeline.json"
+    [ -f "$src" ] || { echo "  FAIL $name: mutate needs a timeline.json"; bad=1; }
+    if [ -f "$src" ]; then
+      python3 -I - "$src" "$cue" "$work/mut.json" <<'PY'
+import json, sys
+t = json.load(open(sys.argv[1]))
+n = len(t["cues"])
+t["cues"] = [c for c in t["cues"] if c.get("id") != sys.argv[2]]
+assert len(t["cues"]) == n - 1, "no cue " + sys.argv[2]
+json.dump(t, open(sys.argv[3], "w"))
+PY
+      scene "$out/driver-go" "$f" "$work/mut.json" | grep '^frame' > "$work/mut.txt" || true
+      grep '^frame' "$f/expect.txt" > "$work/exp.txt" || true
+      if cmp -s "$work/mut.txt" "$work/exp.txt"; then
+        echo "  FAIL $name: deleting cue $cue changes no frame -- the fixture cannot see it"
+        bad=1
+      fi
+    fi
+  fi
+  if ! grep -q '^frame\|^refused' "$f/expect.txt"; then
+    echo "  FAIL $name: expect.txt answers nothing"; bad=1
+  fi
+  [ "$bad" = 0 ] && echo "  ok   $name ($(grep -c '^frame' "$f/expect.txt") frames, four hosts)"
+  fails=$((fails + bad))
+done
+
+# THE COST PROBE (a measurement, never a verdict): a hundred times as one
+# batch, against a hundred `render_frame` calls on one scene, against a
+# hundred fresh scenes of one frame each: an editor's scrub. The times are
+# 0.4 s apart over the fixture's 40 s, in a scrambled order.
+if [ "$probe" = 1 ]; then
+  times=$(seq 0 99 | awk '{ printf "%s%ss", (NR > 1 ? "," : ""), ($1 * 37 % 100) * 0.4 }')
+  "$nome_cap" 900 "$out/driver-go" --stage=scene-probe --timeline=test/vt/batch/timeline.json \
+    "--at=$times" test/vt/batch/base.html
+fi
+
+[ "$fails" = 0 ] || { echo "  FAIL $fails fixture(s)"; exit 1; }
+echo "  ok   every fixture, four hosts, batch = render_frame"

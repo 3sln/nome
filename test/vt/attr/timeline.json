@@ -1,0 +1,34 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "set",
+      "at": "1s",
+      "op": "attr",
+      "target": "#p",
+      "set": {
+        "Class": "big",
+        "data-x": "1"
+      }
+    },
+    {
+      "id": "unset",
+      "at": "2s",
+      "op": "attr",
+      "target": "#p",
+      "set": {
+        "class": null
+      }
+    },
+    {
+      "id": "hid",
+      "at": "3s",
+      "op": "attr",
+      "target": "#l",
+      "set": {
+        "hidden": ""
+      }
+    }
+  ]
+}

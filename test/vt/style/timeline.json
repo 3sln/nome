@@ -1,0 +1,46 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "set",
+      "at": "1s",
+      "op": "style",
+      "target": "#p",
+      "set": {
+        "color": "red",
+        "font-size": "20px"
+      }
+    },
+    {
+      "id": "imp",
+      "at": "2s",
+      "op": "style",
+      "target": "#p",
+      "set": {
+        "color": "purple"
+      },
+      "important": [
+        "color"
+      ]
+    },
+    {
+      "id": "del",
+      "at": "3s",
+      "op": "style",
+      "target": "#p",
+      "set": {
+        "font-size": null
+      }
+    },
+    {
+      "id": "var",
+      "at": "4s",
+      "op": "style",
+      "target": "#q",
+      "set": {
+        "--w": "120px"
+      }
+    }
+  ]
+}

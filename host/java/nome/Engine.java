@@ -62,6 +62,18 @@ public final class Engine {
         /** The job's non-numeric inputs (D1300), `nome.pdfjob`'s table. */
         final Port.Cells job = Port.newCells();
 
+        /**
+         * THE SCENE SETTINGS (VT1): {@code time} (canonical text; also
+         * {@code sk-scene}), {@code strict-timeline}, {@code frame-size} (the
+         * authored size when the timeline has none) and {@code output-scale}
+         * (a scene frame's raster scale, VT-71). {@code vtTimeline} is the
+         * Scene's explicit timeline, never public.
+         */
+        String vtTime = "", vtScale = "";
+        boolean vtStrict;
+        int vtWidth, vtHeight;
+        String vtTimeline;
+
         /** SPEC 8's Entropy port (D1415); null is the platform's CSPRNG. */
         java.util.function.Consumer<byte[]> entropy;
 
@@ -142,6 +154,7 @@ public final class Engine {
          */
         public Config setting(String name, String value) { return NomeException.configured(() -> settingUnguarded(name, value)); }
         private Config settingUnguarded(String name, String value) {
+            if (sceneSetting(name, value)) return this;
             // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
             int jobKind = Pdfjob.jbFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (jobKind >= 0) {
@@ -150,6 +163,68 @@ public final class Engine {
             }
             settings.putAll(settingNamed(name, value));
             return this;
+        }
+
+        /**
+         * The scene settings (VT1); false for any other name. Every value is
+         * checked by kin's reader, and a refusal is the config's error like any
+         * setting's.
+         */
+        private boolean sceneSetting(String name, String value) {
+            switch (name) {
+            case "time": {
+                Port.Bytes out = Port.newBytes();
+                if (Morph.vtTimeText(value.getBytes(java.nio.charset.StandardCharsets.UTF_8), out) != 1)
+                    throw new IllegalArgumentException(new String(Port.bytesBlob(out), java.nio.charset.StandardCharsets.UTF_8));
+                vtTime = new String(Port.bytesBlob(out), java.nio.charset.StandardCharsets.UTF_8);
+                settings.put(Settings.skScene(), 1);
+                return true;
+            }
+            case "strict-timeline":
+                if (!value.equals("on") && !value.equals("off"))
+                    throw new IllegalArgumentException("`" + value + "` is not a strict-timeline setting nome knows. Say one of: on, off.");
+                vtStrict = value.equals("on");
+                return true;
+            case "frame-size": {
+                int x = value.indexOf('x');
+                int w = -1, h = -1;
+                try {
+                    if (x >= 0) { w = Integer.parseInt(value.substring(0, x)); h = Integer.parseInt(value.substring(x + 1)); }
+                } catch (NumberFormatException e) { w = -1; }
+                if (x < 0 || w < 1 || h < 1 || w > 16384 || h > 16384)
+                    throw new IllegalArgumentException("`" + value + "` is not a frame-size nome takes: say WxH in CSS px, each 1 to 16384.");
+                vtWidth = w;
+                vtHeight = h;
+                return true;
+            }
+            case "output-scale": {
+                Port.Bytes refusal = Port.newBytes();
+                // CHECKED HERE AGAINST NO SCENE (a 96 by 96 one) for its form; the
+                // aspect is checked when a scene renders with it.
+                if (Morph.vtOutputDpi(value.getBytes(java.nio.charset.StandardCharsets.UTF_8), 96, 96, refusal) < 0 && !value.contains("x"))
+                    throw new IllegalArgumentException(new String(Port.bytesBlob(refusal), java.nio.charset.StandardCharsets.UTF_8));
+                vtScale = value;
+                return true;
+            }
+            default:
+                return false;
+            }
+        }
+
+        /**
+         * Applies the {@code time} setting's morph to a built tree (VT-22): the
+         * document's own timeline at {@code vtTime}, before stage 0. A tree with
+         * no timeline is left alone; a refusal throws its {@code name: message}.
+         */
+        void morphFor(TreeBuilder t) {
+            if (vtTime.isEmpty()) return;
+            byte[] explicit = vtTimeline == null ? new byte[0] : vtTimeline.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            Port.Bytes diag = Port.newBytes(), refusal = Port.newBytes();
+            Port.Cells facts = Port.newCells(), org = Port.newCells();
+            if (Morph.vtMorph(t.nodes, t.attrs, t.text, t.doc, t.src == null ? new byte[0] : t.src, explicit,
+                    vtTimeline == null ? 0 : 1, vtTime.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    vtStrict ? 1 : 0, diag, refusal, facts, org) < 0)
+                throw new IllegalArgumentException(new String(Port.bytesBlob(refusal), java.nio.charset.StandardCharsets.UTF_8));
         }
 
         /**
@@ -355,7 +430,8 @@ public final class Engine {
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
                 + "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, "
-                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.");
+                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, "
+                + "time, strict-timeline, frame-size, output-scale.");
         }
 
         private static IllegalArgumentException refused(String value, String what,
@@ -640,6 +716,12 @@ public final class Engine {
         Config copy() {
             Config n = new Config();
             n.settings.putAll(settings);
+            n.vtTime = vtTime;
+            n.vtScale = vtScale;
+            n.vtStrict = vtStrict;
+            n.vtWidth = vtWidth;
+            n.vtHeight = vtHeight;
+            n.vtTimeline = vtTimeline;
             n.limits.putAll(limits);
             Port.cellsAppend(n.job, job, 0, Port.cellsLen(job));
             n.entropy = entropy;
@@ -1482,7 +1564,7 @@ public final class Engine {
         }
     }
 
-    private final Config cfg;
+    final Config cfg;
 
     /**
      * AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's
@@ -1766,10 +1848,11 @@ public final class Engine {
     /// With the render's generator memo (BG3a): the render a {@code Packs}
     /// answer runs again shares it.
     private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
-        if (renderWindows(source, m, out, true, memo) || renderEager(source, m, out, true)) return;
+        boolean scene = !cfg.vtTime.isEmpty();
+        if (!scene && (renderWindows(source, m, out, true, memo) || renderEager(source, m, out, true))) return;
         // EW5 (D1897, D1970): see renderStage.
         Document d = null;
-        if (unitsScreen(source)) {
+        if (!scene && unitsScreen(source)) {
             Units u = renderUnits(out, true, source, m, 0, false);
             if (u.ok) return;
             d = u.prepared;
@@ -1930,15 +2013,18 @@ public final class Engine {
     /// answer runs again shares it, so a memoised generator is read once.
     private byte[] renderStage(String source, Medium m, GenMemo memo) {
         var buffer = new java.io.ByteArrayOutputStream();
-        if (renderWindows(source, m, buffer, false, memo)) return buffer.toByteArray();
+        // A FRAME IS ONE RESIDENT DOCUMENT (VT1): the windowed and unit paths
+        // read the source again, which the morph has not touched.
+        boolean scene = !cfg.vtTime.isEmpty();
+        if (!scene && renderWindows(source, m, buffer, false, memo)) return buffer.toByteArray();
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         var windowed = new java.io.ByteArrayOutputStream();
-        if (renderEager(source, m, windowed, false)) return windowed.toByteArray();
+        if (!scene && renderEager(source, m, windowed, false)) return windowed.toByteArray();
         // EW5 (D1897, D1970): any other eager document above the threshold
         // that the census admits, a window at a time from one resident DOM.
         // One it refuses is projected from the document it prepared.
         Document d = null;
-        if (unitsScreen(source)) {
+        if (!scene && unitsScreen(source)) {
             var units = new java.io.ByteArrayOutputStream();
             Units u = renderUnits(units, false, source, m, 0, false);
             if (u.ok) return units.toByteArray();
@@ -1961,6 +2047,16 @@ public final class Engine {
         }
         return emit(p, d);
     }
+
+    /**
+     * Reads {@code source} and its timeline (VT1): {@code timeline}, when not
+     * null, or the {@code <script type="application/nome-timeline+json">} the
+     * document carries. A timeline with errors still makes a Scene.
+     */
+    public Scene scene(String source, String timeline) { return NomeException.guard(() -> { try (var scope = scope()) { return new Scene(this, source, timeline); } }); }
+
+    /** {@link #scene(String, String)} with the document's own timeline. */
+    public Scene scene(String source) { return scene(source, null); }
 
     public Document expand(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source); } }); }
     private Document expandTimed(String source) { return expandTimed(source, false, new GenMemo()); }
@@ -2016,9 +2112,12 @@ public final class Engine {
         return result;
     }
 
-    private Document expandBuilt(TreeBuilder t, boolean prepended,
+    Document expandBuilt(TreeBuilder t, boolean prepended,
                                  boolean insert, boolean lazily, GenMemo memo) {
         t.take();
+        // THE `time` SETTING (VT1): the document's timeline applied to the
+        // parsed tree before stage 0, so the morphed tree is what expands.
+        cfg.morphFor(t);
         Port.Cells slotOf = Port.newCells();
         Document d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc,
                                   t.quirks, cfg);

@@ -551,6 +551,16 @@ pub struct Config {
     raster: Option<port::RasterInstall>,
     /// Opens each emission's spill (BG1a, `spill`); `None` is memory.
     spill: Option<Rc<dyn Fn() -> std::io::Result<Box<dyn Spill>>>>,
+    /// THE SCENE SETTINGS (VT1): `time` (canonical text; also `sk-scene`),
+    /// `strict-timeline`, `frame-size` (the authored size when the timeline
+    /// has none) and `output-scale` (a scene frame's raster scale, VT-71).
+    /// `vt_timeline` is the Scene's explicit timeline, never public.
+    vt_time: String,
+    vt_scale: String,
+    vt_strict: bool,
+    vt_width: i32,
+    vt_height: i32,
+    vt_timeline: Option<String>,
 }
 
 /// Where an emission parks its deflated page streams until the file reaches
@@ -1072,7 +1082,8 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
                      duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
-                     object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.", name),
+                     object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, \
+                     time, strict-timeline, frame-size, output-scale.", name),
     }
 }
 
@@ -1149,6 +1160,12 @@ impl Default for Config {
             executor: None,
             raster: None,
             spill: None,
+            vt_time: String::new(),
+            vt_scale: String::new(),
+            vt_strict: false,
+            vt_width: 0,
+            vt_height: 0,
+            vt_timeline: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -1313,6 +1330,7 @@ impl Config {
     }
 
     fn setting_unchecked(&mut self, name: &str, value: &str) {
+        if self.scene_setting(name, value) { return; }
         // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`,
         // which checks the value and refuses a misspelling by name.
         let job_kind = crate::nome::pdfjob::jb_find(name.as_bytes());
@@ -3354,9 +3372,12 @@ impl Engine {
     /// `Packs` answer runs again shares it.
     fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, mut memo: GenMemo) {
         let _scope=self.scope();
-        if self.render_windows(w, true, source, m, &mut memo) || self.render_eager(w, true, source, m, None) { return; }
+        // A FRAME IS ONE RESIDENT DOCUMENT (VT1): the windowed and unit paths
+        // read the source again, which the morph has not touched.
+        let scene = !self.cfg.vt_time.is_empty();
+        if !scene && (self.render_windows(w, true, source, m, &mut memo) || self.render_eager(w, true, source, m, None)) { return; }
         let mut prepared = None;
-        if self.units_screen(source) {
+        if !scene && self.units_screen(source) {
             let (ok, _, d) = self.render_units(w, true, source, m, 0, false);
             if ok { return; }
             prepared = d;
@@ -3517,15 +3538,18 @@ impl Engine {
     /// answer runs again shares it, so a memoised generator is read once.
     fn render_with(&self, source: &str, m: Medium, mut memo: GenMemo) -> Vec<u8> {
         let _scope=self.scope();
+        // A FRAME IS ONE RESIDENT DOCUMENT (VT1): the windowed and unit paths
+        // read the source again, which the morph has not touched.
+        let scene = !self.cfg.vt_time.is_empty();
         let mut file = Vec::new();
-        if self.render_windows(&mut file, false, source, m, &mut memo) { return file; }
+        if !scene && self.render_windows(&mut file, false, source, m, &mut memo) { return file; }
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         let mut file = Vec::new();
-        if self.render_eager(&mut file, false, source, m, None) { return file; }
+        if !scene && self.render_eager(&mut file, false, source, m, None) { return file; }
         // EW5 (D1897): any other eager document above the threshold that the
         // census admits; one it refuses is projected from the prepared document.
         let mut prepared = None;
-        if self.units_screen(source) {
+        if !scene && self.units_screen(source) {
             let mut file = Vec::new();
             let (ok, _, d) = self.render_units(&mut file, false, source, m, 0, false);
             if ok { return file; }
@@ -3849,7 +3873,10 @@ impl Engine {
     /// A Document around a built tree. `insert` puts the engine's registry
     /// comment in as the document's first child, which a parsed document has
     /// had prepended to its source instead.
-    fn parse_built(&self, t: TreeBuilder, prepended: bool, insert: bool) -> Document {
+    fn parse_built(&self, mut t: TreeBuilder, prepended: bool, insert: bool) -> Document {
+        // THE `time` SETTING (VT1): the document's timeline applied to the
+        // parsed tree before stage 0, so the morphed tree is what expands.
+        self.cfg.morph_for(&mut t);
         let mut d = Document::empty(self.cfg.clone());
         d.nodes = t.nodes;
         d.attrs = t.attrs;
@@ -7276,6 +7303,9 @@ pub struct TreeBuilder {
     xml: bool,
     quirks: bool,
     finished: bool,
+    /// The HTML the tree was parsed from, for a timeline diagnostic's place
+    /// (VT1); empty for a built tree.
+    src: Vec<u8>,
 }
 
 impl TreeBuilder {
@@ -7283,7 +7313,7 @@ impl TreeBuilder {
     pub fn new(xml: bool) -> TreeBuilder {
         let mut nodes = port::Cells::new();
         let doc = dombuild::db_document(&mut nodes, if xml { 1 } else { 0 });
-        TreeBuilder { nodes, attrs: port::Cells::new(), text: port::Cells::new(), doc, xml, quirks: false, finished: false }
+        TreeBuilder { nodes, attrs: port::Cells::new(), text: port::Cells::new(), doc, xml, quirks: false, finished: false, src: Vec::new() }
     }
     /// The document node, the parent of the root element.
     pub fn document(&self) -> i32 { self.doc }
@@ -7353,7 +7383,7 @@ impl Compiler for HtmlCompiler {
 
 fn compile_html(b: &[u8]) -> TreeBuilder {
     let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
-                              doc: 0, xml: false, quirks: false, finished: true };
+                              doc: 0, xml: false, quirks: false, finished: true, src: b.to_vec() };
     // THE STATE ARENA IS KEPT, not handed over fresh and dropped: the
     // builder decides the document's quirks mode while parsing and writes
     // it into `st-doc-quirks`. D571.
@@ -7399,7 +7429,7 @@ impl Compiler for XhtmlCompiler {
 fn xhtml_compile(source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> {
     {
         let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
-                                  doc: 0, xml: true, quirks: false, finished: true };
+                                  doc: 0, xml: true, quirks: false, finished: true, src: Vec::new() };
         let mut err = port::Cells::new();
         if crate::nome::xmlread::xr_document(source, &mut t.nodes, &mut t.attrs, &mut t.text, &mut err) < 0 {
             let mut text = Vec::new();
@@ -7845,5 +7875,509 @@ impl Engine {
             if n < 0 { return Err(Error::diagnosed(&format!("nome: a resumed window did not reach its token (reason {})", -n))); }
             Ok(if ok { n } else { 0 })
         })?
+    }
+}
+
+// ======================================================================= VT1
+//
+// A SCENE IS A DOCUMENT AND A TIMELINE (SPEC-VT; docs/research/
+// vt-design-2026-12.md §6). The state at time t is the base document with
+// every cue at or before t applied (`nome.morph`); a frame is page 1 of that
+// state on the frame medium. Everything the timeline means is kin's: this
+// half keeps arenas, copies them and hands them to the ordinary pipeline.
+// The Go half's `scene.go` has the long comments.
+
+/// An exact time (VT-4): a rational number of seconds, held as its canonical
+/// text (`2.5s`, `1001/24000s`), so an editor never round-trips through
+/// floats.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Time { text: String }
+
+impl Time {
+    /// Reads a plain time: `2.5s`, `250ms`, or the exact `N/Ds`.
+    pub fn parse(s: &str) -> std::result::Result<Time, Error> {
+        guarded(|| {
+            let mut out = Vec::new();
+            if crate::nome::morph::vt_time_text(s.as_bytes(), &mut out) != 1 {
+                panic!("{}", String::from_utf8_lossy(&out));
+            }
+            Time { text: String::from_utf8_lossy(&out).into_owned() }
+        })
+    }
+
+    /// Frame `index`'s start time at rate `fps` (`24`, `24000/1001`,
+    /// `29.97`), exactly: index * D / N seconds.
+    pub fn frames(index: i32, fps: &str) -> std::result::Result<Time, Error> {
+        guarded(|| {
+            let mut out = Vec::new();
+            if crate::nome::morph::vt_frame_text(index, fps.as_bytes(), &mut out) != 1 {
+                panic!("vt-fps: frame {} at `{}` is not a time nome can say", index, fps);
+            }
+            Time { text: String::from_utf8_lossy(&out).into_owned() }
+        })
+    }
+
+    /// The canonical text, which `parse` reads back to the same `Time`.
+    pub fn as_str(&self) -> &str { &self.text }
+}
+
+impl std::fmt::Display for Time {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.text) }
+}
+
+/// One timeline diagnostic (SPEC-VT 7): its name (`vt-...`), severity
+/// (`error`, `warning`, `info`), message, the cue's id, an RFC 6901 pointer
+/// into the timeline, and a 1-based line and column (code points; 0 when it
+/// has no place).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub name: String,
+    pub severity: String,
+    pub message: String,
+    pub cue: String,
+    pub pointer: String,
+    pub line: i32,
+    pub col: i32,
+}
+
+fn parse_diagnostics(b: &[u8]) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for line in String::from_utf8_lossy(b).split('\n') {
+        let f: Vec<&str> = line.splitn(7, '\t').collect();
+        if f.len() < 7 { continue; }
+        out.push(Diagnostic {
+            severity: f[0].to_string(), name: f[1].to_string(), cue: f[2].to_string(),
+            pointer: f[3].to_string(), line: f[4].parse().unwrap_or(0), col: f[5].parse().unwrap_or(0),
+            message: f[6].to_string(),
+        });
+    }
+    out
+}
+
+/// How many event groups apart a scene keeps checkpoints (design §6.1).
+const SCENE_EVERY: usize = 16;
+
+struct SceneState {
+    count: i32,
+    nodes: port::Cells,
+    attrs: port::Cells,
+    text: port::Cells,
+    org: port::Cells,
+}
+
+impl SceneState {
+    fn clone_state(&mut self) -> SceneState {
+        let mut c = SceneState { count: self.count, nodes: port::Cells::new(), attrs: port::Cells::new(),
+                                 text: port::Cells::new(), org: port::Cells::new() };
+        crate::nome::morph::vt_copy(&mut self.nodes, &mut c.nodes);
+        crate::nome::morph::vt_copy(&mut self.attrs, &mut c.attrs);
+        crate::nome::morph::vt_copy(&mut self.text, &mut c.text);
+        crate::nome::morph::vt_copy(&mut self.org, &mut c.org);
+        c
+    }
+}
+
+struct SceneEngine {
+    e: Engine,
+    m: Medium,
+}
+
+/// A planned batch of frames (see `Scene::batch`).
+pub struct FrameBatch {
+    se: Option<Rc<SceneEngine>>,
+    plan: Vec<(i32, Vec<usize>)>,
+    next: usize,
+}
+
+/// The walk's mutable half, behind the scene's lock: batches run one at a time.
+struct SceneInner {
+    body: Vec<u8>,
+    t: port::Cells,
+    hd: port::Cells,
+    cue: port::Cells,
+    order: port::Cells,
+    /// By event count, the first the base (count 0); `work` is the walk's
+    /// live state, kept across batches (VT-27).
+    checkpoints: Vec<SceneState>,
+    work: Option<SceneState>,
+    engines: HashMap<String, Rc<SceneEngine>>,
+}
+
+/// A document and its timeline, read once. Batches run one at a time under
+/// a lock; a `Scene` holds its engine's configuration, so it is as thread
+/// bound as an `Engine` is.
+pub struct Scene {
+    cfg: Config,
+    doc: i32,
+    quirks: bool,
+    prepended: bool,
+    strict: i32,
+    has: bool,
+    width: i32,
+    height: i32,
+    diags: Vec<Diagnostic>,
+    refusal: String,
+    inner: std::sync::Mutex<SceneInner>,
+}
+
+impl Engine {
+    /// Reads `source` and its timeline: `timeline`, when `Some`, or the
+    /// `<script type="application/nome-timeline+json">` the document carries
+    /// (SPEC-VT 2). A timeline with errors still makes a `Scene`:
+    /// `diagnostics` says what is wrong, and every render refuses with the
+    /// first error (VT-28).
+    pub fn scene(&self, source: &str, timeline: Option<&str>) -> std::result::Result<Scene, Error> {
+        guarded(|| self.scene_unguarded(source, timeline))
+    }
+
+    fn scene_unguarded(&self, source: &str, timeline: Option<&str>) -> Scene {
+        use crate::nome::morph as mf;
+        let _scope = self.scope();
+        let rc = self.registry_comment();
+        let t = compile_html(format!("{}{}", rc, source).as_bytes());
+        let strict = if self.cfg.vt_strict { 1 } else { 0 };
+        let (explicit, has): (&[u8], i32) = match (timeline, &self.cfg.vt_timeline) {
+            (Some(x), _) => (x.as_bytes(), 1),
+            (None, Some(x)) => (x.as_bytes(), 1),
+            _ => (&[], 0),
+        };
+        let mut base = SceneState { count: 0, nodes: t.nodes, attrs: t.attrs, text: t.text, org: port::Cells::new() };
+        let (mut diag, mut refusal, mut facts) = (Vec::new(), Vec::new(), port::Cells::new());
+        let mut inner = SceneInner { body: Vec::new(), t: port::Cells::new(), hd: port::Cells::new(),
+            cue: port::Cells::new(), order: port::Cells::new(), checkpoints: Vec::new(), work: None,
+            engines: HashMap::new() };
+        let mut marks = port::Cells::new();
+        let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, t.doc, source.as_bytes(),
+            explicit, has, &mut diag, &mut refusal, &mut facts, &mut inner.body, &mut inner.t, &mut inner.hd,
+            &mut marks, &mut inner.cue, &mut inner.order);
+        let (mut width, mut height) = (0, 0);
+        let mut checkpoints = Vec::new();
+        let mut has_tl = false;
+        if r == 0 {
+            has_tl = true;
+            width = port::cells_at(&facts, mf::mf_width());
+            height = port::cells_at(&facts, mf::mf_height());
+            // THE SCENE'S WARNINGS ARE EVERY EVENT'S (VT-29), so the creation walk
+            // applies them all, and keeps a checkpoint every SCENE_EVERY groups.
+            let mut w = base.clone_state();
+            let mut groups = port::Cells::new();
+            mf::vt_group_ends(&mut inner.cue, &mut inner.order, &mut groups);
+            for g in 0..port::cells_len(&groups) {
+                let to = port::cells_at(&groups, g);
+                if mf::vt_apply(&mut w.nodes, &mut w.attrs, &mut w.text, t.doc, &mut inner.body, &mut inner.t,
+                    &mut inner.hd, &mut inner.cue, &mut inner.order, w.count, to, &mut w.org, &mut diag,
+                    strict, &mut refusal) < 0 {
+                    r = -1;
+                    break;
+                }
+                w.count = to;
+                if (g as usize + 1) % SCENE_EVERY == 0 {
+                    checkpoints.push(w.clone_state());
+                }
+            }
+        }
+        inner.checkpoints.push(base);
+        inner.checkpoints.extend(checkpoints);
+        let refusal = if r < 0 { String::from_utf8_lossy(&refusal).into_owned() } else { String::new() };
+        if width <= 0 || height <= 0 { width = self.cfg.vt_width; height = self.cfg.vt_height; }
+        if width <= 0 || height <= 0 { width = 1920; height = 1080; }
+        Scene { cfg: self.cfg.clone(), doc: t.doc, quirks: t.quirks, prepended: !rc.is_empty(), strict,
+                has: has_tl, width, height, diags: parse_diagnostics(&diag), refusal,
+                inner: std::sync::Mutex::new(inner) }
+    }
+}
+
+impl SceneInner {
+    /// Moves the walk to `count` events and answers a copy of the tree.
+    fn state_at(&mut self, sc: &Scene, count: i32) -> TreeBuilder {
+        // THE NEAREST CHECKPOINT AT OR BEFORE THE TARGET, unless the live state
+        // is already nearer (VT-27).
+        let mut cp = 0;
+        for (i, c) in self.checkpoints.iter().enumerate() {
+            if c.count <= count { cp = i; }
+        }
+        let cp_count = self.checkpoints[cp].count;
+        // TAKEN, so a refusal mid-walk leaves no half-applied live state.
+        let mut w = match self.work.take() {
+            Some(w) if w.count <= count && w.count >= cp_count => w,
+            _ => self.checkpoints[cp].clone_state(),
+        };
+        if w.count < count {
+            let (mut diag, mut refusal) = (Vec::new(), Vec::new());
+            if crate::nome::morph::vt_apply(&mut w.nodes, &mut w.attrs, &mut w.text, sc.doc, &mut self.body,
+                &mut self.t, &mut self.hd, &mut self.cue, &mut self.order, w.count, count, &mut w.org,
+                &mut diag, sc.strict, &mut refusal) < 0 {
+                panic!("{}", String::from_utf8_lossy(&refusal));
+            }
+            w.count = count;
+        }
+        let c = w.clone_state();
+        self.work = Some(w);
+        TreeBuilder { nodes: c.nodes, attrs: c.attrs, text: c.text, doc: sc.doc, xml: false,
+                      quirks: sc.quirks, finished: true, src: Vec::new() }
+    }
+}
+
+impl Scene {
+    /// Every timeline diagnostic, errors first in file order.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> { self.diags.clone() }
+
+    /// The scene's authored size in CSS px: the timeline's `size`, the
+    /// `frame-size` setting, or 1920x1080.
+    pub fn size(&self) -> (i32, i32) { (self.width, self.height) }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, SceneInner> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn refused(&self) {
+        if !self.refusal.is_empty() { panic!("{}", self.refusal); }
+    }
+
+    /// The timeline in canonical form (design §6.6), which `nome timeline fmt`
+    /// writes; it refuses a timeline with errors.
+    pub fn canonical(&self) -> std::result::Result<String, Error> {
+        guarded(|| {
+            self.refused();
+            if !self.has { panic!("vt-json: the scene has no timeline"); }
+            let g = self.lock();
+            let (mut b, mut refusal) = (Vec::new(), Vec::new());
+            if crate::nome::morph::vt_canonical(&g.body, &mut b, &mut refusal) != 1 {
+                panic!("{}", String::from_utf8_lossy(&refusal));
+            }
+            String::from_utf8_lossy(&b).into_owned()
+        })
+    }
+
+    fn due(&self, g: &mut SceneInner, t: &Time) -> i32 {
+        crate::nome::morph::vt_due(&mut g.cue, &mut g.order, t.text.as_bytes())
+    }
+
+    /// The frame engine for one batch's settings (VT-26): the scene's engine
+    /// with those settings, the scene medium (`sk-scene`), the frame's page
+    /// and the output scale.
+    fn engine_for(&self, g: &mut SceneInner, set: &HashMap<String, String>, format: bool) -> Rc<SceneEngine> {
+        use crate::nome::settings as sk;
+        let mut names: Vec<&String> = set.keys().collect();
+        names.sort();
+        let mut key = format!("{}", format);
+        for n in &names { key.push('\0'); key.push_str(n); key.push('\0'); key.push_str(&set[*n]); }
+        if let Some(se) = g.engines.get(&key) { return se.clone(); }
+        let mut c = self.cfg.clone();
+        c.packs_answer = None;
+        if format { c.put_setting(sk::sk_output_format(), 1); }
+        for n in &names { c.setting_unchecked(n, &set[*n]); }
+        // A FRAME'S TREE IS MORPHED BY THE SCENE, never again by `time`.
+        c.vt_time = String::new();
+        if !c.vt_scale.is_empty() {
+            let mut refusal = Vec::new();
+            let dpi = crate::nome::morph::vt_output_dpi(c.vt_scale.as_bytes(), self.width, self.height, &mut refusal);
+            if dpi < 0 { panic!("{}", String::from_utf8_lossy(&refusal)); }
+            c.put_setting(sk::sk_raster_dpi(), dpi);
+        }
+        c.put_setting(sk::sk_scene(), 1);
+        c.sheets.push((format!("@page{{size:{}px {}px;margin:0}}", self.width, self.height), 0));
+        let se = Rc::new(SceneEngine { e: Engine::new(&c),
+            m: Medium { inline: self.width * 64, first_room: self.height * 64, next_room: self.height * 64,
+                        mode: 0, dir: 0 } });
+        g.engines.insert(key, se.clone());
+        se
+    }
+
+    /// The morphed document at `t`, expanded and resolved under the scene
+    /// medium: for inspection, or `project` and `emit` for a PDF of frame `t`.
+    pub fn state_at(&self, t: &Time) -> std::result::Result<Document, Error> {
+        guarded(|| {
+            self.refused();
+            let mut g = self.lock();
+            let se = self.engine_for(&mut g, &HashMap::new(), false);
+            let count = self.due(&mut g, t);
+            let tb = g.state_at(self, count);
+            let _scope = se.e.scope();
+            let mut d = se.e.expand_built_with(tb, self.prepended, GenMemo::default());
+            d.resolve_unguarded(&se.e);
+            d
+        })
+    }
+
+    /// Frame `t`: page 1 of the state at `t` on the frame medium. `settings`
+    /// are ordinary setting names and values (`output-format` png, the
+    /// default, svg or pdf; `output-scale`; `raster-dpi`; ...), the same
+    /// names `Config::setting` takes.
+    pub fn render_frame(&self, t: &Time, settings: &HashMap<String, String>) -> std::result::Result<Vec<u8>, Error> {
+        let mut frame = Vec::new();
+        self.render_frames(std::slice::from_ref(t), settings, |_, f| { frame = f.to_vec(); false })?;
+        Ok(frame)
+    }
+
+    /// Renders every time in `times` (any order, repeats allowed) with one
+    /// settings record, and gives each frame to `each` as it finishes, with
+    /// its index in `times`; `each` answering true cancels the rest (the
+    /// callback-cancels pattern of `Packs`). The first time requested is
+    /// rendered first, then the rest in time order, walking the scene forward
+    /// once; times with the same state share one frame. The scene keeps its
+    /// checkpoints and its live state for the next batch (VT-27).
+    pub fn render_frames<F>(&self, times: &[Time], settings: &HashMap<String, String>, mut each: F)
+        -> std::result::Result<(), Error>
+    where F: FnMut(usize, &[u8]) -> bool {
+        let mut batch = self.batch(times, settings)?;
+        while let Some((indices, frame)) = self.next_frame(&mut batch)? {
+            for i in indices {
+                if each(i, &frame) { return Ok(()); }
+            }
+        }
+        Ok(())
+    }
+
+    /// A batch planned but not yet rendered: `render_frames` is this and
+    /// `next_frame` in a loop, for a host that cannot be called back into
+    /// (the Wasm binding steps it). Dropping a batch cancels the rest.
+    pub fn batch(&self, times: &[Time], settings: &HashMap<String, String>)
+        -> std::result::Result<FrameBatch, Error> {
+        guarded(|| {
+            self.refused();
+            let mut g = self.lock();
+            if times.is_empty() {
+                return FrameBatch { se: None, plan: Vec::new(), next: 0 };
+            }
+            let se = self.engine_for(&mut g, settings, true);
+            let mut by_count: HashMap<i32, Vec<usize>> = HashMap::new();
+            let mut counts: Vec<i32> = Vec::new();
+            for (i, t) in times.iter().enumerate() {
+                if t.text.is_empty() {
+                    panic!("vt-time: a zero Time is not a time; make one with Time::parse");
+                }
+                let c = self.due(&mut g, t);
+                if !by_count.contains_key(&c) { counts.push(c); }
+                by_count.entry(c).or_default().push(i);
+            }
+            let first = counts[0];
+            let mut rest: Vec<i32> = counts[1..].to_vec();
+            rest.sort();
+            let plan = std::iter::once(first).chain(rest)
+                .map(|c| (c, by_count.remove(&c).unwrap_or_default())).collect();
+            FrameBatch { se: Some(se), plan, next: 0 }
+        })
+    }
+
+    /// The batch's next frame and the indices (into its `times`) that share
+    /// it, or `None` when it is done.
+    pub fn next_frame(&self, b: &mut FrameBatch)
+        -> std::result::Result<Option<(Vec<usize>, Vec<u8>)>, Error> {
+        guarded(|| {
+            self.refused();
+            if b.next >= b.plan.len() { return None; }
+            let se = b.se.clone()?;
+            let mut g = self.lock();
+            let (count, indices) = (b.plan[b.next].0, b.plan[b.next].1.clone());
+            let frame = self.frame(&mut g, &se, count);
+            b.next += 1;
+            Some((indices, frame))
+        })
+    }
+
+    /// The timeline's first error as `name: message`, when the scene has one
+    /// (every render then refuses with it); for a host that cannot unwind.
+    pub fn refusal(&self) -> Option<String> {
+        if self.refusal.is_empty() { None } else { Some(self.refusal.clone()) }
+    }
+
+    fn frame(&self, g: &mut SceneInner, se: &SceneEngine, count: i32) -> Vec<u8> {
+        let tb = g.state_at(self, count);
+        let e = &se.e;
+        let _scope = e.scope();
+        let mut d = e.expand_built_with(tb, self.prepended, GenMemo::default());
+        d.render_owned = true;
+        d.resolve_unguarded(e);
+        let mut p = e.project_unguarded(&mut d, se.m);
+        let out = e.emit_unguarded(&mut p, &mut d);
+        let n = crate::nome::morph::vt_page_one(&out) as usize;
+        out[..n].to_vec()
+    }
+}
+
+impl Engine {
+    /// `expand_with` over a built tree (what a scene's frame is): stage 0 on
+    /// `t`, the fixpoint, then settled. The registry comment is already in a
+    /// scene's tree when `prepended`.
+    fn expand_built_with(&self, t: TreeBuilder, prepended: bool, memo: GenMemo) -> Document {
+        let _scope = self.scope();
+        let _stage_clock = StageClock::start();
+        let mut d = self.parse_built(t, prepended, false);
+        d.gens = memo;
+        d.gens.at = 0;
+        {
+            let mut guard = ReleaseGuard { d: &mut d };
+            self.run_fixpoint(guard.d);
+        }
+        self.settle_as(&mut d, false);
+        d
+    }
+}
+
+impl Config {
+    fn put_setting(&mut self, kind: i32, v: i32) {
+        self.settings.retain(|(k, _)| *k != kind);
+        self.settings.push((kind, v));
+    }
+
+    /// Takes the scene settings (VT1); false for any other name. Every value
+    /// is checked by kin's reader, and a refusal is the config's error like
+    /// any setting's.
+    fn scene_setting(&mut self, name: &str, value: &str) -> bool {
+        match name {
+            "time" => {
+                let mut out = Vec::new();
+                if crate::nome::morph::vt_time_text(value.as_bytes(), &mut out) != 1 {
+                    panic!("{}", String::from_utf8_lossy(&out));
+                }
+                self.vt_time = String::from_utf8_lossy(&out).into_owned();
+                self.put_setting(crate::nome::settings::sk_scene(), 1);
+            }
+            "strict-timeline" => {
+                if value != "on" && value != "off" {
+                    panic!("`{}` is not a strict-timeline setting nome knows. Say one of: on, off.", value);
+                }
+                self.vt_strict = value == "on";
+            }
+            "frame-size" => {
+                let parsed = value.split_once('x').and_then(|(w, h)| Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?)));
+                match parsed {
+                    Some((w, h)) if (1..=16384).contains(&w) && (1..=16384).contains(&h) => {
+                        self.vt_width = w;
+                        self.vt_height = h;
+                    }
+                    _ => panic!("`{}` is not a frame-size nome takes: say WxH in CSS px, each 1 to 16384.", value),
+                }
+            }
+            "output-scale" => {
+                let mut refusal = Vec::new();
+                // CHECKED HERE AGAINST NO SCENE (a 96 by 96 one) for its form; the
+                // aspect is checked when a scene renders with it.
+                if crate::nome::morph::vt_output_dpi(value.as_bytes(), 96, 96, &mut refusal) < 0 && !value.contains('x') {
+                    panic!("{}", String::from_utf8_lossy(&refusal));
+                }
+                self.vt_scale = value.to_string();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The `time` setting's morph of a built tree (VT-22): the document's own
+    /// timeline at `vt_time`, before stage 0. A tree with no timeline is left
+    /// alone; a refusal panics with its `name: message`.
+    fn morph_for(&self, t: &mut TreeBuilder) {
+        if self.vt_time.is_empty() { return; }
+        let strict = if self.vt_strict { 1 } else { 0 };
+        let (explicit, has): (&[u8], i32) = match &self.vt_timeline {
+            Some(x) => (x.as_bytes(), 1),
+            None => (&[], 0),
+        };
+        let (mut diag, mut refusal, mut facts, mut org) = (Vec::new(), Vec::new(), port::Cells::new(), port::Cells::new());
+        if crate::nome::morph::vt_morph(&mut t.nodes, &mut t.attrs, &mut t.text, t.doc, &t.src, explicit, has,
+            self.vt_time.as_bytes(), strict, &mut diag, &mut refusal, &mut facts, &mut org) < 0 {
+            panic!("{}", String::from_utf8_lossy(&refusal));
+        }
     }
 }

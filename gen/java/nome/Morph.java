@@ -959,10 +959,10 @@ final class Morph {
             return Port.cellsLen(roots);
         }
         Port.Bytes id = Port.newBytes();
-        int i = 1;
-        while (i < Port.bytesLen(s)) {
-            Port.bytesPush(id, Port.bytesAt(s, i));
-            i += 1;
+        int i3 = 1;
+        while (i3 < Port.bytesLen(s)) {
+            Port.bytesPush(id, Port.bytesAt(s, i3));
+            i3 += 1;
         }
         int tpl = templateById(nodes, attrs, text, doc, id);
         if (tpl < 0) {

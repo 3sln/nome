@@ -9,7 +9,7 @@
 
 namespace Nome;
 
-public sealed class Engine {
+public sealed partial class Engine {
     static Engine() {
         // PP1 (D1479): the page-deflate jobs' unit.
         Nome.Port.Zlib = Nome.Deflate.DzZlib;
@@ -39,7 +39,7 @@ public sealed class Engine {
     // A Config is what an embedder holds and hands to an engine. It carries the
     // medium's numbers; the registry and the resolvers hang off it in the other
     // three hosts and arrive here with their slices.
-    public sealed class Config {
+    public sealed partial class Config {
         /// The JOB SETTINGS (SPEC 5.5), by kind, as the EMBEDDER named them.
         ///
         /// ON THE CONFIG AND INSTALLED BY THE ENGINE, which SPEC 5.5 spells out: a
@@ -49,6 +49,15 @@ public sealed class Engine {
             = new();
 
         internal readonly System.Collections.Generic.Dictionary<int, int> Limits = new();
+
+        // THE SCENE SETTINGS (VT1): `time` (canonical text; also `sk-scene`),
+        // `strict-timeline`, `frame-size` (the authored size when the timeline
+        // has none) and `output-scale` (a scene frame's raster scale, VT-71).
+        // VtTimeline is the Scene's explicit timeline, never public.
+        internal string VtTime = "", VtScale = "";
+        internal bool VtStrict;
+        internal int VtWidth, VtHeight;
+        internal string VtTimeline;
 
         /// The job's non-numeric inputs (D1300), `nome.pdfjob`'s table.
         internal readonly Nome.Port.Cells Job = Nome.Port.NewCells();
@@ -122,7 +131,8 @@ public sealed class Engine {
         /// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level, because
         /// that is how a conformance claim is written down.
         public Config Setting(string name, string value) => NomeException.Configured(() => SettingUnguarded(name, value));
-        private Config SettingUnguarded(string name, string value) {
+        internal Config SettingUnguarded(string name, string value) {
+            if (SceneSetting(name, value)) return this;
             // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
             int jobKind = Nome.Pdfjob.JbFind(System.Text.Encoding.UTF8.GetBytes(name));
             if (jobKind >= 0) {
@@ -331,7 +341,8 @@ public sealed class Engine {
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
                 "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, " +
-                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.");
+                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, " +
+                "time, strict-timeline, frame-size, output-scale.");
         }
 
         private static System.ArgumentException Refused(string value, string what,
@@ -658,6 +669,12 @@ public sealed class Engine {
             n.ExpanderGen.AddRange(ExpanderGen);
             n.TheProvider = TheProvider;
             n.PacksAnswer = PacksAnswer;
+            n.VtTime = VtTime;
+            n.VtScale = VtScale;
+            n.VtStrict = VtStrict;
+            n.VtWidth = VtWidth;
+            n.VtHeight = VtHeight;
+            n.VtTimeline = VtTimeline;
             return n;
         }
 
@@ -1845,10 +1862,11 @@ public sealed class Engine {
     // With the render's generator memo (BG3a): the render a Packs answer runs
     // again shares it.
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
-        if (renderWindows(source, m, output, true, memo) || RenderEager(source, m, output, true)) return;
+        bool scene = cfg.VtTime != "";
+        if (!scene && (renderWindows(source, m, output, true, memo) || RenderEager(source, m, output, true))) return;
         // EW5 (D1897, D1970): see RenderStage.
         Nome.Document d = null;
-        if (UnitsScreen(source)) {
+        if (!scene && UnitsScreen(source)) {
             var u = RenderUnits(output, true, source, m, 0, false);
             if (u.ok) return;
             d = u.prepared;
@@ -2002,16 +2020,19 @@ public sealed class Engine {
     // With the render's generator memo (BG3a): the render a Packs answer runs
     // again shares it, so a memoised generator is read once.
     private byte[] RenderStage(string source, Nome.Medium m, GenMemo memo) {
+        // A FRAME IS ONE RESIDENT DOCUMENT (VT1): the windowed and unit paths
+        // read the source again, which the morph has not touched.
+        bool scene = cfg.VtTime != "";
         var buffer = new System.IO.MemoryStream();
-        if (renderWindows(source, m, buffer, false, memo)) return buffer.ToArray();
+        if (!scene && renderWindows(source, m, buffer, false, memo)) return buffer.ToArray();
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         var windowed = new System.IO.MemoryStream();
-        if (RenderEager(source, m, windowed, false)) return windowed.ToArray();
+        if (!scene && RenderEager(source, m, windowed, false)) return windowed.ToArray();
         // EW5 (D1897, D1970): any other eager document above the threshold
         // that the census admits, a window at a time from one resident DOM.
         // One it refuses is projected from the document it prepared.
         Nome.Document d = null;
-        if (UnitsScreen(source)) {
+        if (!scene && UnitsScreen(source)) {
             var units = new System.IO.MemoryStream();
             var u = RenderUnits(units, false, source, m, 0, false);
             if (u.ok) return units.ToArray();
@@ -2077,8 +2098,11 @@ public sealed class Engine {
         return result;
     }
 
-    private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert, bool lazily, GenMemo memo) {
+    internal Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert, bool lazily, GenMemo memo) {
         t.Take();
+        // THE `time` SETTING (VT1): the document's timeline applied to the
+        // parsed tree before stage 0, so the morphed tree is what expands.
+        cfg.MorphFor(t);
         var slotOf = Nome.Port.NewCells();
         var d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc, t.quirks, cfg);
         // A NEW PASS OVER THE RENDER'S GENERATORS (BG3a), from the first.

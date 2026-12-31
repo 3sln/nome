@@ -1,0 +1,104 @@
+;; VT1's timeline (`nome.timeline`, design §6.6): `fmt` is idempotent, it
+;; keeps the event list (the same events at the same times in the same
+;; order), and its own output needs no sorting; and a timeline that breaks a
+;; rule is refused with that rule's error count.
+(ns nome.timelinetest
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-len bytes-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push blob-len blob-u8]]
+            [nome.timeline :refer [tl-read tl-order tl-canonical tl-cue-at tc-stride tc-at
+                                   tc-op]]
+            [kin.lang :refer [defn comment return let set while if do + - * < > == !=]]))
+
+(defn ^I32 events [^Blob b ^:mut ^Cells out]
+  (comment "The event list of timeline `b`: each event's time (three cells)")
+  (comment "and op, in event order; -1 when it does not read.")
+  (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
+        ^Cells cues (new-cells) ^Bytes diag (new-bytes) ^Cells order (new-cells)]
+    (if (> (tl-read b t hd marks cues diag 1 1) 0) (return -1))
+    (tl-order cues order)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len order))
+        (let [^I32 c (cells-at order i)]
+          (cells-push out (cells-at cues (+ (* c (tc-stride)) (tc-at))))
+          (cells-push out (cells-at cues (+ (+ (* c (tc-stride)) (tc-at)) 1)))
+          (cells-push out (cells-at cues (+ (+ (* c (tc-stride)) (tc-at)) 2)))
+          (cells-push out (tl-cue-at cues c (tc-op)))
+          (set i (+ i 1)))))
+    (return (cells-len order))))
+
+(defn ^I32 sorted-already [^Blob b]
+  (comment "1 when `b`'s cues are in event order as written.")
+  (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
+        ^Cells cues (new-cells) ^Bytes diag (new-bytes) ^Cells order (new-cells)]
+    (tl-read b t hd marks cues diag 1 1)
+    (tl-order cues order)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len order))
+        (do (if (!= (cells-at order i) i) (return 0))
+            (set i (+ i 1)))))
+    (return 1)))
+
+(defn ^I32 fmt [^Blob b ^:mut ^Bytes out]
+  (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
+        ^Cells cues (new-cells) ^Bytes diag (new-bytes)]
+    (if (> (tl-read b t hd marks cues diag 1 1) 0) (return 0))
+    (tl-canonical b t hd marks cues out)
+    (return 1)))
+
+(defn ^I32 same-bytes [^Blob a ^Bytes y]
+  (if (!= (blob-len a) (bytes-len y)) (return 0))
+  (let [^Blob c (bytes-blob y) ^:mut ^I32 i 0]
+    (while (< i (blob-len a))
+      (do (if (!= (blob-u8 a i) (blob-u8 c i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 same-cells [^Cells x ^Cells y]
+  (if (!= (cells-len x) (cells-len y)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len x))
+      (do (if (!= (cells-at x i) (cells-at y i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 fmt-law [^Blob b]
+  (comment "0 when `fmt` holds on `b`: 1 it did not read, 2 fmt of fmt")
+  (comment "differs, 3 the events differ, 4 fmt's own cues needed sorting.")
+  (let [^Bytes once (new-bytes) ^Bytes twice (new-bytes)]
+    (if (== (fmt b once) 0) (return 1))
+    (let [^Blob o (bytes-blob once)]
+      (fmt o twice)
+      (if (== (same-bytes o twice) 0) (return 2))
+      (let [^Cells e1 (new-cells) ^Cells e2 (new-cells)]
+        (events b e1)
+        (events o e2)
+        (if (== (same-cells e1 e2) 0) (return 3)))
+      (if (== (sorted-already o) 0) (return 4))
+      (return 0))))
+
+(defn ^I32 errors-of [^Blob b]
+  (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
+        ^Cells cues (new-cells) ^Bytes diag (new-bytes)]
+    (return (tl-read b t hd marks cues diag 1 1))))
+
+(deftest test-fmt-is-idempotent-and-keeps-the-events
+  (assert-eq (fmt-law (text-blob "{\"nome-timeline\": 1, \"cues\": []}")) 0 "an empty timeline")
+  (assert-eq (fmt-law (text-blob "{\"cues\": [{\"at\": \"2s\", \"op\": \"remove\", \"target\": \"p\"}, {\"at\": \"1s\", \"op\": \"text\", \"target\": \"h1\", \"text\": \"x\"}, {\"at\": \"1000ms\", \"op\": \"class\", \"target\": \"h1\", \"add\": \"a\"}], \"nome-timeline\": 1}")) 0
+             "unsorted cues, ties, a ms time, a class string, missing ids")
+  (assert-eq (fmt-law (text-blob "{\"nome-timeline\": 1, \"fps\": 29.97, \"size\": \"1920x1080\", \"marks\": {\"intro\": \"2s\"}, \"cues\": [{\"id\": \"a\", \"at\": \"intro+15f\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p>hi</p>\", \"meta\": {\"z\": 1, \"a\": [1, 2]}}, {\"at\": \"intro+1s\", \"op\": \"style\", \"target\": {\"cue\": \"a\", \"select\": \"p\"}, \"set\": {\"color\": \"red\", \"--k\": null}}]}")) 0
+             "an alias rate, marks, a cue target, meta, a style null"))
+
+(deftest test-a-broken-rule-is-an-error
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 2, \"cues\": []}")) 1 "an unknown version")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [], \"extra\": 1}")) 1 "an unknown key")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1f\", \"op\": \"remove\", \"target\": \"p\"}]}")) 1
+             "a frame time with no fps")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"id\": \"x\", \"at\": \"1s\", \"op\": \"remove\", \"target\": \"p\"}, {\"id\": \"x\", \"at\": \"2s\", \"op\": \"remove\", \"target\": \"p\"}]}")) 1
+             "a duplicate id")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"class\", \"target\": {\"cue\": \"later\"}, \"add\": \"a\"}, {\"id\": \"later\", \"at\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p></p>\"}]}")) 1
+             "a cue reference to a later cue")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")) 1
+             "a media command is not yet")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")) 1
+             "a selector that does not parse"))

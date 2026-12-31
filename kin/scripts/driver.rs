@@ -30,6 +30,12 @@ struct Opts {
     calls: bool,
     input: String,
     kind: String,
+    /// VT1 `--stage=scene`: `--timeline=<path>` (else the document's own),
+    /// `--at=<t>,<t>,...` the batch's times, `--frame-setting=<name>=<value>`
+    /// the batch's settings.
+    timeline: String,
+    at: String,
+    frame: Vec<(String, String)>,
 }
 
 fn die(msg: &str) -> ! {
@@ -52,6 +58,9 @@ fn parse_args() -> Opts {
         calls: false,
         input: String::new(),
         kind: String::new(),
+        timeline: String::new(),
+        at: String::new(),
+        frame: Vec::new(),
     };
     for a in std::env::args().skip(1) {
         if let Some(v) = a.strip_prefix("--pseudo=") {
@@ -78,6 +87,15 @@ fn parse_args() -> Opts {
             o.props.push(v.to_string());
         } else if let Some(v) = a.strip_prefix("--kind=") {
             o.kind = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--timeline=") {
+            o.timeline = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--at=") {
+            o.at = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--frame-setting=") {
+            match v.find('=') {
+                Some(i) => o.frame.push((v[..i].to_string(), v[i + 1..].to_string())),
+                None => die("--frame-setting wants <name>=<value>"),
+            }
         } else if let Some(v) = a.strip_prefix("--sheet=") {
             match v.find('=') {
                 Some(i) => o.sheets.push((v[..i].to_string(), v[i + 1..].to_string())),
@@ -367,6 +385,59 @@ fn stress(src: &str, o: &Opts) {
     println!("stress ok: {} renders at once, serial and 2/3/8 workers, n-up 1 and 2, each its settings' serial bytes", RENDERS);
 }
 
+/// FNV-1a over `b`: the frame fingerprint `bb vt` compares, the same four
+/// lines in every driver.
+fn fnv64(b: &[u8]) -> String {
+    let mut h: u64 = 14695981039346656037;
+    for &c in b {
+        h ^= c as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    format!("{:016x}", h)
+}
+
+/// VT1's `--stage=scene` (`bb vt`): the scene's diagnostics, its canonical
+/// timeline's fingerprint, and each `--at` time's frame as
+/// `frame <time> <length> <fnv64>` -- rendered as ONE batch and then one by
+/// one, and the driver dies if any frame differs between the two.
+fn scene_stage(eng: &nome_api::Engine, src: &str, o: &Opts) {
+    let tl: Option<String> = if o.timeline.is_empty() { None } else {
+        match std::fs::read(&o.timeline) {
+            Ok(b) => Some(String::from_utf8_lossy(&b).into_owned()),
+            Err(e) => die(&e.to_string()),
+        }
+    };
+    let sc = eng.scene(src, tl.as_deref()).unwrap_or_else(|e| die(&e.to_string()));
+    for d in sc.diagnostics() {
+        println!("diag {} {} {} {} {} {} {}", d.severity, d.name, d.cue, d.pointer, d.line, d.col, d.message);
+    }
+    match sc.canonical() {
+        Ok(c) => println!("canonical {} {}", c.len(), fnv64(c.as_bytes())),
+        Err(e) => {
+            println!("refused {}", e);
+            return;
+        }
+    }
+    let set: std::collections::HashMap<String, String> = o.frame.iter().cloned().collect();
+    let mut times = Vec::new();
+    for a in o.at.split(',') {
+        if a.is_empty() { continue; }
+        times.push(nome_api::Time::parse(a).unwrap_or_else(|e| die(&e.to_string())));
+    }
+    let mut frames: Vec<Vec<u8>> = vec![Vec::new(); times.len()];
+    if let Err(e) = sc.render_frames(&times, &set, |i, f| { frames[i] = f.to_vec(); false }) {
+        println!("refused {}", e);
+        return;
+    }
+    for (i, t) in times.iter().enumerate() {
+        let one = sc.render_frame(t, &set).unwrap_or_else(|e| die(&e.to_string()));
+        if one != frames[i] {
+            die(&format!("the batch's frame at {} is not render_frame's", t));
+        }
+        println!("frame {} {} {}", t, one.len(), fnv64(&one));
+    }
+}
+
 // ------------------------------------------------------------------ main
 
 fn main() {
@@ -525,6 +596,10 @@ fn main() {
     }
 
     let eng = nome_api::Engine::new(&cfg);
+    if o.stage == "scene" {
+        scene_stage(&eng, &src, &o);
+        return;
+    }
     if o.stage == "render" && std::env::var("NOME_RENDER_LAZY").as_deref() == Ok("1") {
         write_pdf(&ok(eng.render(&src, nome_api::Medium {
             inline: 40800, first_room: 52800, next_room: 52800,

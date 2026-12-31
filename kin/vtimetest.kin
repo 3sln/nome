@@ -1,0 +1,103 @@
+;; VT1's exact time (`nome.vtime`, VT-4, VT-24, VT-25): what a time text reads
+;; as, what a rate reads as, and the round trip a frame time makes through its
+;; canonical text -- every frame of an hour at every NTSC rate, the case a
+;; float clock gets wrong.
+(ns nome.vtimetest
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-bytes bytes-len bytes-at
+                               bytes-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-len blob-len blob-u8]]
+            [nome.vtime :refer [vt-parse vt-parse-rate vt-num vt-den vt-format vt-cmp
+                                vr-ok vr-syntax vr-range vr-fps]]
+            [nome.morph :refer [vt-frame-text vt-time-text]]
+            [kin.lang :refer [defn comment return let set while if do and + - * < <= == != quot]]))
+
+(defn ^I32 reads [^Blob v ^I64 n ^I64 d]
+  (comment "1 when `v` reads as exactly n/d seconds (no frame rate).")
+  (let [^Cells c (new-cells)]
+    (if (!= (vt-parse v 0 (blob-len v) (i64 0) (i64 1) c 0) (vr-ok)) (return 0))
+    (if (!= (vt-cmp (vt-num c 0) (vt-den c 0) n d) 0) (return 0))
+    (return 1)))
+
+(defn ^I32 code [^Blob v]
+  (let [^Cells c (new-cells)]
+    (return (vt-parse v 0 (blob-len v) (i64 0) (i64 1) c 0))))
+
+(defn ^I32 rate-is [^Blob v ^I32 n ^I32 d]
+  (let [^Cells c (new-cells)]
+    (if (!= (vt-parse-rate v 0 (blob-len v) c) (vr-ok)) (return 0))
+    (if (and (== (cells-at c 0) n) (== (cells-at c 1) d)) (return 1))
+    (return 0)))
+
+(defn ^I32 rate-code [^Blob v]
+  (let [^Cells c (new-cells)]
+    (return (vt-parse-rate v 0 (blob-len v) c))))
+
+(defn ^I32 same-text [^Bytes got ^Blob want]
+  (if (!= (bytes-len got) (blob-len want)) (return 0))
+  (let [^Blob g (bytes-blob got) ^:mut ^I32 i 0]
+    (while (< i (blob-len want))
+      (do (if (!= (blob-u8 g i) (blob-u8 want i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 frames-round-trip [^Blob fps ^I64 n ^I64 d ^I32 count]
+  (comment "Every frame 0..count at rate n/d: its canonical text reads back")
+  (comment "as exactly i*d/n. Answers the first frame that does not, or -1.")
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (let [^Bytes s (new-bytes) ^Cells c (new-cells)]
+        (if (!= (vt-frame-text i fps s) 1) (return i))
+        (let [^Blob v (bytes-blob s)]
+          (if (!= (vt-parse v 0 (blob-len v) (i64 0) (i64 1) c 0) (vr-ok)) (return i)))
+        (if (!= (vt-cmp (vt-num c 0) (vt-den c 0) (* (i64 i) d) n) 0) (return i))
+        (set i (+ i 1)))))
+  (return -1))
+
+(deftest test-plain-times-read-exactly
+  (assert-eq (reads (text-blob "2.5s") (i64 5) (i64 2)) 1 "2.5s is 5/2")
+  (assert-eq (reads (text-blob "250ms") (i64 1) (i64 4)) 1 "250ms is 1/4")
+  (assert-eq (reads (text-blob "0.000000001s") (i64 1) (i64 1000000000)) 1 "nine places")
+  (assert-eq (reads (text-blob "1001/24000s") (i64 1001) (i64 24000)) 1 "the exact form")
+  (assert-eq (reads (text-blob "2/4s") (i64 1) (i64 2)) 1 "the exact form, reduced")
+  (assert-eq (code (text-blob "2.5")) (vr-syntax) "a time needs its unit")
+  (assert-eq (code (text-blob "1.s")) (vr-syntax) "a point needs digits after it")
+  (assert-eq (code (text-blob "75f")) (vr-fps) "frames need a rate")
+  (assert-eq (code (text-blob "1073741825s")) (vr-range) "past 2^30 seconds")
+  (assert-eq (code (text-blob "1/0s")) (vr-range) "no zero denominator"))
+
+(deftest test-rates-are-exact
+  (assert-eq (rate-is (text-blob "24") 24 1) 1 "a whole rate")
+  (assert-eq (rate-is (text-blob "24000/1001") 24000 1001) 1 "N/D")
+  (assert-eq (rate-is (text-blob "48/2") 24 1) 1 "N/D reduced")
+  (assert-eq (rate-is (text-blob "23.976") 24000 1001) 1 "the 23.976 alias")
+  (assert-eq (rate-is (text-blob "29.97") 30000 1001) 1 "the 29.97 alias")
+  (assert-eq (rate-is (text-blob "59.94") 60000 1001) 1 "the 59.94 alias")
+  (assert-eq (rate-is (text-blob "119.88") 120000 1001) 1 "the 119.88 alias")
+  (assert-eq (rate-is (text-blob "12.5") 25 2) 1 "any other decimal is exact")
+  (assert-eq (rate-is (text-blob "29.970") 2997 100) 1 "only the alias text is the alias")
+  (assert-eq (rate-code (text-blob "0")) (vr-range) "no zero rate")
+  (assert-eq (rate-code (text-blob "1048577")) (vr-range) "past 2^20"))
+
+(deftest test-frame-times-round-trip
+  (assert-eq (frames-round-trip (text-blob "29.97") (i64 30000) (i64 1001) 108000) -1
+             "an hour of 29.97 frames, each exactly i*1001/30000")
+  (assert-eq (frames-round-trip (text-blob "23.976") (i64 24000) (i64 1001) 86400) -1
+             "an hour of 23.976 frames")
+  (assert-eq (frames-round-trip (text-blob "59.94") (i64 60000) (i64 1001) 216000) -1
+             "an hour of 59.94 frames")
+  (assert-eq (frames-round-trip (text-blob "25") (i64 25) (i64 1) 90000) -1
+             "an hour of 25 frames")
+  (let [^Bytes s (new-bytes)]
+    (vt-frame-text 1 (text-blob "24000/1001") s)
+    (assert-eq (same-text s (text-blob "1001/24000s")) 1 "frame 1 at 23.976 says itself exactly"))
+  (let [^Bytes s2 (new-bytes)]
+    (vt-frame-text 3 (text-blob "24") s2)
+    (assert-eq (same-text s2 (text-blob "0.125s")) 1 "a terminating time is a decimal")))
+
+(deftest test-time-text-is-canonical
+  (let [^Bytes a (new-bytes)]
+    (vt-time-text (text-blob "2500ms") a)
+    (assert-eq (same-text a (text-blob "2.5s")) 1 "ms normalise to seconds"))
+  (let [^Bytes b (new-bytes)]
+    (assert-eq (vt-time-text (text-blob "2.5") b) 0 "a refused time is refused")))

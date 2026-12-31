@@ -41,6 +41,7 @@ fn kind_of(s: &str) -> i32 {
         "raster-dpi" => settings::sk_raster_dpi(),
         "filter-dpi" => settings::sk_filter_dpi(),
         "eager-window-pages" => settings::sk_eager_window_pages(),
+        "scene" => settings::sk_scene(),
         "svg-text" => settings::sk_svg_text(),
         "prince-compat" => settings::sk_prince_compat(),
         _ => -1,
@@ -85,6 +86,7 @@ fn main() {
         ("svg-text", "outline"),
         ("prince-compat", "on"),
         ("eager-window-pages", "0"),
+        ("time", "2.5s"),
         ];
         let mut out = String::new();
         for (name, value) in SAID {

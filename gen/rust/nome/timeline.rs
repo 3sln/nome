@@ -2141,7 +2141,7 @@ pub(crate) fn read_cue(mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells, 
 pub fn tl_before(cues: &mut crate::port::Cells, x: i32, y: i32) -> i32 {
     // 1 when cue `x`'s start event comes before cue `y`'s (VT-5: time,
     // then file order).
-    let r: i32 = vt_cmp_at(cues, (x * tc_stride()) + tc_at(), cues, (y * tc_stride()) + tc_at());
+    let r: i32 = vt_cmp(vt_num(cues, (x * tc_stride()) + tc_at()), vt_den(cues, (x * tc_stride()) + tc_at()), vt_num(cues, (y * tc_stride()) + tc_at()), vt_den(cues, (y * tc_stride()) + tc_at()));
     if r < 0 {
         return 1;
     }

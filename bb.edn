@@ -259,6 +259,8 @@
                  :task (apply shell "kin/scripts/driverboxtree" *command-line-args*)}
   driverrows {:doc "The row corpora through the driver, in two languages"
               :task (apply shell "kin/scripts/driverrows" *command-line-args*)}
+  vt {:doc "VT1: does every host make the same frames of the same scene (test/vt goldens, batch = render_frame)?"
+      :task (apply shell "kin/scripts/vt" *command-line-args*)}
   unit {:doc "Do nome's laws hold, as a native test suite on three targets?"
         :task (apply shell "kin/scripts/unit" *command-line-args*)}
 

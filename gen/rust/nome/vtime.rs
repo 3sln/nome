@@ -408,33 +408,33 @@ pub fn vt_parse_rate(b: &[u8], from: i32, to: i32, mut out: &mut crate::port::Ce
         if (to - dot) > 7 {
             return vr_range();
         }
-        let mut n: i64 = 0 as i64;
-        let mut d: i64 = 1 as i64;
-        let mut j: i32 = from;
-        while j < to {
-            if j != dot {
-                if n > (vt_max_rate() as i64) {
+        let mut dn: i64 = 0 as i64;
+        let mut dd: i64 = 1 as i64;
+        let mut dj: i32 = from;
+        while dj < to {
+            if dj != dot {
+                if dn > (vt_max_rate() as i64) {
                     return vr_range();
                 }
-                n = (n * (10 as i64)) + ((crate::port::blob_u8(b, j) - 48) as i64);
+                dn = (dn * (10 as i64)) + ((crate::port::blob_u8(b, dj) - 48) as i64);
             }
-            if j > dot {
-                d *= 10 as i64;
+            if dj > dot {
+                dd *= 10 as i64;
             }
-            j += 1;
+            dj += 1;
         }
-        if n == (0 as i64) {
+        if dn == (0 as i64) {
             return vr_range();
         }
-        let g: i64 = vt_gcd(n, d);
-        if (n / g) > (vt_max_rate() as i64) {
+        let dg: i64 = vt_gcd(dn, dd);
+        if (dn / dg) > (vt_max_rate() as i64) {
             return vr_range();
         }
-        if (d / g) > (vt_max_rate() as i64) {
+        if (dd / dg) > (vt_max_rate() as i64) {
             return vr_range();
         }
-        crate::port::cells_push(out, (n / g) as i32);
-        crate::port::cells_push(out, (d / g) as i32);
+        crate::port::cells_push(out, (dn / dg) as i32);
+        crate::port::cells_push(out, (dd / dg) as i32);
         return vr_ok();
     }
     let mut slash: i32 = -1;
@@ -534,12 +534,19 @@ pub fn vt_format(num: i64, den: i64, mut out: &mut Vec<u8>) -> i32 {
     // The time num/den in canonical text: a terminating decimal of
     // seconds (`2.5s`, `0s`, `0.001s`), or `N/Ds` when den has a
     // prime factor other than 2 and 5. Answers 1 for a decimal.
+    // REDUCED FIRST, so one time has one text: 3/24 is `0.125s`.
     let mut n: i64 = num;
+    let mut rd: i64 = den;
     if n < (0 as i64) {
         crate::port::bytes_push(out, 45);
         n = (0 as i64) - n;
     }
-    let mut d: i64 = den;
+    let g: i64 = vt_gcd(n, rd);
+    if g > (1 as i64) {
+        n = n / g;
+        rd = rd / g;
+    }
+    let mut d: i64 = rd;
     let mut twos: i32 = 0;
     let mut fives: i32 = 0;
     while (d % (2 as i64)) == (0 as i64) {
@@ -553,13 +560,13 @@ pub fn vt_format(num: i64, den: i64, mut out: &mut Vec<u8>) -> i32 {
     if d != (1 as i64) {
         put_digits(out, n);
         crate::port::bytes_push(out, 47);
-        put_digits(out, den);
+        put_digits(out, rd);
         crate::port::bytes_push(out, 115);
         return 0;
     }
     let mut places: i32 = twos;
     let mut scaled: i64 = n;
-    let mut to_ten: i64 = den;
+    let mut to_ten: i64 = rd;
     if fives > places {
         places = fives;
     }
@@ -569,7 +576,7 @@ pub fn vt_format(num: i64, den: i64, mut out: &mut Vec<u8>) -> i32 {
         p *= 10 as i64;
         k += 1;
     }
-    scaled = n * (p / den);
+    scaled = n * (p / rd);
     to_ten = p;
     put_digits(out, scaled / to_ten);
     let mut f: i64 = scaled % to_ten;

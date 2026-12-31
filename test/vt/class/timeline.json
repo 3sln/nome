@@ -1,0 +1,37 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "add",
+      "at": "1s",
+      "op": "class",
+      "target": "#p",
+      "add": [
+        "hot",
+        "big"
+      ]
+    },
+    {
+      "id": "rem",
+      "at": "2s",
+      "op": "class",
+      "target": "#p",
+      "remove": "big"
+    },
+    {
+      "id": "tog",
+      "at": "3s",
+      "op": "class",
+      "target": "p",
+      "toggle": "hot"
+    },
+    {
+      "id": "none",
+      "at": "4s",
+      "op": "class",
+      "target": "#q",
+      "remove": "never"
+    }
+  ]
+}

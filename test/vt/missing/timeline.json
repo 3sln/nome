@@ -1,0 +1,26 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "gone",
+      "at": "1s",
+      "op": "remove",
+      "target": "#nothing"
+    },
+    {
+      "id": "quiet",
+      "at": "1s",
+      "op": "remove",
+      "target": "#nothing",
+      "optional": true
+    },
+    {
+      "id": "real",
+      "at": "2s",
+      "op": "class",
+      "target": "#p",
+      "add": "hot"
+    }
+  ]
+}

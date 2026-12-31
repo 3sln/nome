@@ -2140,7 +2140,7 @@ internal static class Timeline {
     public static int TlBefore(Port.Cells cues, int x, int y) {
         // 1 when cue `x`'s start event comes before cue `y`'s (VT-5: time,
         // then file order).
-        int r = Vtime.VtCmpAt(cues, (x * TcStride()) + TcAt(), cues, (y * TcStride()) + TcAt());
+        int r = Vtime.VtCmp(Vtime.VtNum(cues, (x * TcStride()) + TcAt()), Vtime.VtDen(cues, (x * TcStride()) + TcAt()), Vtime.VtNum(cues, (y * TcStride()) + TcAt()), Vtime.VtDen(cues, (y * TcStride()) + TcAt()));
         if (r < 0) {
             return 1;
         }

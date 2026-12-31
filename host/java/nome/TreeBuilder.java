@@ -20,21 +20,33 @@ public final class TreeBuilder {
     public static final String NAMESPACE_XML = "http://www.w3.org/XML/1998/namespace";
     public static final String NAMESPACE_XMLNS = "http://www.w3.org/2000/xmlns/";
 
-    final Port.Cells nodes = Port.newCells();
-    final Port.Cells attrs = Port.newCells();
-    final Port.Cells text = Port.newCells();
+    final Port.Cells nodes;
+    final Port.Cells attrs;
+    final Port.Cells text;
     int doc;
+    /** The HTML the tree was parsed from, for a timeline diagnostic's place (VT1); null for a built tree. */
+    byte[] src;
     final boolean xml;
     boolean quirks;
     private boolean used, finished;
 
     /** A document; {@code xml} makes it an XML document. */
     public TreeBuilder(boolean xml) {
+        this.nodes = Port.newCells(); this.attrs = Port.newCells(); this.text = Port.newCells();
         this.xml = xml;
         this.doc = Dombuild.dbDocument(nodes, xml ? 1 : 0);
     }
 
+    /** A finished tree over arenas a scene's walk copied. */
+    TreeBuilder(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, boolean quirks) {
+        this.nodes = nodes; this.attrs = attrs; this.text = text;
+        this.doc = doc; this.quirks = quirks;
+        this.xml = false;
+        this.finished = true;
+    }
+
     private TreeBuilder(boolean xml, boolean finished) {
+        this.nodes = Port.newCells(); this.attrs = Port.newCells(); this.text = Port.newCells();
         this.xml = xml;
         this.finished = finished;
     }
@@ -118,6 +130,7 @@ public final class TreeBuilder {
     /** nome's HTML parser into a tree: an HTML document, quirks as the parser decides. */
     static TreeBuilder compileHtml(byte[] b) {
         TreeBuilder t = new TreeBuilder(false, true);
+        t.src = b;
         // THE PARSER STATE IS KEPT: `nome.tree` decides quirks mode while
         // parsing and writes it into `st-doc-quirks`.
         Port.Cells st = Port.newCells();

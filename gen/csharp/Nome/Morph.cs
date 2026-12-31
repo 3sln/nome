@@ -959,10 +959,10 @@ internal static class Morph {
             return Port.CellsLen(roots);
         }
         Port.Bytes id = Port.NewBytes();
-        int i = 1;
-        while (i < Port.BytesLen(s)) {
-            Port.BytesPush(id, Port.BytesAt(s, i));
-            i += 1;
+        int i3 = 1;
+        while (i3 < Port.BytesLen(s)) {
+            Port.BytesPush(id, Port.BytesAt(s, i3));
+            i3 += 1;
         }
         int tpl = TemplateById(nodes, attrs, text, doc, id);
         if (tpl < 0) {

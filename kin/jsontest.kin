@@ -1,0 +1,68 @@
+;; VT1's strict JSON (`nome.json`): what RFC 8259 refuses is refused with a
+;; named error at its place, and the canonical writer is a fixed point.
+(ns nome.jsontest
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-len bytes-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at blob-len blob-u8]]
+            [nome.json :refer [js-parse js-line js-col jw-value
+                               je-duplicate je-depth je-trailing je-surrogate je-char
+                               je-number je-end]]
+            [kin.lang :refer [defn comment return let set while if do + - < == !=]]))
+
+(defn ^I32 err-of [^Blob v]
+  (comment "The error code `v` is refused with, or -1 when it parses.")
+  (let [^Cells t (new-cells) ^Cells e (new-cells)]
+    (if (== (js-parse v t e) 0) (return -1))
+    (return (cells-at e 0))))
+
+(defn ^I32 err-line [^Blob v]
+  (let [^Cells t (new-cells) ^Cells e (new-cells)]
+    (js-parse v t e)
+    (return (js-line v (cells-at e 1)))))
+
+(defn ^I32 err-col [^Blob v]
+  (let [^Cells t (new-cells) ^Cells e (new-cells)]
+    (js-parse v t e)
+    (return (js-col v (cells-at e 1)))))
+
+(defn ^I32 equal [^Bytes x ^Bytes y]
+  (if (!= (bytes-len x) (bytes-len y)) (return 0))
+  (let [^Blob a (bytes-blob x) ^Blob b (bytes-blob y) ^:mut ^I32 i 0]
+    (while (< i (blob-len a))
+      (do (if (!= (blob-u8 a i) (blob-u8 b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 fixed-point [^Blob v]
+  (comment "1 when writing `v` sorted, reading that back and writing it")
+  (comment "again gives the same bytes, and the first write differs from")
+  (comment "`v`'s spacing only (it parses).")
+  (let [^Cells t (new-cells) ^Cells e (new-cells) ^Bytes once (new-bytes)]
+    (if (!= (js-parse v t e) 0) (return 0))
+    (jw-value v t 0 once 0 1)
+    (let [^Blob w (bytes-blob once) ^Cells t2 (new-cells) ^Cells e2 (new-cells)
+          ^Bytes twice (new-bytes)]
+      (if (!= (js-parse w t2 e2) 0) (return 0))
+      (jw-value w t2 0 twice 0 1)
+      (return (equal once twice)))))
+
+(deftest test-strict-json-refuses-by-name
+  (assert-eq (err-of (text-blob "{\"a\": 1, \"b\": [true, null, \"x\"]}")) -1 "a plain object parses")
+  (assert-eq (err-of (text-blob "{\"a\": 1, \"a\": 2}")) (je-duplicate) "a duplicate key")
+  (assert-eq (err-of (text-blob "[1,]")) (je-char) "a trailing comma is a `]` where a value goes")
+  (assert-eq (err-of (text-blob "{} 1")) (je-trailing) "content after the value")
+  (assert-eq (err-of (text-blob "{\"a\": 01}")) (je-number) "a leading zero")
+  (assert-eq (err-of (text-blob "\"\\ud800\"")) (je-surrogate) "a lone surrogate")
+  (assert-eq (err-of (text-blob "\"\\ud83d\\ude00\"")) -1 "a surrogate pair")
+  (assert-eq (err-of (text-blob "[1")) (je-end) "an unfinished array")
+  (assert-eq (err-of (text-blob "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]")) (je-depth) "past 128 deep")
+  (assert-eq (err-of (text-blob "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]")) -1 "128 deep is allowed"))
+
+(deftest test-an-error-has-its-place
+  (assert-eq (err-line (text-blob "{\n  \"a\": 1,\n  \"a\": 2\n}")) 3 "the duplicate is on line 3")
+  (assert-eq (err-col (text-blob "{\n  \"a\": 1,\n  \"a\": 2\n}")) 3 "at the key, column 3"))
+
+(deftest test-the-writer-is-a-fixed-point
+  (assert-eq (fixed-point (text-blob "{\"z\":1,\"a\":{\"y\":[1,2,{\"q\":\"\\u00e9\\n\"}],\"b\":false}}")) 1
+             "nested, sorted, escaped")
+  (assert-eq (fixed-point (text-blob "[\"a\",\"b\",[],{}]")) 1 "arrays of scalars inline"))

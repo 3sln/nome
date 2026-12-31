@@ -1,0 +1,25 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "rep",
+      "at": "1s",
+      "op": "replace",
+      "target": "#a",
+      "html": "<p>replaced</p><p>twice</p>"
+    },
+    {
+      "id": "rm",
+      "at": "2s",
+      "op": "remove",
+      "target": ".x"
+    },
+    {
+      "id": "rm2",
+      "at": "3s",
+      "op": "remove",
+      "target": "#b"
+    }
+  ]
+}

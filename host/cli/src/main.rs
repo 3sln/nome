@@ -13,7 +13,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -215,6 +215,85 @@ fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>
 /// and reports. The sheet goes to `-o` or standard output; what was not
 /// mapped and the job settings to use go to standard error.
 const MIGRATE_USAGE: &str = "nome migrate --from prince input.css [-o output.css]";
+/// One frame of a scene (VT1): `--at TIME` of the timeline `--timeline`
+/// names, else of the document's own; `--size WxH` the frame's pixels (the
+/// `output-scale` setting: layout stays at the scene's size). The -o
+/// extension names the format (D2007): .png, .svg, else PDF.
+fn render_frame(cfg: &Config, source: &Input, timeline: Option<PathBuf>, at: Option<String>,
+                size: Option<String>, output: &std::path::Path) -> Result<(), String> {
+    let at = at.ok_or("a scene frame needs --at TIME")?;
+    let Input::Html(html) = source else { return Err("--at renders an HTML document's frame".into()) };
+    let text = match &timeline {
+        Some(p) => Some(fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?),
+        None => None,
+    };
+    let engine = Engine::new(cfg);
+    let scene = engine.scene(html, text.as_deref()).map_err(said)?;
+    for d in scene.diagnostics() {
+        if d.severity != "error" { eprintln!("nome: {}: {}: {}", d.severity, d.name, d.message); }
+    }
+    let t = nome::Time::parse(&at).map_err(said)?;
+    let ext = output.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+    let format = match ext.as_deref() { Some("png") => "png", Some("svg") => "svg", _ => "pdf" };
+    let mut set = std::collections::HashMap::new();
+    set.insert("output-format".to_string(), format.to_string());
+    if let Some(s) = size { set.insert("output-scale".to_string(), s); }
+    let frame = scene.render_frame(&t, &set).map_err(said)?;
+    fs::write(output, frame).map_err(|e| format!("{}: {e}", output.display()))
+}
+
+const TIMELINE_USAGE: &str = "nome timeline check TIMELINE.json [--html DOC.html] [--strict]   the timeline's diagnostics (FILE:LINE:COL: severity: name: message); exit 1 on an error
+nome timeline fmt TIMELINE.json [-w]                               the canonical form, to stdout or (-w) back into the file";
+
+/// `nome timeline check|fmt` (VT1): a timeline read alone, or against the
+/// document it is for. Without `--html` a target cannot be looked for, so
+/// what only a document can say (`vt-target-*`, `vt-template-missing`) is
+/// not said.
+fn timeline_command(argv: &[String]) -> Result<(), String> {
+    let mut args = argv.iter();
+    let sub = args.next().map(String::as_str).unwrap_or("--help");
+    if ["--help", "-h", "help"].contains(&sub) { println!("{TIMELINE_USAGE}"); return Ok(()); }
+    let (mut file, mut html, mut strict, mut write) = (None, None, false, false);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--html" if sub == "check" => html = Some(PathBuf::from(args.next().ok_or("--html requires a value")?)),
+            "--strict" if sub == "check" => strict = true,
+            "-w" if sub == "fmt" => write = true,
+            a if a.starts_with('-') => return Err(format!("unknown option {a}\n{TIMELINE_USAGE}")),
+            a => { if file.replace(PathBuf::from(a)).is_some() { return Err("one timeline is required".into()); } }
+        }
+    }
+    let file = file.ok_or(TIMELINE_USAGE)?;
+    let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let doc = match &html { Some(p) => fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?, None => String::new() };
+    let mut cfg = Config::new();
+    if strict { cfg.setting("strict-timeline", "on").map_err(said)?; }
+    let engine = Engine::new(&cfg);
+    let scene = engine.scene(&doc, Some(&text)).map_err(said)?;
+    let shown: Vec<_> = scene.diagnostics().into_iter()
+        .filter(|d| html.is_some() || !(d.name.starts_with("vt-target-") || d.name == "vt-template-missing"))
+        .collect();
+    let errors = shown.iter().filter(|d| d.severity == "error").count();
+    match sub {
+        "check" => {
+            for d in &shown {
+                println!("{}:{}:{}: {}: {}: {}", file.display(), d.line, d.col, d.severity, d.name, d.message);
+            }
+            if errors > 0 { return Err(format!("{}: {errors} error(s)", file.display())); }
+            Ok(())
+        }
+        "fmt" => {
+            for d in shown.iter().filter(|d| d.severity == "error") {
+                eprintln!("{}:{}:{}: {}: {}: {}", file.display(), d.line, d.col, d.severity, d.name, d.message);
+            }
+            let canonical = scene.canonical().map_err(said)?;
+            if write { fs::write(&file, canonical).map_err(|e| format!("{}: {e}", file.display())) }
+            else { print!("{canonical}"); Ok(()) }
+        }
+        other => Err(format!("unknown timeline command {other}\n{TIMELINE_USAGE}")),
+    }
+}
+
 fn migrate_command(argv: &[String]) -> Result<(), String> {
     let (mut from, mut input, mut output) = (None, None, None);
     let mut args = argv.iter();
@@ -259,6 +338,7 @@ fn run() -> Result<(), String> {
     let argv: Vec<String> = env::args().skip(1).collect();
     if argv.first().map(String::as_str) == Some("resources") { return resources_command(&argv[1..]); }
     if argv.first().map(String::as_str) == Some("migrate") { return migrate_command(&argv[1..]); }
+    if argv.first().map(String::as_str) == Some("timeline") { return timeline_command(&argv[1..]); }
     let mut args = argv.into_iter();
     let mut cfg = Config::new();
     // A FIXED RANDOM SOURCE FOR TESTS (D1415): `NOME_FIXED_ENTROPY` sets this
@@ -283,8 +363,14 @@ fn run() -> Result<(), String> {
     let mut lazy_report = false;
     let mut generators: Vec<rows::Spec> = Vec::new();
     let (mut raster_backend, mut raster_report): (Option<String>, bool) = (None, false);
+    // VT1: `--timeline FILE --at TIME [--size WxH]` renders frame TIME of
+    // the scene (the timeline given, else the document's own script).
+    let (mut timeline, mut scene_at, mut scene_size): (Option<PathBuf>, Option<String>, Option<String>) = (None, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--timeline" => timeline = Some(PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?)),
+            "--at" => scene_at = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
+            "--size" => scene_size = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             // BG3b (D1706): a custom element's shadow root from rows (SPEC
             // 2.0.5); --rows-format, --row-template and --frame modify the
@@ -515,6 +601,9 @@ fn run() -> Result<(), String> {
         Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit, press_profile.clone()))
     } else { None };
     rows::register(&mut cfg, &generators);
+    if timeline.is_some() || scene_at.is_some() || scene_size.is_some() {
+        return render_frame(&cfg, &source, timeline, scene_at, scene_size, &output);
+    }
     let part = part_path(&output);
     let window = !lazy_report && generators.len() == 1 && matches!(generators[0].source, rows::Source::File(_));
     let eager = !lazy_report && generators.is_empty();

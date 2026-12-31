@@ -499,7 +499,8 @@ final class Json {
         } else {
             jsPut(t, last, jfNext(), rec);
         }
-        jsPut(t, parent, jfCount(), jsAt(t, parent, jfCount()) + 1);
+        int count = jsAt(t, parent, jfCount()) + 1;
+        jsPut(t, parent, jfCount(), count);
         return rec;
     }
     public static int jpValue(byte[] b, Port.Cells t, Port.Cells err, int from, int depth, int parent, int key) {
@@ -753,7 +754,7 @@ final class Json {
     public static int jwString(Port.Bytes out, byte[] s, int from, int to) {
         // UTF-8 `s[from..to]` as a canonical JSON string: `"` and `\`
         // escaped, control characters as `\b \f \n \r \t` or
-        // `\u00xx` (lower-case hex), everything else as itself.
+        // a backslash, `u` and four lower-case hex digits, everything else as itself.
         Port.bytesPush(out, 34);
         int i = from;
         while (i < to) {

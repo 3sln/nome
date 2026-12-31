@@ -1,0 +1,11 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "at": "1s",
+      "op": "play",
+      "target": "video"
+    }
+  ]
+}

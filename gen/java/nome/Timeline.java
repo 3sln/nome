@@ -2351,7 +2351,7 @@ final class Timeline {
     public static int tlBefore(Port.Cells cues, int x, int y) {
         // 1 when cue `x`'s start event comes before cue `y`'s (VT-5: time,
         // then file order).
-        int r = Vtime.vtCmpAt(cues, (x * tcStride()) + tcAt(), cues, (y * tcStride()) + tcAt());
+        int r = Vtime.vtCmp(Vtime.vtNum(cues, (x * tcStride()) + tcAt()), Vtime.vtDen(cues, (x * tcStride()) + tcAt()), Vtime.vtNum(cues, (y * tcStride()) + tcAt()), Vtime.vtDen(cues, (y * tcStride()) + tcAt()));
         if (r < 0) {
             return 1;
         }

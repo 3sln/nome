@@ -13,6 +13,10 @@ variables; wasm uses configuration without an environment.
 | `raster-dpi` | `96` | An integer from 1 through 2400 for PNG output |
 | `filter-dpi` | `300` | An integer from 1 through 2400: the resolution of [raster islands](#raster-islands) in PDF and SVG output |
 | `eager-window-pages` | `128` | An integer from 0 through 1000000: the estimated page count above which a [ledger-shaped document renders a page window at a time](#eager-windows); `0` windows every such document |
+| `time` | none | A scene's frame time (`2.5s`, `1500ms`, `1001/30000s`): renders the document's own `<script type="application/nome-timeline+json">` at that time, as a `screen` medium with `(-nome-video)` true (SPEC-VT.md); without it a document renders as print |
+| `strict-timeline` | `off` | `on` makes a cue that matches nothing an error rather than a warning |
+| `frame-size` | `1920x1080` | `WxH` (1 through 16384 each): a scene's size when its timeline names none |
+| `output-scale` | `1` | A scene frame's raster scale, a rational (`1/2`, `0.25`) or `WxH` of the scene's aspect; layout stays at the scene's size |
 | `svg-text` | `text` | `outline` draws SVG glyphs as paths instead of `<text>` in an embedded font |
 | `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |

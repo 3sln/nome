@@ -1,0 +1,27 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "t1",
+      "at": "1s",
+      "op": "text",
+      "target": "#h",
+      "text": "New <title> & more"
+    },
+    {
+      "id": "t2",
+      "at": "2s",
+      "op": "text",
+      "target": "#p",
+      "text": ""
+    },
+    {
+      "id": "void",
+      "at": "3s",
+      "op": "text",
+      "target": "#i",
+      "text": "nope"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "app",
+      "at": "1s",
+      "op": "insert",
+      "target": "#box",
+      "html": "<p>appended</p>"
+    },
+    {
+      "id": "pre",
+      "at": "2s",
+      "op": "insert",
+      "target": "#box",
+      "position": "prepend",
+      "html": "<p>prepended</p>"
+    },
+    {
+      "id": "bef",
+      "at": "3s",
+      "op": "insert",
+      "target": "#mid",
+      "position": "before",
+      "html": "<p>before</p>"
+    },
+    {
+      "id": "aft",
+      "at": "4s",
+      "op": "insert",
+      "target": "#mid",
+      "position": "after",
+      "html": "<p>after</p>"
+    }
+  ]
+}

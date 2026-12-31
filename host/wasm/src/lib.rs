@@ -1738,3 +1738,185 @@ pub unsafe extern "C" fn nome_pack_note(what: i32, ip: *const u8, in_: i32, dp: 
     nome::packreq::pq_note(what, &bytes(ip, in_), &bytes(dp, dn), &bytes(fp, fln), &mut out);
     said(String::from_utf8_lossy(&out).into_owned())
 }
+
+// --- scenes: a document and its timeline (VT1) ---------------------------------
+//
+// A SCENE IS A HANDLE, and a BATCH OF FRAMES IS ONE TOO, because this module is
+// stepped and never calls back into JavaScript: `renderFrames`'s callback lives in
+// the SDK, which asks `nome_scene_batch` to plan the times, then `nome_scene_batch_next`
+// for one frame at a time and drops the batch to cancel -- the same order, the same
+// shared frames and the same kept walk state as the native `render_frames`.
+//
+// TIMES ARE THEIR CANONICAL TEXT (`2.5s`, `1001/24000s`), one a line; SETTINGS ARE
+// `name=value` LINES. A refusal is a trap here like every named error in this module
+// (a trapped module cannot be called again), so `nome_scene_refusal` answers the
+// timeline's own first error ahead of a render for the SDK to throw cleanly.
+
+thread_local! {
+    static SCENES: RefCell<Vec<Option<nome_api::Scene>>> = RefCell::new(Vec::new());
+    static BATCHES: RefCell<Vec<Option<(i32, nome_api::FrameBatch, Vec<usize>)>>> = RefCell::new(Vec::new());
+}
+
+fn slot<T>(v: &mut Vec<Option<T>>, value: T) -> i32 {
+    if let Some(i) = v.iter().position(Option::is_none) {
+        v[i] = Some(value);
+        return i as i32;
+    }
+    v.push(Some(value));
+    (v.len() - 1) as i32
+}
+
+fn with_scene<R>(h: i32, f: impl FnOnce(&nome_api::Scene) -> R) -> Option<R> {
+    SCENES.with(|ss| ss.borrow().get(h as usize).and_then(|s| s.as_ref()).map(f))
+}
+
+fn json_str(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// A time's canonical text; it traps on text that is not a time.
+#[no_mangle]
+pub unsafe extern "C" fn nome_time_parse(p: *const u8, n: i32) -> i32 {
+    said(ok(nome_api::Time::parse(&text(p, n))).to_string())
+}
+
+/// Frame `index`'s start time at the rate `fps` says, as canonical text.
+#[no_mangle]
+pub unsafe extern "C" fn nome_time_frames(index: i32, p: *const u8, n: i32) -> i32 {
+    said(ok(nome_api::Time::frames(index, &text(p, n))).to_string())
+}
+
+/// A scene from `src` and its timeline (`has_timeline` 1: `tp`'s text; 0: the
+/// document's own); a handle, or -1 for an engine that is not.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene(eng: i32, p: *const u8, n: i32, tp: *const u8, tn: i32,
+                                    has_timeline: i32) -> i32 {
+    let (src, tl) = (text(p, n), text(tp, tn));
+    let made = ENGINES.with(|es| es.borrow().get(eng as usize)
+        .map(|e| ok(e.scene(&src, if has_timeline == 1 { Some(&tl) } else { None }))));
+    match made {
+        None => -1,
+        Some(s) => SCENES.with(|ss| slot(&mut ss.borrow_mut(), s)),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_scene_drop(h: i32) {
+    SCENES.with(|ss| if let Some(s) = ss.borrow_mut().get_mut(h as usize) { *s = None; });
+}
+
+/// The diagnostics as a JSON array of `{name, severity, message, cue, pointer,
+/// line, col}`.
+#[no_mangle]
+pub extern "C" fn nome_scene_diagnostics(h: i32) -> i32 {
+    match with_scene(h, |s| s.diagnostics()) {
+        None => -1,
+        Some(ds) => {
+            let mut out = String::from("[");
+            for (i, d) in ds.iter().enumerate() {
+                if i > 0 { out.push(','); }
+                out.push_str("{\"name\":"); json_str(&d.name, &mut out);
+                out.push_str(",\"severity\":"); json_str(&d.severity, &mut out);
+                out.push_str(",\"message\":"); json_str(&d.message, &mut out);
+                out.push_str(",\"cue\":"); json_str(&d.cue, &mut out);
+                out.push_str(",\"pointer\":"); json_str(&d.pointer, &mut out);
+                out.push_str(&format!(",\"line\":{},\"col\":{}}}", d.line, d.col));
+            }
+            out.push(']');
+            said(out)
+        }
+    }
+}
+
+/// The timeline's first error as `name: message` (0 bytes: the scene renders).
+#[no_mangle]
+pub extern "C" fn nome_scene_refusal(h: i32) -> i32 {
+    match with_scene(h, |s| s.refusal()) {
+        None => -1,
+        Some(r) => said(r.unwrap_or_default()),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_scene_canonical(h: i32) -> i32 {
+    match with_scene(h, |s| ok(s.canonical())) {
+        None => -1,
+        Some(c) => said(c),
+    }
+}
+
+/// The authored size, as two little-endian i32s (width, height) in the result
+/// buffer; answers 2.
+#[no_mangle]
+pub extern "C" fn nome_scene_size(h: i32) -> i32 {
+    match with_scene(h, |s| s.size()) {
+        None => -1,
+        Some((w, ht)) => said_i32s(vec![w, ht]),
+    }
+}
+
+/// Plans a batch: `times` one canonical time a line, `settings` one
+/// `name=value` a line. A batch handle, or -1 for a scene that is not.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_batch(h: i32, tp: *const u8, tn: i32, sp: *const u8, sn: i32) -> i32 {
+    let (times, set) = (text(tp, tn), text(sp, sn));
+    let times: Vec<nome_api::Time> = times.lines().filter(|l| !l.is_empty())
+        .map(|l| ok(nome_api::Time::parse(l))).collect();
+    let mut settings = std::collections::HashMap::new();
+    for l in set.lines() {
+        if let Some((k, v)) = l.split_once('=') { settings.insert(k.to_string(), v.to_string()); }
+    }
+    match with_scene(h, |s| ok(s.batch(&times, &settings))) {
+        None => -1,
+        Some(b) => BATCHES.with(|bs| slot(&mut bs.borrow_mut(), (h, b, Vec::new()))),
+    }
+}
+
+/// Renders the batch's next frame into the result buffer and answers its
+/// length; -3 when the batch is done, -1 for a handle that is not one. The
+/// request indices that share the frame are `nome_scene_batch_indices`.
+#[no_mangle]
+pub extern "C" fn nome_scene_batch_next(batch: i32) -> i32 {
+    let entry = BATCHES.with(|bs| bs.borrow_mut().get_mut(batch as usize).and_then(|b| b.take()));
+    let Some((h, mut b, _)) = entry else { return -1 };
+    let step = with_scene(h, |s| ok(s.next_frame(&mut b)));
+    match step {
+        Some(Some((indices, frame))) => {
+            let n = frame.len() as i32;
+            RESULT.with(|r| *r.borrow_mut() = frame);
+            BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, indices)));
+            n
+        }
+        Some(None) => {
+            BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, Vec::new())));
+            -3
+        }
+        None => -1,
+    }
+}
+
+/// The indices, in the batch's times, the last frame answers, as i32s.
+#[no_mangle]
+pub extern "C" fn nome_scene_batch_indices(batch: i32) -> i32 {
+    let v = BATCHES.with(|bs| bs.borrow().get(batch as usize).and_then(|b| b.as_ref())
+        .map(|(_, _, i)| i.iter().map(|&x| x as i32).collect::<Vec<i32>>()));
+    match v { None => -1, Some(v) => said_i32s(v) }
+}
+
+/// Drops a batch, which cancels what it had not yet rendered.
+#[no_mangle]
+pub extern "C" fn nome_scene_batch_drop(batch: i32) {
+    BATCHES.with(|bs| if let Some(b) = bs.borrow_mut().get_mut(batch as usize) { *b = None; });
+}

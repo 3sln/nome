@@ -330,7 +330,8 @@
   (if (< last 0)
     (js-put t parent (jf-first) rec)
     (js-put t last (jf-next) rec))
-  (js-put t parent (jf-count) (+ (js-at t parent (jf-count)) 1))
+  (let [^I32 count (+ (js-at t parent (jf-count)) 1)]
+    (js-put t parent (jf-count) count))
   (return rec))
 
 (defn ^I32 jp-value [^Blob b ^:mut ^Cells t ^:mut ^Cells err ^I32 from ^I32 depth
@@ -510,7 +511,7 @@
 (defn ^:pub ^I32 jw-string [^:mut ^Bytes out ^Blob s ^I32 from ^I32 to]
   (comment "UTF-8 `s[from..to]` as a canonical JSON string: `\"` and `\\`")
   (comment "escaped, control characters as `\\b \\f \\n \\r \\t` or")
-  (comment "`\\u00xx` (lower-case hex), everything else as itself.")
+  (comment "a backslash, `u` and four lower-case hex digits, everything else as itself.")
   (bytes-push out 34)
   (let [^:mut ^I32 i from]
     (while (< i to)

@@ -446,33 +446,33 @@ func VtParseRate(b []byte, from int32, to int32, out *port.Cells) int32 {
 		if (to - dot) > 7 {
 			return VrRange()
 		}
-		var n int64 = int64(0)
-		var d int64 = int64(1)
-		var j int32 = from
-		for j < to {
-			if j != dot {
-				if n > int64(VtMaxRate()) {
+		var dn int64 = int64(0)
+		var dd int64 = int64(1)
+		var dj int32 = from
+		for dj < to {
+			if dj != dot {
+				if dn > int64(VtMaxRate()) {
 					return VrRange()
 				}
-				n = (n * int64(10)) + int64(port.BlobU8(b, j)-48)
+				dn = (dn * int64(10)) + int64(port.BlobU8(b, dj)-48)
 			}
-			if j > dot {
-				d *= int64(10)
+			if dj > dot {
+				dd *= int64(10)
 			}
-			j += 1
+			dj += 1
 		}
-		if n == int64(0) {
+		if dn == int64(0) {
 			return VrRange()
 		}
-		var g int64 = VtGcd(n, d)
-		if (n / g) > int64(VtMaxRate()) {
+		var dg int64 = VtGcd(dn, dd)
+		if (dn / dg) > int64(VtMaxRate()) {
 			return VrRange()
 		}
-		if (d / g) > int64(VtMaxRate()) {
+		if (dd / dg) > int64(VtMaxRate()) {
 			return VrRange()
 		}
-		port.CellsPush(out, int32(n/g))
-		port.CellsPush(out, int32(d/g))
+		port.CellsPush(out, int32(dn/dg))
+		port.CellsPush(out, int32(dd/dg))
 		return VrOk()
 	}
 	var slash int32 = -1
@@ -575,12 +575,19 @@ func VtFormat(num int64, den int64, out *port.Bytes) int32 {
 	// The time num/den in canonical text: a terminating decimal of
 	// seconds (`2.5s`, `0s`, `0.001s`), or `N/Ds` when den has a
 	// prime factor other than 2 and 5. Answers 1 for a decimal.
+	// REDUCED FIRST, so one time has one text: 3/24 is `0.125s`.
 	var n int64 = num
+	var rd int64 = den
 	if n < int64(0) {
 		port.BytesPush(out, 45)
 		n = int64(0) - n
 	}
-	var d int64 = den
+	var g int64 = VtGcd(n, rd)
+	if g > int64(1) {
+		n = n / g
+		rd = rd / g
+	}
+	var d int64 = rd
 	var twos int32 = 0
 	var fives int32 = 0
 	for (d % int64(2)) == int64(0) {
@@ -594,13 +601,13 @@ func VtFormat(num int64, den int64, out *port.Bytes) int32 {
 	if d != int64(1) {
 		putDigits(out, n)
 		port.BytesPush(out, 47)
-		putDigits(out, den)
+		putDigits(out, rd)
 		port.BytesPush(out, 115)
 		return 0
 	}
 	var places int32 = twos
 	var scaled int64 = n
-	var toTen int64 = den
+	var toTen int64 = rd
 	if fives > places {
 		places = fives
 	}
@@ -610,7 +617,7 @@ func VtFormat(num int64, den int64, out *port.Bytes) int32 {
 		p *= int64(10)
 		k += 1
 	}
-	scaled = n * (p / den)
+	scaled = n * (p / rd)
 	toTen = p
 	putDigits(out, scaled/toTen)
 	var f int64 = scaled % toTen

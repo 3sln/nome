@@ -18,9 +18,12 @@ public sealed class TreeBuilder {
     public const string NamespaceXml = "http://www.w3.org/XML/1998/namespace";
     public const string NamespaceXmlns = "http://www.w3.org/2000/xmlns/";
 
-    internal readonly Nome.Port.Cells nodes = Nome.Port.NewCells();
-    internal readonly Nome.Port.Cells attrs = Nome.Port.NewCells();
-    internal readonly Nome.Port.Cells text = Nome.Port.NewCells();
+    internal Nome.Port.Cells nodes = Nome.Port.NewCells();
+    internal Nome.Port.Cells attrs = Nome.Port.NewCells();
+    internal Nome.Port.Cells text = Nome.Port.NewCells();
+    // The HTML the tree was parsed from, for a timeline diagnostic's place
+    // (VT1); null for a built tree.
+    internal byte[] src;
     internal int doc;
     internal bool quirks;
     private bool used, finished;
@@ -117,6 +120,18 @@ public sealed class TreeBuilder {
         t.doc = Nome.Tree.Build(b, t.nodes, t.attrs, t.text, Nome.Port.NewCells(), st,
                                 Nome.Port.NewCells(), Nome.Port.NewCells());
         t.quirks = Nome.Port.CellsAt(st, Nome.Tree.StDocQuirks()) == 1;
+        t.src = b;
+        return t;
+    }
+
+    /// <summary>A finished HTML tree over arenas a scene keeps (VT1).</summary>
+    internal static TreeBuilder Over(Nome.Port.Cells nodes, Nome.Port.Cells attrs, Nome.Port.Cells text, int doc, bool quirks) {
+        var t = new TreeBuilder(false, true);
+        t.nodes = nodes;
+        t.attrs = attrs;
+        t.text = text;
+        t.doc = doc;
+        t.quirks = quirks;
         return t;
     }
 }

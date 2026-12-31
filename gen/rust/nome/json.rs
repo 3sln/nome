@@ -496,7 +496,8 @@ pub(crate) fn link(mut t: &mut crate::port::Cells, parent: i32, last: i32, rec: 
     } else {
         js_put(t, last, jf_next(), rec);
     }
-    js_put(t, parent, jf_count(), js_at(t, parent, jf_count()) + 1);
+    let count: i32 = js_at(t, parent, jf_count()) + 1;
+    js_put(t, parent, jf_count(), count);
     return rec;
 }
 pub(crate) fn jp_value(b: &[u8], mut t: &mut crate::port::Cells, mut err: &mut crate::port::Cells, from: i32, depth: i32, parent: i32, key: i32) -> i32 {
@@ -750,7 +751,7 @@ pub(crate) fn hex_digit(v: i32) -> i32 {
 pub fn jw_string(mut out: &mut Vec<u8>, s: &[u8], from: i32, to: i32) -> i32 {
     // UTF-8 `s[from..to]` as a canonical JSON string: `"` and `\`
     // escaped, control characters as `\b \f \n \r \t` or
-    // `\u00xx` (lower-case hex), everything else as itself.
+    // a backslash, `u` and four lower-case hex digits, everything else as itself.
     crate::port::bytes_push(out, 34);
     let mut i: i32 = from;
     while i < to {

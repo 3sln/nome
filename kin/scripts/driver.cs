@@ -1701,14 +1701,72 @@ static class Driver {
         return 0;
     }
 
+    // FNV-1a over b: the frame fingerprint `bb vt` compares, the same four
+    // lines in every driver.
+    static string Fnv64(byte[] b) {
+        ulong h = 14695981039346656037UL;
+        foreach (byte c in b) { h ^= c; unchecked { h *= 1099511628211UL; } }
+        return h.ToString("x16");
+    }
+
+    // VT1's `--stage=scene` (`bb vt`): see driver.go's sceneStage.
+    static int SceneStage(string file, string baseUrl, string root, string timeline, string at,
+                          System.Collections.Generic.List<string[]> frame) {
+        var eng = Make(baseUrl, root);
+        string tl = null;
+        if (timeline != "") {
+            try { tl = new System.Text.UTF8Encoding(false).GetString(System.IO.File.ReadAllBytes(timeline)); }
+            catch (System.IO.IOException ex) { Die(ex.Message); }
+        }
+        Nome.Scene sc;
+        try { sc = eng.Scene(Source(file), tl); }
+        catch (Nome.NomeException ex) { Console.Error.WriteLine(ex.Message); return 1; }
+        foreach (var d in sc.Diagnostics())
+            Console.Out.Write("diag " + d.Severity + " " + d.Name + " " + d.Cue + " " + d.Pointer + " " + d.Line + " " + d.Col + " " + d.Message + "\n");
+        try {
+            string c = sc.Canonical();
+            Console.Out.Write("canonical " + System.Text.Encoding.UTF8.GetByteCount(c) + " " + Fnv64(System.Text.Encoding.UTF8.GetBytes(c)) + "\n");
+        } catch (Nome.NomeException ex) {
+            Console.Out.Write("refused " + ex.Message + "\n");
+            return 0;
+        }
+        var set = new System.Collections.Generic.Dictionary<string, string>();
+        foreach (var kv in frame) set[kv[0]] = kv[1];
+        var times = new System.Collections.Generic.List<Nome.Time>();
+        foreach (var a in at.Split(',')) {
+            if (a == "") continue;
+            try { times.Add(Nome.Time.Parse(a)); }
+            catch (Nome.NomeException ex) { Console.Error.WriteLine(ex.Message); return 1; }
+        }
+        var frames = new byte[times.Count][];
+        try { sc.RenderFrames(times, set, (i, f) => { frames[i] = f; return false; }); }
+        catch (Nome.NomeException ex) { Console.Out.Write("refused " + ex.Message + "\n"); return 0; }
+        for (int i = 0; i < times.Count; i++) {
+            var one = sc.RenderFrame(times[i], set);
+            if (!System.Linq.Enumerable.SequenceEqual(one, frames[i]))
+                Die("the batch's frame at " + times[i] + " is not render_frame's");
+            Console.Out.Write("frame " + times[i] + " " + one.Length + " " + Fnv64(one) + "\n");
+        }
+        return 0;
+    }
+
     static int Main(string[] argv) {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
         System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        string stage = "", kind = "", baseUrl = "", root = "", file = "";
+        string stage = "", kind = "", baseUrl = "", root = "", file = "", timeline = "", atTimes = "";
+        var frameSet = new System.Collections.Generic.List<string[]>();
         foreach (var a in argv) {
-            if (a.StartsWith("--stage=")) stage = a.Substring(8);
+            if (a.StartsWith("--timeline=")) timeline = a.Substring(11);
+            else if (a.StartsWith("--at=")) atTimes = a.Substring(5);
+            else if (a.StartsWith("--frame-setting=")) {
+                string rest = a.Substring(16);
+                int i = rest.IndexOf('=');
+                if (i < 0) Die("--frame-setting wants <name>=<value>");
+                frameSet.Add(new[] { rest.Substring(0, i), rest.Substring(i + 1) });
+            }
+            else if (a.StartsWith("--stage=")) stage = a.Substring(8);
             else if (a.StartsWith("--kind=")) kind = a.Substring(7);
             else if (a.StartsWith("--base=")) baseUrl = a.Substring(7);
             else if (a.StartsWith("--root=")) root = a.Substring(7);
@@ -1721,6 +1779,9 @@ static class Driver {
             Console.Write(Nome.Port.CellsLen(output));
             for (int i=0; i<Nome.Port.CellsLen(output); i++) Console.Write(" " + Nome.Port.CellsAt(output,i));
             return 0;
+        }
+        if (stage == "scene") {
+            return SceneStage(file, baseUrl, root, timeline, atTimes, frameSet);
         }
         if (stage == "render") {
             try { return Render(file, baseUrl, root); }
@@ -1740,7 +1801,7 @@ static class Driver {
             // The document stages want the embedder API and this target has
             // none; saying so is how the gate keeps knowing which arms it
             // actually compared.
-            Die("this arm has only --stage=rows, --stage=render and --stage=bundle");
+            Die("this arm has only --stage=rows, --stage=render, --stage=bundle and --stage=scene");
         }
         var inCells = CellsOf(Console.In.ReadToEnd());
         int rows = Nome.Bundle.BnCount(inCells, Nome.Bundle.ScCase());

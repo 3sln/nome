@@ -1,0 +1,42 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "card",
+      "at": "1s",
+      "op": "insert",
+      "target": "#stage",
+      "html": "<div class=\"c\"><p class=\"item\">in one</p></div><div class=\"c\"><p class=\"item\">in two</p></div>"
+    },
+    {
+      "id": "hot",
+      "at": "2s",
+      "op": "class",
+      "target": {
+        "cue": "card",
+        "select": ".item"
+      },
+      "add": "hot"
+    },
+    {
+      "id": "roots",
+      "at": "3s",
+      "op": "class",
+      "target": {
+        "cue": "card"
+      },
+      "add": "big"
+    },
+    {
+      "id": "scope",
+      "at": "4s",
+      "op": "text",
+      "target": {
+        "cue": "card",
+        "select": ":scope > p"
+      },
+      "text": "scoped"
+    }
+  ]
+}

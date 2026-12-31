@@ -964,10 +964,10 @@ pub(crate) fn source_roots(mut nodes: &mut crate::port::Cells, mut attrs: &mut c
         return crate::port::cells_len(roots);
     }
     let id: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let mut i: i32 = 1;
-    while i < ((s).len() as i32) {
-        crate::port::bytes_push(id, (s)[(i) as usize] as i32);
-        i += 1;
+    let mut i3: i32 = 1;
+    while i3 < ((s).len() as i32) {
+        crate::port::bytes_push(id, (s)[(i3) as usize] as i32);
+        i3 += 1;
     }
     let tpl: i32 = template_by_id(nodes, attrs, text, doc, id);
     if tpl < 0 {

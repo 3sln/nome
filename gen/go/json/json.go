@@ -553,7 +553,8 @@ func link(t *port.Cells, parent int32, last int32, rec int32) int32 {
 	} else {
 		jsPut(t, last, JfNext(), rec)
 	}
-	jsPut(t, parent, JfCount(), JsAt(t, parent, JfCount())+1)
+	var count int32 = JsAt(t, parent, JfCount()) + 1
+	jsPut(t, parent, JfCount(), count)
 	return rec
 }
 
@@ -817,7 +818,7 @@ func hexDigit(v int32) int32 {
 func JwString(out *port.Bytes, s []byte, from int32, to int32) int32 {
 	// UTF-8 `s[from..to]` as a canonical JSON string: `"` and `\`
 	// escaped, control characters as `\b \f \n \r \t` or
-	// `\u00xx` (lower-case hex), everything else as itself.
+	// a backslash, `u` and four lower-case hex digits, everything else as itself.
 	port.BytesPush(out, 34)
 	var i int32 = from
 	for i < to {

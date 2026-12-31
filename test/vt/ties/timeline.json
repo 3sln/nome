@@ -1,0 +1,35 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "b",
+      "at": "1s",
+      "op": "insert",
+      "target": "#l",
+      "html": "<li>second</li>"
+    },
+    {
+      "id": "a",
+      "at": "1s",
+      "op": "insert",
+      "target": "#l",
+      "position": "prepend",
+      "html": "<li>first</li>"
+    },
+    {
+      "id": "c",
+      "at": "1s",
+      "op": "class",
+      "target": "#l li:first-child",
+      "add": "hot"
+    },
+    {
+      "id": "d",
+      "at": "1000ms",
+      "op": "text",
+      "target": "#l li:last-child",
+      "text": "last"
+    }
+  ]
+}

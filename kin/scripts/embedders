@@ -2084,20 +2084,31 @@ def snake(n):
 # needed three of those operations, implemented them on Rust's `Document` because
 # its `Context` has almost nothing, and the gate reported three names "in Rust and
 # not in Go" for operations Go has had all along under another receiver.
-TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image', 'Context')
+TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image', 'Context',
+         'Scene', 'Time')
+# VT1: A TIME'S CONSTRUCTORS ARE GO'S PACKAGE-LEVEL FUNCTIONS (Go has no
+# static methods), so they are read under the names the other three give
+# them; and a value's text is each language's own idiom (`String`,
+# `as_str`/`Display`, `toString`, `ToString`), not a name to compare.
+GO_STATIC = {'ParseTime': 'time.parse', 'FrameTime': 'time.frames'}
+TEXT_IDIOM = {'string', 'as_str', 'to_string', 'time.string', 'time.as_str', 'time.to_string'}
+
+def named(cur, n):
+    # A `Time`'s names are its own (`Time::parse` is not `Engine::parse`).
+    return 'time.' + n if cur == 'Time' else n
 
 # D1571: A HIDDEN NAME IS NOT SURFACE in any of the four -- Go's
 # `// Internal: for nome's` doc line, Rust's `#[doc(hidden)]`, Java's
 # package-private and C#'s `internal` (the last two fall out of the patterns).
 go = set()
-for f in ('host/go/nome/document.go', 'host/go/nome/nome.go'):
+for f in ('host/go/nome/document.go', 'host/go/nome/nome.go', 'host/go/nome/scene.go'):
     text = open(f).read()
     for m in re.finditer(r'^func (?:\(\w+ \*?(\w+)\) )?([A-Z]\w*)\(',
                          text, re.M):
         if "Internal: for nome's" in text[max(0, m.start() - 200):m.start()]:
             continue
         if m.group(1) is None or m.group(1) in TYPES:
-            go.add(snake(m.group(2)))
+            go.add(GO_STATIC.get(m.group(2)) or named(m.group(1), snake(m.group(2))))
 
 rs, cur, inner, hidden = set(), None, False, False
 for line in open('host/rust/src/nome.rs'):
@@ -2117,7 +2128,7 @@ for line in open('host/rust/src/nome.rs'):
         cur = None
     m = re.match(r'^\s*pub fn (\w+)\s*[(<]', line)
     if m and not was_hidden and (cur is None or cur in TYPES):
-        rs.add(m.group(1))
+        rs.add(named(cur, m.group(1)))
 
 # AND JAVA'S SURFACE, which is P7.1 arriving in slices. Its public methods on
 # the same types, plus the two idioms: a public constructor IS Go's
@@ -2125,14 +2136,16 @@ for line in open('host/rust/src/nome.rs'):
 jv, cur = set(), None
 for line in open('host/java/nome/Document.java').read().split('\n') + \
             open('host/java/nome/Engine.java').read().split('\n') + \
-            open('host/java/nome/Context.java').read().split('\n'):
+            open('host/java/nome/Context.java').read().split('\n') + \
+            open('host/java/nome/Scene.java').read().split('\n') + \
+            open('host/java/nome/Time.java').read().split('\n'):
     mi = re.match(r'^\s*public (?:static )?final class (\w+)', line)
     if mi:
         cur = mi.group(1)
     m = re.match(r'^\s*public (?:static )?(?:final )?[\w.<>\[\]]+ (\w+)\(',
                  line)
     if m and (cur is None or cur in TYPES):
-        jv.add(snake(m.group(1)))
+        jv.add(named(cur, snake(m.group(1))))
     mc = re.match(r'^\s*public (\w+)\(', line)
     if mc and mc.group(1) in TYPES:
         jv.add('new')
@@ -2146,22 +2159,27 @@ jv.discard('new_engine')
 cs, cur = set(), None
 for line in open('host/csharp/Nome/Document.cs').read().split('\n') + \
             open('host/csharp/Nome/Engine.cs').read().split('\n') + \
-            open('host/csharp/Nome/Context.cs').read().split('\n'):
+            open('host/csharp/Nome/Context.cs').read().split('\n') + \
+            open('host/csharp/Nome/Scene.cs').read().split('\n'):
     # PUBLIC CLASSES ONLY, as the Java half's own pattern does: a nested
     # INTERNAL class -- `Run`, which the fixpoint carries -- is not a type an
     # embedder names, and letting it set the current class would hide every
     # method declared after it.
-    mi = re.match(r'^\s*public sealed class (\w+)', line)
+    mi = re.match(r'^\s*public (?:sealed (?:partial )?class|(?:readonly )?struct) (\w+)', line)
     if mi:
         cur = mi.group(1)
+    # A TUPLE RETURN, `(int Width, int Height) Size()`, is a type too (VT1).
     m = re.match(r'^\s*public (?:static )?(?:readonly )?'
-                 r'[\w.<>\[\]]+ (\w+)\(', line)
+                 r'(?:\([^)]*\)|[\w.<>\[\],]+) (\w+)\(', line)
     if m and (cur is None or cur in TYPES):
-        cs.add(snake(m.group(1)))
+        cs.add(named(cur, snake(m.group(1))))
     mc = re.match(r'^\s*public (\w+)\(', line)
     if mc and mc.group(1) in TYPES:
         cs.add('new')
 cs.discard('new_engine')
+
+for names in (go, rs, jv, cs):
+    names -= TEXT_IDIOM
 
 known = {}
 for line in open('host/api-differences.txt'):

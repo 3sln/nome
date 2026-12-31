@@ -76,9 +76,18 @@ public class Render {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
-        String base = "", root = "", file = "", stage = "";
+        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "";
+        java.util.Map<String, String> frameSet = new java.util.LinkedHashMap<>();
         for (String a : argv) {
             if (a.startsWith("--stage=")) stage = a.substring(8);
+            else if (a.startsWith("--timeline=")) timelinePath = a.substring(11);
+            else if (a.startsWith("--at=")) at = a.substring(5);
+            else if (a.startsWith("--frame-setting=")) {
+                String rest = a.substring(16);
+                int eq = rest.indexOf('=');
+                if (eq < 0) { System.err.println("render: --frame-setting wants <name>=<value>"); System.exit(2); }
+                frameSet.put(rest.substring(0, eq), rest.substring(eq + 1));
+            }
             else if (a.startsWith("--base=")) base = a.substring(7);
             else if (a.startsWith("--root=")) root = a.substring(7);
             else if (!a.startsWith("--")) file = a;
@@ -97,8 +106,8 @@ public class Render {
             stress(source(file), base, root);
             return;
         }
-        if (!stage.equals("render") && !stage.equals("bundle")) {
-            System.err.println("render: this arm has only --stage=render, --stage=bundle and --stage=stress");
+        if (!stage.equals("render") && !stage.equals("bundle") && !stage.equals("scene")) {
+            System.err.println("render: this arm has only --stage=render, --stage=bundle, --stage=scene and --stage=stress");
             System.exit(2);
         }
         final String b = base, r = root;
@@ -177,6 +186,10 @@ public class Render {
             }
         });
         Engine eng = new Engine(cfg);
+        if (stage.equals("scene")) {
+            sceneStage(eng, source(file), timelinePath, at, frameSet);
+            return;
+        }
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
         // `driver.go`'s `--stage=bundle` asked of the Java host.
         if (stage.equals("bundle")) {
@@ -248,6 +261,52 @@ public class Render {
             o.write('0' + v % 10);
         }
         o.flush();
+    }
+
+    /** FNV-1a over b: the frame fingerprint `bb vt` compares, the same four lines in every driver. */
+    static String fnv64(byte[] b) {
+        long h = 0xcbf29ce484222325L;
+        for (byte c : b) {
+            h ^= (c & 0xffL);
+            h *= 0x100000001b3L;
+        }
+        return String.format("%016x", h);
+    }
+
+    /**
+     * VT1's `--stage=scene` (`bb vt`): the scene's diagnostics, its canonical
+     * timeline's fingerprint, and each `--at` time's frame as
+     * `frame <time> <length> <fnv64>` -- rendered as ONE batch and then one by
+     * one, and the driver dies if any frame differs between the two.
+     */
+    static void sceneStage(Engine eng, String src, String timelinePath, String at, java.util.Map<String, String> set) throws Exception {
+        String tl = timelinePath.isEmpty() ? null : new String(Files.readAllBytes(Path.of(timelinePath)), java.nio.charset.StandardCharsets.UTF_8);
+        Scene sc = eng.scene(src, tl);
+        for (Diagnostic d : sc.diagnostics())
+            System.out.println("diag " + d.severity + " " + d.name + " " + d.cue + " " + d.pointer + " " + d.line + " " + d.col + " " + d.message);
+        try {
+            String c = sc.canonical();
+            byte[] cb = c.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            System.out.println("canonical " + cb.length + " " + fnv64(cb));
+        } catch (NomeException e) {
+            System.out.println("refused " + e.getMessage());
+            return;
+        }
+        java.util.List<Time> times = new java.util.ArrayList<>();
+        for (String a : at.split(",")) if (!a.isEmpty()) times.add(Time.parse(a));
+        byte[][] frames = new byte[times.size()][];
+        try {
+            sc.renderFrames(times, set, (i, f) -> { frames[i] = f; return false; });
+        } catch (NomeException e) {
+            System.out.println("refused " + e.getMessage());
+            return;
+        }
+        for (int i = 0; i < times.size(); i++) {
+            byte[] one = sc.renderFrame(times.get(i), set);
+            if (!java.util.Arrays.equals(one, frames[i]))
+                throw new IllegalStateException("the batch's frame at " + times.get(i) + " is not render_frame's");
+            System.out.println("frame " + times.get(i) + " " + one.length + " " + fnv64(one));
+        }
     }
 
     /** D1462's knobs (see the Go driver), or null. */

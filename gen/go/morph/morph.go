@@ -1030,10 +1030,10 @@ func sourceRoots(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int
 		return port.CellsLen(roots)
 	}
 	var id *port.Bytes = port.NewBytes()
-	var i int32 = 1
-	for i < port.BytesLen(s) {
-		port.BytesPush(id, port.BytesAt(s, i))
-		i += 1
+	var i3 int32 = 1
+	for i3 < port.BytesLen(s) {
+		port.BytesPush(id, port.BytesAt(s, i3))
+		i3 += 1
 	}
 	var tpl int32 = templateById(nodes, attrs, text, doc, id)
 	if tpl < 0 {

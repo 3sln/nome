@@ -1365,7 +1365,8 @@
 (defn ^:pub ^I32 tl-before [^Cells cues ^I32 x ^I32 y]
   (comment "1 when cue `x`'s start event comes before cue `y`'s (VT-5: time,")
   (comment "then file order).")
-  (let [^I32 r (vt-cmp-at cues (+ (* x (tc-stride)) (tc-at)) cues (+ (* y (tc-stride)) (tc-at)))]
+  (let [^I32 r (vt-cmp (vt-num cues (+ (* x (tc-stride)) (tc-at))) (vt-den cues (+ (* x (tc-stride)) (tc-at)))
+                       (vt-num cues (+ (* y (tc-stride)) (tc-at))) (vt-den cues (+ (* y (tc-stride)) (tc-at))))]
     (if (< r 0) (return 1))
     (if (> r 0) (return 0))
     (if (< (tl-cue-at cues x (tc-index)) (tl-cue-at cues y (tc-index))) (return 1))

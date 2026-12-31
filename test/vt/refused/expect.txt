@@ -1,0 +1,2 @@
+diag error vt-not-yet  /cues/0/op 7 13 `play` is a media command, which arrives with slice VT6
+refused vt-not-yet: `play` is a media command, which arrives with slice VT6

@@ -277,19 +277,19 @@
     (if (>= dot 0)
       (do (if (== (vt-is-number b from to 0) 0) (return (vr-syntax)))
           (if (> (- to dot) 7) (return (vr-range)))
-          (let [^:mut ^I64 n (i64 0) ^:mut ^I64 d (i64 1) ^:mut ^I32 j from]
-            (while (< j to)
-              (do (if (!= j dot)
-                    (do (if (> n (i64 (vt-max-rate))) (return (vr-range)))
-                        (set n (+ (* n (i64 10)) (i64 (- (blob-u8 b j) 48))))))
-                  (if (> j dot) (set d (* d (i64 10))))
-                  (set j (+ j 1))))
-            (if (== n (i64 0)) (return (vr-range)))
-            (let [^I64 g (vt-gcd n d)]
-              (if (> (quot n g) (i64 (vt-max-rate))) (return (vr-range)))
-              (if (> (quot d g) (i64 (vt-max-rate))) (return (vr-range)))
-              (cells-push out (i32 (quot n g)))
-              (cells-push out (i32 (quot d g)))
+          (let [^:mut ^I64 dn (i64 0) ^:mut ^I64 dd (i64 1) ^:mut ^I32 dj from]
+            (while (< dj to)
+              (do (if (!= dj dot)
+                    (do (if (> dn (i64 (vt-max-rate))) (return (vr-range)))
+                        (set dn (+ (* dn (i64 10)) (i64 (- (blob-u8 b dj) 48))))))
+                  (if (> dj dot) (set dd (* dd (i64 10))))
+                  (set dj (+ dj 1))))
+            (if (== dn (i64 0)) (return (vr-range)))
+            (let [^I64 dg (vt-gcd dn dd)]
+              (if (> (quot dn dg) (i64 (vt-max-rate))) (return (vr-range)))
+              (if (> (quot dd dg) (i64 (vt-max-rate))) (return (vr-range)))
+              (cells-push out (i32 (quot dn dg)))
+              (cells-push out (i32 (quot dd dg)))
               (return (vr-ok)))))))
   (let [^:mut ^I32 slash -1 ^:mut ^I32 i from]
     (while (< i to)
@@ -349,20 +349,24 @@
   (comment "The time num/den in canonical text: a terminating decimal of")
   (comment "seconds (`2.5s`, `0s`, `0.001s`), or `N/Ds` when den has a")
   (comment "prime factor other than 2 and 5. Answers 1 for a decimal.")
-  (let [^:mut ^I64 n num]
+  (comment "REDUCED FIRST, so one time has one text: 3/24 is `0.125s`.")
+  (let [^:mut ^I64 n num ^:mut ^I64 rd den]
     (if (< n (i64 0))
       (do (bytes-push out 45) (set n (- (i64 0) n))))
-    (let [^:mut ^I64 d den ^:mut ^I32 twos 0 ^:mut ^I32 fives 0]
+    (let [^I64 g (vt-gcd n rd)]
+      (if (> g (i64 1))
+        (do (set n (quot n g)) (set rd (quot rd g)))))
+    (let [^:mut ^I64 d rd ^:mut ^I32 twos 0 ^:mut ^I32 fives 0]
       (while (== (rem d (i64 2)) (i64 0)) (do (set d (quot d (i64 2))) (set twos (+ twos 1))))
       (while (== (rem d (i64 5)) (i64 0)) (do (set d (quot d (i64 5))) (set fives (+ fives 1))))
       (if (!= d (i64 1))
-        (do (put-digits out n) (bytes-push out 47) (put-digits out den) (bytes-push out 115)
+        (do (put-digits out n) (bytes-push out 47) (put-digits out rd) (bytes-push out 115)
             (return 0)))
-      (let [^:mut ^I32 places twos ^:mut ^I64 scaled n ^:mut ^I64 to-ten den]
+      (let [^:mut ^I32 places twos ^:mut ^I64 scaled n ^:mut ^I64 to-ten rd]
         (if (> fives places) (set places fives))
         (let [^:mut ^I32 k 0 ^:mut ^I64 p (i64 1)]
           (while (< k places) (do (set p (* p (i64 10))) (set k (+ k 1))))
-          (set scaled (* n (quot p den)))
+          (set scaled (* n (quot p rd)))
           (set to-ten p))
         (put-digits out (quot scaled to-ten))
         (let [^:mut ^I64 f (rem scaled to-ten) ^:mut ^I32 left places]

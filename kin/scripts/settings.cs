@@ -28,6 +28,7 @@ static int KindOf(string s) {
         case "raster-dpi": return Nome.Settings.SkRasterDpi();
         case "filter-dpi": return Nome.Settings.SkFilterDpi();
         case "eager-window-pages": return Nome.Settings.SkEagerWindowPages();
+        case "scene": return Nome.Settings.SkScene();
         case "svg-text": return Nome.Settings.SkSvgText();
         case "prince-compat": return Nome.Settings.SkPrinceCompat();
         case "extensions": return Nome.Settings.SkExtensions();
@@ -77,6 +78,7 @@ if (arg == "extensions-on") {
         new[] {"svg-text", "outline"},
         new[] {"prince-compat", "on"},
         new[] {"eager-window-pages", "0"},
+        new[] {"time", "2.5s"},
     };
     var parts = new System.Collections.Generic.List<string>();
     foreach (var sv in said) {
