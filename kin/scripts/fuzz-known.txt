@@ -34,3 +34,8 @@ fixed	50270 --units 167 --only floats	D1981 (t): D1974's hunt's 50270 minimized,
 fixed	60103 --units 252 --only named,floats,breaks	D1991 (u): a pinned paragraph (D1069: a break-inside: avoid-page item narrowed by the float of the page it left) laid out on a page no window starting there pins; its pages are no cut (pl-token-unsettled)
 fixed	41578 --units 146 --only strings,forms	D1996 (q)(3): an element after <details>' late shadow nodes is assigned its named string on its own box's page (mg-assigned-scan, mg-assign-index; the whole render was wrong)
 fixed	48 --units 36 --only footnotes,headings,floats,selectors	D1997 (d): fixed by D1994 -- u31's text pushed whole by its widows off the float's page is probed beside the floats it left (rd-push-probe-rows); a window anchored there had split it 2|2 (note §50.2)
+repro	106802 --units 460 --only sides,spread,footnotes,floats,long,line-height	D2031 hunt (ac): unequal at 1- and 2-page windows, main 8d7218583 too (no page reference)
+repro	108527 --units 176 --only headings,floats,pfloat,breaks	D2031 hunt (ad): the whole render's two flows differ (D1917's class), the production route unequal, main 8d7218583 too
+repro	109182 --units 74 --only strings,forms	D2031 hunt (ae): unequal at 1-page windows, main 8d7218583 too (no float, no page reference)
+repro	100227	D2031 hunt (ag), not minimized: unequal at 1- and 2-page windows, main 8d7218583 too (footnotes, strings, forms; no float)
+repro	100336	D2031 hunt (ah), not minimized: unequal at 1- and 2-page windows and on the production route, main 8d7218583 too (no float, no page counter reference; target-text, tables, slot)

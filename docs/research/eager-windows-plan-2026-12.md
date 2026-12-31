@@ -8790,3 +8790,186 @@ laws a language), `bb api-diff`, `bb running` (20440 of 20440), `bb docs
   child of a stretched grid item's `auto` height in a 40px grid is nought
   on main and here alike (css-grid-2 11.1 would make the stretched area
   definite); not traced.
+
+## 59. A float beside a page reference, lifted; a pinned paragraph's page (D2029-D2031)
+
+D1958 (§35.5) made a unit's float with a unit's page reference the document's
+`er-float` (`ew-float-forward`): a window's rounds start a reference whose
+target another window holds from the forward table, the whole render's from
+nothing, and seed 4353 (production's 64-page windows) and 4581 (1-page
+windows) settled on different float layouts. It cost the realistic bench
+books their windows.
+
+### 59.1 The cost, measured first
+
+The census (`bb eagerwin`) on main 8d7218583: two documents carry `er-float`
+in the document mask, realistic/24 (26 units, 198 pages) and realistic/96 (98
+units, 782 pages). No tracked input, small document, ledger or bench book
+does (the tracked inputs' 32 is one skeleton float). Both books rendered whole
+on the production route.
+
+### 59.2 The cause: not the forward table
+
+With `ew-float-forward` answering 0 on main:
+
+* 4353 at its own 214 units and at 1,200: the 1- and 2-page windows (39/29,
+  206/157 windows) and the production route equal the whole render. What
+  D1958 saw is gone on this tree (the frame path's float and widow rules of
+  D1994-D2001 came after it).
+* 4581 (192 units, `tc-page, floats, breaks`): the 1-page windows differ on
+  page 22, the 2-page windows and the production route are equal. In the
+  whole render u151, `break-inside: avoid-page` after u150's 60 mm right
+  float, is laid out narrow on page 22, where no float is; in the windows it
+  is wide.
+* THE SAME DOCUMENT WITH ITS 19 REFERENCES WRITTEN AS PLAIN TEXT, each the
+  whole render's letter through `attr()` (block/pin-lost-refused): no page
+  reference is left, the census admits it on main, and main's own 1-page
+  loop differs on the same page in the same way (139,649 bytes against
+  139,654). The decline hid a cause that needs no page reference.
+
+The trace (the Go arm instrumented: each window's anchor unit, cut, rounds and
+D1069 pins, and `pj-unsettled-cuts`' marks): the whole render settles in 4
+rounds with one paragraph pinned, u151. The window anchored at u116 pins it
+too, marks its page no cut (D1991, `pl-token-unsettled`) and cuts at u143;
+the window anchored at u143 cuts at u150; the window anchored at u150 -- which
+holds the float's page and u151's -- settles in 5 rounds with no pin, u151
+wide on the next page, and commits it. D1991's premise was that a window
+gives the whole's tie-break when it holds the page the pinned rows came from;
+it does not: a pin is the union of a cycle's rows, and the cycle depends on
+the rounds before it (round 0 lays every page out unbanded, from wherever the
+render starts).
+
+Which settlement is right: neither, by SPEC 2.2.1 (a pin is the round
+loop's tie-break, rows no one layout gives); the reference is the whole
+render. Making the whole render's pin independent of its history would change
+D1069 and every whole render that pins; seeding a window's rounds with the
+whole's history needs the whole. So the windows decline where their own rounds
+show the hazard, and the page-reference decline goes.
+
+### 59.3 The design (D2029, D2030)
+
+* `ew-float-forward` is removed (`nome.eagerwin`): a unit's float beside a
+  unit's page reference is no document reason.
+* A WINDOW THAT PINS A PARAGRAPH IT DOES NOT COMMIT NAMES IT TO THE NEXT
+  (`nome.pull`, cursor cells 280-286, `pl-head` 161 -> 288): `pj-unsettled-cuts`
+  now lists the paragraphs laid out against rows their placements do not give
+  (a pin, or D1742's `tread` settlement); once `pl-pages` has cut the window,
+  `pj-pin-carry` (`nome.projloop`) names each one placed after the committed
+  pages and on none of them -- its unit (a suffix index) and its box's rank
+  past the unit's principal box (`pl-pin-name`, `pl-pin-keep`) -- and the
+  commit moves it down, rebased onto the next suffix (`pl-unit-advance`).
+* THE WINDOW THAT COMMITS A PAGE IT IS PLACED ON MUST PIN IT TOO: else the
+  document declines, `pl-pin-lost` (104), in the count pass, before any byte.
+  So does a named paragraph whose unit the cut passed, or which lands on a
+  page an earlier window committed. A window that pins a second paragraph
+  past its cut while one is named declines `pl-pins-two` (105). A window that
+  places the named paragraph after its committed pages, or not at all, names
+  it on.
+* D1991's mark stays: a pinned paragraph's pages are no cut.
+
+4581 now declines 104 at 1- and 2-page windows (the 2-page windows were
+equal; the rule is the windows' evidence, not the outcome). Seed 60103,
+D1991's fixture, stays windowed and equal (63 and 46 windows at 252 units, 87
+and 61 at 307): the window committing its pinned item pins it.
+
+### 59.4 Fixtures and laws
+
+* block/pin-lost-refused (`kin/scripts/blockdoc.py`): 4581's plain-text form;
+  `bb eagerwin --loop` requires a `-refused` block document declined.
+* `fuzz-known.txt`'s `fixed` rows 4581 and 4353 keep (4581 now passes by
+  104, 4353 by equal windows); their reasons say so.
+* The loop now requires the realistic books windowed (`ewslice.go`: at least
+  two windows at each size, as the bench books), where D1958 required them
+  declined.
+* Laws: `test-a-float-beside-a-page-reference-is-carried` (eagerwintest: no
+  unit or document reason, admitted), `test-a-pinned-paragraph-past-the-cut-
+  is-named-to-the-next-window` (ewlooptest: naming, refusing a second,
+  rebasing at the commit, a passed unit lost, nothing named nothing carried).
+
+### 59.5 Windows regained; memory and time
+
+The census after: EW5 admits 9 books (was 7; tracked 946, small 200
+unchanged), realistic/24 and /96 with no reason. With the lift alone (before
+D2030) and with it, both books are the whole render byte for byte at 1- and
+2-page windows (realistic/24 90 and 98 windows, realistic/96 413 and 406) and
+on the production route. No block fixture, bench book or realistic book pins
+a paragraph in any window (the Go arm instrumented), so D2030 costs them
+nothing.
+
+Go, GOGC=20, `/usr/bin/time -l`, the production default (64-page windows)
+against `eager-window-pages` 1,000,000, on a machine at load 12-20 (CPU and
+wall noisy; instructions retired are the steady number). Same SHA-256 each
+pair:
+
+| | pages | footprint MiB | max RSS MiB | instructions G | CPU s |
+|---|---|---|---|---|---|
+| realistic/24 windowed | 198 | 94 | 121 | 124.7 | 8.9 |
+| realistic/24 whole | 198 | 114 | 135 | 35.4 | 2.5 |
+| realistic/96 windowed | 782 | 163 | 187 | 650.3 | 44.0 |
+| realistic/96 whole | 782 | 381 | 464 | 174.2 | 12.0 |
+| realistic/96 on main (declined) | 782 | 385 | 438 | 208.2 | 13.6 |
+
+So the book of 782 pages keeps 57% less (163 against 381 MiB) and takes 3.7
+times the instructions. The time is the forward table's: realistic/24 lays out
+two count passes and the write pass, four windows each, every window 49-83
+pages (64 and its replay and spare) in 4-6 rounds, about 3.4 times the
+whole's page layouts; bench book96 (no page reference, one count pass) was 1.7
+times (D1920). On main the census and the decline cost 34 G before the whole
+render. Not attempted here: fewer count passes (a pass whose table moved only
+past a window's pages could skip it).
+
+### 59.6 Mutants
+
+Each in a throwaway worktree off the change, removed after:
+
+* `pj-pin-carry` answering 1 at once (no check): run 52921140202 --
+  `eagerwin:--fuzz`'s fixed 4581 row unequal (`FAIL fixed repro`), and
+  `eagerwin:--loop:--group:block` block/pin-lost-refused windowed (26 and 18
+  windows) and unequal in Go, Rust, Java and C#. RED.
+* `ew-float-forward` restored (main's `nome.eagerwin`): run 52921141499 --
+  `unit` (`test-a-float-beside-a-page-reference-is-carried`, Go and Rust) and
+  `eagerwin:--loop:--group:realistic` (`realistic/24: the 1-page windows
+  declined`). RED.
+* `pl-unit-advance` not rebasing the named unit, and `pl-pin-keep` taking a
+  second paragraph: `kin/scripts/unit go` locally, the new ewlooptest law
+  each. RED.
+
+### 59.7 Gates, inventory, hunts
+
+Rebased onto main 6fdaf98d0 (D2026-D2028; no conflict, the generated code
+unchanged by the rebase). Run 52922492784: `engine`, `unit`, `identity`,
+`limits`, `floats`, `harnesses`, `driver`, `eagerwin:--loop` (8 of 8 groups;
+realistic/24 90/98 windows and realistic/96 413/406, equal in Go, Rust, Java
+and C#; the realistic-96 job took 66 of its 90 minutes), `eagerwin:--fuzz`,
+`eagerwin:--flows`, `bg-stream`, `bglazy` (what `bb ci reach` names): PASS,
+no `FAIL`. Its four `eagerwin:--fuzz:...:--shard:K/4` hunt jobs passed their
+gate step (0 failures each) and failed only the artifact upload, which
+refuses a `/` in the name; the same hunt ran again unsharded. (A `--with`
+list of two features cannot be a gate token either: the cache key refuses
+its comma, run 52920989136.) Inventory against 6fdaf98d0 (the same run):
+1,915 inputs, 1,915 byte-identical, the four hosts agree, VERDICT PASS -- no
+whole render changes. Locally on the rebased tree: `bb unit` (1,963 laws a
+language), `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
+
+Hunts. Local, before the rebase: 335 `tc-page` seeds of 100014-101497 with
+the decline lifted and no D2030 (96 windowed, 0 failures), then 600 seeds
+with both `tc-page` and `floats` (100026-110382) with D2030 (152 windowed, 3
+failures, 51 whole renders at the rounds limit); 30 more such seeds at 1,200
+units through the production route against the whole (6 windowed, all
+equal). The 3 failures minimized to repros with neither a page reference nor,
+for one, a float, and each fails on main 8d7218583 as well (`repro` rows,
+ROADMAP parking lot (ac)-(ae)): the lifted decline only hid them in documents
+that also had both. Remote run 52924304834: `eagerwin:--fuzz` (the fixed set,
+the three new repros reported known), `eagerwin:--fuzz:--seeds:1000:--from:
+100000:--with:tc-page` (228 seeds, 67 windowed, 0 failures) and the
+unfiltered `eagerwin:--fuzz:--seeds:1000:--from:100000` (1,000 seeds, 234 windowed, 2 failures, 24 whole renders at a limit: 100227 at 1- and 2-page windows, 100336 also on the production route, neither with a float, both failing identically on main 8d7218583 -- not minimized within the budget; `repro` rows, parking lot (ag), (ah)). Neither touches D2029 or D2030: the hunt's failures are all pre-existing.
+
+### 59.8 Left
+
+* A whole render that pins a paragraph which no window pins is not caught:
+  D2030 reads the windows' own pins (none found in the hunts).
+* The forward table's passes cost the realistic books 3.5-3.7 times the
+  whole render's instructions (59.5).
+* Parking lot (ac)-(ah), pre-existing on main.
+* `fuzz-known.txt`'s `repro 30328` now passes (D1954 hunt (o)); the run says
+  take it off -- left to its owner.
