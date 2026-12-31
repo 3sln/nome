@@ -7688,3 +7688,136 @@ inputs.
 - `10819 --only strings,floats` from 98 units reaches the default rounds
   limit on flow 1 and settles on flow 0's bytes at 40 (§36.4's budget,
   D1969).
+
+## 52. A running element's percentage heights and sticky boxes (D2008, D2009, D2010)
+
+The margin-box part of parking lot (y), what §47.5 left. Repro as §47's: the
+running element `.h` in a 300px `@bottom-left` box (`vertical-align: top`, the
+60px bottom margin, its top at 40px of the 100px medium); each case also in
+the body, the same `.h` in a 300x60px positioned div (`overflow: hidden` for
+the sticky cases: its content box is then the scrollport). The margin box
+should give the body's glyph places, 40px lower.
+
+### 52.1 The spec reading
+
+css-page-3 4.2 makes a margin box a block container whose content is laid out
+normally, and 5.3 computes its dimensions. CSS 2.1 10.5 resolves a percentage
+`height` against the containing block's height when that is specified, and
+makes it `auto` when the containing block's height "depends on content
+height"; 10.7 the same for `min-height` (nought) and `max-height` (`none`).
+So the question is which margin boxes' heights depend on their content:
+
+- A top or bottom box, and a corner: its height is the FIXED dimension (5.3.3),
+  the margin's, whatever the content -- definite before layout.
+- A side box whose `height` is not `auto`: its specified height (a percentage
+  of the side, as `mg-spec` already resolved it), clamped by its own
+  `min-height`/`max-height` -- 5.3.2.3's ladder re-runs the distribution with
+  the clamp as the box's `height`, so a non-`auto` box ends at its clamp.
+- A side box whose `height` is `auto`: the three boxes share the side by their
+  max-content heights (5.3.2), so its height depends on content height and the
+  percentage behaves as `auto`. css-sizing-3 5.2.1c's cyclic-percentage rule
+  does not make it definite (only css-flexbox 9.4 and css-grid 11.1 say so for
+  their items), so nome keeps `auto` there. Engineering call (D2010).
+
+The margin box's child is the running element's clone, so a percentage there
+is the running element's own (`.h{height:50%}`); its descendants then resolve
+against `.h`'s definite height down the tree, as in the flow. A percentage
+`top`/`bottom` on an absolute box already used the margin box (D1987's
+containing block, laid out); a relative box's uses its containing block's
+definite height (`rd-rel-definite`), which is now definite where `.h`'s is.
+
+Sticky: css-position-3 3.4 offsets a sticky box within its nearest
+scrollport. The flow's reading (D1185, `sp-resolve`) is the unscrolled
+initial scrollport, the page area, or a nested scroll container's content
+box. A margin box does not scroll, and D1987 already made it the running
+element's viewport (a fixed box's containing block, its padding box). So the
+scrollport of a sticky box in a running element is a scroll container inside
+it, else the margin box's PADDING box -- the same rectangle a fixed box there
+is placed in, as the page area is both for the flow. SPEC.md said only that
+a percentage height there resolves against `auto`; it now says all of this
+(running elements, after D1988's sentence).
+
+### 52.2 The causes
+
+1. (D2008) `mg-boxes` ran `bm-resolve-blocks` under each margin box with
+   `sz-auto` (D1988), because the margin box's height is only placed after
+   its content is measured. A top or bottom box's height never needed the
+   content.
+2. (D2009) `mg-position` ran the flow's positioning steps but not
+   `sp-resolve`, so a sticky box was a containing block and nothing more.
+
+### 52.3 The fix (kin only)
+
+- `mg-definite-block` (nome.margin): a margin box's content height where it
+  is definite before layout -- the top/bottom/corner equality `mg-place-fixed`
+  solves (`mg-fixed`), a side box's specified height clamped, else `sz-auto`
+  -- passed to `bm-resolve-blocks` as each child's containing block.
+- `sp-resolve-ports` (nome.stickyposition): `sp-resolve` with a cell a box
+  marking scrollports whose view rectangle is the padding box; `sp-resolve`
+  is it with none, so the flow is unchanged. `mg-position` marks each margin
+  box and runs it after `rd-rel-percent`, before the shift, as projloop
+  does. Its rectangles are the placements in the page area's coordinates;
+  each box's parent chain stays inside its own margin box, so the pages'
+  stacking does not matter.
+
+No host code changed.
+
+### 52.4 Rows, mutants, gates
+
+Engine rows (real face): "D2008 a percentage height in a running element is
+of its margin box's height ..." (`0,19 0,79 | 0,19 0,64 | 0,19 0,94 | 0,19
+5,74 | 0,19 0,81 | 0,19 0,70`; main `0,49`, `0,49`, `0,149`, `5,54`, `0,49`,
+`0,49`); "D2008 a running element's own percentage min-height and
+max-height" (bottom-aligned, `0,79` twice; main 97 and 49); "D2008 a side
+margin box's height is definite where it is specified" (`-100,9` for `auto`,
+then `-100,39`, `-100,29`, `-100,39`, `-100,39`; main 9 in all); "D2008
+percentage offsets ..." (relative `top`/`bottom: 50%`, an absolute box at
+`bottom: 0` in a 50% relative block: `0,79 | 0,19 | 0,67`; main 49, 49, 37);
+"D2009 a sticky box in a running element ..." (`0,59 | 0,59 | 0,87 | 0,57 |
+0,55 | 0,59`; main `49 49 104 64 49 59`: `bottom: 10px` after 55px is held at
+the margin box's bottom, 47 + 40, where the page area would leave it at 64).
+Each is the body's value 40px lower; the last case (10px top padding on the
+margin box: the padding box, not the content box, is the port) only by the
+reading above.
+
+Mutants, each in a throwaway worktree, run remotely (`engine:D200`); the
+unmutated tree passed (run 52863943400):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `mg-definite-block` not used (`sz-auto`, main's) | 52864159610 | all four D2008 rows, and D2009's first case (`.h` 100%) |
+| M2 the margin box's `bm-content-block` mark cleared before `rd-rel-percent` not done | 52864159820 | SURVIVED: the clear was not needed (a relative span whose containing block is an inline running element's margin box already resolved), so it was removed |
+| M3 no `sp-resolve-ports` | 52864160172 | D2009 (main's values) |
+| M4 no margin box marked as a port | 52864164779 | D2009 (49, 49, 87, 57, 49, 59: the page area as the port) |
+| M5 the port's content box | 52864164197 | D2009's padding case (69) |
+| M6 a side box's specified height ignored | 52864165781 | the side-box row (9 in all) |
+
+Five of six RED; the survivor's code is gone.
+
+Gates: run 52866839881 (base 567abd873, main; this change on it): `engine`
+(8,063 of 8,063), `unit`, `identity`, `limits`, `running`, `pagebox`,
+`positioned`, `harnesses`, `driver`, all 8 `eagerwin:--loop` groups, and
+what `bb ci reach` names (`absolute`, `bg-stream`, `bglazy`, `cascade`,
+`computed`, `shape`) PASS, no FAIL in any output; the inventory 1915 inputs,
+0 changed, the four hosts agree. No tracked input has a percentage height,
+a percentage clamp or a sticky box in a running element. Locally: `bb
+limits`, `bb unit` (1,958 laws a language), `bb running` (20440 of 20440),
+`bb api-diff`, `bb docs --lint`.
+
+### 52.5 Left, and found on the way (D2010)
+
+- A relative box whose containing block is a `middle`- or `bottom`-aligned
+  margin box (an inline running element) takes its percentage of the
+  content's height, not the box's: the alignment is carried as padding the
+  box's height holds (`mg-boxes`), so `rd-rel-percent`'s content box is the
+  content's (`top: 50%` gives 6px of a 12px line, not 30px of the 60px box).
+- An `auto`-height side box keeps percentages `auto` (52.1).
+- Two FLOW bugs, every host, found building the body comparators, not fixed
+  here (outside the margin pass): a relative inline's percentage `top` in a
+  paragraph whose `height` is a resolved percentage is nought
+  (`<div style="height:60px"><div style="height:100%">x<span
+  style="position:relative;top:50%">` draws `a` at 9, not 39: the paragraph
+  reads as not definite, `rd-rel-definite`); and an absolutely positioned
+  box's percentage `min-height`/`max-height` is ignored (`position:absolute;
+  bottom:0; min-height:50%` in a 60px positioned div is its content's 12px,
+  `x` at 57, not 39). Parking lot (aa).

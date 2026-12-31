@@ -4606,9 +4606,7 @@ dimension (css-page-3 5.3.3), and for a side box whose `height` is not `auto`
 (its specified height, clamped by its own `min-height`/`max-height`, which
 5.3.2.3's ladder keeps). An `auto`-height side box shares the side by its
 content's max-content height, so its height depends on content height and the
-percentage behaves as `auto`. A margin box's height counts as definite for its
-children once placed (a relative box whose containing block is the margin box
-itself, under an inline running element). **A sticky box** (D2009) in a running
+percentage behaves as `auto`. **A sticky box** (D2009) in a running
 element is offset as the flow's (`sp-resolve`, css-position-3 3.4, the D1185
 reading), against its nearest scrollport: a scroll container inside the running
 element, else the MARGIN BOX's padding box -- the copy's viewport, the same
