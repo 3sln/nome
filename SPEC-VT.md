@@ -115,3 +115,96 @@ check|fmt|summary`.
 Names `vt-...` in `nome.diag`: errors refuse the scene (kind `refused`),
 warnings join the projection's warnings. A timeline diagnostic carries its
 cue id, an RFC 6901 pointer and a 1-based line and column (code points).
+
+## 8. Render settings, presets and profiles — DRAFT (VT-70..VT-73, VT-76)
+
+Every quality axis is a render setting (the settings plumbing, SPEC §8;
+docs/settings.md), never a property of the scene: `output-scale` (rational
+or `WxH`), `fps`, `range`, `frame-format`, `compositing` (`srgb` | `linear`),
+`aa` (`exact` | `fast` | `off`), `resample` (`bilinear` | `quality`),
+`dither`, `motion-blur`, `shutter-angle`, `shutter-phase`,
+`motion-blur-samples`, `media-scale`, `quality`, `profile`. The same names
+apply to `render_frame`, `render_frames(times, settings)` (one settings record
+per batch), `thumbnails`, `frames` and `encode`.
+
+`output-scale` changes only the raster scale (`raster-dpi = 96 * scale`,
+exact rational): layout, cascade and timeline see the authored `size`. A
+`WxH` of another aspect ratio is refused (`vt-aspect-mismatch`); odd sizes
+are refused by profiles that subsample chroma (`vt-size-odd`).
+
+A **quality preset** (`thumbnail`, `draft`, `preview`, `review`, `master`;
+kin data, user presets as JSON of the same shape) supplies defaults;
+precedence is built-in < `quality` < `profile` < explicit settings. Without
+`quality` a render is `preview`, the display pipeline of §5. A **profile**
+is a preset plus a size/rate policy and, in the CLI, an encoder recipe
+(`youtube-1080-sdr`, `youtube-4k-sdr`, `youtube-4k-hdr`, `youtube-4k-hlg`,
+`master-prores-4444`, `master-prores-422hq`, `master-png16`, `review-1080`).
+
+**Identity.** Every frame is byte-identical across hosts, Wasm, thread
+counts, band heights and batch order at each settings record. Frames at
+different settings are equivalent, not identical: a preview is the same
+layout rasterised differently, not a downscaled master.
+
+## 9. Frame formats — DRAFT (VT-54..VT-57, VT-64)
+
+nome produces and accepts RGB(A) only; YUV conversion, matrix, range and
+chroma siting belong to the encoder (and, at input, the decoder). One
+**frame format record** describes pixels at the `Encoder` seam (`begin`'s
+header) and the `MediaDecoder` seam (`frame`'s answer; nome passes its
+preference as `want`):
+
+| field | values |
+| --- | --- |
+| `layout` | `rgba`, `rgb` |
+| `sample` | `u8`; `u16` little-endian; `f16` IEEE half little-endian |
+| `depth` | 8 (u8); 10, 12, 16 (u16): values on the `depth`-bit lattice scaled to full range, `round(q * 65535 / (2^depth - 1))` |
+| `alpha` | `premultiplied`, `straight`, `none` (iff `rgb`) |
+| `primaries` | `srgb` (= BT.709), `display-p3`, `rec2020` (D65) |
+| `transfer` | `srgb`, `bt709`, `pq`, `hlg`, `linear` (required for `f16`) |
+| `reference-white` | nits, default 203 |
+| `peak` | nits (`pq`) |
+
+The default record is `rgba u8 8 premultiplied srgb srgb` (the raster port's
+contract). `f16` converts to and from nome's working values by integer bit
+operations. An `rgb` format composites over nothing (`vt-alpha-dropped`
+when the frame has transparency). The encoder header also carries
+`timecode`, and `finish(stats)` reports frame count, repeats and, for `pq`,
+measured MaxCLL/MaxFALL.
+
+Formats `u8 srgb` with the `preview`/`draft`/`thumbnail` presets use the
+**display pipeline**: today's 8-bit raster, unchanged bytes. Every other
+format uses the **deep pipeline**: the same tape and walk with coverage,
+colours, image samples and premultiplied surfaces in Q24 (2^24 = 1.0,
+range [0, 128)), products in 64 bits. Large frames are rasterised in
+horizontal bands of whole rows (`raster-band-pixels`), byte-identical to
+the whole frame. A sequence is streamed through a window of
+`clamp(frame-window-bytes / frame bytes, 1, 16)` frames; decoded media is
+held in a cache bounded by `media-bytes`.
+
+## 10. Colour — DRAFT (VT-58..VT-63, VT-69, VT-80)
+
+- **Working space**: the output's primaries; values encoded with the sRGB
+  curve extended above 1.0 (`compositing=srgb`, the default, CSS's), or
+  linear light (`compositing=linear`). Motion blur accumulates in linear
+  light in either.
+- **CSS colours** pass D1168's boundary with the working gamut as the gamut
+  map's destination, kept at Q24. CSS white is reference white; CSS colours
+  never exceed it. Gradient sampling tolerance follows the depth.
+- **Inputs** (deep frames): PNG `cICP` > `iCCP` > `sRGB` > `gAMA`+`cHRM` >
+  untagged sRGB; WebP ICC; decoder frames by their record. ICC evaluation is
+  `nome.cms`'s, relative colorimetric. HDR input in an SDR frame is
+  tone-mapped by BT.2390's EETF (`vt-hdr-to-sdr`). Display frames are not
+  colour-managed.
+- **Output transfer**: `srgb` identity; `bt709` = sRGB code values tagged
+  BT.709 (`transfer-exact` maps to the BT.1886 inverse); `pq`: 1.0 =
+  `reference-white` nits, clamped to `peak`, ST 2084; `hlg`: reference white
+  at signal 0.75, BT.2100 OETF; `linear` for `f16`.
+- **Quantisation**: deep values reduced to 8, 10 or 12 bits are dithered with
+  a fixed 64x64 blue-noise tile, ±0.5 LSB, per-channel offsets, identical in
+  every frame; 16-bit and `f16` are rounded; alpha is rounded. The display
+  pipeline never dithers.
+- **Motion blur** (opt-in): subframes at `t + phase + (k + 1/2) * (angle/360)
+  * (D/N) / S`, k = 0..S-1, default phase centring the shutter on `t`; their
+  linear-light average, rounded. Equal subframes give the unblurred bytes.
+- **Tags**: PNG16 output writes `cICP` (and `iCCP` for SDR); encoders get the
+  record and pass it on as container tags.

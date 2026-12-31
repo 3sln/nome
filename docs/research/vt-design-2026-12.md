@@ -676,6 +676,16 @@ A mutation-style check accompanies each gate (memory: mutation-testing
 norm): every golden fixture must fail when its timeline's decisive cue is
 deleted.
 
+**Production quality** (owner, 2026-12-31) adds slices VT-P0 (rates,
+timecode, scale; S), VT-P1a (deep Q24 raster, 16-bit frames, dither; L),
+VT-P1b (wide gamut, input colour management; M), VT-P2 (motion blur; M),
+VT-P3 (HDR PQ/HLG; M), VT-P4 (resampling, aa levels, jitter gate; M), VT-P5
+(bands, streaming bounds, batch latency, `bb bench-vt`; M) and VT-P6
+(profiles, ffmpeg recipes, `bb vt-deliver`; M), plus small amendments to
+VT5-VT9 (frame format record in the seams from their first version, quality
+presets, `output-scale`), and decisions VT-50..VT-81: see
+[vt-production-2026-12.md](vt-production-2026-12.md) §13-§14.
+
 ## 11. Decisions
 
 - **VT-1 Morph timeline is the VT model.** Base document + cue list +
