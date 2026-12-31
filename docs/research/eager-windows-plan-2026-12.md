@@ -8020,3 +8020,125 @@ budget class.
 * EW5 over a slot has EW5's memory: the 75,758-page slot ledger windows
   through EW2's bytes, the `::slotted` form only through EW5, which was not
   run at that size.
+
+## 54. Parking lot (aa): a relative offset in a percentage-height paragraph, an absolute box's clamps, a margin box's alignment (D2014, D2015, D2016)
+
+What D2010 recorded (§52.5), all three in the whole render, every host. Each
+was reproduced on main (01a86086c) by a scratch harness over the generated
+Go (`Expand`, `Resolve`, `Project`, each glyph run's first x,y in px; the
+engine rows' `xy`), real face, 10px/12px lines, a 400x100px medium.
+
+### 54.1 A relative inline's percentage offset in a percentage-height paragraph (D2014)
+
+`<div style="height:60px"><div style="height:100%">x<span
+style="position:relative;top:50%">a</span></div></div>` drew `a` at 9; at
+`height:60px` it is at 39. CSS 2.1 10.5 resolves the paragraph's `100%`
+against the 60px block, so its height is definite and 9.3.2's `top: 50%` is
+30px of it (nome's D1447 reading: a percentage offset is `auto` only where
+the containing block's height is indefinite).
+
+The suspected cause (`bm-content-block`'s mark making `rd-rel-definite`
+read the paragraph as indefinite) was half of it. A span has no placement:
+the TEXT PASS moves its glyphs (`tp-inline-rel`, D1439), with the
+containing block's height from `tp-definite-block`, and the pass ran before
+`bm-resolve-blocks` (projloop: "after the text pass's percentage
+paddings"), when the paragraph's height was still `auto` -- so the pass
+read it as indefinite, wrote its line total into the size cell and marked
+it. A trace showed `rd-rel-definite` reading the paragraph as definite once
+a clear was added, and the span still at 9. The mark is the inline-block's
+half: an inline-block is a placement, shifted by `rd-rel-percent` after
+layout, which reads `rd-rel-definite`, and the resolved `100%` kept the
+text pass's mark (`a` at 9 too).
+
+Fix (kin): `lo-inline-rel-pct` (nome.layoutfill) is 1 when some inline box
+(outer `inline`, inner `flow`) is relative with a percentage inset, and it
+joins `bm-atomic-pct-blocks` as a reason for projloop's prelude to resolve
+the percentage heights BEFORE the text pass (D1220's step, which already
+exists for an inline-block's percentage height: `bl-content-inline` and
+`bm-resolve-blocks-keep`, twice). The pass then finds the paragraph's
+height a length it did not write. And `bm-resolve-blocks-in` takes
+`bm-content-block`'s mark off a box whose percentage height it writes
+(`bm-clear-content-block`): the size is no line total any more. Documents
+with no such inline take the old path (the prelude's condition is the only
+change for them), so their bytes cannot move.
+
+### 54.2 An absolutely positioned box's clamps in 10.6.4 (D2015)
+
+In a 60px positioned div, `position:absolute; bottom:0; min-height:50%`
+drew `x` at 57, the box's content's 12px at the bottom -- and so did
+`min-height: 30px`: the percentage was not the cause. The box was LAID OUT
+clamped (with `top: 0` a nested `bottom: 0` box sat at its 30px foot), but
+`rd-fx-one` handed `po-block` the size cell as it was: the text pass's line
+total for an `auto` height (`bm-content-block`), or the specified `height`.
+With `bottom` set and `top` `auto`, rule one or the over-constrained case
+then placed `top` from the unclamped height. CSS 2.1 10.7: "If this
+tentative height is greater than 'max-height', the rules above are applied
+again, using the computed value of 'max-height' as the computed value for
+'height'"; then `min-height` the same way. So `height: 100px; max-height:
+30px; bottom: 0` drew at -31 (40px above the block), `max-height: 5px` at
+57, and `height: 10px; min-height: 30px` at 59.
+
+Fix (kin): `rd-fx-clamped-block` (nome.round) is the size cell held to
+`max-height`, then raised to `min-height` (`auto` kept), as the ladder's
+`height`; `mp-block` has already resolved percentage clamps against the
+containing block. `top: 0` boxes and `auto` boxes between `top` and
+`bottom` (D1240's step, clamped already) are unchanged. A fixed box takes the
+same ladder (`rd-fixed-page`), so its length clamps were wrong the same way
+(`bottom: 0; min-height: 50px` at the 100px page area's foot drew `x` at 97,
+`height: 100px; max-height: 50px` at 9; both 59 now).
+
+### 54.3 A margin box's alignment keeps its containing block (D2016)
+
+§52.5: an inline running element (`<span class=h>`, so its relative spans'
+containing block is the margin box) in a 60px `@bottom-left` box. A `top:
+50%` span moved `a` by 30px in a top-aligned box, by 20 in a `middle` one
+and by 9 in a `bottom` one. css-page-3 5.1 aligns the content as a table
+cell's, and 4.2 makes the margin box a block container whose height is the
+box's, so the containing block (CSS 2.1 10.1) is the 60px box whatever the
+alignment. `mg-boxes` carries the alignment as padding: the space left goes
+on the block-start edge and the size cell is the box's height less it, so
+the content box was the content's height (`ch - off`). Both readers took
+that: `tp-definite-block` for a span's glyphs and `rd-rel-percent` for a
+placement.
+
+Found on the way: a relative INLINE-BLOCK there did not move at all, even
+top-aligned (`top: 10px` did): the alignment step makes the box's height
+its own (`auto` 0) but kept the text pass's `bm-content-block` mark, so
+`rd-rel-definite` read the box as indefinite where the span's path (which
+reads the `auto` arena) did not.
+
+Fix (kin): the alignment step records what it added in a cold field, 49,
+spare since D1857 (`bm-align-pad`, nome.blocklayout; nome.tabledata's list
+of the record's fields updated), and takes the box's `bm-content-block`
+mark off; `tp-definite-block` and `rd-rel-percent` add the padding back to
+the content height (`bm-align-pad-of`, nought for every other box). An
+absolute box there already used the padding box (D1987), which holds the
+alignment; `mg-definite-block` (D2008) is read before the alignment.
+
+Engineering call (D2016): a relative box whose containing block is the
+margin box itself takes its percentage offsets against the margin box's
+laid-out height in every margin box, an `auto`-height side box's too. That
+is what main did for a span (the `auto` arena is 0 after alignment); the
+inline-block now agrees. An offset is applied after layout and sizes
+nothing, so it closes no cycle -- unlike a percentage HEIGHT, which D2010
+keeps `auto` in such a box (CSS 2.1 10.5), and CSS 2.1 9.3.2 gives an
+offset no `auto` fallback. SPEC.md (running elements) says so.
+
+### 54.4 Rows, mutants, gates
+
+ROWS_MUTANTS_GATES
+
+### 54.5 Left, and found on the way
+
+- A child's percentage height in a box whose own height is clamped by
+  `max-height` (`<div style="height:100px;max-height:30px"><div
+  style="height:100%"></div>z</div>`, in the flow and in an absolute box)
+  is not of the used 30px (`z` at 9 in the flow, at 121 -- the 100px -- in
+  an absolute box; CSS 2.1 10.5 takes the containing block's height, the
+  used one). Not traced.
+- A FIXED box's percentage `height`, `min-height` and `max-height` are not
+  resolved against the page area at all (`position:fixed; bottom:0;
+  height:50%` is its content's 12px, `x` at 97, where `height: 50px` gives
+  59; on main too): at `rd-fx-one` its size cell holds the text pass's line
+  total, where an absolute box's holds `auto` and its layout takes the
+  percentage. Not traced; the D2015 row's fixed cases use lengths.

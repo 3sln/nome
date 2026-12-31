@@ -4618,7 +4618,13 @@ dimension (css-page-3 5.3.3), and for a side box whose `height` is not `auto`
 (its specified height, clamped by its own `min-height`/`max-height`, which
 5.3.2.3's ladder keeps). An `auto`-height side box shares the side by its
 content's max-content height, so its height depends on content height and the
-percentage behaves as `auto`. **A sticky box** (D2009) in a running
+percentage behaves as `auto`. A relative box whose containing block is the
+margin box ITSELF (in an inline running element) takes its percentage
+`top`/`bottom` of the margin box's laid-out content height, in every margin
+box (D2016): an offset is applied after layout and sizes nothing, so it closes
+no cycle. `vertical-align: middle` or `bottom` (5.1) does not change that
+containing block: the space the alignment puts above the content is carried
+as padding, and the percentage is of the box's height with it. **A sticky box** (D2009) in a running
 element is offset as the flow's (`sp-resolve`, css-position-3 3.4, the D1185
 reading), against its nearest scrollport: a scroll container inside the running
 element, else the MARGIN BOX's padding box -- the copy's viewport, the same
