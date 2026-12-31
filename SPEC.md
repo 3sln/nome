@@ -6628,6 +6628,21 @@ nought (a minimum). A compressible picture's minimum stays nought, a box
 other box already did), and an orthogonal flow root its turned border box --
 turned whether or not its inline size is definite (D1867).
 
+A percentage `height`, `min-height` or `max-height` is of the containing
+block's USED height where that is definite (CSS 2.1 §10.5, §10.7; D2021): a
+specified height, or a resolved percentage one, held to the box's `max-height`
+and raised to its `min-height` (`bm-clamped-block`; css-sizing-3 4.2's
+definite size clamped by definite limits), so a `height: 100%` child of
+`height: 50px; max-height: 30px` is 30px, in the flow, in an absolutely
+positioned box and for a relative inline's percentage offset alike. An `auto`
+height raised by `min-height` (or the line total the text pass wrote for one,
+`bm-content-block`) is not definite, and a percentage there stays `auto`
+(D2022; css-sizing-3 does not make it definite outside flex and grid items).
+A FIXED box's percentages are of the page area, its containing block
+(D2020): kept as an absolutely positioned box's are, as length plans for
+`rd-fx-one`, and resolved against the page area in `bm-resolve-blocks`
+(`mp-flags` 1024), so its children's percentage heights are of its height.
+
 An absolutely positioned or fixed box's `auto` width is §10.3.7's shrink-to-fit
 fit, its own margins, borders and padding taken off the AVAILABLE width by the
 ladder (`po-inline`); the box is then laid out with its margin box as the space

@@ -8339,3 +8339,154 @@ Gates: run 52889006163 (base 6b0f0af2e) `unit`, `identity`, `limits`, `cascade`,
   page (55.3).
 * The ToUnicode order of an anonymous block's glyphs, and 92 (55.4).
 * Named slots still decline 93 (§53.6).
+
+## 56. Parking lot (aa)'s last two: a fixed box's percentage heights, and a clamped containing block (D2020, D2021, D2022)
+
+What D2014 left (§54.5), both in the whole render, every host. Each was
+reproduced on main (6b0f0af2e) with a scratch harness over the generated Go
+(the D2014 rows' `glyphsOf`: `Expand`, `Resolve`, `Project`, each glyph
+run's first x,y in px, a `pN:` prefix past page 0), real face, 10px/12px
+lines, a 400x100px medium, against the same build of this change.
+
+### 56.1 The spec reading
+
+CSS 2.1 10.1 makes the containing block of a fixed box the viewport, which
+in paged media is the page area (css-page-3; SPEC.md: "A fixed box uses each
+page area as its containing block"); 10.5 resolves a percentage `height`
+against the containing block's height, 10.7 `min-height` and `max-height`
+the same. So `position:fixed; bottom:0; height:50%` is 50px of the 100px
+page area, its `x` at 59.
+
+10.5: "The percentage is calculated with respect to the height of the
+generated box's containing block" -- the box's height, which is its USED
+height: 10.7 makes the clamped height the box's height ("the rules above
+are applied again, using the computed value of 'max-height' as the computed
+value for 'height'"). css-sizing-3 4.2 calls a size definite when it can be
+determined without measuring content; a length `height` held to length
+limits is such a size. So a `height: 100%` child of `height: 50px;
+max-height: 30px` is 30px, whether the box is in the flow or absolutely
+positioned. Where the height is `auto`, 10.5 makes the percentage `auto`
+whatever `min-height` says (the height "depends on content height"), and
+css-sizing-3 makes no exception outside flex and grid items (css-flexbox 9.8,
+css-grid 11.1). Engineering call (D2022): an `auto` height raised by
+`min-height` stays indefinite (`min-height: 30px` holding a `height: 100%`
+child gives it nought, as on main).
+
+### 56.2 The causes
+
+1. (D2020) `ul-eval-text` keeps a positioned box's percentage `height`,
+   `min-height`, `max-height`, `top` and `bottom` as a late length plan
+   (D1803/4) only for `position: absolute` (the `positioned` keyword 1), so
+   that `rd-fx-one`'s `mp-block` re-solves them against the containing block
+   as laid out. A fixed box (keyword 2) got no plan: `bm-resolve-blocks`
+   resolved its percentage against its parent's height -- `auto` in almost
+   every document, so `auto`, spent -- and `rd-fx-one` found a size cell
+   holding the text pass's line total (`bm-content-block`). D2015's clamp
+   ladder then placed that.
+   With a plan, the box itself is right, but its children are not: the
+   resolve walk hands them the box's size cell, which `mp-block` had made
+   `auto` against the parent's `auto` (a `height: 50%` child of a
+   `height: 50%` fixed box was nought).
+2. (D2021) `bm-resolve-blocks-in` hands a block box's children its size
+   cell (`inner`), never its clamps: `height: 50px; max-height: 30px` gave a
+   `height: 100%` child 50px (and with `height: 100px` the child pushed `z`
+   to page 2 -- §54.5's "nought in the flow" was that: `z` at 9 on the second
+   page). The text pass's `tp-definite-block`, which a relative inline's
+   percentage offset reads (D1447, D2014), read the same cell, so `top: 50%`
+   in that box was 25px, not 15. A relative block or inline-block reads the
+   laid-out fragment (`rd-rel-percent`), clamped already.
+
+### 56.3 The fix (kin only)
+
+- `ul-eval-text` (nome.usedlen): a fixed box's percentage block sizes and
+  insets are late plans too (keyword 1 or 2). `rd-fx-one` already called
+  `mp-block` against `room`, the page area for a fixed box (`rd-fixed-page`),
+  so the box's own `height`, `min-height` and `max-height` are right from
+  this alone.
+- `mp-attach` (nome.lengthattach) marks a fixed box's plan, `mp-flags` bit
+  1024 (spare; nome.layoutplans' list of the flags updated), and
+  `bm-resolve-blocks-in` takes an `icb`, the walk's root containing block
+  (the page area from projloop's `bm-resolve-blocks-keep`; a margin box's
+  definite height under `mg-boxes`; `sz-auto` from `bm-resolve-kids`, the
+  stretched-item re-walk, where the old basis stays): a marked box's
+  `mp-block` is solved against it, not the parent's height, so its children
+  get its height.
+- `bm-clamped-block` (nome.blocklayout): a definite content block size held
+  to `max-height` and raised to `min-height`, content-box lengths there
+  (`bm-resolve-blocks-in` has converted `border-box` and resolved the
+  percentage limits before). `bm-resolve-blocks-in` clamps `inner` with it
+  where the size is definite and not the text pass's line total
+  (`bm-content-block`), and `tp-definite-block` (nome.textpass) the same
+  (the prelude that resolves percentages before the text pass where a
+  relative inline has a percentage inset, D2014, has converted the limits
+  by then; without such an inline the value is not read).
+
+No host code changed. No pass is added: a fixed box with a percentage
+height now pays the late plan an absolute one always paid; the clamp is two
+comparisons a box in walks that already ran.
+
+Seen on the way, not fixed (56.5): a row flex container's `max-height` does
+not clamp its line's cross size; an absolute box's children take its
+percentage height as resolved against its PARENT, not its containing block.
+
+### 56.4 Rows, mutants, gates
+
+Engine rows (real face), each drawing its forms with the percentage and
+again with the length it resolves to, the two halves alike (run 52890610573,
+`engine:D202`, PASS): "D2020 a fixed box's percentage height, min-height and
+max-height are of the page area ..." (`0,59 | 0,59 | 0,59 | 0,34 | 0,57`
+twice; main 97, 97, 9, 9, -2); "D2021 a percentage height is of its
+containing block's height as max-height and min-height clamp it ..." (`z` at
+39 in seven forms and the span's `a` at 24, twice; main 59, 59, 19, 19, 69,
+59, 59 and 34).
+
+Mutants, each in a throwaway worktree (removed after), emitted with the
+mutant confirmed in `gen/go`, run remotely (`engine:D202`); every one RED:
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 no late plan for a fixed box (`ul-eval-text`, keyword 1 only) | 52894488112 | D2020, all five at main's values (97, 97, 9, 9, -2) |
+| M2 a fixed box's plan solved against its parent's height, not `icb` | 52894493978 | D2020's child form (9) |
+| M3 `bm-resolve-blocks-in` hands the unclamped size | 52894500114 | D2021's seven block forms at main's values |
+| M4 `bm-clamped-block`'s `max-height` dropped | 52897454764 | D2021's max forms (59, 59, 69, 59, 59) and the span (34) |
+| M5 its `min-height` dropped | 52897467045 | D2021's min forms (19, 19) |
+| M6 `tp-definite-block` unclamped | 52897480787 | D2021's span (34) |
+
+Gates: run 52897744738 (base a92cabf87, main after D2017-D2019; this change
+rebased on it): `engine`, `unit`, `identity`, `limits`, `positioned`,
+`absolute`, `running`, `pagebox`, `harnesses`, all 8 `eagerwin:--loop`
+groups, what `bb ci reach` names (`bg-stream`, `bglazy`, `cascade`,
+`computed`, `shape`), the positioning kind's `fragassert`, `driverboxtree`,
+`driverrows`, and `check`, `values`: PASS, no FAIL. Its `driver` job hung
+an hour in the runner's tool install and was cancelled; `driver` alone: run
+52905938006, PASS. (Before the rebase, on 6b0f0af2e, the same set with
+`driver` passed in run 52893443932.) The inventory: 1915 inputs, 0 changed,
+the four hosts agree (expect identical; also 0 changed against 6b0f0af2e
+before the rebase, run 52893379664): no tracked input has a fixed box with
+a percentage height or a percentage child of a clamped box. Locally on the
+rebased tree: `bb limits`, `bb unit` (1,962 laws a language), `bb running`
+(20440 of 20440), `bb api-diff`, `bb docs --lint`.
+
+### 56.5 Left, and found on the way
+
+- A ROW flex container's `max-height` does not clamp its line's cross size:
+  `height:50px; max-height:30px; display:flex` holding an item at
+  `align-self: flex-end` draws it at the 50px foot (`a` at 47; at
+  `height: 30px` 27; on main too, no percentage involved). A column
+  container's main size is clamped (D2021's column row). Untraced.
+- An absolutely positioned box's children take its percentage height as
+  `bm-resolve-blocks` resolved it, against its PARENT's content height; only
+  the box itself is re-solved against its containing block's padding box
+  (`rd-fx-one`'s `mp-block`, D1803). So with the containing block's 10px
+  padding, `position:absolute; top:0; height:50%` in a 60px block is 40px
+  but its `height: 50%` child 15px, not 20; and under an `auto` parent
+  (the positioned ancestor further up) the child is `auto`. The resolve
+  walk does not know which ancestor is a box's containing block (positioning
+  is in projloop's rows, not the model), and a percentage it spends cannot
+  be resolved again; a fixed box's is known (the page area, D2020). Untraced
+  beyond that.
+- The `bm-content-block` guard on the clamp (D2022's reading) changes no
+  tracked case: at the walk after the text pass a paragraph's percentage
+  children were spent by the prelude, so no fixture tells it from its
+  removal (probed by hand, five cases); kept as the spec's rule, not as a
+  tested one.
