@@ -13393,7 +13393,8 @@ func main() {
 			// 29); an item whose `height: 10px` flexes to 40px (29; it was
 			// 14, the child 5px of the 10); one whose `height: 60px` shrinks
 			// to 30px beside a 20px one shrunk to 10px (24 and 39: the child
-			// adds nothing to the flexed size); `flex: 0 0 0; min-height:
+			// adds nothing to the flexed size; the 20px one's `min-height: 0`,
+			// since D2044 its 12px line is its automatic minimum); `flex: 0 0 0; min-height:
 			// 30px` (24); 5px block margins and paddings (29); `border-box`
 			// with 10px top padding (34); a `height: 60px; max-height: 40px`
 			// container (29); a `height: 100%` one in a 40px block (29); a
@@ -13426,7 +13427,7 @@ func main() {
 					colOf("", "flex:1", kid(kk)) + " | " + colOf("min-height:40px", "flex:1", kid(kk))
 			}
 			check("D2038 a flexed item of a column with a definite main size is its children's definite containing block (flex:1, column-reverse, max-height, two items, a flexed height, shrinking, min-height, margins and padding, border-box, a clamped, a percentage, a wrapping container, nested, a percentage column inside, row-reverse; an indefinite column stays indefinite), as at the lengths",
-				colForms("height:50%", "height:50%", "height:50%", "height:50%", "flex:1", "flex:1", "height:60px", "flex:0 0 0;min-height:30px", "height:20px")+" / "+
+				colForms("height:50%", "height:50%", "height:50%", "height:50%", "flex:1", "flex:1", "height:60px", "flex:0 0 0;min-height:30px", "height:20px;min-height:0")+" / "+
 					colForms("height:20px", "height:10px", "height:15px", "height:auto", "height:40px;flex:none", "height:20px;flex:none", "height:30px;flex:none", "height:30px;flex:none", "height:10px;flex:none"),
 				"0,29 | 0,29 | 0,19 | 0,19 0,29 | 0,29 | 0,24 0,39 | 0,24 | 0,29 | 0,34 | 0,29 | 0,29 | 0,29 | 0,29 | 0,29 | 395,29 | 0,9 | 0,9 / "+
 					"0,29 | 0,29 | 0,19 | 0,19 0,29 | 0,29 | 0,24 0,39 | 0,24 | 0,29 | 0,34 | 0,29 | 0,29 | 0,29 | 0,29 | 0,29 | 395,29 | 0,9 | 0,9")
@@ -13443,6 +13444,114 @@ func main() {
 			check("D2039 a percentage column in a stretched row item sizes its flexed item's percentage child, as at the lengths",
 				stretchCol("height:100%", "flex:1", "height:50%")+" / "+stretchCol("height:40px", "height:40px", "height:20px"),
 				"10,29 / 10,29")
+			// D2044 (note §64): A COLUMN ITEM's AUTOMATIC MINIMUM HOLDS ITS OWN
+			// LINES (css-flexbox-1 4.5: the content-based minimum is the
+			// smaller of the specified size suggestion and the content size
+			// suggestion, its min-content height). An item holding text has
+			// no child links -- its lines are the text pass's -- so a
+			// `height: 10px` item with a 12px line read nought content and
+			// shrank to 4px beside an 80px one in a 40px column (`b` at 13).
+			// Each form against the same item with that minimum written out:
+			// `height: 10px` (10, the specified size); `height: 30px` with
+			// one line (12, the content), with three (30); 5px block padding
+			// (12, content box); `border-box` with 10px top padding (22);
+			// `max-height: 8px` (8); `height: 20px` beside 60px (12); a
+			// `column-reverse`. And the opt-outs keep nought: `min-height: 0`
+			// and `overflow: hidden` shrink to 10px as at `flex: none`. A
+			// row's `width: 10px` item with a wider word holds 10px.
+			amCol := func(cont, a, b, inner string) string {
+				return body(`<div style="display:flex;flex-direction:column;height:40px;` + cont + `"><div style="` + a + `">` + inner + `</div><div style="` + b + `">b</div></div>c`)
+			}
+			amForms := func(min10, min12, min30, minPad, minBB, min8, min12b, zero, hidden, rev, row string) string {
+				return amCol("", "height:10px;"+min10, "height:80px", "a") + " | " +
+					amCol("", "height:30px;"+min12, "height:80px", "a") + " | " +
+					amCol("", "height:30px;"+min30, "height:80px", "a<br>a<br>a") + " | " +
+					amCol("", "height:30px;padding:5px 0;"+minPad, "height:80px", "a") + " | " +
+					amCol("", "height:30px;box-sizing:border-box;padding-top:10px;"+minBB, "height:80px", "a") + " | " +
+					amCol("", "height:10px;max-height:8px;"+min8, "height:80px", "a") + " | " +
+					amCol("", "height:20px;"+min12b, "height:60px", "a") + " | " +
+					amCol("", zero, "height:60px", "a") + " | " +
+					amCol("", hidden, "height:60px", "a") + " | " +
+					amCol("flex-direction:column-reverse", "height:10px;"+rev, "height:80px", "a") + " | " +
+					body(`<div style="display:flex;width:100px"><div style="width:10px;`+row+`">aaaaaa</div><div style="width:200px">b</div></div>c`)
+			}
+			check("D2044 a column item's automatic minimum holds its own lines (the specified size, the content, three lines, padding, border-box, max-height, a 20px item, column-reverse; min-height:0 and overflow:hidden opt out; a row's specified width), as at the minimum written out",
+				amForms("", "", "", "", "", "", "", "height:20px;min-height:0", "height:20px;overflow:hidden", "", "")+" / "+
+					amForms("min-height:10px", "min-height:12px", "min-height:30px", "min-height:12px", "min-height:22px", "min-height:8px", "min-height:12px",
+						"flex:none;height:10px", "flex:none;height:10px", "min-height:10px", "min-width:10px"),
+				"0,9 0,19 0,49 | 0,9 0,21 0,49 | 0,9 0,21 0,33 0,39 0,49 | 0,14 0,31 0,49 | 0,19 0,31 0,49 | 0,9 0,17 0,49 | 0,9 0,21 0,49 | 0,9 0,19 0,49 | 0,9 0,19 0,49 | 0,39 0,9 0,49 | 0,9 10,9 0,21 / "+
+					"0,9 0,19 0,49 | 0,9 0,21 0,49 | 0,9 0,21 0,33 0,39 0,49 | 0,14 0,31 0,49 | 0,19 0,31 0,49 | 0,9 0,17 0,49 | 0,9 0,21 0,49 | 0,9 0,19 0,49 | 0,9 0,19 0,49 | 0,39 0,9 0,49 | 0,9 10,9 0,21")
+			// D2045 (note §64): AN ABSOLUTELY POSITIONED CHILD OF A FLEX OR
+			// GRID CONTAINER ON A LATER PAGE IS AT ITS STATIC POSITION THERE.
+			// It is the container's sole item (D1557, css-flexbox-1 4.1),
+			// and `rd-statics-later` skipped such boxes, so one whose
+			// container starts on page two was drawn on page one, at the
+			// offset it has on page two (`0,59` on page one). Each against
+			// the same box first in a plain block (no sibling before it, the
+			// same content edge): at the start; `align-items: flex-end` (as
+			// a 28px top margin); `justify-content: flex-end` (an 80px left
+			// margin); a grid; in a `position: relative` block from page
+			// two and from page one. glyphsOf's pages are 100px tall.
+			soleDoc := func(pre, rel, cont, abs, txt string) string {
+				inner := `<div style="height:40px;` + cont + `"><span style="position:absolute;` + abs + `">` + txt + `</span></div>`
+				if rel != "" {
+					inner = `<div style="position:relative"><div style="height:` + rel + `"></div>` + inner + `</div>`
+				}
+				return body(`<div style="height:` + pre + `"></div>` + inner)
+			}
+			soleForms := func(flex, grid, end, fend, endAbs, wide string) string {
+				return soleDoc("150px", "", flex, "", "T") + " | " + soleDoc("150px", "", flex+end, endAbs, "T") + " | " +
+					soleDoc("150px", "", flex+"width:100px;"+fend, "width:20px;"+wide, "T") + " | " +
+					soleDoc("150px", "", grid, "", "T") + " | " + soleDoc("150px", "30px", flex, "", "T") + " | " +
+					soleDoc("50px", "80px", flex, "", "T")
+			}
+			check("D2045 an absolutely positioned flex or grid child on a later page is at its static position there (start, align-items:flex-end, justify-content:flex-end, a grid, in a relative block from page two and from page one), as the box first in a plain block",
+				soleForms("display:flex;", "display:grid;", "align-items:flex-end;", "justify-content:flex-end;", "", "")+" / "+
+					soleForms("", "", "", "", "display:block;margin-top:28px", "display:block;margin-left:80px"),
+				"0,59 | 0,87 | 80,59 | 0,59 | 0,89 | 0,39 / 0,59 | 0,87 | 80,59 | 0,59 | 0,89 | 0,39")
+			// D2045: AND A BOX WHOSE CONTAINING BLOCK IS A BLOCK INSIDE AN
+			// INLINE-BLOCK is placed against that block where the inline-block
+			// is (D1447 took the inline-block's own flow placement where IT
+			// is the containing block; a block in it carried up to the
+			// inline-block's root, nought, and read no page: page one, at
+			// `0,21`). `top: 0; left: 0` puts `T` where the block's first
+			// glyph `y` is, on page two and on page one; with the block's 3px
+			// padding, `top: 3px; left: 3px`.
+			atCB := func(pre, pad, ins string) string {
+				got := body(`<div style="height:` + pre + `"></div>a<span style="display:inline-block">x<span style="display:block;position:relative;` + pad + `">y<span style="position:absolute;` + ins + `">T</span></span></span>`)
+				runs := strings.Fields(got)
+				if len(runs) < 2 {
+					return "none: " + got
+				}
+				return fmt.Sprint(runs[len(runs)-1] == runs[len(runs)-2])
+			}
+			check("D2045 a box whose containing block is a block in an inline-block is placed against it (page two, page one, padding), at the block's first glyph",
+				atCB("150px", "", "top:0;left:0")+" "+atCB("50px", "", "top:0;left:0")+" "+atCB("150px", "padding:3px", "top:3px;left:3px"),
+				"true true true")
+			// D2046 (note §64): A PERCENTAGE MINIMUM OR MAXIMUM UNDER A
+			// STRETCHED ROW ITEM OR A COLUMN's FLEXED ITEM IS KEPT, as a
+			// `height` is (D1457, D2038): `min-height: 50%` was spent nought
+			// (`z` at 9), `max-height: 50%` `none` (39). The item's size is
+			// decided with them `auto` -- 42px for a 30px child and `z` -- so
+			// `max-height: 50%` is 21px. And a `border-box` child's kept
+			// percentage takes its padding off: `min-height: 50%` and `height:
+			// 50%` with 4px top padding are 20px border boxes (they were 24,
+			// `z` at 33; the minimum nought, 13). Each against the length.
+			keptCol := func(child string) string {
+				return body(`<div style="display:flex;flex-direction:column;height:40px"><div style="flex:1"><div style="` + child + `"></div>z</div></div>`)
+			}
+			keptRow := func(child string) string {
+				return body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div><div style="` + child + `"></div>z</div></div>`)
+			}
+			keptForms := func(min20, max21, bb20, bbh20 string) string {
+				return keptCol(min20) + " | " + keptCol("height:30px;"+max21) + " | " + keptCol("box-sizing:border-box;padding-top:4px;"+bb20) + " | " +
+					keptRow(min20) + " | " + keptRow("height:30px;"+max21) + " | " + keptRow("box-sizing:border-box;padding-top:4px;"+bb20) + " | " +
+					keptRow("box-sizing:border-box;padding-top:4px;"+bbh20)
+			}
+			check("D2046 a percentage min-height or max-height under a column's flexed item or a stretched row item is kept (min, max, border-box; a border-box height), as at the length",
+				keptForms("min-height:50%", "max-height:50%", "min-height:50%", "height:50%")+" / "+
+					keptForms("min-height:20px", "max-height:21px", "min-height:20px", "height:20px"),
+				"0,29 | 0,30 | 0,29 | 10,29 | 10,30 | 10,29 | 10,29 / 0,29 | 0,30 | 0,29 | 10,29 | 10,30 | 10,29 | 10,29")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
@@ -19063,14 +19172,18 @@ func main() {
 			}
 			check("and a stretched item in it is its line's width", got, "true true")
 		}
-		// AND SHRINK BELOW IT: two 40px items in a 30px column each give up
-		// half of the 50px they overflow by, so the second starts 15px down;
-		// but an item of `auto` height cannot shrink below its content (§4.5's
-		// automatic minimum), so two 20px lines in 30px stay 20px each.
+		// AND SHRINK BELOW IT, but not below their content (§4.5's automatic
+		// minimum): two 40px items holding a 20px line in a 30px column shrink
+		// to that line (the smaller of the specified and content size
+		// suggestions), so the second starts 20px down as two `auto` ones do
+		// -- D2044: they shrank to 15px, their lines read as no content --
+		// and with `min-height: 0` each gives up half of the 50px they
+		// overflow by, so the second starts 15px down.
 		check("and shrink, but not below their content",
 			at(fcol("height:30px", "height:40px", "height:40px"), 2)+" / "+
-				at(fcol("height:30px", "", ""), 2),
-			"0 595.83984375 / 0 592.08984375")
+				at(fcol("height:30px", "", ""), 2)+" / "+
+				at(fcol("height:30px", "height:40px;min-height:0", "height:40px;min-height:0"), 2),
+			"0 592.08984375 / 0 592.08984375 / 0 595.83984375")
 		// AND A `flex-basis` IS A HEIGHT in a column, even one with no height
 		// of its own: 50px of green, 37.5pt.
 		check("and a flex-basis is the item's height",
@@ -19907,7 +20020,7 @@ func main() {
 			// And a box whose containing block is a block INSIDE an inline-block
 			// is laid out with it: a target in it is on the inline-block's line,
 			// the page a reference to the inline-block itself names (D2033).
-			// Here the link is no oracle: it lands on page one (note §62.5).
+			// (Its link landed on page one until D2045; the row below.)
 			pageAt := func(body string) string {
 				got := rdoc(`target-counter(attr(data-h),page)`, body)
 				for n := 1; n <= 6; n++ {
@@ -19921,6 +20034,16 @@ func main() {
 				pageAt(inPara(`<span style="display:inline-block">x<span style="display:block;position:relative">y<span style="position:absolute;top:0"><span id=t class=bm>TARGET</span></span></span></span>`))+" "+
 					pageAt(inPara(`<span style="display:inline-block" id=t class=bm>x<span style="display:block;position:relative">y<span style="position:absolute;top:0"><span>TARGET</span></span></span></span>`)),
 				"2 2")
+			// D2045 (note §64): AND THE LINK TO SUCH A BOX LANDS THERE TOO, and
+			// to an absolutely positioned child of a flex container on page
+			// two (its sole item, static): both were placed, and linked, on
+			// page one, where their page references said two. Each document's
+			// reference against its own link, as D2040's.
+			check("D2045 a link to a target in a box whose containing block is a block in an inline-block, or in a flex container's static absolute child (inline-flex, block flex), lands on its reference's page",
+				refIsLink(inPara(`<span style="display:inline-block">x<span style="display:block;position:relative">y<span style="position:absolute;top:0"><span id=t class=bm>TARGET</span></span></span></span>`))+" "+
+					refIsLink(inPara(`<span style="display:inline-flex">x<span style="position:absolute"><span id=t class=bm>TARGET</span></span></span>`))+" "+
+					refIsLink(`<p>LONG</p><div style="display:flex"><span style="position:absolute" id=t class=bm>TARGET</span></div><p>LONG</p><p>after</p>`),
+				"true true true")
 			// D2034 (note §60; D2024's label path): A BOOKMARK LABEL's
 			// `target-counter(..., page)` NAMES AN INLINE TARGET's LINE's PAGE.
 			// The label is written after the loop and reads the inline records

@@ -11257,6 +11257,23 @@ func rdFlipOrigin(frags *port.Cells, model *port.Cells, facts *port.Cells, flow 
 	return 1
 }
 
+func rdAtomicRoot(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, cb int32) int32 {
+	// D2045: the box of the root of `cb`'s first fragment's tree -- the
+	// page's root box for a box in flow, an atomic inline for a box laid
+	// out inside one (D1447's), the box itself for a root -- or `cb`
+	// where it has no fragment.
+	var f int32 = RdFirstIx(frags, fix, cb)
+	var steps int32 = 0
+	if f < 0 {
+		return cb
+	}
+	for (RdParentIx(frags, links, pix, f) >= 0) && (steps < fragment.FrCount(frags)) {
+		f = RdParentIx(frags, links, pix, f)
+		steps += 1
+	}
+	return fragment.FrAt(frags, f, fragment.FfBox())
+}
+
 func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32, origins *port.Cells) int32 {
 	icbV := icb.V
 	// `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
@@ -11310,11 +11327,15 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			// fragment the flow placed on its line, not a link of its
 			// paragraph's, so `rd-cb-origin` carried it to nought and
 			// `rd-abs-page` found no page: its flow placement is both.
+			// D2045: AND A CONTAINING BLOCK INSIDE ONE (a `position:
+			// relative` block in an inline-block): its fragment's root
+			// is the atomic's, so it too was carried to nought and
+			// found no page (page one); its own flow placement is both.
 			if (irow < 0) && (cb >= 0) {
-				if boxtree.BxAt(boxes, cb, boxtree.BfOuter()) == display.OtInline() {
+				if boxtree.BxAt(boxes, rdAtomicRoot(frags, links, pix, fix, cb), boxtree.BfOuter()) == display.OtInline() {
 					var cf int32 = RdFirstIx(frags, fix, cb)
-					if (cf >= 0) && (RdParentIx(frags, links, pix, cf) < 0) {
-						if RdFirstPlacement(placed, cb) < 0 {
+					if cf >= 0 {
+						if RdFirstPlacement(placed, rdAtomicRoot(frags, links, pix, fix, cb)) < 0 {
 							var frow int32 = RdFirstPlacement(flow, cb)
 							if frow >= 0 {
 								var pw int32 = geom.GmWidth(avail, room, mode)
@@ -12261,6 +12282,18 @@ func rdSlResumed(fp int32, f0 int32) int32 {
 	return 1
 }
 
+func rdSoleShift(boxes *port.Cells, frags *port.Cells, model *port.Cells, fp int32, parent int32, box int32, block int32) int32 {
+	// D2045: `rd-statics`' shift of a sole item `box` along its inline
+	// (`block` 0) or block (1) axis in its container's fragment `fp`:
+	// nought at the start, half the content box centred, all of it at
+	// the end (`rd-sole-align`).
+	var k int32 = rdSoleAlign(boxes, model, parent, box, block)
+	if block == 0 {
+		return (k * ((fragment.FrAt(frags, fp, fragment.FfInlineSize()) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart())) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd()))) / 2
+	}
+	return (k * ((fragment.FrAt(frags, fp, fragment.FfBlockSize()) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart())) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))) / 2
+}
+
 func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
 	rowsV := rows.V
 	// Row `i`'s static position re-read in the parent fragment it falls
@@ -12289,6 +12322,7 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 	var rcol int32 = 0
 	var cbpage int32 = -1
 	var f0page int32 = -1
+	var sole int32 = rdSole(boxes, parent)
 	if f0 < 0 {
 		return 0
 	}
@@ -12334,6 +12368,11 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				if f == f0 {
 					f0page = RdFpAt(flow, r, RdFpPage())
 				}
+				// D2045: a flex or grid container's child is its sole
+				// item (D1557): in the first fragment, after no sibling.
+				if sole == 1 {
+					s = -1
+				}
 				if s >= 0 {
 					fp = f
 					fpage = RdFpAt(flow, r, RdFpPage())
@@ -12366,6 +12405,12 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 		sb = blocklayout.BlEdgeStart(model, brk, pbox, rdSlResumed(fp, f0)) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pbox), from, aline-from)
 	} else if slot < 0 {
 		sb = blocklayout.BlEdgeStart(model, brk, pbox, 0) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
+		// D2045: AND A SOLE ITEM's alignment shift, as `rd-statics`
+		// adds it: half or all of the container's content box.
+		if sole == 1 {
+			si += rdSoleShift(boxes, frags, model, fp, parent, box, 0)
+			sb += rdSoleShift(boxes, frags, model, fp, parent, box, 1)
+		}
 	} else {
 		var col int32 = rdSlColumn(frags, links, model, fp, slot, 1-rdLtrOf(facts, parent))
 		if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0))) {
@@ -12460,8 +12505,10 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 		var box int32 = RdFxAt(rows, i, RdFxBox())
 		var parent int32 = rdStaticParent(frags, fix, model, parents, posn, box)
 		// D1557: a flex or grid container's child is its sole item,
-		// in the first fragment (`rd-statics`).
-		if (parent >= 0) && (rdSole(boxes, parent) == 0) {
+		// in the first fragment (`rd-statics`); D2045: re-read where
+		// that fragment is on a later page than the containing block's
+		// first, which it was not (`rd-static-later`'s `sole`).
+		if parent >= 0 {
 			if rdOrthoRoot(model, parents, parent) < 0 {
 				moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
 			}

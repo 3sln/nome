@@ -1241,6 +1241,24 @@ func bmGridUnstash(model *port.Cells, facts *port.Cells, box int32, cblock int32
 	return 1
 }
 
+func bmKeptEdges(model *port.Cells, row int32) int32 {
+	modelV := model.V
+	// D2046: the `border-box` block edges a KEPT percentage (D1457) takes
+	// off when a later walk resolves it: the first walk converted the
+	// box's sizes and cleared its bit 2, so the later one took none off
+	// (a `height: 50%` or `min-height: 50%` child with 4px top padding
+	// under a 40px stretched item was 24px, not 20px). Nought while bit
+	// 2 stands, which that walk's own conversion takes off.
+	if (modelV[row+BmBorderBox()] & 2) == 2 {
+		return 0
+	}
+	var ge int32 = tabledata.TdColdGet(model, row, BmAbsEdges())
+	if sizing.SzIsAuto(ge) == 1 {
+		return 0
+	}
+	return ge
+}
+
 func bmAbsUnstash(model *port.Cells, facts *port.Cells, box int32, cblock int32) int32 {
 	// D2027: the percentages a first walk spent on `box` (`bm-abs-pct`),
 	// resolved again against `cblock`, its containing block's height as
@@ -1437,7 +1455,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if (sizing.SzIsAuto(pct) == 0) && (kept == 0) {
 		tabledata.TdColdPut(model, row, BmAbsPct(), pct)
 		if sizing.SzIsAuto(cblock) == 0 {
-			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), tabledata.TdColdGet(model, row, BmBlockPctAdd()))
+			var v int32 = bmLessEdges(lu.LuAdd(lu.LuScale(cblock, pct, 6400), tabledata.TdColdGet(model, row, BmBlockPctAdd())), bmKeptEdges(model, row))
 			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
 			port.CellsSet(model, row+BmBlockSize(), v)
 			// D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text
@@ -1471,6 +1489,18 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	for j < 2 {
 		var bcell int32 = BmBlockBoundPct() + j
 		var bpct int32 = tabledata.TdColdGet(model, brow, bcell)
+		// D2046: KEPT, as a `height` is (D1457, D2038), where the
+		// containing block is an item layout makes definite (`pend`
+		// 5) and the percentage is bare: `min-height: 50%` under a
+		// stretched row item or a column's flexed item was spent
+		// nought. Meanwhile nought and `none`; `bm-resolve-stretched`'s
+		// walk resolves it, `bm-spend-pending` spends what is left.
+		if ((sizing.SzIsAuto(bpct) == 0) && (sizing.SzIsAuto(cblock) == 1)) && (((pend & 5) == 5) && ((pend & 8) == 0)) {
+			var kadd int32 = tabledata.TdColdGet(model, brow, BmMinBlock()+j)
+			if (kadd == 0) || (kadd == sizing.SzNoMax()) {
+				bpct = sizing.SzAuto()
+			}
+		}
 		if ((pend & 8) == 8) && (sizing.SzIsAuto(bpct) == 0) {
 			// D1846: a grid item's, kept for its area; meanwhile
 			// the minimum is its value against nought -- what a
@@ -1499,7 +1529,8 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 				if badd == sizing.SzNoMax() {
 					badd = 0
 				}
-				tabledata.TdColdPut(model, brow, bat, lu.LuAdd(lu.LuScale(cblock, bpct, 6400), badd))
+				var kedges int32 = bmKeptEdges(model, brow)
+				tabledata.TdColdPut(model, brow, bat, bmLessEdges(lu.LuAdd(lu.LuScale(cblock, bpct, 6400), badd), kedges))
 			} else if j == 0 {
 				tabledata.TdColdPut(model, brow, BmMinBlock(), 0)
 			} else {
@@ -1525,7 +1556,8 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			tabledata.TdColdPut(model, crow, BmGridPctEdges(), cedges)
 		}
 		// D2027: and a spent percentage's (`bm-abs-unstash`).
-		if (sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsPct())) == 0) || ((sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsMinPct())) == 0) || (sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsMaxPct())) == 0)) {
+		// D2046: and a kept one's (`bm-kept-edges`).
+		if ((sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsPct())) == 0) || ((sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmBlockPct())) == 0) || ((sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmBlockBoundPct())) == 0) || (sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmBlockBoundPct()+1)) == 0)))) || ((sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsMinPct())) == 0) || (sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsMaxPct())) == 0)) {
 			tabledata.TdColdPut(model, crow, BmAbsEdges(), cedges)
 		}
 		if sizing.SzIsAuto(bsz) == 0 {
@@ -1738,11 +1770,18 @@ func BmResolvePositioned(model *port.Cells, facts *port.Cells, boxes *port.Cells
 }
 
 func BmPendingPct(model *port.Cells, box int32) int32 {
-	// 1 where `box`'s percentage block size was kept (D1457).
+	// 1 where `box`'s percentage block size was kept (D1457), or its
+	// percentage minimum or maximum (D2046).
 	if box >= BmCount(model) {
 		return 0
 	}
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockPct())) == 0 {
+		return 1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockBoundPct())) == 0 {
+		return 1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockBoundPct()+1)) == 0 {
 		return 1
 	}
 	return 0
@@ -1784,6 +1823,10 @@ func BmSpendPending(model *port.Cells) int32 {
 	var b int32 = 0
 	for b < n {
 		tabledata.TdColdPut(model, b*BmStride(), BmBlockPct(), sizing.SzAuto())
+		// D2046: and a kept minimum or maximum, nought and `none`
+		// already.
+		tabledata.TdColdPut(model, b*BmStride(), BmBlockBoundPct(), sizing.SzAuto())
+		tabledata.TdColdPut(model, b*BmStride(), BmBlockBoundPct()+1, sizing.SzAuto())
 		b += 1
 	}
 	return 0
@@ -8159,7 +8202,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
-func blColContent(frags *port.Cells, links *port.Cells, model *port.Cells, f int32) int32 {
+func blColContent(frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, f int32) int32 {
 	// D1860: a column item's CONTENT HEIGHT as laid out -- css-flexbox-1
 	// 4.5's content size suggestion, its min-content block size, where
 	// a definite `height` set the fragment's own size: the farthest
@@ -8169,6 +8212,10 @@ func blColContent(frags *port.Cells, links *port.Cells, model *port.Cells, f int
 	// collapses through its end, CSS 2.1 10.6.7), less its block-start
 	// border and padding. `lu-none` for one that broke (its children are
 	// a part) or is an orthogonal root.
+	// D2044: AND ITS OWN LINES, where the item is a paragraph: they are
+	// no links (the text pass measured them into `lines`/`heights`), so
+	// a `height: 10px` item holding a 12px line read nought and shrank
+	// below its specified size suggestion.
 	var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
 	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
 	var end int32 = first + fragment.FrAt(frags, f, fragment.FfCount())
@@ -8179,6 +8226,10 @@ func blColContent(frags *port.Cells, links *port.Cells, model *port.Cells, f int
 	}
 	if BmOrthoMode(model, kb) >= 0 {
 		return lu.LuNone()
+	}
+	var nl int32 = BlLineCount(lines, kb)
+	if nl > 0 {
+		far = BmAt(model, kb, BmEdgesBlockStart()) + BlLinesSpan(heights, BlLineFirst(lines, kb), 0, nl)
 	}
 	for j < end {
 		var cf int32 = fragment.FlAt(links, j, fragment.FlFrag())
@@ -8195,7 +8246,7 @@ func blColContent(frags *port.Cells, links *port.Cells, model *port.Cells, f int
 	return lu.LuMax(0, far-BmAt(model, kb, BmEdgesBlockStart()))
 }
 
-func blColItem(cands *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, box int32, f int32, push int32) int32 {
+func blColItem(cands *port.Cells, frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, box int32, f int32, push int32) int32 {
 	// One column item as `nome.flexline`'s seven cells, pushed onto
 	// `cands` when `push` is 1 (D961): the flex base size -- `flex-basis`
 	// where it is a length, a percentage of a definite height, else the
@@ -8256,7 +8307,7 @@ func blColItem(cands *port.Cells, frags *port.Cells, links *port.Cells, model *p
 			// capped by that height (the specified size suggestion):
 			// it was nought, so an item shrank below its content.
 			if (adjoin.AfAt(facts, kb, adjoin.AfOverflow()) != 1) && ((BmExplicitMinBlock(model, kb) == 0) && (aspectratio.ArFlags(model, kb) == 0)) {
-				var got int32 = blColContent(frags, links, model, f)
+				var got int32 = blColContent(frags, links, lines, heights, model, f)
 				if got != lu.LuNone() {
 					lo = lu.LuMin(got, h)
 				}
@@ -8314,7 +8365,7 @@ func blColItem(cands *port.Cells, frags *port.Cells, links *port.Cells, model *p
 	return hyp + extra
 }
 
-func BlColFoldItems(sum *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, from int32, to int32) int32 {
+func BlColFoldItems(sum *port.Cells, frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, from int32, to int32) int32 {
 	kidbufV := kidbuf.V
 	// BG2d (D1732): a column flex line's items `from`..`to` (their
 	// fragments in `kidbuf` from `kmark`, three cells each) folded into
@@ -8324,7 +8375,7 @@ func BlColFoldItems(sum *port.Cells, frags *port.Cells, links *port.Cells, model
 	var room int32 = 0
 	var fi int32 = from
 	for fi < to {
-		room += blColItem(sum, frags, links, model, facts, box, kidbufV[kmark+(fi*3)], 3)
+		room += blColItem(sum, frags, links, lines, heights, model, facts, box, kidbufV[kmark+(fi*3)], 3)
 		fi += 1
 	}
 	return room
@@ -8339,7 +8390,7 @@ func blColOuter(frags *port.Cells, model *port.Cells, f int32) int32 {
 	return fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 }
 
-func blColLineEnd(cands *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32, shown int32) int32 {
+func blColLineEnd(cands *port.Cells, frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32, shown int32) int32 {
 	kidbufV := kidbuf.V
 	// Where the line starting at item `ls` ends (D972): every item when
 	// the column does not wrap or has no height to wrap in, and
@@ -8348,7 +8399,7 @@ func blColLineEnd(cands *port.Cells, frags *port.Cells, links *port.Cells, model
 	var at int32 = ls
 	var acc int32 = 0
 	for at < count {
-		var o int32 = blColItem(cands, frags, links, model, facts, box, kidbufV[kmark+(at*3)], shown)
+		var o int32 = blColItem(cands, frags, links, lines, heights, model, facts, box, kidbufV[kmark+(at*3)], shown)
 		var add int32 = o
 		if at > ls {
 			add = o + gap
@@ -8368,7 +8419,7 @@ func blColLineEnd(cands *port.Cells, frags *port.Cells, links *port.Cells, model
 	return count
 }
 
-func blColLineDefinite(cands *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, ls int32, le int32, wroom int32, definite int32, content int32) int32 {
+func blColLineDefinite(cands *port.Cells, frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, ls int32, le int32, wroom int32, definite int32, content int32) int32 {
 	kidbufV := kidbuf.V
 	// D1351: whether line `ls`..`le` is resolved against `content`. In a
 	// column split into stacks of lines (D1349) `content` is the room
@@ -8378,7 +8429,7 @@ func blColLineDefinite(cands *port.Cells, frags *port.Cells, links *port.Cells, 
 	// size and breaks or is sliced there instead.
 	if wroom == 1 {
 		if le == (ls + 1) {
-			if blColItem(cands, frags, links, model, facts, box, kidbufV[kmark+(ls*3)], 0) > content {
+			if blColItem(cands, frags, links, lines, heights, model, facts, box, kidbufV[kmark+(ls*3)], 0) > content {
 				return 0
 			}
 		}
@@ -8402,7 +8453,7 @@ func blColLineHeight(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, k
 	return sum
 }
 
-func blColStruts(cands *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, gap int32, wrap int32, definite int32, content int32) int32 {
+func blColStruts(cands *port.Cells, frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, gap int32, wrap int32, definite int32, content int32) int32 {
 	fragsV := frags.V
 	kidbufV := kidbuf.V
 	// D1407: css-flexbox-1 9.4 step 10's RESTART in a wrapping column.
@@ -8429,7 +8480,7 @@ func blColStruts(cands *port.Cells, frags *port.Cells, links *port.Cells, model 
 	var widest *port.Cells = port.NewCells()
 	var ls int32 = 0
 	for ls < count {
-		var le int32 = blColLineEnd(cands, frags, links, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 2)
+		var le int32 = blColLineEnd(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 2)
 		var w int32 = 0
 		var c int32 = ls
 		for c < le {
@@ -8505,7 +8556,7 @@ func blColWrapReverse(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, 
 	return placed
 }
 
-func blColLineOracle(cands *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, ls int32, le int32, room int32, wat int32) int32 {
+func blColLineOracle(cands *port.Cells, frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, ls int32, le int32, room int32, wat int32) int32 {
 	kidbufV := kidbuf.V
 	// THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG
 	// gate build): its items' seven cells each, every one at once, and
@@ -8518,7 +8569,7 @@ func blColLineOracle(cands *port.Cells, frags *port.Cells, links *port.Cells, mo
 	var i int32 = 0
 	port.CellsDrop(cands, 0)
 	for fi < le {
-		blColItem(cands, frags, links, model, facts, box, kidbufV[kmark+(fi*3)], 1)
+		blColItem(cands, frags, links, lines, heights, model, facts, box, kidbufV[kmark+(fi*3)], 1)
 		fi += 1
 	}
 	flexline.FxResolveAt(cands, room, got, 0)
@@ -8534,7 +8585,7 @@ func blColLineOracle(cands *port.Cells, frags *port.Cells, links *port.Cells, mo
 	return 0
 }
 
-func blColLine(frags *port.Cells, links *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32, lplus int32) int32 {
+func blColLine(frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32, lplus int32) int32 {
 	fragsV := frags.V
 	// One line of a column, items `ls` to `le`: §9.7 along the block
 	// axis (D961), placed down it by `justify-content`, and across it
@@ -8551,7 +8602,7 @@ func blColLine(frags *port.Cells, links *port.Cells, kidbuf *port.Cells, model *
 	// projection folds a window of items at a time; the BG oracle
 	// resolves the line again from every item (`bl-col-line-oracle`).
 	flexmeasure.FmBegin(msum)
-	room = BlColFoldItems(msum, frags, links, model, facts, box, kidbuf, kmark, ls, le)
+	room = BlColFoldItems(msum, frags, links, lines, heights, model, facts, box, kidbuf, kmark, ls, le)
 	if definite == 1 {
 		room = content
 		if m > 1 {
@@ -8562,7 +8613,7 @@ func blColLine(frags *port.Cells, links *port.Cells, kidbuf *port.Cells, model *
 	var r int32 = 0
 	flexmeasure.FmResolve(msum, cands, room, kidbuf, wat)
 	if running.RnBgOracle() == 1 {
-		blColLineOracle(cands, frags, links, model, facts, box, kidbuf, kmark, ls, le, room, wat)
+		blColLineOracle(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, ls, le, room, wat)
 	}
 	for r < m {
 		var fr int32 = port.CellsAt(kidbuf, kmark+((ls+r)*3))
@@ -10575,7 +10626,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					if count > 0 {
 						acc += gap
 					}
-					acc += blColItem(cands, frags, links, model, facts, box, f, 0)
+					acc += blColItem(cands, frags, links, lines, heights, model, facts, box, f, 0)
 				}
 				count += 1
 				if k < cfrom {
@@ -10746,7 +10797,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if wroom == 1 {
 		var wj int32 = 0
 		for wj < count {
-			var wo int32 = blColItem(cands, frags, links, model, facts, box, port.CellsAt(kidbuf, kmark+(wj*3)), 0)
+			var wo int32 = blColItem(cands, frags, links, lines, heights, model, facts, box, port.CellsAt(kidbuf, kmark+(wj*3)), 0)
 			if wo > content {
 				content = wo
 			}
@@ -10760,7 +10811,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 				var wtall int32 = 0
 				var wi int32 = 0
 				for wi < count {
-					if blColItem(cands, frags, links, model, facts, box, port.CellsAt(kidbuf, kmark+(wi*3)), 0) > wlen {
+					if blColItem(cands, frags, links, lines, heights, model, facts, box, port.CellsAt(kidbuf, kmark+(wi*3)), 0) > wlen {
 						wtall = 1
 					}
 					wi += 1
@@ -10794,7 +10845,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		cpre = blColReflexPre(frags, boxes, kids, tokens, kidbuf, model, box, kmark, count, k0, cresumed, crev)
 		content += cpre
 	}
-	blColStruts(cands, frags, links, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content)
+	blColStruts(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content)
 	for cpass < 2 {
 		ls = 0
 		xoff = 0
@@ -10802,10 +10853,10 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		nl = 0
 		wfirst = -1
 		for ls < count {
-			var le int32 = blColLineEnd(cands, frags, links, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0)
-			var ldef int32 = blColLineDefinite(cands, frags, links, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content)
+			var le int32 = blColLineEnd(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0)
+			var ldef int32 = blColLineDefinite(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content)
 			var lplus int32 = blColLinesShare(ctotal, cnl, inner, cacontent, nl, 0)
-			var lw int32 = blColLine(frags, links, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff+blColLinesShare(ctotal, cnl, inner, cacontent, nl, 1), lplus)
+			var lw int32 = blColLine(frags, links, lines, heights, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff+blColLinesShare(ctotal, cnl, inner, cacontent, nl, 1), lplus)
 			var lh int32 = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap)
 			if lh > tallest {
 				tallest = lh

@@ -1056,6 +1056,22 @@ final class Blocklayout {
         Tabledata.tdColdPut(model, row, bmGridMaxPct(), Sizing.szAuto());
         return 1;
     }
+    public static int bmKeptEdges(Port.Cells model, int row) {
+        // D2046: the `border-box` block edges a KEPT percentage (D1457) takes
+        // off when a later walk resolves it: the first walk converted the
+        // box's sizes and cleared its bit 2, so the later one took none off
+        // (a `height: 50%` or `min-height: 50%` child with 4px top padding
+        // under a 40px stretched item was 24px, not 20px). Nought while bit
+        // 2 stands, which that walk's own conversion takes off.
+        if ((Port.cellsAt(model, row + bmBorderBox()) & 2) == 2) {
+            return 0;
+        }
+        int ge = Tabledata.tdColdGet(model, row, bmAbsEdges());
+        if (Sizing.szIsAuto(ge) == 1) {
+            return 0;
+        }
+        return ge;
+    }
     public static int bmAbsUnstash(Port.Cells model, Port.Cells facts, int box, int cblock) {
         // D2027: the percentages a first walk spent on `box` (`bm-abs-pct`),
         // resolved again against `cblock`, its containing block's height as
@@ -1248,7 +1264,7 @@ final class Blocklayout {
         if ((Sizing.szIsAuto(pct) == 0) && (kept == 0)) {
             Tabledata.tdColdPut(model, row, bmAbsPct(), pct);
             if (Sizing.szIsAuto(cblock) == 0) {
-                int v = Lu.luAdd(Lu.luScale(cblock, pct, 6400), Tabledata.tdColdGet(model, row, bmBlockPctAdd()));
+                int v = bmLessEdges(Lu.luAdd(Lu.luScale(cblock, pct, 6400), Tabledata.tdColdGet(model, row, bmBlockPctAdd())), bmKeptEdges(model, row));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 Port.cellsSet(model, row + bmBlockSize(), v);
                 // D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text
@@ -1282,6 +1298,18 @@ final class Blocklayout {
         while (j < 2) {
             int bcell = bmBlockBoundPct() + j;
             int bpct = Tabledata.tdColdGet(model, brow, bcell);
+            // D2046: KEPT, as a `height` is (D1457, D2038), where the
+            // containing block is an item layout makes definite (`pend`
+            // 5) and the percentage is bare: `min-height: 50%` under a
+            // stretched row item or a column's flexed item was spent
+            // nought. Meanwhile nought and `none`; `bm-resolve-stretched`'s
+            // walk resolves it, `bm-spend-pending` spends what is left.
+            if (((Sizing.szIsAuto(bpct) == 0) && (Sizing.szIsAuto(cblock) == 1)) && (((pend & 5) == 5) && ((pend & 8) == 0))) {
+                int kadd = Tabledata.tdColdGet(model, brow, bmMinBlock() + j);
+                if ((kadd == 0) || (kadd == Sizing.szNoMax())) {
+                    bpct = Sizing.szAuto();
+                }
+            }
             if (((pend & 8) == 8) && (Sizing.szIsAuto(bpct) == 0)) {
                 // D1846: a grid item's, kept for its area; meanwhile
                 // the minimum is its value against nought -- what a
@@ -1310,7 +1338,8 @@ final class Blocklayout {
                     if (badd == Sizing.szNoMax()) {
                         badd = 0;
                     }
-                    Tabledata.tdColdPut(model, brow, bat, Lu.luAdd(Lu.luScale(cblock, bpct, 6400), badd));
+                    int kedges = bmKeptEdges(model, brow);
+                    Tabledata.tdColdPut(model, brow, bat, bmLessEdges(Lu.luAdd(Lu.luScale(cblock, bpct, 6400), badd), kedges));
                 } else if (j == 0) {
                     Tabledata.tdColdPut(model, brow, bmMinBlock(), 0);
                 } else {
@@ -1336,7 +1365,8 @@ final class Blocklayout {
                 Tabledata.tdColdPut(model, crow, bmGridPctEdges(), cedges);
             }
             // D2027: and a spent percentage's (`bm-abs-unstash`).
-            if ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsPct())) == 0) || ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsMinPct())) == 0) || (Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsMaxPct())) == 0))) {
+            // D2046: and a kept one's (`bm-kept-edges`).
+            if (((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsPct())) == 0) || ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmBlockPct())) == 0) || ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmBlockBoundPct())) == 0) || (Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmBlockBoundPct() + 1)) == 0)))) || ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsMinPct())) == 0) || (Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsMaxPct())) == 0))) {
                 Tabledata.tdColdPut(model, crow, bmAbsEdges(), cedges);
             }
             if (Sizing.szIsAuto(bsz) == 0) {
@@ -1544,11 +1574,18 @@ final class Blocklayout {
         return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 32, icb);
     }
     public static int bmPendingPct(Port.Cells model, int box) {
-        // 1 where `box`'s percentage block size was kept (D1457).
+        // 1 where `box`'s percentage block size was kept (D1457), or its
+        // percentage minimum or maximum (D2046).
         if (box >= bmCount(model)) {
             return 0;
         }
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockPct())) == 0) {
+            return 1;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockBoundPct())) == 0) {
+            return 1;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockBoundPct() + 1)) == 0) {
             return 1;
         }
         return 0;
@@ -1588,6 +1625,10 @@ final class Blocklayout {
         int b = 0;
         while (b < n) {
             Tabledata.tdColdPut(model, b * bmStride(), bmBlockPct(), Sizing.szAuto());
+            // D2046: and a kept minimum or maximum, nought and `none`
+            // already.
+            Tabledata.tdColdPut(model, b * bmStride(), bmBlockBoundPct(), Sizing.szAuto());
+            Tabledata.tdColdPut(model, b * bmStride(), bmBlockBoundPct() + 1, Sizing.szAuto());
             b += 1;
         }
         return 0;
@@ -7650,7 +7691,7 @@ final class Blocklayout {
         }
         return frag;
     }
-    public static int blColContent(Port.Cells frags, Port.Cells links, Port.Cells model, int f) {
+    public static int blColContent(Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, int f) {
         // D1860: a column item's CONTENT HEIGHT as laid out -- css-flexbox-1
         // 4.5's content size suggestion, its min-content block size, where
         // a definite `height` set the fragment's own size: the farthest
@@ -7660,6 +7701,10 @@ final class Blocklayout {
         // collapses through its end, CSS 2.1 10.6.7), less its block-start
         // border and padding. `lu-none` for one that broke (its children are
         // a part) or is an orthogonal root.
+        // D2044: AND ITS OWN LINES, where the item is a paragraph: they are
+        // no links (the text pass measured them into `lines`/`heights`), so
+        // a `height: 10px` item holding a 12px line read nought and shrank
+        // below its specified size suggestion.
         int kb = Fragment.frAt(frags, f, Fragment.ffBox());
         int first = Fragment.frAt(frags, f, Fragment.ffFirst());
         int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
@@ -7670,6 +7715,10 @@ final class Blocklayout {
         }
         if (bmOrthoMode(model, kb) >= 0) {
             return Lu.luNone();
+        }
+        int nl = blLineCount(lines, kb);
+        if (nl > 0) {
+            far = bmAt(model, kb, bmEdgesBlockStart()) + blLinesSpan(heights, blLineFirst(lines, kb), 0, nl);
         }
         while (j < end) {
             int cf = Fragment.flAt(links, j, Fragment.flFrag());
@@ -7685,7 +7734,7 @@ final class Blocklayout {
         }
         return Lu.luMax(0, far - bmAt(model, kb, bmEdgesBlockStart()));
     }
-    public static int blColItem(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int box, int f, int push) {
+    public static int blColItem(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells facts, int box, int f, int push) {
         // One column item as `nome.flexline`'s seven cells, pushed onto
         // `cands` when `push` is 1 (D961): the flex base size -- `flex-basis`
         // where it is a length, a percentage of a definite height, else the
@@ -7746,7 +7795,7 @@ final class Blocklayout {
                 // capped by that height (the specified size suggestion):
                 // it was nought, so an item shrank below its content.
                 if ((Adjoin.afAt(facts, kb, Adjoin.afOverflow()) != 1) && ((bmExplicitMinBlock(model, kb) == 0) && (Aspectratio.arFlags(model, kb) == 0))) {
-                    int got = blColContent(frags, links, model, f);
+                    int got = blColContent(frags, links, lines, heights, model, f);
                     if (got != Lu.luNone()) {
                         lo = Lu.luMin(got, h);
                     }
@@ -7803,7 +7852,7 @@ final class Blocklayout {
         }
         return hyp + extra;
     }
-    public static int blColFoldItems(Port.Cells sum, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int from, int to) {
+    public static int blColFoldItems(Port.Cells sum, Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int from, int to) {
         // BG2d (D1732): a column flex line's items `from`..`to` (their
         // fragments in `kidbuf` from `kmark`, three cells each) folded into
         // its measure summary -- the call a windowed projection makes with
@@ -7812,7 +7861,7 @@ final class Blocklayout {
         int room = 0;
         int fi = from;
         while (fi < to) {
-            room += blColItem(sum, frags, links, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 3);
+            room += blColItem(sum, frags, links, lines, heights, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 3);
             fi += 1;
         }
         return room;
@@ -7825,7 +7874,7 @@ final class Blocklayout {
         }
         return Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
     }
-    public static int blColLineEnd(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int count, int ls, int gap, int wrap, int definite, int content, int shown) {
+    public static int blColLineEnd(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int count, int ls, int gap, int wrap, int definite, int content, int shown) {
         // Where the line starting at item `ls` ends (D972): every item when
         // the column does not wrap or has no height to wrap in, and
         // otherwise the first item whose hypothetical outer height, with
@@ -7833,7 +7882,7 @@ final class Blocklayout {
         int at = ls;
         int acc = 0;
         while (at < count) {
-            int o = blColItem(cands, frags, links, model, facts, box, Port.cellsAt(kidbuf, kmark + (at * 3)), shown);
+            int o = blColItem(cands, frags, links, lines, heights, model, facts, box, Port.cellsAt(kidbuf, kmark + (at * 3)), shown);
             int add = o;
             if (at > ls) {
                 add = o + gap;
@@ -7852,7 +7901,7 @@ final class Blocklayout {
         }
         return count;
     }
-    public static int blColLineDefinite(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int ls, int le, int wroom, int definite, int content) {
+    public static int blColLineDefinite(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int ls, int le, int wroom, int definite, int content) {
         // D1351: whether line `ls`..`le` is resolved against `content`. In a
         // column split into stacks of lines (D1349) `content` is the room
         // or what a continuation has left of the height (`wroom`), not the
@@ -7861,7 +7910,7 @@ final class Blocklayout {
         // size and breaks or is sliced there instead.
         if (wroom == 1) {
             if (le == (ls + 1)) {
-                if (blColItem(cands, frags, links, model, facts, box, Port.cellsAt(kidbuf, kmark + (ls * 3)), 0) > content) {
+                if (blColItem(cands, frags, links, lines, heights, model, facts, box, Port.cellsAt(kidbuf, kmark + (ls * 3)), 0) > content) {
                     return 0;
                 }
             }
@@ -7882,7 +7931,7 @@ final class Blocklayout {
         }
         return sum;
     }
-    public static int blColStruts(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int count, int gap, int wrap, int definite, int content) {
+    public static int blColStruts(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int count, int gap, int wrap, int definite, int content) {
         // D1407: css-flexbox-1 9.4 step 10's RESTART in a wrapping column.
         // The lines are collected once with every collapsed item visible
         // (`bl-col-item`'s `push` 2), and each one's strut is the cross size
@@ -7907,7 +7956,7 @@ final class Blocklayout {
         Port.Cells widest = Port.newCells();
         int ls = 0;
         while (ls < count) {
-            int le = blColLineEnd(cands, frags, links, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 2);
+            int le = blColLineEnd(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 2);
             int w = 0;
             int c = ls;
             while (c < le) {
@@ -7978,7 +8027,7 @@ final class Blocklayout {
         }
         return placed;
     }
-    public static int blColLineOracle(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int ls, int le, int room, int wat) {
+    public static int blColLineOracle(Port.Cells cands, Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int ls, int le, int room, int wat) {
         // THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG
         // gate build): its items' seven cells each, every one at once, and
         // `fx-resolve-at` over them -- the solve before the measure pass --
@@ -7990,7 +8039,7 @@ final class Blocklayout {
         int i = 0;
         Port.cellsDrop(cands, 0);
         while (fi < le) {
-            blColItem(cands, frags, links, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 1);
+            blColItem(cands, frags, links, lines, heights, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 1);
             fi += 1;
         }
         Flexline.fxResolveAt(cands, room, got, 0);
@@ -8005,7 +8054,7 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blColLine(Port.Cells frags, Port.Cells links, Port.Cells kidbuf, Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int kmark, int ls, int le, int gap, int justify, int definite, int content, int inner, int eis, int ebs, int reverse, int wrap, int xoff, int lplus) {
+    public static int blColLine(Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells kidbuf, Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int kmark, int ls, int le, int gap, int justify, int definite, int content, int inner, int eis, int ebs, int reverse, int wrap, int xoff, int lplus) {
         // One line of a column, items `ls` to `le`: §9.7 along the block
         // axis (D961), placed down it by `justify-content`, and across it
         // at `xoff`. Answers the line's cross size: the content width for
@@ -8021,7 +8070,7 @@ final class Blocklayout {
         // projection folds a window of items at a time; the BG oracle
         // resolves the line again from every item (`bl-col-line-oracle`).
         Flexmeasure.fmBegin(msum);
-        room = blColFoldItems(msum, frags, links, model, facts, box, kidbuf, kmark, ls, le);
+        room = blColFoldItems(msum, frags, links, lines, heights, model, facts, box, kidbuf, kmark, ls, le);
         if (definite == 1) {
             room = content;
             if (m > 1) {
@@ -8032,7 +8081,7 @@ final class Blocklayout {
         int r = 0;
         Flexmeasure.fmResolve(msum, cands, room, kidbuf, wat);
         if (Running.rnBgOracle() == 1) {
-            blColLineOracle(cands, frags, links, model, facts, box, kidbuf, kmark, ls, le, room, wat);
+            blColLineOracle(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, ls, le, room, wat);
         }
         while (r < m) {
             int fr = Port.cellsAt(kidbuf, kmark + ((ls + r) * 3));
@@ -9965,7 +10014,7 @@ final class Blocklayout {
                         if (count > 0) {
                             acc += gap;
                         }
-                        acc += blColItem(cands, frags, links, model, facts, box, f, 0);
+                        acc += blColItem(cands, frags, links, lines, heights, model, facts, box, f, 0);
                     }
                     count += 1;
                     if (k < cfrom) {
@@ -10136,7 +10185,7 @@ final class Blocklayout {
         if (wroom == 1) {
             int wj = 0;
             while (wj < count) {
-                int wo = blColItem(cands, frags, links, model, facts, box, Port.cellsAt(kidbuf, kmark + (wj * 3)), 0);
+                int wo = blColItem(cands, frags, links, lines, heights, model, facts, box, Port.cellsAt(kidbuf, kmark + (wj * 3)), 0);
                 if (wo > content) {
                     content = wo;
                 }
@@ -10150,7 +10199,7 @@ final class Blocklayout {
                     int wtall = 0;
                     int wi = 0;
                     while (wi < count) {
-                        if (blColItem(cands, frags, links, model, facts, box, Port.cellsAt(kidbuf, kmark + (wi * 3)), 0) > wlen) {
+                        if (blColItem(cands, frags, links, lines, heights, model, facts, box, Port.cellsAt(kidbuf, kmark + (wi * 3)), 0) > wlen) {
                             wtall = 1;
                         }
                         wi += 1;
@@ -10184,7 +10233,7 @@ final class Blocklayout {
             cpre = blColReflexPre(frags, boxes, kids, tokens, kidbuf, model, box, kmark, count, k0, cresumed, crev);
             content += cpre;
         }
-        blColStruts(cands, frags, links, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content);
+        blColStruts(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content);
         while (cpass < 2) {
             ls = 0;
             xoff = 0;
@@ -10192,10 +10241,10 @@ final class Blocklayout {
             nl = 0;
             wfirst = -1;
             while (ls < count) {
-                int le = blColLineEnd(cands, frags, links, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0);
-                int ldef = blColLineDefinite(cands, frags, links, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content);
+                int le = blColLineEnd(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0);
+                int ldef = blColLineDefinite(cands, frags, links, lines, heights, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content);
                 int lplus = blColLinesShare(ctotal, cnl, inner, cacontent, nl, 0);
-                int lw = blColLine(frags, links, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff + blColLinesShare(ctotal, cnl, inner, cacontent, nl, 1), lplus);
+                int lw = blColLine(frags, links, lines, heights, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff + blColLinesShare(ctotal, cnl, inner, cacontent, nl, 1), lplus);
                 int lh = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap);
                 if (lh > tallest) {
                     tallest = lh;

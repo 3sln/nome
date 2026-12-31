@@ -10623,6 +10623,22 @@ final class Round {
         Port.cellsPush(out, page);
         return 1;
     }
+    public static int rdAtomicRoot(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, int cb) {
+        // D2045: the box of the root of `cb`'s first fragment's tree -- the
+        // page's root box for a box in flow, an atomic inline for a box laid
+        // out inside one (D1447's), the box itself for a root -- or `cb`
+        // where it has no fragment.
+        int f = rdFirstIx(frags, fix, cb);
+        int steps = 0;
+        if (f < 0) {
+            return cb;
+        }
+        while ((rdParentIx(frags, links, pix, f) >= 0) && (steps < Fragment.frCount(frags))) {
+            f = rdParentIx(frags, links, pix, f);
+            steps += 1;
+        }
+        return Fragment.frAt(frags, f, Fragment.ffBox());
+    }
     public static int rdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto, Port.Cells origins) {
         // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
         // row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
@@ -10675,11 +10691,15 @@ final class Round {
                 // fragment the flow placed on its line, not a link of its
                 // paragraph's, so `rd-cb-origin` carried it to nought and
                 // `rd-abs-page` found no page: its flow placement is both.
+                // D2045: AND A CONTAINING BLOCK INSIDE ONE (a `position:
+                // relative` block in an inline-block): its fragment's root
+                // is the atomic's, so it too was carried to nought and
+                // found no page (page one); its own flow placement is both.
                 if ((irow < 0) && (cb >= 0)) {
-                    if (Boxtree.bxAt(boxes, cb, Boxtree.bfOuter()) == Display.otInline()) {
+                    if (Boxtree.bxAt(boxes, rdAtomicRoot(frags, links, pix, fix, cb), Boxtree.bfOuter()) == Display.otInline()) {
                         int cf = rdFirstIx(frags, fix, cb);
-                        if ((cf >= 0) && (rdParentIx(frags, links, pix, cf) < 0)) {
-                            if (rdFirstPlacement(placed, cb) < 0) {
+                        if (cf >= 0) {
+                            if (rdFirstPlacement(placed, rdAtomicRoot(frags, links, pix, fix, cb)) < 0) {
                                 int frow = rdFirstPlacement(flow, cb);
                                 if (frow >= 0) {
                                     int pw = Geom.gmWidth(avail, room, mode);
@@ -11592,6 +11612,17 @@ final class Round {
         }
         return 1;
     }
+    public static int rdSoleShift(Port.Cells boxes, Port.Cells frags, Port.Cells model, int fp, int parent, int box, int block) {
+        // D2045: `rd-statics`' shift of a sole item `box` along its inline
+        // (`block` 0) or block (1) axis in its container's fragment `fp`:
+        // nought at the start, half the content box centred, all of it at
+        // the end (`rd-sole-align`).
+        int k = rdSoleAlign(boxes, model, parent, box, block);
+        if (block == 0) {
+            return (k * ((Fragment.frAt(frags, fp, Fragment.ffInlineSize()) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineStart())) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineEnd()))) / 2;
+        }
+        return (k * ((Fragment.frAt(frags, fp, Fragment.ffBlockSize()) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart())) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockEnd()))) / 2;
+    }
     public static int rdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
         // Row `i`'s static position re-read in the parent fragment it falls
         // in. Answers 1 when the row changed.
@@ -11619,6 +11650,7 @@ final class Round {
         int rcol = 0;
         int cbpage = -1;
         int f0page = -1;
+        int sole = rdSole(boxes, parent);
         if (f0 < 0) {
             return 0;
         }
@@ -11664,6 +11696,11 @@ final class Round {
                     if (f == f0) {
                         f0page = rdFpAt(flow, r, rdFpPage());
                     }
+                    // D2045: a flex or grid container's child is its sole
+                    // item (D1557): in the first fragment, after no sibling.
+                    if (sole == 1) {
+                        s = -1;
+                    }
                     if (s >= 0) {
                         fp = f;
                         fpage = rdFpAt(flow, r, rdFpPage());
@@ -11696,6 +11733,12 @@ final class Round {
             sb = Blocklayout.blEdgeStart(model, brk, pbox, rdSlResumed(fp, f0)) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, pbox), from, aline - from);
         } else if (slot < 0) {
             sb = Blocklayout.blEdgeStart(model, brk, pbox, 0) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
+            // D2045: AND A SOLE ITEM's alignment shift, as `rd-statics`
+            // adds it: half or all of the container's content box.
+            if (sole == 1) {
+                si += rdSoleShift(boxes, frags, model, fp, parent, box, 0);
+                sb += rdSoleShift(boxes, frags, model, fp, parent, box, 1);
+            }
         } else {
             int col = rdSlColumn(frags, links, model, fp, slot, 1 - rdLtrOf(facts, parent));
             if (((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0)))) {
@@ -11789,8 +11832,10 @@ final class Round {
             int box = rdFxAt(rows, i, rdFxBox());
             int parent = rdStaticParent(frags, fix, model, parents, posn, box);
             // D1557: a flex or grid container's child is its sole item,
-            // in the first fragment (`rd-statics`).
-            if ((parent >= 0) && (rdSole(boxes, parent) == 0)) {
+            // in the first fragment (`rd-statics`); D2045: re-read where
+            // that fragment is on a later page than the containing block's
+            // first, which it was not (`rd-static-later`'s `sole`).
+            if (parent >= 0) {
                 if (rdOrthoRoot(model, parents, parent) < 0) {
                     moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
                 }

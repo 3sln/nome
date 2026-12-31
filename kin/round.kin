@@ -10471,6 +10471,19 @@
       (cells-push out page)
       (return 1))))
 
+(defn ^I32 rd-atomic-root [^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^I32 cb]
+  (comment "D2045: the box of the root of `cb`'s first fragment's tree -- the")
+  (comment "page's root box for a box in flow, an atomic inline for a box laid")
+  (comment "out inside one (D1447's), the box itself for a root -- or `cb`")
+  (comment "where it has no fragment.")
+  (let [^:mut ^I32 f (rd-first-ix frags fix cb)
+        ^:mut ^I32 steps 0]
+    (if (< f 0) (return cb))
+    (while (and (>= (rd-parent-ix frags links pix f) 0) (< steps (fr-count frags)))
+      (do (set f (rd-parent-ix frags links pix f))
+          (set steps (+ steps 1))))
+    (return (fr-at frags f (ff-box)))))
+
 (defn ^:pub ^I32 rd-absolute-range [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -10532,11 +10545,15 @@
               (comment "fragment the flow placed on its line, not a link of its")
               (comment "paragraph's, so `rd-cb-origin` carried it to nought and")
               (comment "`rd-abs-page` found no page: its flow placement is both.")
+              (comment "D2045: AND A CONTAINING BLOCK INSIDE ONE (a `position:")
+              (comment "relative` block in an inline-block): its fragment's root")
+              (comment "is the atomic's, so it too was carried to nought and")
+              (comment "found no page (page one); its own flow placement is both.")
               (if (and (< irow 0) (>= cb 0))
-                (if (== (bx-at boxes cb (bf-outer)) (ot-inline))
+                (if (== (bx-at boxes (rd-atomic-root frags links pix fix cb) (bf-outer)) (ot-inline))
                   (let [^I32 cf (rd-first-ix frags fix cb)]
-                    (if (and (>= cf 0) (< (rd-parent-ix frags links pix cf) 0))
-                      (if (< (rd-first-placement placed cb) 0)
+                    (if (>= cf 0)
+                      (if (< (rd-first-placement placed (rd-atomic-root frags links pix fix cb)) 0)
                         (let [^I32 frow (rd-first-placement flow cb)]
                           (if (>= frow 0)
                             (let [^I32 pw (gm-width avail room mode)
@@ -11417,6 +11434,23 @@
   (if (== fp f0) (return 0))
   (return 1))
 
+(defn ^I32 rd-sole-shift [^Cells boxes ^Cells frags ^Cells model ^I32 fp ^I32 parent
+                          ^I32 box ^I32 block]
+  (comment "D2045: `rd-statics`' shift of a sole item `box` along its inline")
+  (comment "(`block` 0) or block (1) axis in its container's fragment `fp`:")
+  (comment "nought at the start, half the content box centred, all of it at")
+  (comment "the end (`rd-sole-align`).")
+  (let [^I32 k (rd-sole-align boxes model parent box block)]
+    (if (== block 0)
+      (return (quot (* k (- (- (fr-at frags fp (ff-inline-size))
+                               (bm-at model parent (bm-edges-inline-start)))
+                            (bm-at model parent (bm-edges-inline-end))))
+                    2)))
+    (return (quot (* k (- (- (fr-at frags fp (ff-block-size))
+                             (bm-at model parent (bm-edges-block-start)))
+                          (bm-at model parent (bm-edges-block-end))))
+                  2))))
+
 (defn ^I32 rd-static-later [^Cells boxes ^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells fch ^Cells model
                             ^Cells brk ^Cells posn ^Cells lines ^Cells heights
                             ^Cells facts ^Cells parents ^:mut ^Cells rows
@@ -11447,7 +11481,8 @@
         ^:mut ^I32 ltr 1
         ^:mut ^I32 rcol 0
         ^:mut ^I32 cbpage -1
-        ^:mut ^I32 f0page -1]
+        ^:mut ^I32 f0page -1
+        ^I32 sole (rd-sole boxes parent)]
     (if (< f0 0)
       (return 0))
     (comment "D1626 (B25 leftovers (62)): THE PAGE THE CONTAINING BLOCK STARTS")
@@ -11482,8 +11517,11 @@
                     (let [^I32 stop (fr-at frags f (ff-break))]
                       (if (and (>= stop 0) (< stop lcount))
                         (set lstart stop))))
-                (let [^I32 s (rd-sl-kid boxes frags links f box 1)]
+                (let [^:mut ^I32 s (rd-sl-kid boxes frags links f box 1)]
                   (if (== f f0) (set f0page (rd-fp-at flow r (rd-fp-page))))
+                  (comment "D2045: a flex or grid container's child is its sole")
+                  (comment "item (D1557): in the first fragment, after no sibling.")
+                  (if (== sole 1) (set s -1))
                   (if (>= s 0)
                     (do (set fp f)
                         (set fpage (rd-fp-at flow r (rd-fp-page)))
@@ -11509,8 +11547,13 @@
                        (bl-lines-span heights (bl-line-first lines pbox) from
                                       (- aline from)))))
         (if (< slot 0)
-          (set sb (+ (bl-edge-start model brk pbox 0)
-                     (bl-margin (bm-at model box (bm-margin-block-start)))))
+          (do (set sb (+ (bl-edge-start model brk pbox 0)
+                         (bl-margin (bm-at model box (bm-margin-block-start)))))
+              (comment "D2045: AND A SOLE ITEM's alignment shift, as `rd-statics`")
+              (comment "adds it: half or all of the container's content box.")
+              (if (== sole 1)
+                (do (set si (+ si (rd-sole-shift boxes frags model fp parent box 0)))
+                    (set sb (+ sb (rd-sole-shift boxes frags model fp parent box 1))))))
         (let [^I32 col (rd-sl-column frags links model fp slot
                                      (- 1 (rd-ltr-of facts parent)))]
           (if (and (and (== fp f0) (== fpage cbpage))
@@ -11604,8 +11647,10 @@
       (do (let [^I32 box (rd-fx-at rows i (rd-fx-box))
                 ^I32 parent (rd-static-parent frags fix model parents posn box)]
             (comment "D1557: a flex or grid container's child is its sole item,")
-            (comment "in the first fragment (`rd-statics`).")
-            (if (and (>= parent 0) (== (rd-sole boxes parent) 0))
+            (comment "in the first fragment (`rd-statics`); D2045: re-read where")
+            (comment "that fragment is on a later page than the containing block's")
+            (comment "first, which it was not (`rd-static-later`'s `sole`).")
+            (if (>= parent 0)
               (if (< (rd-ortho-root model parents parent) 0)
                 (set moved (+ moved (rd-static-later boxes frags links pix fix fch model brk posn lines
                                                      heights facts parents rows
