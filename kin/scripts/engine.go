@@ -13357,6 +13357,31 @@ func main() {
 				at("height:80px", "top:0;height:50%", lineKid(""))+" | "+at("height:80px", "top:0;height:50%", lineKid("max-height:20px"))+" / "+
 					at("height:80px", "top:0;height:40px", lineKid(""))+" | "+at("height:80px", "top:0;height:40px", lineKid("max-height:20px")),
 				"5,9 0,39 | 5,9 0,29 / 5,9 0,39 | 5,9 0,29")
+			// D2032 (note §60): A GRID ITEM STRETCHED TO A DEFINITE AREA IS OF
+			// A DEFINITE HEIGHT (css-grid-2 11.1 and 6.6, css-align-3 6.1,
+			// css-sizing-3 4.2), so its children's percentage heights resolve
+			// against it: an `auto` item in a 40px grid's `auto` row is 40px
+			// and its `height: 50%` child 20px (`z` at 29; it was nought, 9).
+			// The same in a 40px track of a 60px grid (29; 9); with 5px block
+			// margins and paddings (20px content, child 10px, 29; 19); the
+			// item's `max-height: 20px` (child 10px, 19; 9); `border-box` with
+			// 10px top padding (30px content, child 15px, 34; 19); and a
+			// `height: 50%` grandchild of a `height: 50%` child (10px, 19; 9).
+			// Each against the lengths they resolve to.
+			gridKid := func(grid, item, inner string) string {
+				return body(`<div style="display:grid;` + grid + `"><div style="` + item + `">` + inner + `</div></div>`)
+			}
+			gridForms := func(k20, k10, k15, kk, g40, g20 string) string {
+				return gridKid("height:40px", g40, kid(k20)) + " | " + gridKid("grid-template-rows:40px;height:60px", g40, kid(k20)) + " | " +
+					gridKid("height:40px", "margin:5px 0;padding:5px 0;"+g20, kid(k10)) + " | " +
+					gridKid("height:40px", "max-height:20px;"+g20, kid(k10)) + " | " +
+					gridKid("height:40px", "box-sizing:border-box;padding-top:10px;"+g40, kid(k15)) + " | " +
+					gridKid("height:40px", g40, `<div style="`+k20+`">`+kid(kk)+`</div>`)
+			}
+			check("D2032 a grid item stretched to a definite area is its children's definite containing block (auto row, a track, margins and padding, max-height, border-box, a grandchild), as at the length",
+				gridForms("height:50%", "height:50%", "height:50%", "height:50%", "", "")+" / "+
+					gridForms("height:20px", "height:10px", "height:15px", "height:10px", "height:40px", "height:20px"),
+				"0,29 | 0,29 | 0,29 | 0,19 | 0,34 | 0,19 / 0,29 | 0,29 | 0,29 | 0,19 | 0,34 | 0,19")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
@@ -19729,6 +19754,63 @@ func main() {
 			check("D2024 a link to the span lands on its line, the block's place; an outline entry is there too",
 				fmt.Sprint(strings.Contains(lspan, "link p2 ") && strings.Contains(lspan, "outline p2 "),
 					lspan == dests(idoc(`'x'`, block))), "true true")
+			// D2033 (note §60): A TARGET IN AN ATOMIC INLINE IS ON THE PAGE OF
+			// THE LINE HOLDING THE ATOMIC. Its own lines are laid out after the
+			// round loop, so the rounds read the next block (page three here):
+			// a span in an inline-block, on its second line, an empty `<a id>`
+			// in one, the inline-block itself, a flex item of an inline flex
+			// container, a block in an inline-block, a span in nested
+			// inline-blocks, in an inline table's cell and an inline grid. Each
+			// is the block form's page (the span a block on that line), and a
+			// link to the span on an inline-block's second line, and its
+			// outline entry, land where the block form's do (its own line, not
+			// the atomic's top).
+			atomicForms := []string{
+				`<span style="display:inline-block"><span id=t class=bm>TARGET</span></span>`,
+				`<span style="display:inline-block">xx<br><span id=t>TARGET</span></span>`,
+				`<span style="display:inline-block"><a id=t></a>TARGET</span>`,
+				`<span style="display:inline-block" id=t>TARGET</span>`,
+				`<span style="display:inline-flex"><span id=t>TARGET</span></span>`,
+				`<span style="display:inline-block"><span id=t class=blk>TARGET</span></span>`,
+				`<span style="display:inline-block"><span style="display:inline-block"><span id=t>TARGET</span></span></span>`,
+				`<span style="display:inline-table"><span id=t>TARGET</span></span>`,
+				`<span style="display:inline-grid"><span id=t>TARGET</span></span>`,
+			}
+			var atomicPages []string
+			for _, f := range atomicForms {
+				atomicPages = append(atomicPages, pageOf(f))
+			}
+			second := func(display string) string {
+				return `<span style="display:` + display + `">xx<br><span id=t class=bm>TARGET</span></span>`
+			}
+			check("D2033 a page reference to a target in an atomic inline names the page of the line holding it (an inline-block's span, its second line, an empty <a id>, the inline-block itself, an inline flex item, a block, nested, an inline table, an inline grid), as the block form's",
+				strings.Join(atomicPages, " ")+" / "+pageOf(block), "2 2 2 2 2 2 2 2 2 / 2")
+			ldeep := dests(idoc(`'x'`, second("inline-block")))
+			check("D2033 and a link to a target on an inline-block's second line, and its outline entry, land on that line, as the block form's",
+				fmt.Sprint(strings.Contains(ldeep, "link p2 ") && strings.Contains(ldeep, "outline p2 "),
+					ldeep == dests(idoc(`'x'`, second("block")))), "true true")
+			// D2034 (note §60; D2024's label path): A BOOKMARK LABEL's
+			// `target-counter(..., page)` NAMES AN INLINE TARGET's LINE's PAGE.
+			// The label is written after the loop and reads the inline records
+			// (`pcx-inline-anchors`) over the boxes' pages; without them the
+			// span mid-paragraph read the next block (page three). The page
+			// is read as `pageOf` reads it: the label written as a string must
+			// be the same bytes. Against the span a block on that line.
+			ldoc := func(label, target string) []byte {
+				return ce(ip+`h1.l{bookmark-level:1;bookmark-label:`+label+`}`,
+					`<h1 class=l data-h="#t">H</h1><p>`+long(270)+`<br>`+target+` tail<br>`+long(270)+`</p><p>after</p>`)
+			}
+			labelPage := func(target string) string {
+				got := ldoc(`'p' target-counter(attr(data-h),page)`, target)
+				for n := 1; n <= 6; n++ {
+					if same(got, ldoc(fmt.Sprintf("'p%d'", n), target)) == "true" {
+						return fmt.Sprint(n)
+					}
+				}
+				return "none"
+			}
+			check("D2034 a bookmark label's target-counter(..., page) to a span mid-paragraph names its line's page, as with the span a block there",
+				labelPage(`<span id=t>TARGET</span>`)+" "+labelPage(`<span id=t class=blk>TARGET</span>`), "2 2")
 		}
 		check("and a document with no heading has no outline",
 			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")

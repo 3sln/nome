@@ -3153,7 +3153,7 @@ pub(crate) fn tp_box_under(up: &mut crate::port::Cells, r#box: i32, ancestor: i3
     }
     return 0;
 }
-pub fn tp_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut model: &mut crate::port::Cells, owner: &mut crate::port::Cells, out: &mut crate::port::Cells, up: &mut crate::port::Cells, b: i32, count: i32) -> i32 {
+pub fn tp_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut model: &mut crate::port::Cells, facts: &mut crate::port::Cells, owner: &mut crate::port::Cells, out: &mut crate::port::Cells, up: &mut crate::port::Cells, b: i32, count: i32) -> i32 {
     // D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON
     // (`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):
     // the line holding its first character -- the first whose owner is
@@ -3165,6 +3165,11 @@ pub fn tp_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     // cell it wrote, as a float's anchor (`tp-para-anchors`). The walk
     // is the paragraph's own inline boxes, not into an atomic inline
     // (its own paragraph). Answers how many it wrote.
+    // D2033 (note §60): AND A MARKED IN-FLOW ATOMIC INLINE ON THEM, a
+    // holder `xp-inline-mark` named: the line holding its object
+    // character, which is the page of every target inside it (its own
+    // lines are laid out after the loop). Not a float's or an abspos
+    // box's placeholder, whose cell is its own anchor.
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let at: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3194,6 +3199,10 @@ pub fn tp_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port:
                 if bx_at(boxes, kid, bf_count()) > 0 {
                     crate::port::cells_push(stack, kid);
                     crate::port::cells_push(at, 0);
+                }
+            } else if (pa_atomic_box(boxes, kid) == 1) && (af_at(facts, kid, af_flow()) == 1) {
+                if (bm_at(model, kid, bm_anchor_line()) < -1) || (bm_at(model, kid, bm_anchor_line()) >= 0) {
+                    crate::port::cells_push(want, kid);
                 }
             }
         }
@@ -3239,7 +3248,13 @@ pub fn tp_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         }
         while (more == 1) && (wi < crate::port::cells_len(want)) {
             let w: i32 = crate::port::cells_at(want, wi);
-            let wn: i32 = bx_at(boxes, w, bf_el());
+            let mut wn: i32 = bx_at(boxes, w, bf_el());
+            // An atomic holds its object character, so only that
+            // places it: an anonymous one (an inline table's wrapper)
+            // has no node to be after.
+            if pa_atomic_box(boxes, w) == 1 {
+                wn = node_count(nodes);
+            }
             if ((o >= 0) && (tp_box_under(up, o, w) == 1)) || ((n >= 0) && (n > wn)) {
                 if bm_at(model, w, bm_anchor_line()) != line {
                     bm_set_inline_line(model, w, line);
@@ -3830,7 +3845,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if crate::port::cells_len(consumed) > 0 {
         tcx_trace(boxes, consumed, owner, out, b, trace, counts);
     }
-    tp_inline_anchors(boxes, kids, nodes, model, owner, out, up, b, count);
+    tp_inline_anchors(boxes, kids, nodes, model, facts, owner, out, up, b, count);
     let arow0: i32 = crate::port::cells_len(atomics);
     let said: i32 = tp_para_lines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, last_base, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, crate::port::cells_len(consumed), rects, feature_mode, clamped, initial, orient, cjk, emph, hangable);
     tp_ortho_atomics(boxes, model, owidths, atomics, arow0);

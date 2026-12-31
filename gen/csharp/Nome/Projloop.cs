@@ -3209,7 +3209,7 @@ internal static class Projloop {
         // copy is this block's and goes with it.
         // D2023: and the inline boxes a page position may be asked of,
         // marked before the raw copy and every text pass (`xp-inline-mark`).
-        Pageref.XpInlineMark(boxes, nodes, attrs, text, t, rows, model, xwant);
+        Pageref.XpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant);
         Port.Cells rawdense = Port.NewCells();
         if (flow == 1) {
             Flowpage.FgRaw(model, rawdense);

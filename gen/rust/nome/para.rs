@@ -3289,9 +3289,11 @@ pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port
             // -- and its line holds nothing of it. Both are
             // anchored (`bm-anchor-line` past its `-1` default)
             // and an ordinary atomic never is, which is one
-            // test for both rather than two.
+            // test for both rather than two. D2033: an in-flow
+            // atomic a page position is asked of keeps its line
+            // there too (`tp-inline-anchors`), so in flow is ordinary.
             if pa_atomic_box(boxes, ab) == 1 {
-                if bm_at(model, ab, bm_anchor_line()) == -1 {
+                if (bm_at(model, ab, bm_anchor_line()) == -1) || (af_at(facts, ab, af_flow()) == 1) {
                     if pa_outer_inline(model, ab) > 0 {
                         if pa_extent_walk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
                             let x: i32 = crate::port::cells_at(ext, 0) + pa_line_left_margin(model, facts, ab);

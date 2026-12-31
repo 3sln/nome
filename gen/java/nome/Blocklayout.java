@@ -1378,6 +1378,15 @@ final class Blocklayout {
             if (Sizing.szIsAuto(inner) == 1) {
                 inner = bmStretchedBlock(model, facts, box, stretch);
             }
+            // D2032 (note §60): A GRID ITEM STRETCHED TO A DEFINITE AREA
+            // IS OF A DEFINITE HEIGHT (css-grid-2 11.1 and 6.6, css-align-3
+            // 6.1, css-sizing-3 4.2: a stretch-fit size against a definite
+            // area is definite), its area `cblock` here (bit 16) less its
+            // margins and edges, clamped: a `height: 50%` child of an `auto`
+            // item in a 40px grid was `auto` (nought), not 20px.
+            if ((Sizing.szIsAuto(inner) == 1) && ((pend & 16) == 16)) {
+                inner = bmStretchedBlock(model, facts, box, cblock);
+            }
         }
         int kpend = pend & 4;
         if ((kpend == 4) && (Sizing.szIsAuto(inner) == 1)) {

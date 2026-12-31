@@ -3094,7 +3094,7 @@ final class Textpass {
         }
         return 0;
     }
-    public static int tpInlineAnchors(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells model, Port.Cells owner, Port.Cells out, Port.Cells up, int b, int count) {
+    public static int tpInlineAnchors(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells model, Port.Cells facts, Port.Cells owner, Port.Cells out, Port.Cells up, int b, int count) {
         // D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON
         // (`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):
         // the line holding its first character -- the first whose owner is
@@ -3106,6 +3106,11 @@ final class Textpass {
         // cell it wrote, as a float's anchor (`tp-para-anchors`). The walk
         // is the paragraph's own inline boxes, not into an atomic inline
         // (its own paragraph). Answers how many it wrote.
+        // D2033 (note §60): AND A MARKED IN-FLOW ATOMIC INLINE ON THEM, a
+        // holder `xp-inline-mark` named: the line holding its object
+        // character, which is the page of every target inside it (its own
+        // lines are laid out after the loop). Not a float's or an abspos
+        // box's placeholder, whose cell is its own anchor.
         Port.Cells want = Port.newCells();
         Port.Cells stack = Port.newCells();
         Port.Cells at = Port.newCells();
@@ -3135,6 +3140,10 @@ final class Textpass {
                     if (Boxtree.bxAt(boxes, kid, Boxtree.bfCount()) > 0) {
                         Port.cellsPush(stack, kid);
                         Port.cellsPush(at, 0);
+                    }
+                } else if ((Para.paAtomicBox(boxes, kid) == 1) && (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1)) {
+                    if ((Blocklayout.bmAt(model, kid, Blocklayout.bmAnchorLine()) < -1) || (Blocklayout.bmAt(model, kid, Blocklayout.bmAnchorLine()) >= 0)) {
+                        Port.cellsPush(want, kid);
                     }
                 }
             }
@@ -3181,6 +3190,12 @@ final class Textpass {
             while ((more == 1) && (wi < Port.cellsLen(want))) {
                 int w = Port.cellsAt(want, wi);
                 int wn = Boxtree.bxAt(boxes, w, Boxtree.bfEl());
+                // An atomic holds its object character, so only that
+                // places it: an anonymous one (an inline table's wrapper)
+                // has no node to be after.
+                if (Para.paAtomicBox(boxes, w) == 1) {
+                    wn = Dom.nodeCount(nodes);
+                }
                 if (((o >= 0) && (tpBoxUnder(up, o, w) == 1)) || ((n >= 0) && (n > wn))) {
                     if (Blocklayout.bmAt(model, w, Blocklayout.bmAnchorLine()) != line) {
                         Blocklayout.bmSetInlineLine(model, w, line);
@@ -3771,7 +3786,7 @@ final class Textpass {
         if (Port.cellsLen(consumed) > 0) {
             Textcursor.tcxTrace(boxes, consumed, owner, out, b, trace, counts);
         }
-        tpInlineAnchors(boxes, kids, nodes, model, owner, out, up, b, count);
+        tpInlineAnchors(boxes, kids, nodes, model, facts, owner, out, up, b, count);
         int arow0 = Port.cellsLen(atomics);
         int said = tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, Port.cellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable);
         tpOrthoAtomics(boxes, model, owidths, atomics, arow0);

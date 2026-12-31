@@ -3079,9 +3079,11 @@
               (comment "-- and its line holds nothing of it. Both are")
               (comment "anchored (`bm-anchor-line` past its `-1` default)")
               (comment "and an ordinary atomic never is, which is one")
-              (comment "test for both rather than two.")
+              (comment "test for both rather than two. D2033: an in-flow")
+              (comment "atomic a page position is asked of keeps its line")
+              (comment "there too (`tp-inline-anchors`), so in flow is ordinary.")
               (if (== (pa-atomic-box boxes ab) 1)
-               (if (== (bm-at model ab (bm-anchor-line)) -1)
+               (if (or (== (bm-at model ab (bm-anchor-line)) -1) (== (af-at facts ab (af-flow)) 1))
                 (if (> (pa-outer-inline model ab) 0)
                   (if (== (pa-extent-walk text buf owner ab lfrom lto lwidth lx
                                           stretch vis ordered ext) 1)

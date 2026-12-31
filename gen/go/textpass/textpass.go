@@ -3360,7 +3360,7 @@ func tpBoxUnder(up *port.Cells, box int32, ancestor int32) int32 {
 	return 0
 }
 
-func TpInlineAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, model *port.Cells, owner *port.Cells, out *port.Cells, up *port.Cells, b int32, count int32) int32 {
+func TpInlineAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, model *port.Cells, facts *port.Cells, owner *port.Cells, out *port.Cells, up *port.Cells, b int32, count int32) int32 {
 	ownerV := owner.V
 	// D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON
 	// (`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):
@@ -3373,6 +3373,11 @@ func TpInlineAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, mod
 	// cell it wrote, as a float's anchor (`tp-para-anchors`). The walk
 	// is the paragraph's own inline boxes, not into an atomic inline
 	// (its own paragraph). Answers how many it wrote.
+	// D2033 (note §60): AND A MARKED IN-FLOW ATOMIC INLINE ON THEM, a
+	// holder `xp-inline-mark` named: the line holding its object
+	// character, which is the page of every target inside it (its own
+	// lines are laid out after the loop). Not a float's or an abspos
+	// box's placeholder, whose cell is its own anchor.
 	var want *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
 	var at *port.Cells = port.NewCells()
@@ -3402,6 +3407,10 @@ func TpInlineAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, mod
 				if boxtree.BxAt(boxes, kid, boxtree.BfCount()) > 0 {
 					port.CellsPush(stack, kid)
 					port.CellsPush(at, 0)
+				}
+			} else if (para.PaAtomicBox(boxes, kid) == 1) && (adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1) {
+				if (blocklayout.BmAt(model, kid, blocklayout.BmAnchorLine()) < -1) || (blocklayout.BmAt(model, kid, blocklayout.BmAnchorLine()) >= 0) {
+					port.CellsPush(want, kid)
 				}
 			}
 		}
@@ -3448,6 +3457,12 @@ func TpInlineAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, mod
 		for (more == 1) && (wi < port.CellsLen(want)) {
 			var w int32 = port.CellsAt(want, wi)
 			var wn int32 = boxtree.BxAt(boxes, w, boxtree.BfEl())
+			// An atomic holds its object character, so only that
+			// places it: an anonymous one (an inline table's wrapper)
+			// has no node to be after.
+			if para.PaAtomicBox(boxes, w) == 1 {
+				wn = dom.NodeCount(nodes)
+			}
 			if ((o >= 0) && (tpBoxUnder(up, o, w) == 1)) || ((n >= 0) && (n > wn)) {
 				if blocklayout.BmAt(model, w, blocklayout.BmAnchorLine()) != line {
 					blocklayout.BmSetInlineLine(model, w, line)
@@ -4047,7 +4062,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace, counts)
 	}
-	TpInlineAnchors(boxes, kids, nodes, model, owner, out, up, b, count)
+	TpInlineAnchors(boxes, kids, nodes, model, facts, owner, out, up, b, count)
 	var arow0 int32 = port.CellsLen(atomics)
 	var said int32 = TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable)
 	tpOrthoAtomics(boxes, model, owidths, atomics, arow0)

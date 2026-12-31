@@ -3209,7 +3209,7 @@ final class Projloop {
         // copy is this block's and goes with it.
         // D2023: and the inline boxes a page position may be asked of,
         // marked before the raw copy and every text pass (`xp-inline-mark`).
-        Pageref.xpInlineMark(boxes, nodes, attrs, text, t, rows, model, xwant);
+        Pageref.xpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant);
         Port.Cells rawdense = Port.newCells();
         if (flow == 1) {
             Flowpage.fgRaw(model, rawdense);

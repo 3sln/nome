@@ -3485,7 +3485,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// copy is this block's and goes with it.
 	// D2023: and the inline boxes a page position may be asked of,
 	// marked before the raw copy and every text pass (`xp-inline-mark`).
-	pageref.XpInlineMark(boxes, nodes, attrs, text, t, rows, model, xwant)
+	pageref.XpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant)
 	var rawdense *port.Cells = port.NewCells()
 	if flow == 1 {
 		flowpage.FgRaw(model, rawdense)

@@ -3518,9 +3518,11 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 			// -- and its line holds nothing of it. Both are
 			// anchored (`bm-anchor-line` past its `-1` default)
 			// and an ordinary atomic never is, which is one
-			// test for both rather than two.
+			// test for both rather than two. D2033: an in-flow
+			// atomic a page position is asked of keeps its line
+			// there too (`tp-inline-anchors`), so in flow is ordinary.
 			if PaAtomicBox(boxes, ab) == 1 {
-				if blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1 {
+				if (blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1) || (adjoin.AfAt(facts, ab, adjoin.AfFlow()) == 1) {
 					if PaOuterInline(model, ab) > 0 {
 						if paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
 							var x int32 = port.CellsAt(ext, 0) + paLineLeftMargin(model, facts, ab)

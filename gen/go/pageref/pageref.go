@@ -1186,40 +1186,168 @@ func XpInlineBox(boxes *port.Cells, b int32) int32 {
 	return 1
 }
 
-func XpInlineMark(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, model *port.Cells, want *port.Cells) int32 {
+func XpAtomicBox(boxes *port.Cells, b int32) int32 {
+	// D2033: 1 when box `b` is an atomic inline (outer `inline`, an inner
+	// display other than `flow`: an inline-block, inline flex, grid or
+	// table), which sits on its parent's line as one box.
+	if (b < 0) || (b >= boxtree.BxCount(boxes)) {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow() {
+		return 0
+	}
+	return 1
+}
+
+func xpInFlowAtomic(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	// D2033: 1 when `b` is an atomic inline in its parent's line -- not
+	// a float's, an abspos box's or a footnote's placeholder, which the
+	// text pass anchors itself. An anonymous one (an inline table's
+	// wrapper) is in flow.
+	if XpAtomicBox(boxes, b) == 0 {
+		return 0
+	}
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	if (el < 0) || (el >= dom.NodeCount(nodes)) {
+		return 1
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 1
+	}
+	if usedtext.UtOutOfFlow(t, rows, nodes, el) == 1 {
+		return 0
+	}
+	if usedtext.UtFloats(t, rows, nodes, el) == 1 {
+		return 0
+	}
+	if usedtext.UtFootnote(t, rows, el) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func xpAsked(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	// 1 when box `b` is an element's with an `id` or a `bookmark-level`.
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	if (el < 0) || (el >= dom.NodeCount(nodes)) {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if xref.XrIdOf(nodes, attrs, text, el) >= 0 {
+		return 1
+	}
+	var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
+	if (level >= int64(1)) && (level <= int64(2147483647)) {
+		return 1
+	}
+	return 0
+}
+
+func XpInlineMark(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, model *port.Cells, want *port.Cells) int32 {
 	// Marks every inline element box with an `id` or a `bookmark-level`
 	// (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
 	// how many. A box the text pass gave a line keeps it.
+	// D2033 (note §60): AND EVERY TARGET IN AN ATOMIC INLINE, whose lines
+	// are laid out after the loop, so in the rounds neither it nor anything
+	// inside it has a page: an in-flow atomic inline asked of itself, and
+	// any box asked of inside one (an inline box, a flex item, a block).
+	// Each is listed with its HOLDER, its outermost in-flow atomic
+	// ancestor-or-self, marked so the text pass writes the line of the
+	// paragraph holding it (`tp-inline-anchors`); an atomic is monolithic,
+	// so that line's page is the target's. `want` is pairs `[box holder]`,
+	// the holder the box itself where it is in no atomic.
 	port.CellsDrop(want, 0)
 	var nb int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
+	var atomics int32 = 0
 	for b < nb {
-		if XpInlineBox(boxes, b) == 1 {
-			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-			if (el >= 0) && (el < dom.NodeCount(nodes)) {
-				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
-					var asked int32 = 0
-					if xref.XrIdOf(nodes, attrs, text, el) >= 0 {
-						asked = 1
-					}
-					if asked == 0 {
-						var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
-						if (level >= int64(1)) && (level <= int64(2147483647)) {
-							asked = 1
-						}
-					}
-					if asked == 1 {
-						if blocklayout.BmAt(model, b, blocklayout.BmAnchorLine()) == -1 {
-							blocklayout.BmSetInlineLine(model, b, blocklayout.BmInlineWanted())
-						}
-						port.CellsPush(want, b)
-					}
+		if (XpInlineBox(boxes, b) == 1) || (xpInFlowAtomic(boxes, nodes, t, rows, b) == 1) {
+			if xpAsked(boxes, nodes, attrs, text, t, rows, b) == 1 {
+				if blocklayout.BmAt(model, b, blocklayout.BmAnchorLine()) == -1 {
+					blocklayout.BmSetInlineLine(model, b, blocklayout.BmInlineWanted())
 				}
+				port.CellsPush(want, b)
+				port.CellsPush(want, b)
 			}
+		}
+		if xpInFlowAtomic(boxes, nodes, t, rows, b) == 1 {
+			atomics += 1
 		}
 		b += 1
 	}
-	return port.CellsLen(want)
+	if atomics > 0 {
+		var up *port.Cells = port.NewCells()
+		var outer *port.Cells = port.NewCells()
+		var chain *port.Cells = port.NewCells()
+		var listed int32 = port.CellsLen(want)
+		var i int32 = 0
+		textfaces.TfBoxParents(boxes, kids, up)
+		// `outer`: each box's outermost in-flow atomic strict ancestor, or
+		// -1; -2 not yet known. O(boxes), each settled once.
+		port.CellsFill(outer, nb, -2)
+		b = 0
+		for b < nb {
+			port.CellsDrop(chain, 0)
+			var at int32 = b
+			for (at >= 0) && (port.CellsAt(outer, at) == -2) {
+				port.CellsPush(chain, at)
+				var pa int32 = port.CellsAt(up, at)
+				if pa < 0 {
+					port.CellsSet(outer, at, -1)
+				}
+				at = pa
+			}
+			var k int32 = port.CellsLen(chain) - 1
+			for k >= 0 {
+				var c int32 = port.CellsAt(chain, k)
+				var p int32 = port.CellsAt(up, c)
+				if (p >= 0) && (port.CellsAt(outer, c) == -2) {
+					if port.CellsAt(outer, p) >= 0 {
+						port.CellsSet(outer, c, port.CellsAt(outer, p))
+					} else if xpInFlowAtomic(boxes, nodes, t, rows, p) == 1 {
+						port.CellsSet(outer, c, p)
+					} else {
+						port.CellsSet(outer, c, -1)
+					}
+				}
+				k -= 1
+			}
+			b += 1
+		}
+		for i < listed {
+			var ho int32 = port.CellsAt(outer, port.CellsAt(want, i))
+			if ho >= 0 {
+				port.CellsSet(want, i+1, ho)
+			}
+			i += 2
+		}
+		b = 0
+		for b < nb {
+			if port.CellsAt(outer, b) >= 0 {
+				if (XpInlineBox(boxes, b) == 0) && (xpInFlowAtomic(boxes, nodes, t, rows, b) == 0) {
+					if xpAsked(boxes, nodes, attrs, text, t, rows, b) == 1 {
+						port.CellsPush(want, b)
+						port.CellsPush(want, port.CellsAt(outer, b))
+					}
+				}
+			}
+			b += 1
+		}
+		i = 0
+		for i < port.CellsLen(want) {
+			var h int32 = port.CellsAt(want, i+1)
+			if (h != port.CellsAt(want, i)) && (blocklayout.BmAt(model, h, blocklayout.BmAnchorLine()) == -1) {
+				blocklayout.BmSetInlineLine(model, h, blocklayout.BmInlineWanted())
+			}
+			i += 2
+		}
+	}
+	return port.CellsLen(want) / 2
 }
 
 func XpInlinePara(boxes *port.Cells, up *port.Cells, b int32) int32 {
@@ -1239,6 +1367,19 @@ func XpInlinePara(boxes *port.Cells, up *port.Cells, b int32) int32 {
 	return -1
 }
 
+func xpHolderPara(boxes *port.Cells, up *port.Cells, h int32) int32 {
+	upV := up.V
+	// D2033: the block container whose lines holder `h` is on: an atomic
+	// inline's is its parent's, an inline box's `xp-inline-para`.
+	if XpAtomicBox(boxes, h) == 1 {
+		if (h < 0) || (h >= int32(len(upV))) {
+			return -1
+		}
+		return XpInlinePara(boxes, up, upV[h])
+	}
+	return XpInlinePara(boxes, up, h)
+}
+
 func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pages *port.Cells, lines *port.Cells, up *port.Cells, want *port.Cells, out *port.Cells) int32 {
 	pagesV := pages.V
 	wantV := want.V
@@ -1249,7 +1390,7 @@ func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pa
 	// whole or deferred holds no line; a finished row ends the box's
 	// layout, and a later row of it (laid out again) starts at line
 	// nought. O(fragments + listed boxes). Answers the records added.
-	var nw int32 = int32(len(wantV))
+	var nw int32 = int32(len(wantV)) / 2
 	var nb int32 = boxtree.BxCount(boxes)
 	var pidx *port.Cells = port.NewCells()
 	var plist *port.Cells = port.NewCells()
@@ -1265,8 +1406,7 @@ func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pa
 		return 0
 	}
 	for i < nw {
-		var w int32 = wantV[i]
-		var l int32 = blocklayout.BmAt(model, w, blocklayout.BmAnchorLine())
+		var l int32 = blocklayout.BmAt(model, wantV[(i*2)+1], blocklayout.BmAnchorLine())
 		port.CellsPush(wline, l)
 		port.CellsPush(wpage, -1)
 		port.CellsPush(nextw, -1)
@@ -1282,7 +1422,7 @@ func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pa
 	i = 0
 	for i < nw {
 		if port.CellsAt(wline, i) >= 0 {
-			var p int32 = XpInlinePara(boxes, up, wantV[i])
+			var p int32 = xpHolderPara(boxes, up, wantV[(i*2)+1])
 			if (p >= 0) && (p < nb) {
 				if blocklayout.BlLineCount(lines, p) > port.CellsAt(wline, i) {
 					var k int32 = port.CellsAt(pidx, p)
@@ -1345,7 +1485,7 @@ func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pa
 	i = 0
 	for i < nw {
 		if port.CellsAt(wpage, i) >= 0 {
-			port.CellsPush(out, boxtree.BxAt(boxes, wantV[i], boxtree.BfEl()))
+			port.CellsPush(out, boxtree.BxAt(boxes, wantV[i*2], boxtree.BfEl()))
 			port.CellsPush(out, port.CellsAt(wpage, i))
 			port.CellsPush(out, 0)
 			port.CellsPush(out, 0)
@@ -1354,6 +1494,16 @@ func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pa
 		i += 1
 	}
 	return added
+}
+
+func xpPlaceSource(boxes *port.Cells, want *port.Cells, i int32) int32 {
+	wantV := want.V
+	// D2033: the box whose line `xp-inline-places` reads for pair `i`.
+	var w int32 = wantV[i*2]
+	if XpInlineBox(boxes, w) == 1 {
+		return w
+	}
+	return wantV[(i*2)+1]
 }
 
 func XpInlinePlaces(boxes *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, up *port.Cells, want *port.Cells, out *port.Cells) int32 {
@@ -1365,8 +1515,12 @@ func XpInlinePlaces(boxes *port.Cells, model *port.Cells, frags *port.Cells, pla
 	// the border and padding that fragment carries, and the lines before
 	// it there. Placements in row order, each from where the one before
 	// stopped, as `rd-line-windows` reads them. Answers the records.
+	// D2033: an inline box's own line, in its paragraph -- an atomic's
+	// lines are placed by now, so a target on an inline-block's second
+	// line lands there; any other listed box its holder's (an atomic,
+	// whose own placement a link prefers anyway).
 	port.CellsDrop(out, 0)
-	var nw int32 = int32(len(wantV))
+	var nw int32 = int32(len(wantV)) / 2
 	var nb int32 = boxtree.BxCount(boxes)
 	var pidx *port.Cells = port.NewCells()
 	var lstart *port.Cells = port.NewCells()
@@ -1383,7 +1537,7 @@ func XpInlinePlaces(boxes *port.Cells, model *port.Cells, frags *port.Cells, pla
 		return 0
 	}
 	for i < nw {
-		var l int32 = blocklayout.BmAt(model, wantV[i], blocklayout.BmAnchorLine())
+		var l int32 = blocklayout.BmAt(model, xpPlaceSource(boxes, want, i), blocklayout.BmAnchorLine())
 		port.CellsPush(wline, l)
 		port.CellsPush(wq, -1)
 		port.CellsPush(wfrom, 0)
@@ -1400,7 +1554,8 @@ func XpInlinePlaces(boxes *port.Cells, model *port.Cells, frags *port.Cells, pla
 	i = 0
 	for i < nw {
 		if port.CellsAt(wline, i) >= 0 {
-			var para int32 = XpInlinePara(boxes, up, wantV[i])
+			var psrc int32 = xpPlaceSource(boxes, want, i)
+			var para int32 = xpHolderPara(boxes, up, psrc)
 			if (para >= 0) && (para < nb) {
 				if blocklayout.BlLineCount(lines, para) > port.CellsAt(wline, i) {
 					var k int32 = port.CellsAt(pidx, para)
@@ -1465,7 +1620,7 @@ func XpInlinePlaces(boxes *port.Cells, model *port.Cells, frags *port.Cells, pla
 	for i < nw {
 		var q int32 = port.CellsAt(wq, i)
 		if q >= 0 {
-			var w int32 = wantV[i]
+			var w int32 = wantV[i*2]
 			var pb int32 = round.RdFpAt(placed, q, round.RdFpBox())
 			var from int32 = port.CellsAt(wfrom, i)
 			var resumed int32 = 0

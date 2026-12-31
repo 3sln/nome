@@ -1312,7 +1312,15 @@
           (if (== (sz-is-auto inner) 0)
             (set inner (bm-clamped-block model box inner)))
           (if (== (sz-is-auto inner) 1)
-            (set inner (bm-stretched-block model facts box stretch)))))
+            (set inner (bm-stretched-block model facts box stretch)))
+          (comment "D2032 (note §60): A GRID ITEM STRETCHED TO A DEFINITE AREA")
+          (comment "IS OF A DEFINITE HEIGHT (css-grid-2 11.1 and 6.6, css-align-3")
+          (comment "6.1, css-sizing-3 4.2: a stretch-fit size against a definite")
+          (comment "area is definite), its area `cblock` here (bit 16) less its")
+          (comment "margins and edges, clamped: a `height: 50%` child of an `auto`")
+          (comment "item in a 40px grid was `auto` (nought), not 20px.")
+          (if (and (== (sz-is-auto inner) 1) (== (bit-and pend 16) 16))
+            (set inner (bm-stretched-block model facts box cblock)))))
     (let [^:mut ^I32 kpend (bit-and pend 4)]
       (if (and (== kpend 4) (== (sz-is-auto inner) 1))
         (if (== plain 1)
@@ -1827,7 +1835,9 @@
 ;; paragraph its first fragment is on: `bm-inline-wanted` (-2) marks it
 ;; before the text pass, which writes the line (`tp-inline-anchors`); -1, the
 ;; default, is a box nobody asks about. An inline box is never a float's or an
-;; abspos box's placeholder, the cell's other writers.
+;; abspos box's placeholder, the cell's other writers. D2033: nor is an IN-FLOW
+;; atomic inline, which keeps here the line of its parent's paragraph holding
+;; it where a target is in it or it is one (`xp-inline-mark`'s holders).
 (defn ^:pub ^I32 bm-inline-wanted [] (return -2))
 (defn ^:pub ^I32 bm-set-inline-line [^:mut ^Cells model ^I32 box ^I32 line]
   (td-cold-put model (* box (bm-stride)) (bm-anchor-line) line)

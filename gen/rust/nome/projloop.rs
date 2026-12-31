@@ -3262,7 +3262,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // copy is this block's and goes with it.
     // D2023: and the inline boxes a page position may be asked of,
     // marked before the raw copy and every text pass (`xp-inline-mark`).
-    xp_inline_mark(boxes, nodes, attrs, text, t, rows, model, xwant);
+    xp_inline_mark(boxes, kids, nodes, attrs, text, t, rows, model, xwant);
     let rawdense: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if flow == 1 {
         fg_raw(model, rawdense);
