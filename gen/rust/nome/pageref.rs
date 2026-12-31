@@ -14,6 +14,7 @@ use crate::nome::dom::*;
 use crate::nome::footnote::*;
 use crate::nome::fragment::*;
 use crate::nome::generated::*;
+use crate::nome::kwtable::*;
 use crate::nome::margin::*;
 use crate::nome::round::*;
 use crate::nome::stringset::*;
@@ -1165,6 +1166,106 @@ pub(crate) fn xp_asked(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     }
     return 0;
 }
+pub(crate) fn xp_proxy_line(h: i32) -> i32 {
+    return -1 - h;
+}
+pub(crate) fn xp_proxy_first(nb: i32, c: i32) -> i32 {
+    return (-1 - nb) - ((c + 1) * 2);
+}
+pub(crate) fn xp_proxy_last(nb: i32, c: i32) -> i32 {
+    return (-2 - nb) - ((c + 1) * 2);
+}
+pub(crate) fn xp_positioned_at(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+    // D2040: `position` word of box `b`'s element (`kwt-positioned`: 0
+    // relative, 1 absolute, 2 fixed, 3 sticky), or -1.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if (el < 0) || (el >= node_count(nodes)) {
+        return -1;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return -1;
+    }
+    return ut_word(t, rows, el, us_position(), kwt_positioned());
+}
+pub(crate) fn xp_inset_set(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // D2040: 1 where element `el`'s inset `slot` is not `auto`.
+    if ut_from(t, rows, el, slot) < ut_to(t, rows, el, slot) {
+        if ut_word(t, rows, el, slot, kwt_box_length()) != 0 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn xp_self_placed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, up: &mut crate::port::Cells, outer: &mut crate::port::Cells, x: i32) -> i32 {
+    // D2040: 1 where out-of-flow box `x` is not laid out with the in-flow
+    // atomic around it (`outer`): it is in none, it is fixed, or its
+    // containing block -- the nearest positioned ancestor -- is outside
+    // that atomic (the atomic itself positioned holds it).
+    let a: i32 = crate::port::cells_at(outer, x);
+    if a < 0 {
+        return 1;
+    }
+    if xp_positioned_at(boxes, nodes, t, rows, x) == 2 {
+        return 1;
+    }
+    let mut at: i32 = crate::port::cells_at(up, x);
+    let mut hops: i32 = 0;
+    let n: i32 = crate::port::cells_len(up);
+    while (at >= 0) && (hops < n) {
+        if xp_positioned_at(boxes, nodes, t, rows, at) >= 0 {
+            return 0;
+        }
+        if at == a {
+            return 1;
+        }
+        at = crate::port::cells_at(up, at);
+        hops += 1;
+    }
+    return 1;
+}
+pub(crate) fn xp_oof_box(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+    // D2040: 1 where box `b` is an absolutely positioned or fixed box.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if (el < 0) || (el >= node_count(nodes)) {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    return ut_out_of_flow(t, rows, nodes, el);
+}
+pub(crate) fn xp_proxy_of(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, up: &mut crate::port::Cells, outer: &mut crate::port::Cells, x: i32) -> i32 {
+    // D2040: the negative holder for a target at or in self-placed
+    // out-of-flow box `x` (see above).
+    let nb: i32 = bx_count(boxes);
+    let el: i32 = bx_at(boxes, x, bf_el());
+    if xp_positioned_at(boxes, nodes, t, rows, x) == 2 {
+        return xp_proxy_first(nb, -1);
+    }
+    let top: i32 = xp_inset_set(t, rows, el, us_top());
+    let bottom: i32 = xp_inset_set(t, rows, el, us_bottom());
+    if (top == 0) && (bottom == 0) {
+        if crate::port::cells_at(outer, x) >= 0 {
+            return xp_proxy_line(crate::port::cells_at(outer, x));
+        }
+        return xp_proxy_line(x);
+    }
+    let mut c: i32 = crate::port::cells_at(up, x);
+    let mut hops: i32 = 0;
+    let n: i32 = crate::port::cells_len(up);
+    while (c >= 0) && (hops < n) {
+        if xp_positioned_at(boxes, nodes, t, rows, c) >= 0 {
+            if top == 1 {
+                return xp_proxy_first(nb, c);
+            } else {
+                return xp_proxy_last(nb, c);
+            }
+        }
+        c = crate::port::cells_at(up, c);
+        hops += 1;
+    }
+    return xp_proxy_first(nb, -1);
+}
 pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut want: &mut crate::port::Cells) -> i32 {
     // Marks every inline element box with an `id` or a `bookmark-level`
     // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
@@ -1178,10 +1279,13 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     // paragraph holding it (`tp-inline-anchors`); an atomic is monolithic,
     // so that line's page is the target's. `want` is pairs `[box holder]`,
     // the holder the box itself where it is in no atomic.
+    // D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own
+    // (`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.
     crate::port::cells_drop(want, 0);
     let nb: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut atomics: i32 = 0;
+    let mut oofs: i32 = 0;
     while b < nb {
         if (xp_inline_box(boxes, b) == 1) || (xp_in_flow_atomic(boxes, nodes, t, rows, b) == 1) {
             if xp_asked(boxes, nodes, attrs, text, t, rows, b) == 1 {
@@ -1195,18 +1299,25 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         if xp_in_flow_atomic(boxes, nodes, t, rows, b) == 1 {
             atomics += 1;
         }
+        if xp_oof_box(boxes, nodes, t, rows, b) == 1 {
+            oofs += 1;
+        }
         b += 1;
     }
-    if atomics > 0 {
+    if (atomics > 0) || (oofs > 0) {
         let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let outer: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let xo: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let listed: i32 = crate::port::cells_len(want);
         let mut i: i32 = 0;
         tf_box_parents(boxes, kids, up);
         // `outer`: each box's outermost in-flow atomic strict ancestor, or
-        // -1; -2 not yet known. O(boxes), each settled once.
+        // -1; -2 not yet known. O(boxes), each settled once. D2040: a
+        // self-placed out-of-flow box between is a barrier (-1 below it).
+        // `xo`: each box's nearest self-placed out-of-flow ancestor-or-self.
         crate::port::cells_fill(outer, nb, -2);
+        crate::port::cells_fill(xo, nb, -2);
         b = 0;
         while b < nb {
             crate::port::cells_drop(chain, 0);
@@ -1216,6 +1327,7 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 let pa: i32 = crate::port::cells_at(up, at);
                 if pa < 0 {
                     crate::port::cells_set(outer, at, -1);
+                    crate::port::cells_set(xo, at, -1);
                 }
                 at = pa;
             }
@@ -1224,12 +1336,21 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 let c: i32 = crate::port::cells_at(chain, k);
                 let p: i32 = crate::port::cells_at(up, c);
                 if (p >= 0) && (crate::port::cells_at(outer, c) == -2) {
-                    if crate::port::cells_at(outer, p) >= 0 {
+                    if (crate::port::cells_at(xo, p) == p) && (oofs >= 1) {
+                        crate::port::cells_set(outer, c, -1);
+                    } else if crate::port::cells_at(outer, p) >= 0 {
                         crate::port::cells_set(outer, c, crate::port::cells_at(outer, p));
                     } else if xp_in_flow_atomic(boxes, nodes, t, rows, p) == 1 {
                         crate::port::cells_set(outer, c, p);
                     } else {
                         crate::port::cells_set(outer, c, -1);
+                    }
+                    crate::port::cells_set(xo, c, crate::port::cells_at(xo, p));
+                }
+                // Its own `xo` once its `outer` is known.
+                if (oofs > 0) && (xp_oof_box(boxes, nodes, t, rows, c) == 1) {
+                    if xp_self_placed(boxes, nodes, t, rows, up, outer, c) == 1 {
+                        crate::port::cells_set(xo, c, c);
                     }
                 }
                 k -= 1;
@@ -1245,7 +1366,7 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         }
         b = 0;
         while b < nb {
-            if crate::port::cells_at(outer, b) >= 0 {
+            if (crate::port::cells_at(outer, b) >= 0) && (crate::port::cells_at(xo, b) < 0) {
                 if (xp_inline_box(boxes, b) == 0) && (xp_in_flow_atomic(boxes, nodes, t, rows, b) == 0) {
                     if xp_asked(boxes, nodes, attrs, text, t, rows, b) == 1 {
                         crate::port::cells_push(want, b);
@@ -1262,6 +1383,55 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 bm_set_inline_line(model, h, bm_inline_wanted());
             }
             i += 2;
+        }
+        // D2040: the targets at or in a self-placed out-of-flow box, last;
+        // an atomic holding the box's static position is marked too.
+        // A containing block in a line -- a relative inline box, an
+        // atomic -- is listed too (once), for its own line's page.
+        if oofs > 0 {
+            let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let base: i32 = crate::port::cells_len(want);
+            crate::port::cells_fill(seen, nb, 0);
+            i = 0;
+            while i < base {
+                crate::port::cells_set(seen, crate::port::cells_at(want, i), 1);
+                i += 2;
+            }
+            b = 0;
+            while b < nb {
+                let x: i32 = crate::port::cells_at(xo, b);
+                if x >= 0 {
+                    if xp_asked(boxes, nodes, attrs, text, t, rows, b) == 1 {
+                        let v: i32 = xp_proxy_of(boxes, nodes, t, rows, up, outer, x);
+                        let h: i32 = -1 - v;
+                        crate::port::cells_push(want, b);
+                        crate::port::cells_push(want, v);
+                        if (h >= 0) && (h < nb) {
+                            if (h != x) && (bm_at(model, h, bm_anchor_line()) == -1) {
+                                bm_set_inline_line(model, h, bm_inline_wanted());
+                            }
+                        }
+                        if h >= nb {
+                            let c: i32 = ((h - nb) / 2) - 1;
+                            if (c >= 0) && (crate::port::cells_at(seen, c) == 0) {
+                                if (xp_inline_box(boxes, c) == 1) || (xp_in_flow_atomic(boxes, nodes, t, rows, c) == 1) {
+                                    let mut ch: i32 = c;
+                                    crate::port::cells_set(seen, c, 1);
+                                    if crate::port::cells_at(outer, c) >= 0 {
+                                        ch = crate::port::cells_at(outer, c);
+                                    }
+                                    if bm_at(model, ch, bm_anchor_line()) == -1 {
+                                        bm_set_inline_line(model, ch, bm_inline_wanted());
+                                    }
+                                    crate::port::cells_push(want, c);
+                                    crate::port::cells_push(want, ch);
+                                }
+                            }
+                        }
+                    }
+                }
+                b += 1;
+            }
         }
     }
     return crate::port::cells_len(want) / 2;
@@ -1281,10 +1451,23 @@ pub fn xp_inline_para(boxes: &mut crate::port::Cells, up: &mut crate::port::Cell
     }
     return -1;
 }
+pub(crate) fn xp_line_holder(nb: i32, v: i32) -> i32 {
+    // D2040: the box whose line pair holder `v` reads: `v` itself, or a
+    // line proxy's holder (`xp-proxy-line`); -1 for a page proxy.
+    if v >= 0 {
+        return v;
+    }
+    let w: i32 = -1 - v;
+    if w < nb {
+        return w;
+    }
+    return -1;
+}
 pub(crate) fn xp_holder_para(boxes: &mut crate::port::Cells, up: &mut crate::port::Cells, h: i32) -> i32 {
     // D2033: the block container whose lines holder `h` is on: an atomic
     // inline's is its parent's, an inline box's `xp-inline-para`.
-    if xp_atomic_box(boxes, h) == 1 {
+    // D2040: and an out-of-flow box's placeholder's, its parent's too.
+    if (xp_atomic_box(boxes, h) == 1) || ((xp_inline_box(boxes, h) == 0) && (bx_at(boxes, h, bf_outer()) != ot_inline())) {
         if (h < 0) || (h >= crate::port::cells_len(up)) {
             return -1;
         }
@@ -1300,6 +1483,9 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
     // whole or deferred holds no line; a finished row ends the box's
     // layout, and a later row of it (laid out again) starts at line
     // nought. O(fragments + listed boxes). Answers the records added.
+    // D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:
+    // its containing block's record or first (last) fragment's page, or
+    // its nearest ancestor's that has one; the first page for none.
     let nw: i32 = crate::port::cells_len(want) / 2;
     let nb: i32 = bx_count(boxes);
     let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1309,14 +1495,24 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
     let nextw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let wline: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let wpage: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cfirst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let clast: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let crec: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut any: i32 = 0;
+    let mut pk: i32 = 0;
     let mut added: i32 = 0;
     if nw == 0 {
         return 0;
     }
     while i < nw {
-        let l: i32 = bm_at(model, crate::port::cells_at(want, (i * 2) + 1), bm_anchor_line());
+        let lh: i32 = xp_line_holder(nb, crate::port::cells_at(want, (i * 2) + 1));
+        let mut l: i32 = -1;
+        if lh >= 0 {
+            l = bm_at(model, lh, bm_anchor_line());
+        } else {
+            pk += 1;
+        }
         crate::port::cells_push(wline, l);
         crate::port::cells_push(wpage, -1);
         crate::port::cells_push(nextw, -1);
@@ -1325,14 +1521,14 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
         }
         i += 1;
     }
-    if any == 0 {
+    if (any == 0) && (pk == 0) {
         return 0;
     }
     crate::port::cells_fill(pidx, nb, -1);
     i = 0;
     while i < nw {
         if crate::port::cells_at(wline, i) >= 0 {
-            let p: i32 = xp_holder_para(boxes, up, crate::port::cells_at(want, (i * 2) + 1));
+            let p: i32 = xp_holder_para(boxes, up, xp_line_holder(nb, crate::port::cells_at(want, (i * 2) + 1)));
             if (p >= 0) && (p < nb) {
                 if bl_line_count(lines, p) > crate::port::cells_at(wline, i) {
                     let mut k: i32 = crate::port::cells_at(pidx, p);
@@ -1350,14 +1546,30 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
         }
         i += 1;
     }
-    if crate::port::cells_len(plist) == 0 {
+    if (crate::port::cells_len(plist) == 0) && (pk == 0) {
         return 0;
+    }
+    if pk > 0 {
+        crate::port::cells_fill(cfirst, nb, -1);
+        crate::port::cells_fill(clast, nb, -1);
+        crate::port::cells_fill(crec, nb, -1);
     }
     let nr: i32 = fr_count(frags);
     let mut r: i32 = 0;
     while r < nr {
         let rb: i32 = fr_at(frags, r, ff_box());
         if (rb >= 0) && (rb < nb) {
+            if (pk > 0) && (r < crate::port::cells_len(pages)) {
+                let pg: i32 = crate::port::cells_at(pages, r);
+                if pg >= 0 {
+                    if (crate::port::cells_at(cfirst, rb) < 0) || (pg < crate::port::cells_at(cfirst, rb)) {
+                        crate::port::cells_set(cfirst, rb, pg);
+                    }
+                    if pg > crate::port::cells_at(clast, rb) {
+                        crate::port::cells_set(clast, rb, pg);
+                    }
+                }
+            }
             let k: i32 = crate::port::cells_at(pidx, rb);
             let tok: i32 = fr_at(frags, r, ff_break());
             if (k >= 0) && (tok >= fr_complete()) {
@@ -1395,18 +1607,63 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
     i = 0;
     while i < nw {
         if crate::port::cells_at(wpage, i) >= 0 {
-            crate::port::cells_push(out, bx_at(boxes, crate::port::cells_at(want, i * 2), bf_el()));
+            let w: i32 = crate::port::cells_at(want, i * 2);
+            crate::port::cells_push(out, bx_at(boxes, w, bf_el()));
             crate::port::cells_push(out, crate::port::cells_at(wpage, i));
             crate::port::cells_push(out, 0);
             crate::port::cells_push(out, 0);
+            if (pk > 0) && (crate::port::cells_at(crec, w) < 0) {
+                crate::port::cells_set(crec, w, crate::port::cells_at(wpage, i));
+            }
             added += 1;
         }
         i += 1;
+    }
+    if pk > 0 {
+        i = 0;
+        while i < nw {
+            let v: i32 = crate::port::cells_at(want, (i * 2) + 1);
+            if xp_line_holder(nb, v) < 0 {
+                let q: i32 = (-1 - v) - nb;
+                let last: i32 = q % 2;
+                let mut at: i32 = (q / 2) - 1;
+                let mut pg: i32 = -1;
+                let mut hops: i32 = 0;
+                while ((at >= 0) && (at < nb)) && ((pg < 0) && (hops < nb)) {
+                    if crate::port::cells_at(crec, at) >= 0 {
+                        pg = crate::port::cells_at(crec, at);
+                    } else if last == 1 {
+                        pg = crate::port::cells_at(clast, at);
+                    } else {
+                        pg = crate::port::cells_at(cfirst, at);
+                    }
+                    if at < crate::port::cells_len(up) {
+                        at = crate::port::cells_at(up, at);
+                    } else {
+                        at = -1;
+                    }
+                    hops += 1;
+                }
+                if pg < 0 {
+                    pg = 0;
+                }
+                crate::port::cells_push(out, bx_at(boxes, crate::port::cells_at(want, i * 2), bf_el()));
+                crate::port::cells_push(out, pg);
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, 0);
+                added += 1;
+            }
+            i += 1;
+        }
     }
     return added;
 }
 pub(crate) fn xp_place_source(boxes: &mut crate::port::Cells, want: &mut crate::port::Cells, i: i32) -> i32 {
     // D2033: the box whose line `xp-inline-places` reads for pair `i`.
+    // D2040: none (-1) for a proxy pair: the link is the box's own.
+    if crate::port::cells_at(want, (i * 2) + 1) < 0 {
+        return -1;
+    }
     let w: i32 = crate::port::cells_at(want, i * 2);
     if xp_inline_box(boxes, w) == 1 {
         return w;
@@ -1443,7 +1700,11 @@ pub fn xp_inline_places(boxes: &mut crate::port::Cells, model: &mut crate::port:
         return 0;
     }
     while i < nw {
-        let l: i32 = bm_at(model, xp_place_source(boxes, want, i), bm_anchor_line());
+        let ps: i32 = xp_place_source(boxes, want, i);
+        let mut l: i32 = -1;
+        if ps >= 0 {
+            l = bm_at(model, ps, bm_anchor_line());
+        }
         crate::port::cells_push(wline, l);
         crate::port::cells_push(wq, -1);
         crate::port::cells_push(wfrom, 0);

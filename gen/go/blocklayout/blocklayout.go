@@ -1032,6 +1032,52 @@ func bmPendRow(model *port.Cells, boxes *port.Cells, box int32, kstretch int32) 
 	return 2
 }
 
+func bmPendCol(model *port.Cells, boxes *port.Cells, box int32, inner int32, kpend int32) int32 {
+	// 64 where `box` is a flex COLUMN whose main size is definite, now
+	// or after layout; else 0. Only in a walk that keeps (`kpend` 4).
+	if (kpend & 4) != 4 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if BmAt(model, box, BmFlexDir()) < 2 {
+		return 0
+	}
+	if BmOrthoMode(model, box) >= 0 {
+		return 0
+	}
+	if (sizing.SzIsAuto(inner) == 0) || ((kpend & 5) == 5) {
+		return 64
+	}
+	return 0
+}
+
+func bmFlexedItem(model *port.Cells, facts *port.Cells, box int32) int32 {
+	// 1 where `box`, an item of a `bm-pend-col` column, has the height
+	// flexing gives it: in flow, not orthogonal (its height is then
+	// the column's cross size, which 9.8's first item answers).
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 1 {
+		return 0
+	}
+	if BmOrthoMode(model, box) >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func bmSetFlexed(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// D2038: bit 524288 of `bm-border-box`, `box` is a `bm-flexed-item`
+	// whose children's percentages wait for its laid-out size.
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	if (flags & 524288) == 0 {
+		modelV[at] = (flags + 524288)
+	}
+	return 0
+}
+
 func bmGridRowsOf(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32) int32 {
 	modelV := model.V
 	// D1846: how many rows grid `box`'s placed items and explicit rows
@@ -1560,6 +1606,13 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 		if sizing.SzIsAuto(inner) == 0 {
 			inner = BmClampedBlock(model, box, inner)
 		}
+		// D2038: an item of a column whose main size is definite is
+		// of its FLEXED height, not its `height` (css-flexbox-1 9.8),
+		// which only layout knows: indefinite until then, its
+		// children's percentages kept (below).
+		if ((pend & 68) == 68) && (bmFlexedItem(model, facts, box) == 1) {
+			inner = sizing.SzAuto()
+		}
 		if sizing.SzIsAuto(inner) == 1 {
 			inner = bmStretchedBlock(model, facts, box, stretch)
 		}
@@ -1586,6 +1639,13 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			if sizing.SzIsAuto(tabledata.TdColdGet(model, box*BmStride(), BmGridFrozen())) == 1 {
 				tabledata.TdColdPut(model, box*BmStride(), BmGridFrozen(), -2)
 			}
+		} else {
+			// D2038: an item of a column whose main size is definite
+			// is definite once flexed (bit 64, `bm-pend-col`).
+			if ((pend & 64) == 64) && (bmFlexedItem(model, facts, box) == 1) {
+				kpend = 5
+				bmSetFlexed(model, box)
+			}
 		}
 	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -1595,6 +1655,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if (kpend & 4) == 4 {
 		kpend |= bmPendRow(model, boxes, box, kstretch)
 	}
+	kpend |= bmPendCol(model, boxes, box, inner, kpend)
 	kpend |= pend & 32
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
@@ -1700,6 +1761,18 @@ func BmResolveStretched(model *port.Cells, facts *port.Cells, boxes *port.Cells,
 	var hi int32 = BmBlockMaxOf(model, box)
 	if (hi < 0) || (hi > inner) {
 		tabledata.TdColdPut(model, box*BmStride(), BmMaxBlock(), inner)
+	}
+	// D2038: AND A COLUMN'S FLEXED ITEM NO LESS: its flexed size was
+	// decided with the percentages `auto` (css-flexbox-1 9.8), and
+	// what they add to its content would raise its automatic minimum
+	// and flex it again; held at that size, they overflow it.
+	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 524288) == 524288 {
+		if BmAt(model, box, BmMinBlock()) < inner {
+			tabledata.TdColdPut(model, box*BmStride(), BmMinBlock(), inner)
+			if inner > 0 {
+				adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
+			}
+		}
 	}
 	return bmResolveKids(model, facts, boxes, kids, box, inner)
 }

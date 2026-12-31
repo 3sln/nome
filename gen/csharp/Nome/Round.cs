@@ -3894,57 +3894,93 @@ internal static class Round {
         }
         return got;
     }
+    internal static int RdSpStale(Port.Cells boxes, Port.Cells kids, int b, Port.Cells stale) {
+        // D2038: every box below `b` marked in `stale`.
+        int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int k = 0;
+        while (k < nk) {
+            int kid = Boxtree.BxKid(boxes, kids, b, k);
+            if ((kid >= 0) && (kid < Port.CellsLen(stale))) {
+                if (Port.CellsAt(stale, kid) == 0) {
+                    Port.CellsSet(stale, kid, 1);
+                    RdSpStale(boxes, kids, kid, stale);
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int RdSpAny(Port.Cells model, int n) {
+        // 1 where some box's percentage is still kept.
+        int b = 0;
+        while (b < n) {
+            if (Blocklayout.BmPendingPct(model, b) == 1) {
+                return 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    internal static int RdSpPasses() {
+        return 4;
+    }
     public static int RdStretchPcts(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int root, int inline, int mode, int dir) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         int rsp = 0;
-        int any = 0;
-        while ((b < n) && (any == 0)) {
-            if (Blocklayout.BmPendingPct(model, b) == 1) {
-                any = 1;
-            }
-            b += 1;
-        }
-        if ((any == 0) || (root < 0)) {
+        int sized = 0;
+        int pass = 0;
+        int again = 1;
+        if ((RdSpAny(model, n) == 0) || (root < 0)) {
             return 0;
         }
-        Port.Cells sfrags = Port.NewCells();
-        Port.Cells slinks = Port.NewCells();
-        Port.Cells sresults = Port.NewCells();
-        Port.Cells sstruts = Port.NewCells();
-        Port.Cells skidbuf = Port.NewCells();
-        Port.Cells scands = Port.NewCells();
-        Port.Cells sflts = Port.NewCells();
-        Port.Cells stokens = Port.NewCells();
-        Port.Cells sizes = Port.NewCells();
-        int sized = 0;
-        int rf = Blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
-        b = 0;
-        while (b < n) {
-            Port.CellsPush(sizes, -1);
-            b += 1;
-        }
-        RdSpSizes(sfrags, slinks, rf, sizes);
-        RdSpFrozen(model, facts, sfrags, slinks, rf);
-        b = 0;
-        while (rsp < n) {
-            b = Boxtree.BxRanked(boxes, rsp);
-            if (((Port.CellsAt(sizes, b) >= 0) && (Blocklayout.BmPendingPct(model, b) == 0)) && ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()))) {
-                int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
-                int k = 0;
-                int has = 0;
-                while (k < nk) {
-                    if (Blocklayout.BmPendingPct(model, Boxtree.BxKid(boxes, kids, b, k)) == 1) {
-                        has = 1;
-                    }
-                    k += 1;
-                }
-                if (has == 1) {
-                    Blocklayout.BmResolveStretched(model, facts, boxes, kids, b, Port.CellsAt(sizes, b));
-                    sized += 1;
-                }
+        while ((again == 1) && (pass < RdSpPasses())) {
+            Port.Cells sfrags = Port.NewCells();
+            Port.Cells slinks = Port.NewCells();
+            Port.Cells sresults = Port.NewCells();
+            Port.Cells sstruts = Port.NewCells();
+            Port.Cells skidbuf = Port.NewCells();
+            Port.Cells scands = Port.NewCells();
+            Port.Cells sflts = Port.NewCells();
+            Port.Cells stokens = Port.NewCells();
+            Port.Cells sizes = Port.NewCells();
+            Port.Cells stale = Port.NewCells();
+            int rf = Blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+            again = 0;
+            b = 0;
+            while (b < n) {
+                Port.CellsPush(sizes, -1);
+                Port.CellsPush(stale, 0);
+                b += 1;
             }
-            rsp += 1;
+            RdSpSizes(sfrags, slinks, rf, sizes);
+            RdSpFrozen(model, facts, sfrags, slinks, rf);
+            rsp = 0;
+            while (rsp < n) {
+                b = Boxtree.BxRanked(boxes, rsp);
+                if (((Port.CellsAt(sizes, b) >= 0) && (Blocklayout.BmPendingPct(model, b) == 0)) && ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()))) {
+                    int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+                    int k = 0;
+                    int has = 0;
+                    while (k < nk) {
+                        if (Blocklayout.BmPendingPct(model, Boxtree.BxKid(boxes, kids, b, k)) == 1) {
+                            has = 1;
+                        }
+                        k += 1;
+                    }
+                    if (has == 1) {
+                        if (Port.CellsAt(stale, b) == 1) {
+                            again = 1;
+                        } else {
+                            Blocklayout.BmResolveStretched(model, facts, boxes, kids, b, Port.CellsAt(sizes, b));
+                            RdSpStale(boxes, kids, b, stale);
+                            sized += 1;
+                        }
+                    }
+                }
+                rsp += 1;
+            }
+            pass += 1;
         }
         Blocklayout.BmSpendPending(model);
         return sized;

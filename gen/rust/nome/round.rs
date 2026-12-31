@@ -3927,57 +3927,93 @@ pub fn rd_stretch_written(model: &mut crate::port::Cells, mut auto: &mut crate::
     }
     return got;
 }
+pub(crate) fn rd_sp_stale(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32, mut stale: &mut crate::port::Cells) -> i32 {
+    // D2038: every box below `b` marked in `stale`.
+    let nk: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < nk {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if (kid >= 0) && (kid < crate::port::cells_len(stale)) {
+            if crate::port::cells_at(stale, kid) == 0 {
+                crate::port::cells_set(stale, kid, 1);
+                rd_sp_stale(boxes, kids, kid, stale);
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_sp_any(model: &mut crate::port::Cells, n: i32) -> i32 {
+    // 1 where some box's percentage is still kept.
+    let mut b: i32 = 0;
+    while b < n {
+        if bm_pending_pct(model, b) == 1 {
+            return 1;
+        }
+        b += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_sp_passes() -> i32 {
+    return 4;
+}
 pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, root: i32, inline: i32, mode: i32, dir: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut rsp: i32 = 0;
-    let mut any: i32 = 0;
-    while (b < n) && (any == 0) {
-        if bm_pending_pct(model, b) == 1 {
-            any = 1;
-        }
-        b += 1;
-    }
-    if (any == 0) || (root < 0) {
+    let mut sized: i32 = 0;
+    let mut pass: i32 = 0;
+    let mut again: i32 = 1;
+    if (rd_sp_any(model, n) == 0) || (root < 0) {
         return 0;
     }
-    let sfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let slinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sresults: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sstruts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let skidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let scands: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sflts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let stokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut sized: i32 = 0;
-    let rf: i32 = bl_layout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu_none(), -1, bk_type_page(), mode, dir);
-    b = 0;
-    while b < n {
-        crate::port::cells_push(sizes, -1);
-        b += 1;
-    }
-    rd_sp_sizes(sfrags, slinks, rf, sizes);
-    rd_sp_frozen(model, facts, sfrags, slinks, rf);
-    b = 0;
-    while rsp < n {
-        b = bx_ranked(boxes, rsp);
-        if ((crate::port::cells_at(sizes, b) >= 0) && (bm_pending_pct(model, b) == 0)) && ((bx_at(boxes, b, bf_outer()) != ot_inline()) || (bx_at(boxes, b, bf_inner()) != it_flow())) {
-            let nk: i32 = bx_at(boxes, b, bf_count());
-            let mut k: i32 = 0;
-            let mut has: i32 = 0;
-            while k < nk {
-                if bm_pending_pct(model, bx_kid(boxes, kids, b, k)) == 1 {
-                    has = 1;
-                }
-                k += 1;
-            }
-            if has == 1 {
-                bm_resolve_stretched(model, facts, boxes, kids, b, crate::port::cells_at(sizes, b));
-                sized += 1;
-            }
+    while (again == 1) && (pass < rd_sp_passes()) {
+        let sfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let slinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sresults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sstruts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let skidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let scands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sflts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stale: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let rf: i32 = bl_layout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu_none(), -1, bk_type_page(), mode, dir);
+        again = 0;
+        b = 0;
+        while b < n {
+            crate::port::cells_push(sizes, -1);
+            crate::port::cells_push(stale, 0);
+            b += 1;
         }
-        rsp += 1;
+        rd_sp_sizes(sfrags, slinks, rf, sizes);
+        rd_sp_frozen(model, facts, sfrags, slinks, rf);
+        rsp = 0;
+        while rsp < n {
+            b = bx_ranked(boxes, rsp);
+            if ((crate::port::cells_at(sizes, b) >= 0) && (bm_pending_pct(model, b) == 0)) && ((bx_at(boxes, b, bf_outer()) != ot_inline()) || (bx_at(boxes, b, bf_inner()) != it_flow())) {
+                let nk: i32 = bx_at(boxes, b, bf_count());
+                let mut k: i32 = 0;
+                let mut has: i32 = 0;
+                while k < nk {
+                    if bm_pending_pct(model, bx_kid(boxes, kids, b, k)) == 1 {
+                        has = 1;
+                    }
+                    k += 1;
+                }
+                if has == 1 {
+                    if crate::port::cells_at(stale, b) == 1 {
+                        again = 1;
+                    } else {
+                        bm_resolve_stretched(model, facts, boxes, kids, b, crate::port::cells_at(sizes, b));
+                        rd_sp_stale(boxes, kids, b, stale);
+                        sized += 1;
+                    }
+                }
+            }
+            rsp += 1;
+        }
+        pass += 1;
     }
     bm_spend_pending(model);
     return sized;

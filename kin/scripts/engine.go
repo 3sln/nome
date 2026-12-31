@@ -13382,6 +13382,67 @@ func main() {
 				gridForms("height:50%", "height:50%", "height:50%", "height:50%", "", "")+" / "+
 					gridForms("height:20px", "height:10px", "height:15px", "height:10px", "height:40px", "height:20px"),
 				"0,29 | 0,29 | 0,29 | 0,19 | 0,34 | 0,19 / 0,29 | 0,29 | 0,29 | 0,19 | 0,34 | 0,19")
+			// D2038 (note §62): A FLEXED ITEM OF A COLUMN WITH A DEFINITE MAIN
+			// SIZE IS OF A DEFINITE HEIGHT (css-flexbox-1 9.8: "If the flex
+			// container has a definite main size, a flex item's post-flexing
+			// main size is treated as definite"), so its children's percentage
+			// heights resolve against the flexed size: `flex: 1` in a 40px
+			// column is 40px and its `height: 50%` child 20px (`z` at 29; it
+			// was nought, 9). The same in a `column-reverse`; the item's
+			// `max-height: 20px` (19); two `flex: 1` items (19, and `y` at
+			// 29); an item whose `height: 10px` flexes to 40px (29; it was
+			// 14, the child 5px of the 10); one whose `height: 60px` shrinks
+			// to 30px beside a 20px one shrunk to 10px (24 and 39: the child
+			// adds nothing to the flexed size); `flex: 0 0 0; min-height:
+			// 30px` (24); 5px block margins and paddings (29); `border-box`
+			// with 10px top padding (34); a `height: 60px; max-height: 40px`
+			// container (29); a `height: 100%` one in a 40px block (29); a
+			// wrapping one (29); a `flex: 1` column item holding a `flex: 1`
+			// item (29); a `height: 100%` column inside a flexed item (29, a
+			// second unpaginated layout, D2039); a definite `row-reverse`
+			// (D1414's, 395,29). Each against the items at the lengths their
+			// flexed sizes are. A column with no definite height stays
+			// indefinite: its item's `height: 50%` child is `auto`, as one at
+			// `height: auto` (9), with `min-height: 40px` too.
+			colOf := func(cont, item, inner string) string {
+				return body(`<div style="display:flex;flex-direction:column;` + cont + `"><div style="` + item + `">` + inner + `</div></div>`)
+			}
+			colForms := func(k20, k10, k15, kk, i40, i20, i30a, i30b, i10b string) string {
+				return colOf("height:40px", i40, kid(k20)) + " | " +
+					colOf("height:40px;flex-direction:column-reverse", i40, kid(k20)) + " | " +
+					colOf("height:40px", "flex:1;max-height:20px;"+i20, kid(k10)) + " | " +
+					body(`<div style="display:flex;flex-direction:column;height:40px"><div style="`+i20+`">`+kid(k10)+`</div><div style="`+i20+`">y</div></div>`) + " | " +
+					colOf("height:40px", "height:10px;"+i40, kid(k20)) + " | " +
+					body(`<div style="display:flex;flex-direction:column;height:40px"><div style="`+i30a+`">`+kid(k15)+`</div><div style="`+i10b+`">y</div></div>`) + " | " +
+					colOf("height:40px", i30b, kid(k15)) + " | " +
+					colOf("height:40px", "margin:5px 0;padding:5px 0;"+i20, kid(k10)) + " | " +
+					colOf("height:40px", "box-sizing:border-box;padding-top:10px;"+i40, kid(k15)) + " | " +
+					colOf("height:60px;max-height:40px", i40, kid(k20)) + " | " +
+					body(`<div style="height:40px"><div style="display:flex;flex-direction:column;height:100%"><div style="`+i40+`">`+kid(k20)+`</div></div></div>`) + " | " +
+					colOf("height:40px;flex-wrap:wrap", i40, kid(k20)) + " | " +
+					colOf("height:40px", "display:flex;flex-direction:column;"+i40, `<div style="`+i40+`">`+kid(k20)+`</div>`) + " | " +
+					colOf("height:40px", i40, `<div style="display:flex;flex-direction:column;height:100%"><div style="`+i40+`">`+kid(k20)+`</div></div>`) + " | " +
+					body(`<div style="display:flex;flex-direction:row-reverse;height:40px"><div>`+kid(k20)+`</div></div>`) + " | " +
+					colOf("", "flex:1", kid(kk)) + " | " + colOf("min-height:40px", "flex:1", kid(kk))
+			}
+			check("D2038 a flexed item of a column with a definite main size is its children's definite containing block (flex:1, column-reverse, max-height, two items, a flexed height, shrinking, min-height, margins and padding, border-box, a clamped, a percentage, a wrapping container, nested, a percentage column inside, row-reverse; an indefinite column stays indefinite), as at the lengths",
+				colForms("height:50%", "height:50%", "height:50%", "height:50%", "flex:1", "flex:1", "height:60px", "flex:0 0 0;min-height:30px", "height:20px")+" / "+
+					colForms("height:20px", "height:10px", "height:15px", "height:auto", "height:40px;flex:none", "height:20px;flex:none", "height:30px;flex:none", "height:30px;flex:none", "height:10px;flex:none"),
+				"0,29 | 0,29 | 0,19 | 0,19 0,29 | 0,29 | 0,24 0,39 | 0,24 | 0,29 | 0,34 | 0,29 | 0,29 | 0,29 | 0,29 | 0,29 | 395,29 | 0,9 | 0,9 / "+
+					"0,29 | 0,29 | 0,19 | 0,19 0,29 | 0,29 | 0,24 0,39 | 0,24 | 0,29 | 0,34 | 0,29 | 0,29 | 0,29 | 0,29 | 0,29 | 395,29 | 0,9 | 0,9")
+			// D2039 (note §62): AND A PERCENTAGE BELOW ONE A LAYOUT SIZES IS
+			// SIZED BY A SECOND LAYOUT. A stretched item of an `auto` flex row
+			// (D1457) holding a `height: 100%` column whose `flex: 1` item has
+			// a `height: 50%` child: the first unpaginated layout sized that
+			// item with the column `auto` (its content, 12px), so the child
+			// was 6px (`z` at 15); laid out again once the column is 40px, the
+			// child is 20px (29). Against the lengths.
+			stretchCol := func(col, item, k string) string {
+				return body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div><div style="display:flex;flex-direction:column;` + col + `"><div style="` + item + `">` + kid(k) + `</div></div></div></div>`)
+			}
+			check("D2039 a percentage column in a stretched row item sizes its flexed item's percentage child, as at the lengths",
+				stretchCol("height:100%", "flex:1", "height:50%")+" / "+stretchCol("height:40px", "height:40px", "height:20px"),
+				"10,29 / 10,29")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
@@ -19789,6 +19850,77 @@ func main() {
 			check("D2033 and a link to a target on an inline-block's second line, and its outline entry, land on that line, as the block form's",
 				fmt.Sprint(strings.Contains(ldeep, "link p2 ") && strings.Contains(ldeep, "outline p2 "),
 					ldeep == dests(idoc(`'x'`, second("block")))), "true true")
+			// D2040 (note §62): A TARGET AT OR IN AN ABSOLUTELY POSITIONED BOX
+			// IS ON THE PAGE THE BOX IS PLACED ON. The rounds do not lay such a
+			// box out, so a page reference read the first box after it (the
+			// paragraph's end, page three), and D2033 made an inline-block
+			// around the box the holder even where the box's containing block
+			// is outside it. Its link, written once the box is placed, was
+			// right, and is the oracle: each document's page reference names
+			// the page its own link to the target lands on. A box with
+			// `top`/`bottom` both `auto` (its static position on the line, page
+			// two): the box itself in the paragraph, an inline-block in it, and
+			// the box in an inline-block; `top: 0` in a `position: relative`
+			// block from page one (page one): in the paragraph, an inline-block
+			// in it, the §60.5 form (an inline-block in the box in an
+			// inline-block), the box itself in an inline-block, a block-level
+			// box; the inline-block itself `position: relative` (it holds the
+			// box: page two); `bottom: 0` (the block's last page, three); a
+			// fixed box, `top: 0` and static (page one); a relative span as the
+			// containing block (its line's page, two).
+			rdoc := func(ref, body string) []byte {
+				return ce(ip+`a.r::after{content:`+ref+`}`,
+					`<p><a class=r href="#t" data-h="#t">see </a></p>`+strings.ReplaceAll(body, "LONG", long(270)))
+			}
+			linkPage := regexp.MustCompile(`link p([0-9]+) `)
+			refIsLink := func(body string) string {
+				got := rdoc(`target-counter(attr(data-h),page)`, body)
+				m := linkPage.FindStringSubmatch(dests(got))
+				if m == nil {
+					return "nolink"
+				}
+				return fmt.Sprint(same(got, rdoc(`'`+m[1]+`'`, body)) == "true")
+			}
+			inPara := func(t string) string { return `<p>LONG<br>` + t + ` tail<br>LONG</p><p>after</p>` }
+			inRel := func(t string) string { return `<div style="position:relative">` + inPara(t) + `</div>` }
+			absForms := []string{
+				inPara(`<span style="position:absolute" id=t class=bm>TARGET</span>`),
+				inPara(`<span style="position:absolute"><span style="display:inline-block"><span id=t class=bm>TARGET</span></span></span>`),
+				inPara(`<span style="display:inline-block">x<span style="position:absolute"><span id=t class=bm>TARGET</span></span></span>`),
+				inRel(`<span style="position:absolute;top:0" id=t class=bm>TARGET</span>`),
+				inRel(`<span style="position:absolute;top:0"><span style="display:inline-block"><span id=t class=bm>TARGET</span></span></span>`),
+				inRel(`<span style="display:inline-block">x<span style="position:absolute;top:0"><span style="display:inline-block"><span id=t class=bm>TARGET</span></span></span></span>`),
+				inRel(`<span style="display:inline-block">x<span style="position:absolute;top:0" id=t class=bm>TARGET</span></span>`),
+				`<div style="position:relative"><p>LONG</p><div style="position:absolute;top:0" id=t class=bm>TARGET</div><p>LONG</p></div><p>after</p>`,
+				inRel(`<span style="display:inline-block;position:relative">x<span style="position:absolute;top:0"><span id=t class=bm>TARGET</span></span></span>`),
+				`<div style="position:relative"><p>LONG</p><div style="position:absolute;bottom:0" id=t class=bm>TARGET</div><p>LONG</p></div><p>after</p>`,
+				`<p>LONG</p><div style="position:fixed;top:0" id=t class=bm>TARGET</div><p>LONG</p><p>after</p>`,
+				`<p>LONG</p><div style="position:fixed" id=t class=bm>TARGET</div><p>LONG</p><p>after</p>`,
+				inPara(`<span style="position:relative">rel<span style="position:absolute;top:0" id=t class=bm>TARGET</span></span>`),
+			}
+			var absRefs []string
+			for _, f := range absForms {
+				absRefs = append(absRefs, refIsLink(f))
+			}
+			check("D2040 a page reference to a target at or in an absolutely positioned box names the page its link lands on (static: the box, an inline-block in it, it in an inline-block; top: in the paragraph, an inline-block in it, nested in inline-blocks, the box in one, block-level, held by a relative inline-block; bottom; fixed, with top and without; a relative span's)",
+				strings.Join(absRefs, " "), "true true true true true true true true true true true true true")
+			// And a box whose containing block is a block INSIDE an inline-block
+			// is laid out with it: a target in it is on the inline-block's line,
+			// the page a reference to the inline-block itself names (D2033).
+			// Here the link is no oracle: it lands on page one (note §62.5).
+			pageAt := func(body string) string {
+				got := rdoc(`target-counter(attr(data-h),page)`, body)
+				for n := 1; n <= 6; n++ {
+					if same(got, rdoc(fmt.Sprintf("'%d'", n), body)) == "true" {
+						return fmt.Sprint(n)
+					}
+				}
+				return "none"
+			}
+			check("D2040 a target in a box whose containing block is a block in an inline-block is on the inline-block's page",
+				pageAt(inPara(`<span style="display:inline-block">x<span style="display:block;position:relative">y<span style="position:absolute;top:0"><span id=t class=bm>TARGET</span></span></span></span>`))+" "+
+					pageAt(inPara(`<span style="display:inline-block" id=t class=bm>x<span style="display:block;position:relative">y<span style="position:absolute;top:0"><span>TARGET</span></span></span></span>`)),
+				"2 2")
 			// D2034 (note §60; D2024's label path): A BOOKMARK LABEL's
 			// `target-counter(..., page)` NAMES AN INLINE TARGET's LINE's PAGE.
 			// The label is written after the loop and reads the inline records

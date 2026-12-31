@@ -53,7 +53,9 @@
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-ident ct-string ct-url
                                     ct-function ct-rparen name-cp name-next]]
             [nome.contentlist :refer [cl-alt-at cl-read cl-token cl-count cl-kind ci-target]]
-            [nome.usedtext :refer [ut-integer ut-from ut-to us-bookmark-level us-bookmark-label ut-out-of-flow ut-floats ut-footnote]]
+            [nome.usedtext :refer [ut-integer ut-from ut-to us-bookmark-level us-bookmark-label ut-out-of-flow ut-floats ut-footnote
+                                   ut-word us-position us-top us-bottom]]
+            [nome.kwtable :refer [kwt-positioned kwt-box-length]]
             [nome.xref :refer [xr-is-placeholder xr-fn-at xr-fn-counter
                                xr-fn-counters xr-fn-text xr-arg-at
                                xr-style-at xr-which-at xr-index xr-index-resolve xr-id-of]]
@@ -68,7 +70,7 @@
             [nome.textfaces :refer [tf-box-parents]]
             [nome.textpass :refer [tc-taint]]
             [nome.margin :refer [mg-pseudo-child mg-box-text]]
-            [kin.lang :refer [defn return let set while if do comment quot
+            [kin.lang :refer [defn return let set while if do comment quot rem
                               + - * < > <= >= == != and or]]))
 
 ;; `xsave`: four cells a placeholder -- its node, the start and span of its
@@ -959,6 +961,89 @@
       (if (and (>= level (i64 1)) (<= level (i64 2147483647))) (return 1))))
   (return 0))
 
+;; D2040 (note §62): A TARGET IN AN ABSOLUTELY POSITIONED BOX is where that box
+;; is placed, which the rounds do not lay out (its subtree is placed after the
+;; loop), so a page reference read the first box after it -- the paragraph's
+;; end, a page late -- and D2033 made an in-flow atomic around the box its
+;; holder even where the box's containing block is outside the atomic, so not
+;; laid out with it (CSS 2.1 10.1: the nearest positioned ancestor's padding
+;; box): `top: 0` in a `position: relative` block from page one read the
+;; atomic's line, page two. Links were right (placed after the loop). Now an
+;; out-of-flow box whose containing block is outside its in-flow atomic, or
+;; that is in none, is a barrier to that atomic's holding, and each target at
+;; or in it -- its nearest such box `X` -- takes X's page, by CSS 2.1 10.6.4:
+;; with `top` and `bottom` both `auto`, X's static position, the line of the
+;; atomic around X (`X`'s holder) or X's own placeholder line; with `top` set,
+;; the first page of its containing block; with only `bottom`, the last; a
+;; fixed box, or one of the initial containing block, the first page. Such a
+;; pair's holder is negative (`xp-proxy-*`), read by `xp-inline-anchors` only.
+
+(defn ^I32 xp-proxy-line [^I32 h] (return (- -1 h)))
+(defn ^I32 xp-proxy-first [^I32 nb ^I32 c] (return (- (- -1 nb) (* (+ c 1) 2))))
+(defn ^I32 xp-proxy-last [^I32 nb ^I32 c] (return (- (- -2 nb) (* (+ c 1) 2))))
+;; Decoded: `w` = -1 - v; under `nb` a line holder `w`, else `q` = w - nb,
+;; the containing block `quot(q, 2) - 1` (-1 the initial one), its first page
+;; where `q` is even, its last where odd.
+
+(defn ^I32 xp-positioned-at [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "D2040: `position` word of box `b`'s element (`kwt-positioned`: 0")
+  (comment "relative, 1 absolute, 2 fixed, 3 sticky), or -1.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (or (< el 0) (>= el (node-count nodes))) (return -1))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return -1))
+    (return (ut-word t rows el (us-position) (kwt-positioned)))))
+
+(defn ^I32 xp-inset-set [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "D2040: 1 where element `el`'s inset `slot` is not `auto`.")
+  (if (< (ut-from t rows el slot) (ut-to t rows el slot))
+    (if (!= (ut-word t rows el slot (kwt-box-length)) 0) (return 1)))
+  (return 0))
+
+(defn ^I32 xp-self-placed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells up
+                           ^Cells outer ^I32 x]
+  (comment "D2040: 1 where out-of-flow box `x` is not laid out with the in-flow")
+  (comment "atomic around it (`outer`): it is in none, it is fixed, or its")
+  (comment "containing block -- the nearest positioned ancestor -- is outside")
+  (comment "that atomic (the atomic itself positioned holds it).")
+  (let [^I32 a (cells-at outer x)]
+    (if (< a 0) (return 1))
+    (if (== (xp-positioned-at boxes nodes t rows x) 2) (return 1))
+    (let [^:mut ^I32 at (cells-at up x) ^:mut ^I32 hops 0 ^I32 n (cells-len up)]
+      (while (and (>= at 0) (< hops n))
+        (do (if (>= (xp-positioned-at boxes nodes t rows at) 0) (return 0))
+            (if (== at a) (return 1))
+            (set at (cells-at up at))
+            (set hops (+ hops 1))))))
+  (return 1))
+
+(defn ^I32 xp-oof-box [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "D2040: 1 where box `b` is an absolutely positioned or fixed box.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (or (< el 0) (>= el (node-count nodes))) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (return (ut-out-of-flow t rows nodes el))))
+
+(defn ^I32 xp-proxy-of [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells up
+                        ^Cells outer ^I32 x]
+  (comment "D2040: the negative holder for a target at or in self-placed")
+  (comment "out-of-flow box `x` (see above).")
+  (let [^I32 nb (bx-count boxes) ^I32 el (bx-at boxes x (bf-el))]
+    (if (== (xp-positioned-at boxes nodes t rows x) 2) (return (xp-proxy-first nb -1)))
+    (let [^I32 top (xp-inset-set t rows el (us-top))
+          ^I32 bottom (xp-inset-set t rows el (us-bottom))]
+      (if (and (== top 0) (== bottom 0))
+        (do (if (>= (cells-at outer x) 0) (return (xp-proxy-line (cells-at outer x))))
+            (return (xp-proxy-line x))))
+      (let [^:mut ^I32 c (cells-at up x) ^:mut ^I32 hops 0 ^I32 n (cells-len up)]
+        (while (and (>= c 0) (< hops n))
+          (do (if (>= (xp-positioned-at boxes nodes t rows c) 0)
+                (if (== top 1)
+                  (return (xp-proxy-first nb c))
+                  (return (xp-proxy-last nb c))))
+              (set c (cells-at up c))
+              (set hops (+ hops 1))))
+        (return (xp-proxy-first nb -1))))))
+
 (defn ^:pub ^I32 xp-inline-mark [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
                                  ^Blob t ^Cells rows ^:mut ^Cells model ^:mut ^Cells want]
   (comment "Marks every inline element box with an `id` or a `bookmark-level`")
@@ -973,8 +1058,10 @@
   (comment "paragraph holding it (`tp-inline-anchors`); an atomic is monolithic,")
   (comment "so that line's page is the target's. `want` is pairs `[box holder]`,")
   (comment "the holder the box itself where it is in no atomic.")
+  (comment "D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own")
+  (comment "(`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.")
   (cells-drop want 0)
-  (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 atomics 0]
+  (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 atomics 0 ^:mut ^I32 oofs 0]
     (while (< b nb)
       (do (if (or (== (xp-inline-box boxes b) 1) (== (xp-in-flow-atomic boxes nodes t rows b) 1))
             (if (== (xp-asked boxes nodes attrs text t rows b) 1)
@@ -982,14 +1069,19 @@
                     (bm-set-inline-line model b (bm-inline-wanted)))
                   (cells-push want b) (cells-push want b))))
           (if (== (xp-in-flow-atomic boxes nodes t rows b) 1) (set atomics (+ atomics 1)))
+          (if (== (xp-oof-box boxes nodes t rows b) 1) (set oofs (+ oofs 1)))
           (set b (+ b 1))))
-    (if (> atomics 0)
+    (if (or (> atomics 0) (> oofs 0))
       (let [^Cells up (new-cells) ^Cells outer (new-cells) ^Cells chain (new-cells)
+            ^Cells xo (new-cells)
             ^I32 listed (cells-len want) ^:mut ^I32 i 0]
         (tf-box-parents boxes kids up)
         (comment "`outer`: each box's outermost in-flow atomic strict ancestor, or")
-        (comment "-1; -2 not yet known. O(boxes), each settled once.")
+        (comment "-1; -2 not yet known. O(boxes), each settled once. D2040: a")
+        (comment "self-placed out-of-flow box between is a barrier (-1 below it).")
+        (comment "`xo`: each box's nearest self-placed out-of-flow ancestor-or-self.")
         (cells-fill outer nb -2)
+        (cells-fill xo nb -2)
         (set b 0)
         (while (< b nb)
           (do (cells-drop chain 0)
@@ -997,17 +1089,24 @@
                 (while (and (>= at 0) (== (cells-at outer at) -2))
                   (do (cells-push chain at)
                       (let [^I32 pa (cells-at up at)]
-                        (if (< pa 0) (cells-set outer at -1))
+                        (if (< pa 0) (do (cells-set outer at -1) (cells-set xo at -1)))
                         (set at pa))))
                 (let [^:mut ^I32 k (- (cells-len chain) 1)]
                   (while (>= k 0)
                     (let [^I32 c (cells-at chain k) ^I32 p (cells-at up c)]
                       (if (and (>= p 0) (== (cells-at outer c) -2))
-                        (if (>= (cells-at outer p) 0)
-                          (cells-set outer c (cells-at outer p))
-                          (if (== (xp-in-flow-atomic boxes nodes t rows p) 1)
-                            (cells-set outer c p)
-                            (cells-set outer c -1))))
+                        (do (if (and (== (cells-at xo p) p) (>= oofs 1))
+                              (cells-set outer c -1)
+                              (if (>= (cells-at outer p) 0)
+                                (cells-set outer c (cells-at outer p))
+                                (if (== (xp-in-flow-atomic boxes nodes t rows p) 1)
+                                  (cells-set outer c p)
+                                  (cells-set outer c -1))))
+                            (cells-set xo c (cells-at xo p))))
+                      (comment "Its own `xo` once its `outer` is known.")
+                      (if (and (> oofs 0) (== (xp-oof-box boxes nodes t rows c) 1))
+                        (if (== (xp-self-placed boxes nodes t rows up outer c) 1)
+                          (cells-set xo c c)))
                       (set k (- k 1))))))
               (set b (+ b 1))))
         (while (< i listed)
@@ -1016,7 +1115,7 @@
             (set i (+ i 2))))
         (set b 0)
         (while (< b nb)
-          (do (if (>= (cells-at outer b) 0)
+          (do (if (and (>= (cells-at outer b) 0) (< (cells-at xo b) 0))
                 (if (and (== (xp-inline-box boxes b) 0) (== (xp-in-flow-atomic boxes nodes t rows b) 0))
                   (if (== (xp-asked boxes nodes attrs text t rows b) 1)
                     (do (cells-push want b) (cells-push want (cells-at outer b))))))
@@ -1026,7 +1125,40 @@
           (let [^I32 h (cells-at want (+ i 1))]
             (if (and (!= h (cells-at want i)) (== (bm-at model h (bm-anchor-line)) -1))
               (bm-set-inline-line model h (bm-inline-wanted)))
-            (set i (+ i 2))))))
+            (set i (+ i 2))))
+        (comment "D2040: the targets at or in a self-placed out-of-flow box, last;")
+        (comment "an atomic holding the box's static position is marked too.")
+        (comment "A containing block in a line -- a relative inline box, an")
+        (comment "atomic -- is listed too (once), for its own line's page.")
+        (if (> oofs 0)
+          (let [^Cells seen (new-cells) ^I32 base (cells-len want)]
+            (cells-fill seen nb 0)
+            (set i 0)
+            (while (< i base)
+              (do (cells-set seen (cells-at want i) 1) (set i (+ i 2))))
+            (set b 0)
+            (while (< b nb)
+              (do (let [^I32 x (cells-at xo b)]
+                    (if (>= x 0)
+                      (if (== (xp-asked boxes nodes attrs text t rows b) 1)
+                        (let [^I32 v (xp-proxy-of boxes nodes t rows up outer x)
+                              ^I32 h (- -1 v)]
+                          (cells-push want b) (cells-push want v)
+                          (if (and (>= h 0) (< h nb))
+                            (if (and (!= h x) (== (bm-at model h (bm-anchor-line)) -1))
+                              (bm-set-inline-line model h (bm-inline-wanted))))
+                          (if (>= h nb)
+                            (let [^I32 c (- (quot (- h nb) 2) 1)]
+                              (if (and (>= c 0) (== (cells-at seen c) 0))
+                                (if (or (== (xp-inline-box boxes c) 1)
+                                        (== (xp-in-flow-atomic boxes nodes t rows c) 1))
+                                  (let [^:mut ^I32 ch c]
+                                    (cells-set seen c 1)
+                                    (if (>= (cells-at outer c) 0) (set ch (cells-at outer c)))
+                                    (if (== (bm-at model ch (bm-anchor-line)) -1)
+                                      (bm-set-inline-line model ch (bm-inline-wanted)))
+                                    (cells-push want c) (cells-push want ch))))))))))
+                  (set b (+ b 1))))))))
     (return (quot (cells-len want) 2))))
 
 (defn ^:pub ^I32 xp-inline-para [^Cells boxes ^Cells up ^I32 b]
@@ -1039,10 +1171,20 @@
           (set hops (+ hops 1))))
     (return -1)))
 
+(defn ^I32 xp-line-holder [^I32 nb ^I32 v]
+  (comment "D2040: the box whose line pair holder `v` reads: `v` itself, or a")
+  (comment "line proxy's holder (`xp-proxy-line`); -1 for a page proxy.")
+  (if (>= v 0) (return v))
+  (let [^I32 w (- -1 v)]
+    (if (< w nb) (return w)))
+  (return -1))
+
 (defn ^I32 xp-holder-para [^Cells boxes ^Cells up ^I32 h]
   (comment "D2033: the block container whose lines holder `h` is on: an atomic")
   (comment "inline's is its parent's, an inline box's `xp-inline-para`.")
-  (if (== (xp-atomic-box boxes h) 1)
+  (comment "D2040: and an out-of-flow box's placeholder's, its parent's too.")
+  (if (or (== (xp-atomic-box boxes h) 1)
+          (and (== (xp-inline-box boxes h) 0) (!= (bx-at boxes h (bf-outer)) (ot-inline))))
     (do (if (or (< h 0) (>= h (cells-len up))) (return -1))
         (return (xp-inline-para boxes up (cells-at up h)))))
   (return (xp-inline-para boxes up h)))
@@ -1056,22 +1198,28 @@
   (comment "whole or deferred holds no line; a finished row ends the box's")
   (comment "layout, and a later row of it (laid out again) starts at line")
   (comment "nought. O(fragments + listed boxes). Answers the records added.")
+  (comment "D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:")
+  (comment "its containing block's record or first (last) fragment's page, or")
+  (comment "its nearest ancestor's that has one; the first page for none.")
   (let [^I32 nw (quot (cells-len want) 2) ^I32 nb (bx-count boxes)
         ^Cells pidx (new-cells) ^Cells plist (new-cells) ^Cells lstart (new-cells)
         ^Cells head (new-cells) ^Cells nextw (new-cells) ^Cells wline (new-cells) ^Cells wpage (new-cells)
-        ^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 added 0]
+        ^Cells cfirst (new-cells) ^Cells clast (new-cells) ^Cells crec (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 pk 0 ^:mut ^I32 added 0]
     (if (== nw 0) (return 0))
     (while (< i nw)
-      (let [^I32 l (bm-at model (cells-at want (+ (* i 2) 1)) (bm-anchor-line))]
+      (let [^I32 lh (xp-line-holder nb (cells-at want (+ (* i 2) 1)))
+            ^:mut ^I32 l -1]
+        (if (>= lh 0) (set l (bm-at model lh (bm-anchor-line))) (set pk (+ pk 1)))
         (cells-push wline l) (cells-push wpage -1) (cells-push nextw -1)
         (if (>= l 0) (set any 1))
         (set i (+ i 1))))
-    (if (== any 0) (return 0))
+    (if (and (== any 0) (== pk 0)) (return 0))
     (cells-fill pidx nb -1)
     (set i 0)
     (while (< i nw)
       (do (if (>= (cells-at wline i) 0)
-            (let [^I32 p (xp-holder-para boxes up (cells-at want (+ (* i 2) 1)))]
+            (let [^I32 p (xp-holder-para boxes up (xp-line-holder nb (cells-at want (+ (* i 2) 1))))]
               (if (and (>= p 0) (< p nb))
                 (if (> (bl-line-count lines p) (cells-at wline i))
                   (let [^:mut ^I32 k (cells-at pidx p)]
@@ -1082,36 +1230,70 @@
                     (cells-set nextw i (cells-at head k))
                     (cells-set head k i))))))
           (set i (+ i 1))))
-    (if (== (cells-len plist) 0) (return 0))
+    (if (and (== (cells-len plist) 0) (== pk 0)) (return 0))
+    (if (> pk 0)
+      (do (cells-fill cfirst nb -1) (cells-fill clast nb -1) (cells-fill crec nb -1)))
     (let [^I32 nr (fr-count frags) ^:mut ^I32 r 0]
       (while (< r nr)
         (do (let [^I32 rb (fr-at frags r (ff-box))]
               (if (and (>= rb 0) (< rb nb))
-                (let [^I32 k (cells-at pidx rb) ^I32 tok (fr-at frags r (ff-break))]
-                  (if (and (>= k 0) (>= tok (fr-complete)))
-                    (let [^I32 from (cells-at lstart k) ^:mut ^I32 end (bl-line-count lines rb)
-                          ^:mut ^I32 pg -1 ^:mut ^I32 q (cells-at head k)]
-                      (if (>= tok 0) (set end tok))
-                      (if (< r (cells-len pages)) (set pg (cells-at pages r)))
-                      (if (>= pg 0)
-                        (while (>= q 0)
-                          (do (let [^I32 l (cells-at wline q) ^I32 had (cells-at wpage q)]
-                                (if (and (>= l from) (< l end))
-                                  (if (or (< had 0) (< pg had)) (cells-set wpage q pg))))
-                              (set q (cells-at nextw q)))))
-                      (if (>= tok 0) (cells-set lstart k tok) (cells-set lstart k 0)))))))
+                (do (if (and (> pk 0) (< r (cells-len pages)))
+                      (let [^I32 pg (cells-at pages r)]
+                        (if (>= pg 0)
+                          (do (if (or (< (cells-at cfirst rb) 0) (< pg (cells-at cfirst rb)))
+                                (cells-set cfirst rb pg))
+                              (if (> pg (cells-at clast rb)) (cells-set clast rb pg))))))
+                    (let [^I32 k (cells-at pidx rb) ^I32 tok (fr-at frags r (ff-break))]
+                      (if (and (>= k 0) (>= tok (fr-complete)))
+                        (let [^I32 from (cells-at lstart k) ^:mut ^I32 end (bl-line-count lines rb)
+                              ^:mut ^I32 pg -1 ^:mut ^I32 q (cells-at head k)]
+                          (if (>= tok 0) (set end tok))
+                          (if (< r (cells-len pages)) (set pg (cells-at pages r)))
+                          (if (>= pg 0)
+                            (while (>= q 0)
+                              (do (let [^I32 l (cells-at wline q) ^I32 had (cells-at wpage q)]
+                                    (if (and (>= l from) (< l end))
+                                      (if (or (< had 0) (< pg had)) (cells-set wpage q pg))))
+                                  (set q (cells-at nextw q)))))
+                          (if (>= tok 0) (cells-set lstart k tok) (cells-set lstart k 0))))))))
             (set r (+ r 1)))))
     (set i 0)
     (while (< i nw)
       (do (if (>= (cells-at wpage i) 0)
-            (do (cells-push out (bx-at boxes (cells-at want (* i 2)) (bf-el)))
-                (cells-push out (cells-at wpage i)) (cells-push out 0) (cells-push out 0)
-                (set added (+ added 1))))
+            (let [^I32 w (cells-at want (* i 2))]
+              (cells-push out (bx-at boxes w (bf-el)))
+              (cells-push out (cells-at wpage i)) (cells-push out 0) (cells-push out 0)
+              (if (and (> pk 0) (< (cells-at crec w) 0)) (cells-set crec w (cells-at wpage i)))
+              (set added (+ added 1))))
           (set i (+ i 1))))
+    (if (> pk 0)
+      (do (set i 0)
+          (while (< i nw)
+            (do (let [^I32 v (cells-at want (+ (* i 2) 1))]
+                  (if (< (xp-line-holder nb v) 0)
+                    (let [^I32 q (- (- -1 v) nb)
+                          ^I32 last (rem q 2)
+                          ^:mut ^I32 at (- (quot q 2) 1)
+                          ^:mut ^I32 pg -1 ^:mut ^I32 hops 0]
+                      (while (and (and (>= at 0) (< at nb)) (and (< pg 0) (< hops nb)))
+                        (do (if (>= (cells-at crec at) 0)
+                              (set pg (cells-at crec at))
+                              (if (== last 1)
+                                (set pg (cells-at clast at))
+                                (set pg (cells-at cfirst at))))
+                            (if (< at (cells-len up)) (set at (cells-at up at)) (set at -1))
+                            (set hops (+ hops 1))))
+                      (if (< pg 0) (set pg 0))
+                      (cells-push out (bx-at boxes (cells-at want (* i 2)) (bf-el)))
+                      (cells-push out pg) (cells-push out 0) (cells-push out 0)
+                      (set added (+ added 1)))))
+                (set i (+ i 1))))))
     (return added)))
 
 (defn ^I32 xp-place-source [^Cells boxes ^Cells want ^I32 i]
   (comment "D2033: the box whose line `xp-inline-places` reads for pair `i`.")
+  (comment "D2040: none (-1) for a proxy pair: the link is the box's own.")
+  (if (< (cells-at want (+ (* i 2) 1)) 0) (return -1))
   (let [^I32 w (cells-at want (* i 2))]
     (if (== (xp-inline-box boxes w) 1) (return w)))
   (return (cells-at want (+ (* i 2) 1))))
@@ -1138,7 +1320,9 @@
         ^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 np 0]
     (if (== nw 0) (return 0))
     (while (< i nw)
-      (let [^I32 l (bm-at model (xp-place-source boxes want i) (bm-anchor-line))]
+      (let [^I32 ps (xp-place-source boxes want i)
+            ^:mut ^I32 l -1]
+        (if (>= ps 0) (set l (bm-at model ps (bm-anchor-line))))
         (cells-push wline l) (cells-push wq -1) (cells-push wfrom 0) (cells-push nextw -1)
         (if (>= l 0) (set any 1))
         (set i (+ i 1))))

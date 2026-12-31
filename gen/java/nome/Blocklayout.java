@@ -856,6 +856,48 @@ final class Blocklayout {
         }
         return 2;
     }
+    public static int bmPendCol(Port.Cells model, Port.Cells boxes, int box, int inner, int kpend) {
+        // 64 where `box` is a flex COLUMN whose main size is definite, now
+        // or after layout; else 0. Only in a walk that keeps (`kpend` 4).
+        if ((kpend & 4) != 4) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itFlex()) {
+            return 0;
+        }
+        if (bmAt(model, box, bmFlexDir()) < 2) {
+            return 0;
+        }
+        if (bmOrthoMode(model, box) >= 0) {
+            return 0;
+        }
+        if ((Sizing.szIsAuto(inner) == 0) || ((kpend & 5) == 5)) {
+            return 64;
+        }
+        return 0;
+    }
+    public static int bmFlexedItem(Port.Cells model, Port.Cells facts, int box) {
+        // 1 where `box`, an item of a `bm-pend-col` column, has the height
+        // flexing gives it: in flow, not orthogonal (its height is then
+        // the column's cross size, which 9.8's first item answers).
+        if (Adjoin.afAt(facts, box, Adjoin.afFlow()) != 1) {
+            return 0;
+        }
+        if (bmOrthoMode(model, box) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int bmSetFlexed(Port.Cells model, int box) {
+        // D2038: bit 524288 of `bm-border-box`, `box` is a `bm-flexed-item`
+        // whose children's percentages wait for its laid-out size.
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = Port.cellsAt(model, at);
+        if ((flags & 524288) == 0) {
+            Port.cellsSet(model, at, flags + 524288);
+        }
+        return 0;
+    }
     public static int bmGridRowsOf(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box) {
         // D1846: how many rows grid `box`'s placed items and explicit rows
         // make; -1 for a box that is no grid, or whose items `rd-grid-widths`
@@ -1375,6 +1417,13 @@ final class Blocklayout {
             if (Sizing.szIsAuto(inner) == 0) {
                 inner = bmClampedBlock(model, box, inner);
             }
+            // D2038: an item of a column whose main size is definite is
+            // of its FLEXED height, not its `height` (css-flexbox-1 9.8),
+            // which only layout knows: indefinite until then, its
+            // children's percentages kept (below).
+            if (((pend & 68) == 68) && (bmFlexedItem(model, facts, box) == 1)) {
+                inner = Sizing.szAuto();
+            }
             if (Sizing.szIsAuto(inner) == 1) {
                 inner = bmStretchedBlock(model, facts, box, stretch);
             }
@@ -1401,6 +1450,13 @@ final class Blocklayout {
                 if (Sizing.szIsAuto(Tabledata.tdColdGet(model, box * bmStride(), bmGridFrozen())) == 1) {
                     Tabledata.tdColdPut(model, box * bmStride(), bmGridFrozen(), -2);
                 }
+            } else {
+                // D2038: an item of a column whose main size is definite
+                // is definite once flexed (bit 64, `bm-pend-col`).
+                if (((pend & 64) == 64) && (bmFlexedItem(model, facts, box) == 1)) {
+                    kpend = 5;
+                    bmSetFlexed(model, box);
+                }
             }
         }
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -1410,6 +1466,7 @@ final class Blocklayout {
         if ((kpend & 4) == 4) {
             kpend |= bmPendRow(model, boxes, box, kstretch);
         }
+        kpend |= bmPendCol(model, boxes, box, inner, kpend);
         kpend |= pend & 32;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
@@ -1509,6 +1566,18 @@ final class Blocklayout {
         int hi = bmBlockMaxOf(model, box);
         if ((hi < 0) || (hi > inner)) {
             Tabledata.tdColdPut(model, box * bmStride(), bmMaxBlock(), inner);
+        }
+        // D2038: AND A COLUMN'S FLEXED ITEM NO LESS: its flexed size was
+        // decided with the percentages `auto` (css-flexbox-1 9.8), and
+        // what they add to its content would raise its automatic minimum
+        // and flex it again; held at that size, they overflow it.
+        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 524288) == 524288) {
+            if (bmAt(model, box, bmMinBlock()) < inner) {
+                Tabledata.tdColdPut(model, box * bmStride(), bmMinBlock(), inner);
+                if (inner > 0) {
+                    Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
+                }
+            }
         }
         return bmResolveKids(model, facts, boxes, kids, box, inner);
     }

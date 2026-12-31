@@ -1147,6 +1147,106 @@ internal static class Pageref {
         }
         return 0;
     }
+    internal static int XpProxyLine(int h) {
+        return -1 - h;
+    }
+    internal static int XpProxyFirst(int nb, int c) {
+        return (-1 - nb) - ((c + 1) * 2);
+    }
+    internal static int XpProxyLast(int nb, int c) {
+        return (-2 - nb) - ((c + 1) * 2);
+    }
+    internal static int XpPositionedAt(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, int b) {
+        // D2040: `position` word of box `b`'s element (`kwt-positioned`: 0
+        // relative, 1 absolute, 2 fixed, 3 sticky), or -1.
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        if ((el < 0) || (el >= Dom.NodeCount(nodes))) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return -1;
+        }
+        return Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned());
+    }
+    internal static int XpInsetSet(byte[] t, Port.Cells rows, int el, int slot) {
+        // D2040: 1 where element `el`'s inset `slot` is not `auto`.
+        if (Usedtext.UtFrom(t, rows, el, slot) < Usedtext.UtTo(t, rows, el, slot)) {
+            if (Usedtext.UtWord(t, rows, el, slot, Kwtable.KwtBoxLength()) != 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int XpSelfPlaced(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells up, Port.Cells outer, int x) {
+        // D2040: 1 where out-of-flow box `x` is not laid out with the in-flow
+        // atomic around it (`outer`): it is in none, it is fixed, or its
+        // containing block -- the nearest positioned ancestor -- is outside
+        // that atomic (the atomic itself positioned holds it).
+        int a = Port.CellsAt(outer, x);
+        if (a < 0) {
+            return 1;
+        }
+        if (XpPositionedAt(boxes, nodes, t, rows, x) == 2) {
+            return 1;
+        }
+        int at = Port.CellsAt(up, x);
+        int hops = 0;
+        int n = Port.CellsLen(up);
+        while ((at >= 0) && (hops < n)) {
+            if (XpPositionedAt(boxes, nodes, t, rows, at) >= 0) {
+                return 0;
+            }
+            if (at == a) {
+                return 1;
+            }
+            at = Port.CellsAt(up, at);
+            hops += 1;
+        }
+        return 1;
+    }
+    internal static int XpOofBox(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, int b) {
+        // D2040: 1 where box `b` is an absolutely positioned or fixed box.
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        if ((el < 0) || (el >= Dom.NodeCount(nodes))) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        return Usedtext.UtOutOfFlow(t, rows, nodes, el);
+    }
+    internal static int XpProxyOf(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells up, Port.Cells outer, int x) {
+        // D2040: the negative holder for a target at or in self-placed
+        // out-of-flow box `x` (see above).
+        int nb = Boxtree.BxCount(boxes);
+        int el = Boxtree.BxAt(boxes, x, Boxtree.BfEl());
+        if (XpPositionedAt(boxes, nodes, t, rows, x) == 2) {
+            return XpProxyFirst(nb, -1);
+        }
+        int top = XpInsetSet(t, rows, el, Usedtext.UsTop());
+        int bottom = XpInsetSet(t, rows, el, Usedtext.UsBottom());
+        if ((top == 0) && (bottom == 0)) {
+            if (Port.CellsAt(outer, x) >= 0) {
+                return XpProxyLine(Port.CellsAt(outer, x));
+            }
+            return XpProxyLine(x);
+        }
+        int c = Port.CellsAt(up, x);
+        int hops = 0;
+        int n = Port.CellsLen(up);
+        while ((c >= 0) && (hops < n)) {
+            if (XpPositionedAt(boxes, nodes, t, rows, c) >= 0) {
+                if (top == 1) {
+                    return XpProxyFirst(nb, c);
+                } else {
+                    return XpProxyLast(nb, c);
+                }
+            }
+            c = Port.CellsAt(up, c);
+            hops += 1;
+        }
+        return XpProxyFirst(nb, -1);
+    }
     public static int XpInlineMark(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want) {
         // Marks every inline element box with an `id` or a `bookmark-level`
         // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
@@ -1160,10 +1260,13 @@ internal static class Pageref {
         // paragraph holding it (`tp-inline-anchors`); an atomic is monolithic,
         // so that line's page is the target's. `want` is pairs `[box holder]`,
         // the holder the box itself where it is in no atomic.
+        // D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own
+        // (`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.
         Port.CellsDrop(want, 0);
         int nb = Boxtree.BxCount(boxes);
         int b = 0;
         int atomics = 0;
+        int oofs = 0;
         while (b < nb) {
             if ((XpInlineBox(boxes, b) == 1) || (XpInFlowAtomic(boxes, nodes, t, rows, b) == 1)) {
                 if (XpAsked(boxes, nodes, attrs, text, t, rows, b) == 1) {
@@ -1177,18 +1280,25 @@ internal static class Pageref {
             if (XpInFlowAtomic(boxes, nodes, t, rows, b) == 1) {
                 atomics += 1;
             }
+            if (XpOofBox(boxes, nodes, t, rows, b) == 1) {
+                oofs += 1;
+            }
             b += 1;
         }
-        if (atomics > 0) {
+        if ((atomics > 0) || (oofs > 0)) {
             Port.Cells up = Port.NewCells();
             Port.Cells outer = Port.NewCells();
             Port.Cells chain = Port.NewCells();
+            Port.Cells xo = Port.NewCells();
             int listed = Port.CellsLen(want);
             int i = 0;
             Textfaces.TfBoxParents(boxes, kids, up);
             // `outer`: each box's outermost in-flow atomic strict ancestor, or
-            // -1; -2 not yet known. O(boxes), each settled once.
+            // -1; -2 not yet known. O(boxes), each settled once. D2040: a
+            // self-placed out-of-flow box between is a barrier (-1 below it).
+            // `xo`: each box's nearest self-placed out-of-flow ancestor-or-self.
             Port.CellsFill(outer, nb, -2);
+            Port.CellsFill(xo, nb, -2);
             b = 0;
             while (b < nb) {
                 Port.CellsDrop(chain, 0);
@@ -1198,6 +1308,7 @@ internal static class Pageref {
                     int pa = Port.CellsAt(up, at);
                     if (pa < 0) {
                         Port.CellsSet(outer, at, -1);
+                        Port.CellsSet(xo, at, -1);
                     }
                     at = pa;
                 }
@@ -1206,12 +1317,21 @@ internal static class Pageref {
                     int c = Port.CellsAt(chain, k);
                     int p = Port.CellsAt(up, c);
                     if ((p >= 0) && (Port.CellsAt(outer, c) == -2)) {
-                        if (Port.CellsAt(outer, p) >= 0) {
+                        if ((Port.CellsAt(xo, p) == p) && (oofs >= 1)) {
+                            Port.CellsSet(outer, c, -1);
+                        } else if (Port.CellsAt(outer, p) >= 0) {
                             Port.CellsSet(outer, c, Port.CellsAt(outer, p));
                         } else if (XpInFlowAtomic(boxes, nodes, t, rows, p) == 1) {
                             Port.CellsSet(outer, c, p);
                         } else {
                             Port.CellsSet(outer, c, -1);
+                        }
+                        Port.CellsSet(xo, c, Port.CellsAt(xo, p));
+                    }
+                    // Its own `xo` once its `outer` is known.
+                    if ((oofs > 0) && (XpOofBox(boxes, nodes, t, rows, c) == 1)) {
+                        if (XpSelfPlaced(boxes, nodes, t, rows, up, outer, c) == 1) {
+                            Port.CellsSet(xo, c, c);
                         }
                     }
                     k -= 1;
@@ -1227,7 +1347,7 @@ internal static class Pageref {
             }
             b = 0;
             while (b < nb) {
-                if (Port.CellsAt(outer, b) >= 0) {
+                if ((Port.CellsAt(outer, b) >= 0) && (Port.CellsAt(xo, b) < 0)) {
                     if ((XpInlineBox(boxes, b) == 0) && (XpInFlowAtomic(boxes, nodes, t, rows, b) == 0)) {
                         if (XpAsked(boxes, nodes, attrs, text, t, rows, b) == 1) {
                             Port.CellsPush(want, b);
@@ -1244,6 +1364,55 @@ internal static class Pageref {
                     Blocklayout.BmSetInlineLine(model, h, Blocklayout.BmInlineWanted());
                 }
                 i += 2;
+            }
+            // D2040: the targets at or in a self-placed out-of-flow box, last;
+            // an atomic holding the box's static position is marked too.
+            // A containing block in a line -- a relative inline box, an
+            // atomic -- is listed too (once), for its own line's page.
+            if (oofs > 0) {
+                Port.Cells seen = Port.NewCells();
+                int @base = Port.CellsLen(want);
+                Port.CellsFill(seen, nb, 0);
+                i = 0;
+                while (i < @base) {
+                    Port.CellsSet(seen, Port.CellsAt(want, i), 1);
+                    i += 2;
+                }
+                b = 0;
+                while (b < nb) {
+                    int x = Port.CellsAt(xo, b);
+                    if (x >= 0) {
+                        if (XpAsked(boxes, nodes, attrs, text, t, rows, b) == 1) {
+                            int v = XpProxyOf(boxes, nodes, t, rows, up, outer, x);
+                            int h = -1 - v;
+                            Port.CellsPush(want, b);
+                            Port.CellsPush(want, v);
+                            if ((h >= 0) && (h < nb)) {
+                                if ((h != x) && (Blocklayout.BmAt(model, h, Blocklayout.BmAnchorLine()) == -1)) {
+                                    Blocklayout.BmSetInlineLine(model, h, Blocklayout.BmInlineWanted());
+                                }
+                            }
+                            if (h >= nb) {
+                                int c = ((h - nb) / 2) - 1;
+                                if ((c >= 0) && (Port.CellsAt(seen, c) == 0)) {
+                                    if ((XpInlineBox(boxes, c) == 1) || (XpInFlowAtomic(boxes, nodes, t, rows, c) == 1)) {
+                                        int ch = c;
+                                        Port.CellsSet(seen, c, 1);
+                                        if (Port.CellsAt(outer, c) >= 0) {
+                                            ch = Port.CellsAt(outer, c);
+                                        }
+                                        if (Blocklayout.BmAt(model, ch, Blocklayout.BmAnchorLine()) == -1) {
+                                            Blocklayout.BmSetInlineLine(model, ch, Blocklayout.BmInlineWanted());
+                                        }
+                                        Port.CellsPush(want, c);
+                                        Port.CellsPush(want, ch);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b += 1;
+                }
             }
         }
         return Port.CellsLen(want) / 2;
@@ -1263,10 +1432,23 @@ internal static class Pageref {
         }
         return -1;
     }
+    internal static int XpLineHolder(int nb, int v) {
+        // D2040: the box whose line pair holder `v` reads: `v` itself, or a
+        // line proxy's holder (`xp-proxy-line`); -1 for a page proxy.
+        if (v >= 0) {
+            return v;
+        }
+        int w = -1 - v;
+        if (w < nb) {
+            return w;
+        }
+        return -1;
+    }
     internal static int XpHolderPara(Port.Cells boxes, Port.Cells up, int h) {
         // D2033: the block container whose lines holder `h` is on: an atomic
         // inline's is its parent's, an inline box's `xp-inline-para`.
-        if (XpAtomicBox(boxes, h) == 1) {
+        // D2040: and an out-of-flow box's placeholder's, its parent's too.
+        if ((XpAtomicBox(boxes, h) == 1) || ((XpInlineBox(boxes, h) == 0) && (Boxtree.BxAt(boxes, h, Boxtree.BfOuter()) != Display.OtInline()))) {
             if ((h < 0) || (h >= Port.CellsLen(up))) {
                 return -1;
             }
@@ -1282,6 +1464,9 @@ internal static class Pageref {
         // whole or deferred holds no line; a finished row ends the box's
         // layout, and a later row of it (laid out again) starts at line
         // nought. O(fragments + listed boxes). Answers the records added.
+        // D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:
+        // its containing block's record or first (last) fragment's page, or
+        // its nearest ancestor's that has one; the first page for none.
         int nw = Port.CellsLen(want) / 2;
         int nb = Boxtree.BxCount(boxes);
         Port.Cells pidx = Port.NewCells();
@@ -1291,14 +1476,24 @@ internal static class Pageref {
         Port.Cells nextw = Port.NewCells();
         Port.Cells wline = Port.NewCells();
         Port.Cells wpage = Port.NewCells();
+        Port.Cells cfirst = Port.NewCells();
+        Port.Cells clast = Port.NewCells();
+        Port.Cells crec = Port.NewCells();
         int i = 0;
         int any = 0;
+        int pk = 0;
         int added = 0;
         if (nw == 0) {
             return 0;
         }
         while (i < nw) {
-            int l = Blocklayout.BmAt(model, Port.CellsAt(want, (i * 2) + 1), Blocklayout.BmAnchorLine());
+            int lh = XpLineHolder(nb, Port.CellsAt(want, (i * 2) + 1));
+            int l = -1;
+            if (lh >= 0) {
+                l = Blocklayout.BmAt(model, lh, Blocklayout.BmAnchorLine());
+            } else {
+                pk += 1;
+            }
             Port.CellsPush(wline, l);
             Port.CellsPush(wpage, -1);
             Port.CellsPush(nextw, -1);
@@ -1307,14 +1502,14 @@ internal static class Pageref {
             }
             i += 1;
         }
-        if (any == 0) {
+        if ((any == 0) && (pk == 0)) {
             return 0;
         }
         Port.CellsFill(pidx, nb, -1);
         i = 0;
         while (i < nw) {
             if (Port.CellsAt(wline, i) >= 0) {
-                int p = XpHolderPara(boxes, up, Port.CellsAt(want, (i * 2) + 1));
+                int p = XpHolderPara(boxes, up, XpLineHolder(nb, Port.CellsAt(want, (i * 2) + 1)));
                 if ((p >= 0) && (p < nb)) {
                     if (Blocklayout.BlLineCount(lines, p) > Port.CellsAt(wline, i)) {
                         int k = Port.CellsAt(pidx, p);
@@ -1332,14 +1527,30 @@ internal static class Pageref {
             }
             i += 1;
         }
-        if (Port.CellsLen(plist) == 0) {
+        if ((Port.CellsLen(plist) == 0) && (pk == 0)) {
             return 0;
+        }
+        if (pk > 0) {
+            Port.CellsFill(cfirst, nb, -1);
+            Port.CellsFill(clast, nb, -1);
+            Port.CellsFill(crec, nb, -1);
         }
         int nr = Fragment.FrCount(frags);
         int r = 0;
         while (r < nr) {
             int rb = Fragment.FrAt(frags, r, Fragment.FfBox());
             if ((rb >= 0) && (rb < nb)) {
+                if ((pk > 0) && (r < Port.CellsLen(pages))) {
+                    int pg = Port.CellsAt(pages, r);
+                    if (pg >= 0) {
+                        if ((Port.CellsAt(cfirst, rb) < 0) || (pg < Port.CellsAt(cfirst, rb))) {
+                            Port.CellsSet(cfirst, rb, pg);
+                        }
+                        if (pg > Port.CellsAt(clast, rb)) {
+                            Port.CellsSet(clast, rb, pg);
+                        }
+                    }
+                }
                 int k = Port.CellsAt(pidx, rb);
                 int tok = Fragment.FrAt(frags, r, Fragment.FfBreak());
                 if ((k >= 0) && (tok >= Fragment.FrComplete())) {
@@ -1377,18 +1588,63 @@ internal static class Pageref {
         i = 0;
         while (i < nw) {
             if (Port.CellsAt(wpage, i) >= 0) {
-                Port.CellsPush(@out, Boxtree.BxAt(boxes, Port.CellsAt(want, i * 2), Boxtree.BfEl()));
+                int w = Port.CellsAt(want, i * 2);
+                Port.CellsPush(@out, Boxtree.BxAt(boxes, w, Boxtree.BfEl()));
                 Port.CellsPush(@out, Port.CellsAt(wpage, i));
                 Port.CellsPush(@out, 0);
                 Port.CellsPush(@out, 0);
+                if ((pk > 0) && (Port.CellsAt(crec, w) < 0)) {
+                    Port.CellsSet(crec, w, Port.CellsAt(wpage, i));
+                }
                 added += 1;
             }
             i += 1;
+        }
+        if (pk > 0) {
+            i = 0;
+            while (i < nw) {
+                int v = Port.CellsAt(want, (i * 2) + 1);
+                if (XpLineHolder(nb, v) < 0) {
+                    int q = (-1 - v) - nb;
+                    int last = q % 2;
+                    int at = (q / 2) - 1;
+                    int pg = -1;
+                    int hops = 0;
+                    while (((at >= 0) && (at < nb)) && ((pg < 0) && (hops < nb))) {
+                        if (Port.CellsAt(crec, at) >= 0) {
+                            pg = Port.CellsAt(crec, at);
+                        } else if (last == 1) {
+                            pg = Port.CellsAt(clast, at);
+                        } else {
+                            pg = Port.CellsAt(cfirst, at);
+                        }
+                        if (at < Port.CellsLen(up)) {
+                            at = Port.CellsAt(up, at);
+                        } else {
+                            at = -1;
+                        }
+                        hops += 1;
+                    }
+                    if (pg < 0) {
+                        pg = 0;
+                    }
+                    Port.CellsPush(@out, Boxtree.BxAt(boxes, Port.CellsAt(want, i * 2), Boxtree.BfEl()));
+                    Port.CellsPush(@out, pg);
+                    Port.CellsPush(@out, 0);
+                    Port.CellsPush(@out, 0);
+                    added += 1;
+                }
+                i += 1;
+            }
         }
         return added;
     }
     internal static int XpPlaceSource(Port.Cells boxes, Port.Cells want, int i) {
         // D2033: the box whose line `xp-inline-places` reads for pair `i`.
+        // D2040: none (-1) for a proxy pair: the link is the box's own.
+        if (Port.CellsAt(want, (i * 2) + 1) < 0) {
+            return -1;
+        }
         int w = Port.CellsAt(want, i * 2);
         if (XpInlineBox(boxes, w) == 1) {
             return w;
@@ -1425,7 +1681,11 @@ internal static class Pageref {
             return 0;
         }
         while (i < nw) {
-            int l = Blocklayout.BmAt(model, XpPlaceSource(boxes, want, i), Blocklayout.BmAnchorLine());
+            int ps = XpPlaceSource(boxes, want, i);
+            int l = -1;
+            if (ps >= 0) {
+                l = Blocklayout.BmAt(model, ps, Blocklayout.BmAnchorLine());
+            }
             Port.CellsPush(wline, l);
             Port.CellsPush(wq, -1);
             Port.CellsPush(wfrom, 0);

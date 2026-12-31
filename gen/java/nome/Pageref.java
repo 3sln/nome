@@ -1147,6 +1147,106 @@ final class Pageref {
         }
         return 0;
     }
+    public static int xpProxyLine(int h) {
+        return -1 - h;
+    }
+    public static int xpProxyFirst(int nb, int c) {
+        return (-1 - nb) - ((c + 1) * 2);
+    }
+    public static int xpProxyLast(int nb, int c) {
+        return (-2 - nb) - ((c + 1) * 2);
+    }
+    public static int xpPositionedAt(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, int b) {
+        // D2040: `position` word of box `b`'s element (`kwt-positioned`: 0
+        // relative, 1 absolute, 2 fixed, 3 sticky), or -1.
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        if ((el < 0) || (el >= Dom.nodeCount(nodes))) {
+            return -1;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return -1;
+        }
+        return Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned());
+    }
+    public static int xpInsetSet(byte[] t, Port.Cells rows, int el, int slot) {
+        // D2040: 1 where element `el`'s inset `slot` is not `auto`.
+        if (Usedtext.utFrom(t, rows, el, slot) < Usedtext.utTo(t, rows, el, slot)) {
+            if (Usedtext.utWord(t, rows, el, slot, Kwtable.kwtBoxLength()) != 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int xpSelfPlaced(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells up, Port.Cells outer, int x) {
+        // D2040: 1 where out-of-flow box `x` is not laid out with the in-flow
+        // atomic around it (`outer`): it is in none, it is fixed, or its
+        // containing block -- the nearest positioned ancestor -- is outside
+        // that atomic (the atomic itself positioned holds it).
+        int a = Port.cellsAt(outer, x);
+        if (a < 0) {
+            return 1;
+        }
+        if (xpPositionedAt(boxes, nodes, t, rows, x) == 2) {
+            return 1;
+        }
+        int at = Port.cellsAt(up, x);
+        int hops = 0;
+        int n = Port.cellsLen(up);
+        while ((at >= 0) && (hops < n)) {
+            if (xpPositionedAt(boxes, nodes, t, rows, at) >= 0) {
+                return 0;
+            }
+            if (at == a) {
+                return 1;
+            }
+            at = Port.cellsAt(up, at);
+            hops += 1;
+        }
+        return 1;
+    }
+    public static int xpOofBox(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, int b) {
+        // D2040: 1 where box `b` is an absolutely positioned or fixed box.
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        if ((el < 0) || (el >= Dom.nodeCount(nodes))) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        return Usedtext.utOutOfFlow(t, rows, nodes, el);
+    }
+    public static int xpProxyOf(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells up, Port.Cells outer, int x) {
+        // D2040: the negative holder for a target at or in self-placed
+        // out-of-flow box `x` (see above).
+        int nb = Boxtree.bxCount(boxes);
+        int el = Boxtree.bxAt(boxes, x, Boxtree.bfEl());
+        if (xpPositionedAt(boxes, nodes, t, rows, x) == 2) {
+            return xpProxyFirst(nb, -1);
+        }
+        int top = xpInsetSet(t, rows, el, Usedtext.usTop());
+        int bottom = xpInsetSet(t, rows, el, Usedtext.usBottom());
+        if ((top == 0) && (bottom == 0)) {
+            if (Port.cellsAt(outer, x) >= 0) {
+                return xpProxyLine(Port.cellsAt(outer, x));
+            }
+            return xpProxyLine(x);
+        }
+        int c = Port.cellsAt(up, x);
+        int hops = 0;
+        int n = Port.cellsLen(up);
+        while ((c >= 0) && (hops < n)) {
+            if (xpPositionedAt(boxes, nodes, t, rows, c) >= 0) {
+                if (top == 1) {
+                    return xpProxyFirst(nb, c);
+                } else {
+                    return xpProxyLast(nb, c);
+                }
+            }
+            c = Port.cellsAt(up, c);
+            hops += 1;
+        }
+        return xpProxyFirst(nb, -1);
+    }
     public static int xpInlineMark(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want) {
         // Marks every inline element box with an `id` or a `bookmark-level`
         // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
@@ -1160,10 +1260,13 @@ final class Pageref {
         // paragraph holding it (`tp-inline-anchors`); an atomic is monolithic,
         // so that line's page is the target's. `want` is pairs `[box holder]`,
         // the holder the box itself where it is in no atomic.
+        // D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own
+        // (`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.
         Port.cellsDrop(want, 0);
         int nb = Boxtree.bxCount(boxes);
         int b = 0;
         int atomics = 0;
+        int oofs = 0;
         while (b < nb) {
             if ((xpInlineBox(boxes, b) == 1) || (xpInFlowAtomic(boxes, nodes, t, rows, b) == 1)) {
                 if (xpAsked(boxes, nodes, attrs, text, t, rows, b) == 1) {
@@ -1177,18 +1280,25 @@ final class Pageref {
             if (xpInFlowAtomic(boxes, nodes, t, rows, b) == 1) {
                 atomics += 1;
             }
+            if (xpOofBox(boxes, nodes, t, rows, b) == 1) {
+                oofs += 1;
+            }
             b += 1;
         }
-        if (atomics > 0) {
+        if ((atomics > 0) || (oofs > 0)) {
             Port.Cells up = Port.newCells();
             Port.Cells outer = Port.newCells();
             Port.Cells chain = Port.newCells();
+            Port.Cells xo = Port.newCells();
             int listed = Port.cellsLen(want);
             int i = 0;
             Textfaces.tfBoxParents(boxes, kids, up);
             // `outer`: each box's outermost in-flow atomic strict ancestor, or
-            // -1; -2 not yet known. O(boxes), each settled once.
+            // -1; -2 not yet known. O(boxes), each settled once. D2040: a
+            // self-placed out-of-flow box between is a barrier (-1 below it).
+            // `xo`: each box's nearest self-placed out-of-flow ancestor-or-self.
             Port.cellsFill(outer, nb, -2);
+            Port.cellsFill(xo, nb, -2);
             b = 0;
             while (b < nb) {
                 Port.cellsDrop(chain, 0);
@@ -1198,6 +1308,7 @@ final class Pageref {
                     int pa = Port.cellsAt(up, at);
                     if (pa < 0) {
                         Port.cellsSet(outer, at, -1);
+                        Port.cellsSet(xo, at, -1);
                     }
                     at = pa;
                 }
@@ -1206,12 +1317,21 @@ final class Pageref {
                     int c = Port.cellsAt(chain, k);
                     int p = Port.cellsAt(up, c);
                     if ((p >= 0) && (Port.cellsAt(outer, c) == -2)) {
-                        if (Port.cellsAt(outer, p) >= 0) {
+                        if ((Port.cellsAt(xo, p) == p) && (oofs >= 1)) {
+                            Port.cellsSet(outer, c, -1);
+                        } else if (Port.cellsAt(outer, p) >= 0) {
                             Port.cellsSet(outer, c, Port.cellsAt(outer, p));
                         } else if (xpInFlowAtomic(boxes, nodes, t, rows, p) == 1) {
                             Port.cellsSet(outer, c, p);
                         } else {
                             Port.cellsSet(outer, c, -1);
+                        }
+                        Port.cellsSet(xo, c, Port.cellsAt(xo, p));
+                    }
+                    // Its own `xo` once its `outer` is known.
+                    if ((oofs > 0) && (xpOofBox(boxes, nodes, t, rows, c) == 1)) {
+                        if (xpSelfPlaced(boxes, nodes, t, rows, up, outer, c) == 1) {
+                            Port.cellsSet(xo, c, c);
                         }
                     }
                     k -= 1;
@@ -1227,7 +1347,7 @@ final class Pageref {
             }
             b = 0;
             while (b < nb) {
-                if (Port.cellsAt(outer, b) >= 0) {
+                if ((Port.cellsAt(outer, b) >= 0) && (Port.cellsAt(xo, b) < 0)) {
                     if ((xpInlineBox(boxes, b) == 0) && (xpInFlowAtomic(boxes, nodes, t, rows, b) == 0)) {
                         if (xpAsked(boxes, nodes, attrs, text, t, rows, b) == 1) {
                             Port.cellsPush(want, b);
@@ -1244,6 +1364,55 @@ final class Pageref {
                     Blocklayout.bmSetInlineLine(model, h, Blocklayout.bmInlineWanted());
                 }
                 i += 2;
+            }
+            // D2040: the targets at or in a self-placed out-of-flow box, last;
+            // an atomic holding the box's static position is marked too.
+            // A containing block in a line -- a relative inline box, an
+            // atomic -- is listed too (once), for its own line's page.
+            if (oofs > 0) {
+                Port.Cells seen = Port.newCells();
+                int base = Port.cellsLen(want);
+                Port.cellsFill(seen, nb, 0);
+                i = 0;
+                while (i < base) {
+                    Port.cellsSet(seen, Port.cellsAt(want, i), 1);
+                    i += 2;
+                }
+                b = 0;
+                while (b < nb) {
+                    int x = Port.cellsAt(xo, b);
+                    if (x >= 0) {
+                        if (xpAsked(boxes, nodes, attrs, text, t, rows, b) == 1) {
+                            int v = xpProxyOf(boxes, nodes, t, rows, up, outer, x);
+                            int h = -1 - v;
+                            Port.cellsPush(want, b);
+                            Port.cellsPush(want, v);
+                            if ((h >= 0) && (h < nb)) {
+                                if ((h != x) && (Blocklayout.bmAt(model, h, Blocklayout.bmAnchorLine()) == -1)) {
+                                    Blocklayout.bmSetInlineLine(model, h, Blocklayout.bmInlineWanted());
+                                }
+                            }
+                            if (h >= nb) {
+                                int c = ((h - nb) / 2) - 1;
+                                if ((c >= 0) && (Port.cellsAt(seen, c) == 0)) {
+                                    if ((xpInlineBox(boxes, c) == 1) || (xpInFlowAtomic(boxes, nodes, t, rows, c) == 1)) {
+                                        int ch = c;
+                                        Port.cellsSet(seen, c, 1);
+                                        if (Port.cellsAt(outer, c) >= 0) {
+                                            ch = Port.cellsAt(outer, c);
+                                        }
+                                        if (Blocklayout.bmAt(model, ch, Blocklayout.bmAnchorLine()) == -1) {
+                                            Blocklayout.bmSetInlineLine(model, ch, Blocklayout.bmInlineWanted());
+                                        }
+                                        Port.cellsPush(want, c);
+                                        Port.cellsPush(want, ch);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b += 1;
+                }
             }
         }
         return Port.cellsLen(want) / 2;
@@ -1263,10 +1432,23 @@ final class Pageref {
         }
         return -1;
     }
+    public static int xpLineHolder(int nb, int v) {
+        // D2040: the box whose line pair holder `v` reads: `v` itself, or a
+        // line proxy's holder (`xp-proxy-line`); -1 for a page proxy.
+        if (v >= 0) {
+            return v;
+        }
+        int w = -1 - v;
+        if (w < nb) {
+            return w;
+        }
+        return -1;
+    }
     public static int xpHolderPara(Port.Cells boxes, Port.Cells up, int h) {
         // D2033: the block container whose lines holder `h` is on: an atomic
         // inline's is its parent's, an inline box's `xp-inline-para`.
-        if (xpAtomicBox(boxes, h) == 1) {
+        // D2040: and an out-of-flow box's placeholder's, its parent's too.
+        if ((xpAtomicBox(boxes, h) == 1) || ((xpInlineBox(boxes, h) == 0) && (Boxtree.bxAt(boxes, h, Boxtree.bfOuter()) != Display.otInline()))) {
             if ((h < 0) || (h >= Port.cellsLen(up))) {
                 return -1;
             }
@@ -1282,6 +1464,9 @@ final class Pageref {
         // whole or deferred holds no line; a finished row ends the box's
         // layout, and a later row of it (laid out again) starts at line
         // nought. O(fragments + listed boxes). Answers the records added.
+        // D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:
+        // its containing block's record or first (last) fragment's page, or
+        // its nearest ancestor's that has one; the first page for none.
         int nw = Port.cellsLen(want) / 2;
         int nb = Boxtree.bxCount(boxes);
         Port.Cells pidx = Port.newCells();
@@ -1291,14 +1476,24 @@ final class Pageref {
         Port.Cells nextw = Port.newCells();
         Port.Cells wline = Port.newCells();
         Port.Cells wpage = Port.newCells();
+        Port.Cells cfirst = Port.newCells();
+        Port.Cells clast = Port.newCells();
+        Port.Cells crec = Port.newCells();
         int i = 0;
         int any = 0;
+        int pk = 0;
         int added = 0;
         if (nw == 0) {
             return 0;
         }
         while (i < nw) {
-            int l = Blocklayout.bmAt(model, Port.cellsAt(want, (i * 2) + 1), Blocklayout.bmAnchorLine());
+            int lh = xpLineHolder(nb, Port.cellsAt(want, (i * 2) + 1));
+            int l = -1;
+            if (lh >= 0) {
+                l = Blocklayout.bmAt(model, lh, Blocklayout.bmAnchorLine());
+            } else {
+                pk += 1;
+            }
             Port.cellsPush(wline, l);
             Port.cellsPush(wpage, -1);
             Port.cellsPush(nextw, -1);
@@ -1307,14 +1502,14 @@ final class Pageref {
             }
             i += 1;
         }
-        if (any == 0) {
+        if ((any == 0) && (pk == 0)) {
             return 0;
         }
         Port.cellsFill(pidx, nb, -1);
         i = 0;
         while (i < nw) {
             if (Port.cellsAt(wline, i) >= 0) {
-                int p = xpHolderPara(boxes, up, Port.cellsAt(want, (i * 2) + 1));
+                int p = xpHolderPara(boxes, up, xpLineHolder(nb, Port.cellsAt(want, (i * 2) + 1)));
                 if ((p >= 0) && (p < nb)) {
                     if (Blocklayout.blLineCount(lines, p) > Port.cellsAt(wline, i)) {
                         int k = Port.cellsAt(pidx, p);
@@ -1332,14 +1527,30 @@ final class Pageref {
             }
             i += 1;
         }
-        if (Port.cellsLen(plist) == 0) {
+        if ((Port.cellsLen(plist) == 0) && (pk == 0)) {
             return 0;
+        }
+        if (pk > 0) {
+            Port.cellsFill(cfirst, nb, -1);
+            Port.cellsFill(clast, nb, -1);
+            Port.cellsFill(crec, nb, -1);
         }
         int nr = Fragment.frCount(frags);
         int r = 0;
         while (r < nr) {
             int rb = Fragment.frAt(frags, r, Fragment.ffBox());
             if ((rb >= 0) && (rb < nb)) {
+                if ((pk > 0) && (r < Port.cellsLen(pages))) {
+                    int pg = Port.cellsAt(pages, r);
+                    if (pg >= 0) {
+                        if ((Port.cellsAt(cfirst, rb) < 0) || (pg < Port.cellsAt(cfirst, rb))) {
+                            Port.cellsSet(cfirst, rb, pg);
+                        }
+                        if (pg > Port.cellsAt(clast, rb)) {
+                            Port.cellsSet(clast, rb, pg);
+                        }
+                    }
+                }
                 int k = Port.cellsAt(pidx, rb);
                 int tok = Fragment.frAt(frags, r, Fragment.ffBreak());
                 if ((k >= 0) && (tok >= Fragment.frComplete())) {
@@ -1377,18 +1588,63 @@ final class Pageref {
         i = 0;
         while (i < nw) {
             if (Port.cellsAt(wpage, i) >= 0) {
-                Port.cellsPush(out, Boxtree.bxAt(boxes, Port.cellsAt(want, i * 2), Boxtree.bfEl()));
+                int w = Port.cellsAt(want, i * 2);
+                Port.cellsPush(out, Boxtree.bxAt(boxes, w, Boxtree.bfEl()));
                 Port.cellsPush(out, Port.cellsAt(wpage, i));
                 Port.cellsPush(out, 0);
                 Port.cellsPush(out, 0);
+                if ((pk > 0) && (Port.cellsAt(crec, w) < 0)) {
+                    Port.cellsSet(crec, w, Port.cellsAt(wpage, i));
+                }
                 added += 1;
             }
             i += 1;
+        }
+        if (pk > 0) {
+            i = 0;
+            while (i < nw) {
+                int v = Port.cellsAt(want, (i * 2) + 1);
+                if (xpLineHolder(nb, v) < 0) {
+                    int q = (-1 - v) - nb;
+                    int last = q % 2;
+                    int at = (q / 2) - 1;
+                    int pg = -1;
+                    int hops = 0;
+                    while (((at >= 0) && (at < nb)) && ((pg < 0) && (hops < nb))) {
+                        if (Port.cellsAt(crec, at) >= 0) {
+                            pg = Port.cellsAt(crec, at);
+                        } else if (last == 1) {
+                            pg = Port.cellsAt(clast, at);
+                        } else {
+                            pg = Port.cellsAt(cfirst, at);
+                        }
+                        if (at < Port.cellsLen(up)) {
+                            at = Port.cellsAt(up, at);
+                        } else {
+                            at = -1;
+                        }
+                        hops += 1;
+                    }
+                    if (pg < 0) {
+                        pg = 0;
+                    }
+                    Port.cellsPush(out, Boxtree.bxAt(boxes, Port.cellsAt(want, i * 2), Boxtree.bfEl()));
+                    Port.cellsPush(out, pg);
+                    Port.cellsPush(out, 0);
+                    Port.cellsPush(out, 0);
+                    added += 1;
+                }
+                i += 1;
+            }
         }
         return added;
     }
     public static int xpPlaceSource(Port.Cells boxes, Port.Cells want, int i) {
         // D2033: the box whose line `xp-inline-places` reads for pair `i`.
+        // D2040: none (-1) for a proxy pair: the link is the box's own.
+        if (Port.cellsAt(want, (i * 2) + 1) < 0) {
+            return -1;
+        }
         int w = Port.cellsAt(want, i * 2);
         if (xpInlineBox(boxes, w) == 1) {
             return w;
@@ -1425,7 +1681,11 @@ final class Pageref {
             return 0;
         }
         while (i < nw) {
-            int l = Blocklayout.bmAt(model, xpPlaceSource(boxes, want, i), Blocklayout.bmAnchorLine());
+            int ps = xpPlaceSource(boxes, want, i);
+            int l = -1;
+            if (ps >= 0) {
+                l = Blocklayout.bmAt(model, ps, Blocklayout.bmAnchorLine());
+            }
             Port.cellsPush(wline, l);
             Port.cellsPush(wq, -1);
             Port.cellsPush(wfrom, 0);

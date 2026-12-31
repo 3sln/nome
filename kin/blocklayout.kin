@@ -907,6 +907,43 @@
   (if (>= (bm-at model box (bm-flex-dir)) 2) (return 0))
   (return 2))
 
+;; D2038 (note §62): A FLEXED ITEM OF A COLUMN WITH A DEFINITE MAIN SIZE IS OF
+;; A DEFINITE HEIGHT (css-flexbox-1 9.8: "If the flex container has a definite
+;; main size, a flex item's post-flexing main size is treated as definite").
+;; Its height is only known once the column is laid out, so -- as a stretched
+;; row item's (D1457) -- its children's percentages are kept for
+;; `bm-resolve-stretched` and resolved against its laid-out size. Bit 64 of the
+;; walk's `pend`: this box is an item of such a column, which is one whose
+;; height is definite (`inner`) or will be once laid out (`kpend` 5: its own
+;; percentage, or it is itself such an item, kept). An indefinite column's
+;; items stay indefinite.
+(defn ^I32 bm-pend-col [^Cells model ^Cells boxes ^I32 box ^I32 inner ^I32 kpend]
+  (comment "64 where `box` is a flex COLUMN whose main size is definite, now")
+  (comment "or after layout; else 0. Only in a walk that keeps (`kpend` 4).")
+  (if (!= (bit-and kpend 4) 4) (return 0))
+  (if (!= (bx-at boxes box (bf-inner)) (it-flex)) (return 0))
+  (if (< (bm-at model box (bm-flex-dir)) 2) (return 0))
+  (if (>= (bm-ortho-mode model box) 0) (return 0))
+  (if (or (== (sz-is-auto inner) 0) (== (bit-and kpend 5) 5)) (return 64))
+  (return 0))
+
+(defn ^I32 bm-flexed-item [^Cells model ^Cells facts ^I32 box]
+  (comment "1 where `box`, an item of a `bm-pend-col` column, has the height")
+  (comment "flexing gives it: in flow, not orthogonal (its height is then")
+  (comment "the column's cross size, which 9.8's first item answers).")
+  (if (!= (af-at facts box (af-flow)) 1) (return 0))
+  (if (>= (bm-ortho-mode model box) 0) (return 0))
+  (return 1))
+
+(defn ^I32 bm-set-flexed [^:mut ^Cells model ^I32 box]
+  (comment "D2038: bit 524288 of `bm-border-box`, `box` is a `bm-flexed-item`")
+  (comment "whose children's percentages wait for its laid-out size.")
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (if (== (bit-and flags 524288) 0)
+      (cells-set model at (+ flags 524288))))
+  (return 0))
+
 (defn ^I32 bm-grid-rows-of [^Cells model ^Cells facts ^Cells boxes ^Cells kids
                            ^I32 box]
   (comment "D1846: how many rows grid `box`'s placed items and explicit rows")
@@ -1311,6 +1348,12 @@
             (set inner (sz-auto)))
           (if (== (sz-is-auto inner) 0)
             (set inner (bm-clamped-block model box inner)))
+          (comment "D2038: an item of a column whose main size is definite is")
+          (comment "of its FLEXED height, not its `height` (css-flexbox-1 9.8),")
+          (comment "which only layout knows: indefinite until then, its")
+          (comment "children's percentages kept (below).")
+          (if (and (== (bit-and pend 68) 68) (== (bm-flexed-item model facts box) 1))
+            (set inner (sz-auto)))
           (if (== (sz-is-auto inner) 1)
             (set inner (bm-stretched-block model facts box stretch)))
           (comment "D2032 (note §60): A GRID ITEM STRETCHED TO A DEFINITE AREA")
@@ -1333,13 +1376,19 @@
               (if (and (== (bit-and pend 8) 8) (== (bm-grid-waits model facts box) 1))
                 (do (set kpend 5)
                     (if (== (sz-is-auto (td-cold-get model (* box (bm-stride)) (bm-grid-frozen))) 1)
-                      (td-cold-put model (* box (bm-stride)) (bm-grid-frozen) -2))))))))
+                      (td-cold-put model (* box (bm-stride)) (bm-grid-frozen) -2)))
+                (do (comment "D2038: an item of a column whose main size is definite")
+                    (comment "is definite once flexed (bit 64, `bm-pend-col`).")
+                    (if (and (== (bit-and pend 64) 64) (== (bm-flexed-item model facts box) 1))
+                      (do (set kpend 5)
+                          (bm-set-flexed model box)))))))))
       (let [^I32 n (bx-at boxes box (bf-count))
             ^I32 kstretch (bm-stretch-cb model facts boxes box inner)
             ^I32 kgn (bm-grid-rows-of model facts boxes kids box)
             ^:mut ^I32 k 0]
         (if (== (bit-and kpend 4) 4)
           (set kpend (bit-or kpend (bm-pend-row model boxes box kstretch))))
+        (set kpend (bit-or kpend (bm-pend-col model boxes box inner kpend)))
         (set kpend (bit-or kpend (bit-and pend 32)))
         (while (< k n)
           (do (let [^I32 kid (bx-kid boxes kids box k) ^:mut ^I32 kcb inner
@@ -1434,6 +1483,14 @@
     (let [^I32 hi (bm-block-max-of model box)]
       (if (or (< hi 0) (> hi inner))
         (td-cold-put model (* box (bm-stride)) (bm-max-block) inner)))
+    (comment "D2038: AND A COLUMN'S FLEXED ITEM NO LESS: its flexed size was")
+    (comment "decided with the percentages `auto` (css-flexbox-1 9.8), and")
+    (comment "what they add to its content would raise its automatic minimum")
+    (comment "and flex it again; held at that size, they overflow it.")
+    (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 524288) 524288)
+      (if (< (bm-at model box (bm-min-block)) inner)
+        (do (td-cold-put model (* box (bm-stride)) (bm-min-block) inner)
+            (if (> inner 0) (af-set facts box (af-min-height-zero) 0)))))
     (return (bm-resolve-kids model facts boxes kids box inner))))
 
 (defn ^:pub ^I32 bm-spend-pending [^:mut ^Cells model]

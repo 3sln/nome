@@ -4041,42 +4041,76 @@
         (set i (+ i 1))))
     (return got)))
 
+(defn ^I32 rd-sp-stale [^Cells boxes ^Cells kids ^I32 b ^:mut ^Cells stale]
+  (comment "D2038: every box below `b` marked in `stale`.")
+  (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (if (and (>= kid 0) (< kid (cells-len stale)))
+              (if (== (cells-at stale kid) 0)
+                (do (cells-set stale kid 1)
+                    (rd-sp-stale boxes kids kid stale)))))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 rd-sp-any [^Cells model ^I32 n]
+  (comment "1 where some box's percentage is still kept.")
+  (let [^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (== (bm-pending-pct model b) 1) (return 1))
+          (set b (+ b 1)))))
+  (return 0))
+
+;; D2038 (note §62): AND AGAIN WHERE A SIZE WAS STALE. A kept percentage
+;; resolved under a box sized here can make a box below it definite whose own
+;; layout decides its items' sizes -- a column flex container at `height: 100%`
+;; in a flexed item, whose `flex: 1` item's children wait for ITS flexed size;
+;; a grid in a stretched row item -- and this layout sized those with the
+;; percentage `auto`. So a box below one resolved in a pass is not resolved
+;; from that pass's sizes; the document is laid out again for it, at most
+;; `rd-sp-passes` times, and what is still kept is spent.
+(defn ^I32 rd-sp-passes [] (return 4))
+
 (defn ^:pub ^I32 rd-stretch-pcts [^:mut ^Cells model ^:mut ^Cells facts
                                   ^Cells boxes ^Cells kids ^Cells brk
                                   ^Cells lines ^Cells intr ^Cells heights
                                   ^I32 root ^I32 inline ^I32 mode ^I32 dir]
-  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 rsp 0 ^:mut ^I32 any 0]
-    (while (and (< b n) (== any 0))
-      (do (if (== (bm-pending-pct model b) 1) (set any 1))
-          (set b (+ b 1))))
-    (if (or (== any 0) (< root 0)) (return 0))
-    (let [^Cells sfrags (new-cells) ^Cells slinks (new-cells) ^Cells sresults (new-cells)
-          ^Cells sstruts (new-cells) ^Cells skidbuf (new-cells) ^Cells scands (new-cells)
-          ^Cells sflts (new-cells) ^Cells stokens (new-cells) ^Cells sizes (new-cells)
-          ^:mut ^I32 sized 0
-          ^I32 rf (bl-layout sfrags slinks sresults sstruts skidbuf boxes kids facts
-                             scands model sflts brk lines stokens intr heights root
-                             inline (lu-none) -1 (bk-type-page) mode dir)]
-      (set b 0)
-      (while (< b n) (do (cells-push sizes -1) (set b (+ b 1))))
-      (rd-sp-sizes sfrags slinks rf sizes)
-      (rd-sp-frozen model facts sfrags slinks rf)
-      (set b 0)
-      (while (< rsp n)
-        (do (set b (bx-ranked boxes rsp))
-          (if (and (and (>= (cells-at sizes b) 0) (== (bm-pending-pct model b) 0))
-                     (or (!= (bx-at boxes b (bf-outer)) (ot-inline))
-                         (!= (bx-at boxes b (bf-inner)) (it-flow))))
-              (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0 ^:mut ^I32 has 0]
-                (while (< k nk)
-                  (do (if (== (bm-pending-pct model (bx-kid boxes kids b k)) 1) (set has 1))
-                      (set k (+ k 1))))
-                (if (== has 1)
-                  (do (bm-resolve-stretched model facts boxes kids b (cells-at sizes b))
-                      (set sized (+ sized 1))))))
-            (set rsp (+ rsp 1))))
-      (bm-spend-pending model)
-      (return sized))))
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 rsp 0
+        ^:mut ^I32 sized 0 ^:mut ^I32 pass 0 ^:mut ^I32 again 1]
+    (if (or (== (rd-sp-any model n) 0) (< root 0)) (return 0))
+    (while (and (== again 1) (< pass (rd-sp-passes)))
+      (let [^Cells sfrags (new-cells) ^Cells slinks (new-cells) ^Cells sresults (new-cells)
+            ^Cells sstruts (new-cells) ^Cells skidbuf (new-cells) ^Cells scands (new-cells)
+            ^Cells sflts (new-cells) ^Cells stokens (new-cells) ^Cells sizes (new-cells)
+            ^Cells stale (new-cells)
+            ^I32 rf (bl-layout sfrags slinks sresults sstruts skidbuf boxes kids facts
+                               scands model sflts brk lines stokens intr heights root
+                               inline (lu-none) -1 (bk-type-page) mode dir)]
+        (set again 0)
+        (set b 0)
+        (while (< b n) (do (cells-push sizes -1) (cells-push stale 0) (set b (+ b 1))))
+        (rd-sp-sizes sfrags slinks rf sizes)
+        (rd-sp-frozen model facts sfrags slinks rf)
+        (set rsp 0)
+        (while (< rsp n)
+          (do (set b (bx-ranked boxes rsp))
+            (if (and (and (>= (cells-at sizes b) 0) (== (bm-pending-pct model b) 0))
+                       (or (!= (bx-at boxes b (bf-outer)) (ot-inline))
+                           (!= (bx-at boxes b (bf-inner)) (it-flow))))
+                (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0 ^:mut ^I32 has 0]
+                  (while (< k nk)
+                    (do (if (== (bm-pending-pct model (bx-kid boxes kids b k)) 1) (set has 1))
+                        (set k (+ k 1))))
+                  (if (== has 1)
+                    (if (== (cells-at stale b) 1)
+                      (set again 1)
+                      (do (bm-resolve-stretched model facts boxes kids b (cells-at sizes b))
+                          (rd-sp-stale boxes kids b stale)
+                          (set sized (+ sized 1)))))))
+              (set rsp (+ rsp 1))))
+        (set pass (+ pass 1))))
+    (bm-spend-pending model)
+    (return sized)))
 
 ;; D1627 (B25 leftovers (60)): A STRETCHED TABLE ITEM. css-flexbox-1 4: "In
 ;; the case of flex items with `display: table`, the table wrapper box becomes

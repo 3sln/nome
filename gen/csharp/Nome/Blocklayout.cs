@@ -856,6 +856,48 @@ internal static class Blocklayout {
         }
         return 2;
     }
+    internal static int BmPendCol(Port.Cells model, Port.Cells boxes, int box, int inner, int kpend) {
+        // 64 where `box` is a flex COLUMN whose main size is definite, now
+        // or after layout; else 0. Only in a walk that keeps (`kpend` 4).
+        if ((kpend & 4) != 4) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItFlex()) {
+            return 0;
+        }
+        if (BmAt(model, box, BmFlexDir()) < 2) {
+            return 0;
+        }
+        if (BmOrthoMode(model, box) >= 0) {
+            return 0;
+        }
+        if ((Sizing.SzIsAuto(inner) == 0) || ((kpend & 5) == 5)) {
+            return 64;
+        }
+        return 0;
+    }
+    internal static int BmFlexedItem(Port.Cells model, Port.Cells facts, int box) {
+        // 1 where `box`, an item of a `bm-pend-col` column, has the height
+        // flexing gives it: in flow, not orthogonal (its height is then
+        // the column's cross size, which 9.8's first item answers).
+        if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) != 1) {
+            return 0;
+        }
+        if (BmOrthoMode(model, box) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BmSetFlexed(Port.Cells model, int box) {
+        // D2038: bit 524288 of `bm-border-box`, `box` is a `bm-flexed-item`
+        // whose children's percentages wait for its laid-out size.
+        int at = (box * BmStride()) + BmBorderBox();
+        int flags = Port.CellsAt(model, at);
+        if ((flags & 524288) == 0) {
+            Port.CellsSet(model, at, flags + 524288);
+        }
+        return 0;
+    }
     internal static int BmGridRowsOf(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box) {
         // D1846: how many rows grid `box`'s placed items and explicit rows
         // make; -1 for a box that is no grid, or whose items `rd-grid-widths`
@@ -1375,6 +1417,13 @@ internal static class Blocklayout {
             if (Sizing.SzIsAuto(inner) == 0) {
                 inner = BmClampedBlock(model, box, inner);
             }
+            // D2038: an item of a column whose main size is definite is
+            // of its FLEXED height, not its `height` (css-flexbox-1 9.8),
+            // which only layout knows: indefinite until then, its
+            // children's percentages kept (below).
+            if (((pend & 68) == 68) && (BmFlexedItem(model, facts, box) == 1)) {
+                inner = Sizing.SzAuto();
+            }
             if (Sizing.SzIsAuto(inner) == 1) {
                 inner = BmStretchedBlock(model, facts, box, stretch);
             }
@@ -1401,6 +1450,13 @@ internal static class Blocklayout {
                 if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, box * BmStride(), BmGridFrozen())) == 1) {
                     Tabledata.TdColdPut(model, box * BmStride(), BmGridFrozen(), -2);
                 }
+            } else {
+                // D2038: an item of a column whose main size is definite
+                // is definite once flexed (bit 64, `bm-pend-col`).
+                if (((pend & 64) == 64) && (BmFlexedItem(model, facts, box) == 1)) {
+                    kpend = 5;
+                    BmSetFlexed(model, box);
+                }
             }
         }
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
@@ -1410,6 +1466,7 @@ internal static class Blocklayout {
         if ((kpend & 4) == 4) {
             kpend |= BmPendRow(model, boxes, box, kstretch);
         }
+        kpend |= BmPendCol(model, boxes, box, inner, kpend);
         kpend |= pend & 32;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
@@ -1509,6 +1566,18 @@ internal static class Blocklayout {
         int hi = BmBlockMaxOf(model, box);
         if ((hi < 0) || (hi > inner)) {
             Tabledata.TdColdPut(model, box * BmStride(), BmMaxBlock(), inner);
+        }
+        // D2038: AND A COLUMN'S FLEXED ITEM NO LESS: its flexed size was
+        // decided with the percentages `auto` (css-flexbox-1 9.8), and
+        // what they add to its content would raise its automatic minimum
+        // and flex it again; held at that size, they overflow it.
+        if ((Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 524288) == 524288) {
+            if (BmAt(model, box, BmMinBlock()) < inner) {
+                Tabledata.TdColdPut(model, box * BmStride(), BmMinBlock(), inner);
+                if (inner > 0) {
+                    Adjoin.AfSet(facts, box, Adjoin.AfMinHeightZero(), 0);
+                }
+            }
         }
         return BmResolveKids(model, facts, boxes, kids, box, inner);
     }

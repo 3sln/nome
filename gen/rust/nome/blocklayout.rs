@@ -879,6 +879,48 @@ pub(crate) fn bm_pend_row(model: &mut crate::port::Cells, boxes: &mut crate::por
     }
     return 2;
 }
+pub(crate) fn bm_pend_col(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, inner: i32, kpend: i32) -> i32 {
+    // 64 where `box` is a flex COLUMN whose main size is definite, now
+    // or after layout; else 0. Only in a walk that keeps (`kpend` 4).
+    if (kpend & 4) != 4 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_inner()) != it_flex() {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_flex_dir()) < 2 {
+        return 0;
+    }
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return 0;
+    }
+    if (sz_is_auto(inner) == 0) || ((kpend & 5) == 5) {
+        return 64;
+    }
+    return 0;
+}
+pub(crate) fn bm_flexed_item(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // 1 where `box`, an item of a `bm-pend-col` column, has the height
+    // flexing gives it: in flow, not orthogonal (its height is then
+    // the column's cross size, which 9.8's first item answers).
+    if af_at(facts, r#box, af_flow()) != 1 {
+        return 0;
+    }
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bm_set_flexed(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2038: bit 524288 of `bm-border-box`, `box` is a `bm-flexed-item`
+    // whose children's percentages wait for its laid-out size.
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 524288) == 0 {
+        crate::port::cells_set(model, at, flags + 524288);
+    }
+    return 0;
+}
 pub(crate) fn bm_grid_rows_of(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1846: how many rows grid `box`'s placed items and explicit rows
     // make; -1 for a box that is no grid, or whose items `rd-grid-widths`
@@ -1398,6 +1440,13 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         if sz_is_auto(inner) == 0 {
             inner = bm_clamped_block(model, r#box, inner);
         }
+        // D2038: an item of a column whose main size is definite is
+        // of its FLEXED height, not its `height` (css-flexbox-1 9.8),
+        // which only layout knows: indefinite until then, its
+        // children's percentages kept (below).
+        if ((pend & 68) == 68) && (bm_flexed_item(model, facts, r#box) == 1) {
+            inner = sz_auto();
+        }
         if sz_is_auto(inner) == 1 {
             inner = bm_stretched_block(model, facts, r#box, stretch);
         }
@@ -1424,6 +1473,13 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             if sz_is_auto(td_cold_get(model, r#box * bm_stride(), bm_grid_frozen())) == 1 {
                 td_cold_put(model, r#box * bm_stride(), bm_grid_frozen(), -2);
             }
+        } else {
+            // D2038: an item of a column whose main size is definite
+            // is definite once flexed (bit 64, `bm-pend-col`).
+            if ((pend & 64) == 64) && (bm_flexed_item(model, facts, r#box) == 1) {
+                kpend = 5;
+                bm_set_flexed(model, r#box);
+            }
         }
     }
     let n: i32 = bx_at(boxes, r#box, bf_count());
@@ -1433,6 +1489,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     if (kpend & 4) == 4 {
         kpend |= bm_pend_row(model, boxes, r#box, kstretch);
     }
+    kpend |= bm_pend_col(model, boxes, r#box, inner, kpend);
     kpend |= pend & 32;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
@@ -1532,6 +1589,18 @@ pub fn bm_resolve_stretched(mut model: &mut crate::port::Cells, mut facts: &mut 
     let hi: i32 = bm_block_max_of(model, r#box);
     if (hi < 0) || (hi > inner) {
         td_cold_put(model, r#box * bm_stride(), bm_max_block(), inner);
+    }
+    // D2038: AND A COLUMN'S FLEXED ITEM NO LESS: its flexed size was
+    // decided with the percentages `auto` (css-flexbox-1 9.8), and
+    // what they add to its content would raise its automatic minimum
+    // and flex it again; held at that size, they overflow it.
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 524288) == 524288 {
+        if bm_at(model, r#box, bm_min_block()) < inner {
+            td_cold_put(model, r#box * bm_stride(), bm_min_block(), inner);
+            if inner > 0 {
+                af_set(facts, r#box, af_min_height_zero(), 0);
+            }
+        }
     }
     return bm_resolve_kids(model, facts, boxes, kids, r#box, inner);
 }

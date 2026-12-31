@@ -4216,57 +4216,96 @@ func RdStretchWritten(model *port.Cells, auto *port.Cells, atomic *port.Cells) i
 	return got
 }
 
+func rdSpStale(boxes *port.Cells, kids *port.Cells, b int32, stale *port.Cells) int32 {
+	// D2038: every box below `b` marked in `stale`.
+	var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < nk {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if (kid >= 0) && (kid < port.CellsLen(stale)) {
+			if port.CellsAt(stale, kid) == 0 {
+				port.CellsSet(stale, kid, 1)
+				rdSpStale(boxes, kids, kid, stale)
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func rdSpAny(model *port.Cells, n int32) int32 {
+	// 1 where some box's percentage is still kept.
+	var b int32 = 0
+	for b < n {
+		if blocklayout.BmPendingPct(model, b) == 1 {
+			return 1
+		}
+		b += 1
+	}
+	return 0
+}
+
+func rdSpPasses() int32 {
+	return 4
+}
+
 func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, root int32, inline int32, mode int32, dir int32) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var rsp int32 = 0
-	var any int32 = 0
-	for (b < n) && (any == 0) {
-		if blocklayout.BmPendingPct(model, b) == 1 {
-			any = 1
-		}
-		b += 1
-	}
-	if (any == 0) || (root < 0) {
+	var sized int32 = 0
+	var pass int32 = 0
+	var again int32 = 1
+	if (rdSpAny(model, n) == 0) || (root < 0) {
 		return 0
 	}
-	var sfrags *port.Cells = port.NewCells()
-	var slinks *port.Cells = port.NewCells()
-	var sresults *port.Cells = port.NewCells()
-	var sstruts *port.Cells = port.NewCells()
-	var skidbuf *port.Cells = port.NewCells()
-	var scands *port.Cells = port.NewCells()
-	var sflts *port.Cells = port.NewCells()
-	var stokens *port.Cells = port.NewCells()
-	var sizes *port.Cells = port.NewCells()
-	var sized int32 = 0
-	var rf int32 = blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-	b = 0
-	for b < n {
-		port.CellsPush(sizes, -1)
-		b += 1
-	}
-	rdSpSizes(sfrags, slinks, rf, sizes)
-	rdSpFrozen(model, facts, sfrags, slinks, rf)
-	b = 0
-	for rsp < n {
-		b = boxtree.BxRanked(boxes, rsp)
-		if ((port.CellsAt(sizes, b) >= 0) && (blocklayout.BmPendingPct(model, b) == 0)) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow())) {
-			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
-			var k int32 = 0
-			var has int32 = 0
-			for k < nk {
-				if blocklayout.BmPendingPct(model, boxtree.BxKid(boxes, kids, b, k)) == 1 {
-					has = 1
-				}
-				k += 1
-			}
-			if has == 1 {
-				blocklayout.BmResolveStretched(model, facts, boxes, kids, b, port.CellsAt(sizes, b))
-				sized += 1
-			}
+	for (again == 1) && (pass < rdSpPasses()) {
+		var sfrags *port.Cells = port.NewCells()
+		var slinks *port.Cells = port.NewCells()
+		var sresults *port.Cells = port.NewCells()
+		var sstruts *port.Cells = port.NewCells()
+		var skidbuf *port.Cells = port.NewCells()
+		var scands *port.Cells = port.NewCells()
+		var sflts *port.Cells = port.NewCells()
+		var stokens *port.Cells = port.NewCells()
+		var sizes *port.Cells = port.NewCells()
+		var stale *port.Cells = port.NewCells()
+		var rf int32 = blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+		again = 0
+		b = 0
+		for b < n {
+			port.CellsPush(sizes, -1)
+			port.CellsPush(stale, 0)
+			b += 1
 		}
-		rsp += 1
+		rdSpSizes(sfrags, slinks, rf, sizes)
+		rdSpFrozen(model, facts, sfrags, slinks, rf)
+		rsp = 0
+		for rsp < n {
+			b = boxtree.BxRanked(boxes, rsp)
+			if ((port.CellsAt(sizes, b) >= 0) && (blocklayout.BmPendingPct(model, b) == 0)) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow())) {
+				var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+				var k int32 = 0
+				var has int32 = 0
+				for k < nk {
+					if blocklayout.BmPendingPct(model, boxtree.BxKid(boxes, kids, b, k)) == 1 {
+						has = 1
+					}
+					k += 1
+				}
+				if has == 1 {
+					if port.CellsAt(stale, b) == 1 {
+						again = 1
+					} else {
+						blocklayout.BmResolveStretched(model, facts, boxes, kids, b, port.CellsAt(sizes, b))
+						rdSpStale(boxes, kids, b, stale)
+						sized += 1
+					}
+				}
+			}
+			rsp += 1
+		}
+		pass += 1
 	}
 	blocklayout.BmSpendPending(model)
 	return sized
