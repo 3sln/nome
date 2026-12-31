@@ -42,6 +42,17 @@ renders every tracked test/**/*.html as PNG and PDF (or just PNG with
 the same bytes for every input; an input that fails to render must fail
 alike.
 
+VT-105's CHANGED-REGION IDENTITY is the same mode with `--chain`:
+
+    bb raster-plugin --identity --chain [--jobs N]
+
+renders every tracked input as PNG three ways -- plainly; with
+`NOME_RASTER_CHAIN=1`, which draws each page after the first as the next
+frame of the page before (the built-in redrawing only the regions whose
+items differ, `ef-raster-chain-job`); and with the chain through
+`builtin-tape`, so the hint crosses the port and the reference backend
+redraws the regions -- and requires the same bytes all three ways.
+
 A REPORT, NOT A GATE: a backend's accuracy is its own (output identity is per
 backend), so this exits non-zero only when the kit itself is wrong -- the
 control differs, a render crashes, the identity mode finds a difference.
@@ -234,15 +245,17 @@ def identity(a):
     out = run(['kin/scripts/driver', 'build-go'], timeout=1800).stdout.decode()
     drivers = Path(re.search(r'(?:into|in) (\S+)\s*$', out)[1])
     inputs = run(['git', 'ls-files', 'test/*.html']).stdout.decode().split()
-    formats = ['1'] + (['0'] if a.pdf else [])
+    formats = ['1'] + (['0'] if a.pdf and not a.chain else [])
+    pokes = ((None, None), (None, '1'), ('builtin-tape', '1')) if a.chain else ((None, None), ('builtin-tape', None))
 
     def one(name):
         got = []
         for fmt in formats:
-            for poke in (None, 'builtin-tape'):
+            for poke, chain in pokes:
                 env = dict(os.environ, NOME_SETTING_OUTPUT_FORMAT=fmt)
-                env.pop('NOME_RASTER_BACKEND', None)
+                env.pop('NOME_RASTER_BACKEND', None); env.pop('NOME_RASTER_CHAIN', None)
                 if poke: env['NOME_RASTER_BACKEND'] = poke
+                if chain: env['NOME_RASTER_CHAIN'] = chain
                 p = run([drivers / 'driver-go', '--stage=render', '--base=https://identity.invalid/',
                          '--root=' + str(REPO / Path(name).parent), REPO / name], env=env, timeout=900, check=False)
                 got.append((p.returncode, hashlib.sha256(p.stdout).hexdigest() if p.returncode == 0 else ''))
@@ -251,15 +264,19 @@ def identity(a):
     same = differ = failed = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
         for name, got in pool.map(one, inputs):
-            for k in range(0, len(got), 2):
-                (ra, ha), (rb, hb) = got[k], got[k+1]
-                fmt = 'png' if formats[k // 2] == '1' else 'pdf'
-                if (ra == 0) != (rb == 0) or ha != hb:
-                    differ += 1; print(f'  FAIL {name} ({fmt}): built-in {ra} {ha[:12]} vs raster tape {rb} {hb[:12]}', flush=True)
-                elif ra != 0: failed += 1
-                else: same += 1
-    print(f'  identity: {same} renders the same through raster tape, {failed} failing alike, {differ} different '
-          f'({len(inputs)} inputs, {"PNG and PDF" if a.pdf else "PNG"})')
+            for k in range(0, len(got), len(pokes)):
+                (ra, ha) = got[k]
+                fmt = 'png' if formats[k // len(pokes)] == '1' else 'pdf'
+                for j in range(1, len(pokes)):
+                    (rb, hb) = got[k + j]
+                    if (ra == 0) != (rb == 0) or ha != hb:
+                        differ += 1
+                        print(f'  FAIL {name} ({fmt}): built-in {ra} {ha[:12]} vs {pokes[j]} {rb} {hb[:12]}', flush=True)
+                    elif ra != 0: failed += 1
+                    else: same += 1
+    what = 'through the changed-region chain' if a.chain else 'through raster tape'
+    print(f'  identity: {same} renders the same {what}, {failed} failing alike, {differ} different '
+          f'({len(inputs)} inputs, {"PNG" if a.chain or not a.pdf else "PNG and PDF"})')
     print(f'raster-plugin identity: {same + failed} of {same + failed + differ}')
     return 1 if differ else 0
 
@@ -270,6 +287,7 @@ def main():
     ap.add_argument('--suite', action='append', choices=sorted(SUITES))
     ap.add_argument('--output', type=Path)
     ap.add_argument('--identity', action='store_true')
+    ap.add_argument('--chain', action='store_true')
     formats = ap.add_mutually_exclusive_group()
     formats.add_argument('--pdf', dest='pdf', action='store_true', default=True)
     formats.add_argument('--png-only', dest='pdf', action='store_false')

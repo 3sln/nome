@@ -268,6 +268,83 @@ struct PackDecision {
     }
 };
 
+/// The pixel format a raster unit is drawn in (docs/raster-backend.md).
+struct RasterFrameFormat {
+    std::string sample, alpha, primaries, transfer, compositing;
+    uint32_t reference_white = 203;
+};
+/// A device-pixel rectangle: x0, y0 inside; x1, y1 past.
+struct RasterRect { int32_t x0, y0, x1, y1; };
+/// A frame's changed-region hint: every pixel outside `regions` is the
+/// previous frame's (id `previous`), which `dst` already holds.
+struct RasterDamage {
+    uint64_t previous = 0;
+    std::vector<RasterRect> regions;
+};
+/// One raster unit to draw. `kind` is `png-page`, `filter-island`,
+/// `backdrop-island`, `svg-filter-island`, `conic-island` or
+/// `filter-primitive`; `tape` (`tape_size` bytes) is the raster tape v3
+/// stream, valid for the call.
+struct RasterUnit {
+    std::string kind;
+    int32_t index = -1;
+    uint32_t width = 0, height = 0, dpi = 0;
+    RasterFrameFormat format;
+    uint64_t surface = 0, frame = 0;
+    std::optional<RasterDamage> damage;
+    const uint8_t *tape = nullptr;
+    size_t tape_size = 0;
+};
+/// A resource a unit names by id: `kind` is `font`, `image`, `picture`,
+/// `gradient` or `empty`; `data` (`size` bytes) is valid for the call.
+struct RasterResource {
+    uint64_t id = 0;
+    std::string kind;
+    uint32_t width = 0, height = 0, flags = 0;
+    const uint8_t *data = nullptr;
+    size_t size = 0;
+};
+/// A backend's state for one render or scene; destroying it closes it.
+class RasterSession {
+public:
+    virtual ~RasterSession() = default;
+    /// Gives the session a resource; each id is defined once.
+    virtual void define(const RasterResource &resource) = 0;
+    /// Draws `unit` into `dst`, `len` bytes: width * height * 4 samples in its
+    /// format (u8: a byte each; u16, f16: two little-endian bytes). With a
+    /// damage hint `dst` holds the previous frame; otherwise it is zeroed.
+    virtual void render(const RasterUnit &unit, uint8_t *dst, size_t len) = 0;
+    /// One sentence a unit: which rasteriser drew it, and why.
+    virtual void notice(std::string_view) {}
+};
+/// A raster backend: makes the sessions that draw raster units.
+class RasterBackend {
+public:
+    virtual ~RasterBackend() = default;
+    virtual std::string name() const = 0;
+    /// The raster tape words it supports, separated by spaces.
+    virtual std::string capabilities() const = 0;
+    /// True when a session's calls must not overlap (one thread's GPU context).
+    virtual bool serial() const { return false; }
+    /// Starts a session: one render, or one scene.
+    virtual std::unique_ptr<RasterSession> open() = 0;
+};
+
+namespace detail {
+/// Runs `f`, turning a throw into the callback's nonzero answer and reason.
+template <class F> inline int32_t raster_guard(char *error, int32_t cap, F &&f) {
+    try {
+        f();
+        return 0;
+    } catch (const std::exception &x) {
+        std::snprintf(error, static_cast<size_t>(cap), "%s", x.what());
+    } catch (...) {
+        std::snprintf(error, static_cast<size_t>(cap), "%s", "an exception");
+    }
+    return 1;
+}
+}  // namespace detail
+
 class Config {
 public:
     Config() : raw_(nome_config_new()) {
@@ -359,42 +436,75 @@ public:
             throw detail::last_failure();
         return *this;
     }
-    /// The raster backend (B27 RQ8; docs/raster-backend.md): `render(stream,
-    /// width, height, dpi, color_space, pixels)` draws a tape v1 stream into
-    /// width * height * 4 premultiplied RGBA bytes, throwing to fail the
-    /// render (`raster-backend-failed`); `notice` hears a sentence a unit.
-    /// Both may run on any rendering thread at once.
-    Config &raster_backend(std::string_view name, std::string_view capabilities,
-                           std::function<void(const uint8_t *, size_t, int32_t, int32_t, int32_t, const char *, uint8_t *)> render,
-                           std::function<void(std::string_view)> notice = {}) {
-        raster_ = std::make_unique<Raster>(Raster{std::move(render), std::move(notice)});
-        nome_raster_render run = [](void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
-                                    const char *cs, uint8_t *pixels, char *error, int32_t cap) -> int32_t {
-            try {
-                static_cast<Raster *>(user)->render(stream, len, w, h, dpi, cs, pixels);
-                return 0;
-            } catch (const std::exception &x) {
-                std::snprintf(error, static_cast<size_t>(cap), "%s", x.what());
-            } catch (...) {
-                std::snprintf(error, static_cast<size_t>(cap), "%s", "an exception");
-            }
-            return 1;
+    /// The raster backend (docs/raster-backend.md, seam v3): a `RasterBackend`
+    /// whose `open()` makes the `RasterSession` that defines resources and draws
+    /// units. A call that throws fails the render (`raster-backend-failed`).
+    /// The config keeps the backend alive, and so must outlive every engine
+    /// built from it. A null pointer restores the built-in rasteriser.
+    Config &raster_backend(std::shared_ptr<RasterBackend> backend) {
+        if (!backend) {
+            raster_.reset();
+            if (nome_config_raster_backend(raw_, nullptr) < 0) throw detail::last_failure();
+            return *this;
+        }
+        raster_ = std::move(backend);
+        RasterBackend *b = raster_.get();
+        raster_name_ = b->name();
+        raster_caps_ = b->capabilities();
+        nome_raster_backend t{};
+        t.user = b;
+        t.name = raster_name_.c_str();
+        t.capabilities = raster_caps_.c_str();
+        t.serial = b->serial() ? 1 : 0;
+        t.open = [](void *user, void **session, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                *session = static_cast<RasterBackend *>(user)->open().release();
+                if (!*session) throw std::runtime_error("open gave no session");
+            });
         };
-        nome_raster_notice hear = [](void *user, const char *note, int32_t n) {
-            auto *r = static_cast<Raster *>(user);
-            if (r->notice) r->notice(std::string_view(note, static_cast<size_t>(n)));
+        t.define = [](void *session, const nome_raster_resource *r, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                RasterResource res{r->id, r->kind, r->width, r->height, r->flags, r->data, r->data_len};
+                static_cast<RasterSession *>(session)->define(res);
+            });
         };
-        if (nome_config_raster_backend(raw_, name.data(), static_cast<int32_t>(name.size()),
-                                       capabilities.data(), static_cast<int32_t>(capabilities.size()),
-                                       run, hear, raster_.get()) < 0)
-            throw detail::last_failure();
+        t.render = [](void *session, const nome_raster_unit *u, uint8_t *dst, size_t len, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                RasterUnit unit;
+                unit.kind = u->kind;
+                unit.index = u->index;
+                unit.width = u->width;
+                unit.height = u->height;
+                unit.dpi = u->dpi;
+                unit.format = {u->format.sample, u->format.alpha, u->format.primaries, u->format.transfer,
+                               u->format.compositing, u->format.reference_white};
+                unit.surface = u->surface;
+                unit.frame = u->frame;
+                if (u->damage_count >= 0) {
+                    RasterDamage d;
+                    d.previous = u->previous;
+                    for (int32_t i = 0; i < u->damage_count; i++)
+                        d.regions.push_back({u->damage[i].x0, u->damage[i].y0, u->damage[i].x1, u->damage[i].y1});
+                    unit.damage = std::move(d);
+                }
+                unit.tape = u->tape;
+                unit.tape_size = u->tape_len;
+                static_cast<RasterSession *>(session)->render(unit, dst, len);
+            });
+        };
+        t.notice = [](void *session, const char *text, int32_t n) {
+            try { static_cast<RasterSession *>(session)->notice(std::string_view(text, static_cast<size_t>(n))); } catch (...) {}
+        };
+        t.close = [](void *session) {
+            try { delete static_cast<RasterSession *>(session); } catch (...) {}
+        };
+        if (nome_config_raster_backend(raw_, &t) < 0) throw detail::last_failure();
         return *this;
     }
     /// `builtin-tape`: the built-in behind the port, the reference backend.
     Config &raster_builtin_tape() {
         raster_.reset();
-        if (nome_config_raster_backend(raw_, "builtin-tape", 12, "", 0, nullptr, nullptr, nullptr) < 0)
-            throw detail::last_failure();
+        if (nome_config_raster_builtin_tape(raw_) < 0) throw detail::last_failure();
         return *this;
     }
     /// The stock pool at `threads` workers; 0 or 1 is serial.
@@ -705,12 +815,9 @@ private:
     };
     std::unique_ptr<PackHandlers> packs_;
     std::unique_ptr<std::function<void(int32_t, const std::function<void(int32_t)> &)>> exec_;
-    /// The raster backend's two functions (D1728), at an address C keeps.
-    struct Raster {
-        std::function<void(const uint8_t *, size_t, int32_t, int32_t, int32_t, const char *, uint8_t *)> render;
-        std::function<void(std::string_view)> notice;
-    };
-    std::unique_ptr<Raster> raster_;
+    /// The raster backend, kept alive here (C holds its address).
+    std::shared_ptr<RasterBackend> raster_;
+    std::string raster_name_, raster_caps_;
     /// A `unique_ptr` PER EXPANDER AND NOT A `vector` OF THEM BY VALUE, because the
     /// address of each `std::function` is handed to C and must never move: a
     /// `vector<std::function>` reallocates on the second `push_back` and every

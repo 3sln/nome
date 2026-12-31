@@ -1,0 +1,107 @@
+;; VT-55, VT-102 (seam v3): THE FRAME FORMAT RECORD at the raster port.
+;;
+;; A raster unit is drawn in, and answered in, one pixel format. The record
+;; is six fields, each a small code (`ff-*` below), carried as six words in
+;; the unit (`nome.rasterroute`) and given to a backend as its host's typed
+;; record with the words below:
+;;
+;;   0 sample         u8 | u16 | f16 (u16 and f16 little-endian)
+;;   1 alpha          premultiplied | straight
+;;   2 primaries      srgb | display-p3 | rec2020
+;;   3 transfer       srgb | bt709 | pq | hlg | linear
+;;   4 reference-white  nits (where CSS white 1.0 sits for pq, hlg, linear)
+;;   5 compositing    srgb | linear: the space blends and filters work in
+;;
+;; Pixels are RGBA, interleaved, rows top to bottom: 4 samples a pixel, 4 or
+;; 8 bytes. `rgba u8 premultiplied srgb srgb 203 srgb` (all codes 0) is the
+;; display pipeline's format, what every PNG page and island is today; a
+;; `linearRGB` filter primitive is the same with transfer and compositing
+;; `linear`. EVERY VALUE BUT A FIELD'S FIRST IS A CAPABILITY WORD
+;; (`sample-u16`, `transfer-linear`, ...; `nome.rastertape`'s list), so a
+;; backend declares the formats it can answer with the words it declares its
+;; drawing with, and a unit in a format it lacks is drawn by the built-in.
+;; (The encoder seam's record adds `layout`, `depth` and `peak`, which are
+;; the encoder's narrowing and not the rasteriser's.)
+(ns nome.frameformat
+  (:require [nome.lang :refer [I32 Cells Bytes new-cells bytes-push]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defdata defn return let set while if do comment + - * quot rem
+                              < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 ff-fields [] (return 6))
+(defn ^:pub ^I32 ff-sample [] (return 0))
+(defn ^:pub ^I32 ff-alpha [] (return 1))
+(defn ^:pub ^I32 ff-primaries [] (return 2))
+(defn ^:pub ^I32 ff-transfer [] (return 3))
+(defn ^:pub ^I32 ff-white [] (return 4))
+(defn ^:pub ^I32 ff-compositing [] (return 5))
+
+(defn ^:pub ^I32 ff-u8 [] (return 0))
+(defn ^:pub ^I32 ff-u16 [] (return 1))
+(defn ^:pub ^I32 ff-f16 [] (return 2))
+(defn ^:pub ^I32 ff-linear [] (return 4))
+(defn ^:pub ^I32 ff-default-white [] (return 203))
+
+(defdata ff-phrases
+  :emitter nome.lang/phrases
+  :data ["u8" "u16" "f16"
+         "premultiplied" "straight"
+         "srgb" "display-p3" "rec2020"
+         "srgb" "bt709" "pq" "hlg" "linear"
+         "srgb" "linear"]
+  :accessors {^I32 ff-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 ff-first [^I32 field]
+  (comment "The phrase index of the field's first value.")
+  (if (== field 0) (return 0))
+  (if (== field 1) (return 3))
+  (if (== field 2) (return 5))
+  (if (== field 3) (return 8))
+  (return 13))
+
+(defn ^:pub ^I32 ff-values [^I32 field]
+  (comment "How many values the field has; 0 for reference white, a number.")
+  (if (== field 0) (return 3))
+  (if (== field 1) (return 2))
+  (if (== field 2) (return 3))
+  (if (== field 3) (return 5))
+  (if (== field 5) (return 2))
+  (return 0))
+
+(defn ^:pub ^I32 ff-word [^I32 field ^I32 code ^:mut ^Bytes out]
+  (comment "Writes the field's value `code` as its word; answers its length,")
+  (comment "0 for a code the field does not have.")
+  (if (or (< code 0) (>= code (ff-values field))) (return 0))
+  (let [^I32 k (+ (ff-first field) code)
+        ^I32 start (ff-phrase-at 0 (+ 1 (* k 2))) ^I32 n (ff-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (ff-phrase-at 0 (+ start i))) (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 ff-display [^:mut ^Cells out]
+  (comment "The display pipeline's format: every code 0, reference white 203.")
+  (cells-drop out 0)
+  (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0)
+  (cells-push out (ff-default-white)) (cells-push out 0)
+  (return 0))
+
+(defn ^:pub ^I32 ff-filter [^I32 space ^:mut ^Cells out]
+  (comment "A filter primitive's format: the display format, or with space 1")
+  (comment "(`linearRGB`) linear transfer and compositing.")
+  (ff-display out)
+  (if (== space 1)
+    (do (cells-drop out 3) (cells-push out (ff-linear)) (cells-push out (ff-default-white)) (cells-push out 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ff-sample-bytes [^Cells format]
+  (if (== (cells-at format 0) 0) (return 1))
+  (return 2))
+
+(defn ^:pub ^I32 ff-valid [^Cells format]
+  (comment "1 when every coded field holds one of its values.")
+  (if (!= (cells-len format) (ff-fields)) (return 0))
+  (let [^:mut ^I32 f 0]
+    (while (< f (ff-fields))
+      (do (if (and (!= f 4) (or (< (cells-at format f) 0) (>= (cells-at format f) (ff-values f)))) (return 0))
+          (set f (+ f 1)))))
+  (if (or (< (cells-at format 4) 1) (> (cells-at format 4) 10000)) (return 0))
+  (return 1))

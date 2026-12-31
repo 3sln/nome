@@ -124,11 +124,22 @@ public class Main {
     static final String RASTER_TEXT = "<style>@page{size:120px 60px;margin:5px 3px}body{margin:4px;font:15px sans-serif}p{transform:rotate(-7deg) translate(2px,1px)}</style><p>Hg&eacute; 12</p>";
     static final String RASTER_ISLAND = "<style>@page{size:120px 60px;margin:0}body{margin:0}</style><div style=\"margin:10px;width:30px;height:30px;background:#f00;filter:blur(2px)\"></div>";
 
+    static final String RASTER_IMG = "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">";
+    static final String RASTER_IMAGES = "<style>@page{size:40px 40px;margin:0}body{margin:0}img{display:block;width:40px;height:40px;break-after:page}</style>"
+        + RASTER_IMG + RASTER_IMG + RASTER_IMG + RASTER_IMG;
+
+    /** Draws every unit as opaque magenta; declares every capability but {@code lacks}; records its sessions, definitions, sentences and the most calls it saw at once. */
     static final class FakeRaster implements RasterBackend {
         final String lacks, fail;
+        final boolean serial;
         final java.util.List<String> notes = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         final java.util.concurrent.atomic.AtomicInteger drawn = new java.util.concurrent.atomic.AtomicInteger();
-        FakeRaster(String lacks, String fail) { this.lacks = lacks; this.fail = fail; }
+        final java.util.concurrent.atomic.AtomicInteger opened = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger closed = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.ConcurrentHashMap<Long, Integer> defined = new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger inside = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger most = new java.util.concurrent.atomic.AtomicInteger();
+        FakeRaster(String lacks, String fail, boolean serial) { this.lacks = lacks; this.fail = fail; this.serial = serial; }
         public String name() { return "fake"; }
         public java.util.List<String> capabilities() {
             var out = new java.util.ArrayList<String>();
@@ -136,43 +147,67 @@ public class Main {
             out.add("a-word-nome-does-not-know");
             return out;
         }
-        public byte[] render(byte[] stream, int w, int h, int dpi, String cs) throws Exception {
-            if (fail.equals("error")) throw new Exception("the fake backend refuses");
-            if (fail.equals("short")) return new byte[7];
-            if (stream.length < 64 || stream[0] != 'N' || stream[1] != 'R' || stream[2] != 'T' || stream[3] != '1' || !cs.equals("srgb"))
-                throw new Exception("not a tape v1 stream");
-            drawn.incrementAndGet();
-            byte[] out = new byte[w * h * 4];
-            for (int i = 0; i < out.length; i += 4) { out[i] = (byte) 255; out[i + 1] = 0; out[i + 2] = (byte) 255; out[i + 3] = (byte) 255; }
-            return out;
+        public Concurrency concurrency() { return serial ? Concurrency.SERIAL : Concurrency.CONCURRENT; }
+        public RasterSession open() {
+            opened.incrementAndGet();
+            return new RasterSession() {
+                private void enter() throws InterruptedException {
+                    most.accumulateAndGet(inside.incrementAndGet(), Math::max);
+                    Thread.sleep(2);
+                }
+                public void define(RasterResource r) throws Exception {
+                    try { enter(); defined.merge(r.id, 1, Integer::sum); } finally { inside.decrementAndGet(); }
+                }
+                public void render(RasterUnit u, byte[] dst) throws Exception {
+                    try {
+                        enter();
+                        if (fail.equals("error")) throw new Exception("the fake backend refuses");
+                        if (fail.equals("panic")) throw new IllegalStateException("the fake backend panics");
+                        if (u.tape.length < 72 || u.tape[0] != 'N' || u.tape[1] != 'R' || u.tape[2] != 'T' || u.tape[3] != '3'
+                            || !u.format.sample.equals("u8") || !u.format.alpha.equals("premultiplied") || dst.length != u.width * u.height * 4)
+                            throw new Exception("not a tape v3 unit in the display format");
+                        drawn.incrementAndGet();
+                        for (int i = 0; i < dst.length; i += 4) { dst[i] = (byte) 255; dst[i + 1] = 0; dst[i + 2] = (byte) 255; dst[i + 3] = (byte) 255; }
+                    } finally { inside.decrementAndGet(); }
+                }
+                public void notice(String note) { notes.add(note); }
+                public void close() { closed.incrementAndGet(); }
+            };
         }
-        public void notice(String note) { notes.add(note); }
     }
 
+    /** The built-in behind the port declaring every capability but {@code glyph-font}, so glyph runs reach it as outlines. */
     static final class OutlineTape implements RasterBackend {
         final java.util.concurrent.atomic.AtomicInteger renders = new java.util.concurrent.atomic.AtomicInteger();
         public String name() { return "outline-tape"; }
         public java.util.List<String> capabilities() {
             var out = new java.util.ArrayList<String>();
-            for (String w : RasterBackend.allCapabilities()) if (!w.equals("glyph-font")) out.add(w);
+            for (String w : RasterBackend.builtinTape().capabilities()) if (!w.equals("glyph-font")) out.add(w);
             return out;
         }
-        public byte[] render(byte[] stream, int w, int h, int dpi, String cs) throws Exception {
-            renders.incrementAndGet();
-            return RasterBackend.builtinTape().render(stream, w, h, dpi, cs);
+        public Concurrency concurrency() { return Concurrency.SERIAL; }
+        public RasterSession open() throws Exception {
+            RasterSession inner = RasterBackend.builtinTape().open();
+            return new RasterSession() {
+                public void define(RasterResource r) throws Exception { inner.define(r); }
+                public void render(RasterUnit u, byte[] dst) throws Exception { renders.incrementAndGet(); inner.render(u, dst); }
+                public void close() throws Exception { inner.close(); }
+            };
         }
     }
 
     static String rasterWords(java.util.List<String> notes) {
-        int backend = 0, builtin = 0;
+        int backend = 0, builtin = 0, reference = 0;
         var lacked = new java.util.TreeSet<String>();
         String key = "the raster backend lacks ";
         synchronized (notes) {
             for (String n : notes) {
                 if (n.endsWith(": drawn by the raster backend")) backend++;
                 else if (n.contains(key)) { builtin++; lacked.add(n.substring(n.indexOf(key) + key.length())); }
+                else if (n.endsWith("the quality preset uses the reference")) reference++;
             }
         }
+        if (reference > 0) return "backend=" + backend + " builtin=" + builtin + " reference=" + reference + ":" + String.join(",", lacked);
         return "backend=" + backend + " builtin=" + builtin + ":" + String.join(",", lacked);
     }
 
@@ -204,7 +239,7 @@ public class Main {
         try {
             out.add(java.util.Arrays.equals(png.apply(outline).render(RASTER_TEXT, m), twant) && outline.renders.get() == 1 ? "outline:same" : "outline:differs(" + outline.renders.get() + ")");
         } catch (NomeException x) { out.add("outline:differs(" + x.getMessage() + ")"); }
-        var fake = new FakeRaster("gradient-linear", "");
+        var fake = new FakeRaster("gradient-linear", "", false);
         try {
             byte[] got = png.apply(fake).render(RASTER_DOC, m);
             var wp = pngPages(want); var gp = pngPages(got);
@@ -212,11 +247,27 @@ public class Main {
                 ? "fake:page1-drawn,page2-builtin" : "fake:wrong(" + wp.size() + " " + gp.size() + ")");
         } catch (NomeException x) { out.add("fake:wrong(" + x.getMessage() + ")"); }
         out.add(rasterWords(fake.notes));
+        out.add("sessions:" + fake.opened.get() + "/" + fake.closed.get());
+        // VT-101: at a reference preset the backend draws nothing.
+        var master = new FakeRaster("", "", false);
+        try {
+            byte[] got = new Engine(Engine.newConfig().setting("pdf-ua", "no").setting("output-format", "png").setting("quality", "master").rasterBackend(master)).render(RASTER_DOC, m);
+            out.add(java.util.Arrays.equals(got, want) && master.drawn.get() == 0 ? "master:" + rasterWords(master.notes) : "master:wrong(" + master.drawn.get() + ")");
+        } catch (NomeException x) { out.add("master:wrong(" + x.getMessage() + ")"); }
+        // VT-103: one image on four pages is defined once; VT-106: a serial backend is never called twice at once, even from four workers.
+        var images = new FakeRaster("", "", true);
+        try {
+            new Engine(Engine.newConfig().setting("pdf-ua", "no").setting("output-format", "png").threads(4).rasterBackend(images)).render(RASTER_IMAGES, m);
+            int most = 0;
+            for (int n : images.defined.values()) most = Math.max(most, n);
+            out.add("defined:" + images.defined.size() + "-at-most-" + most + " serial:" + images.most.get() + " drawn:" + images.drawn.get());
+        } catch (NomeException x) { out.add("images:wrong(" + x.getMessage() + ")"); }
         java.util.function.Function<RasterBackend, Engine> pdf = b -> new Engine(Engine.newConfig().setting("pdf-ua", "no").rasterBackend(b));
         byte[] pwant = pdf.apply(null).render(RASTER_ISLAND, m);
-        var island = new FakeRaster("filter-blur", "");
+        var island = new FakeRaster("filter-blur", "", false);
+        byte[] pgot = null;
         try {
-            byte[] pgot = pdf.apply(island).render(RASTER_ISLAND, m);
+            pgot = pdf.apply(island).render(RASTER_ISLAND, m);
             int notes = 0;
             synchronized (island.notes) {
                 for (String n : island.notes) if (n.startsWith("filter island (") && n.endsWith(": drawn by the raster backend")) notes++;
@@ -224,15 +275,15 @@ public class Main {
             out.add(!java.util.Arrays.equals(pgot, pwant) && notes == 1 && island.drawn.get() == notes && rasterWords(island.notes).equals("backend=1 builtin=1:filter-blur") ? "island:drawn"
                 : "island:wrong(" + notes + " " + island.drawn.get() + ")");
         } catch (NomeException x) { out.add("island:wrong(" + x.getMessage() + ")"); }
-        var nativeFilter = new FakeRaster("", "");
+        var nativeFilter = new FakeRaster("", "", false);
         try {
             byte[] pixels = pdf.apply(nativeFilter).render(RASTER_ISLAND, m);
-            out.add(!java.util.Arrays.equals(pixels, pwant) && nativeFilter.drawn.get() == 2 &&
+            out.add(!java.util.Arrays.equals(pixels, pwant) && !java.util.Arrays.equals(pixels, pgot) && nativeFilter.drawn.get() == 2 &&
                     rasterWords(nativeFilter.notes).equals("backend=2 builtin=0:")
-                ? "primitive:drawn" : "primitive:wrong");
+                ? "primitive:drawn" : "primitive:wrong(" + nativeFilter.drawn.get() + ")");
         } catch (NomeException x) { out.add("primitive:wrong(" + x.getMessage() + ")"); }
-        out.add(sinkWord(() -> png.apply(new FakeRaster("", "error")).render(RASTER_DOC, m)));
-        out.add(sinkWord(() -> png.apply(new FakeRaster("", "short")).render(RASTER_DOC, m)));
+        out.add(sinkWord(() -> png.apply(new FakeRaster("", "error", false)).render(RASTER_DOC, m)));
+        out.add(sinkWord(() -> png.apply(new FakeRaster("", "panic", false)).render(RASTER_DOC, m)));
         out.add(java.util.Arrays.equals(base.render(RASTER_DOC, m), want) ? "reused" : "not-reused");
         return String.join(" ", out);
     }

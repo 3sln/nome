@@ -123,14 +123,22 @@ The default is serial and is the byte reference; **any thread count gives the sa
 
 ```go unverified: a fragment of a config; bb limits' raster scenario runs these calls in every host
 type mine struct{}
-func (mine) Name() string           { return "mine" }
-func (mine) Capabilities() []string { return []string{"fill", "clip", "transform", "glyph-outline"} }
-func (mine) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) { /* raster tape -> w*h*4 premultiplied RGBA */ }
-func (mine) RasterNotice(note string) { log.Print(note) } // optional
+func (mine) Name() string                          { return "mine" }
+func (mine) Capabilities() []string                { return []string{"fill", "clip", "transform", "glyph-outline"} }
+func (mine) Concurrency() string                   { return "concurrent" } // or "serial"
+func (mine) Open() (nome.RasterSession, error)     { return &session{}, nil }
+
+type session struct{ /* resources by id */ }
+func (s *session) Define(r nome.RasterResource) error          { /* keep r.Words / r.Data by r.ID */ return nil }
+func (s *session) Render(u nome.RasterUnit, dst []byte) error  { /* draw u.Tape into dst in u.Format */ return nil }
+func (s *session) RasterNotice(note string)                    { log.Print(note) } // optional
+func (s *session) Close() error                                { return nil }
+
 cfg.RasterBackend(mine{}) // nome.TapeBackend() is the built-in behind the port
+cfg.Setting("quality", "draft") // thumbnail, draft and preview use the backend; review and master never do
 ```
 
-A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+A backend makes one session a render (or a scene); nome defines each font, image, picture and gradient once a session, by its content hash, before the first unit that uses it. A unit -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- whose drawing and frame format the backend declares is drawn by it under the `thumbnail`, `draft` and `preview` presets; any other, and every unit under `review` and `master`, is drawn by the built-in rasteriser, and the session hears one sentence a unit saying which and why. `Render` fills `dst` with Width x Height x 4 samples in `u.Format`; a unit with `u.Damage` set is the next frame of a sequence, and `dst` already holds the previous frame, outside whose regions nothing changed. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
 
 ## Writing to a stream
 

@@ -172,43 +172,93 @@ export async function load(wasmPath, options) {
 // cross-origin isolated, a thread that may not block (a browser's main
 // thread), no threaded module -- this loads the serial module and says why in
 // `nome.threadsFallback`. The bytes are the same either way.
+const RASTER_BAD = -1;
+
+// The raster port's five imports (module `nome_raster`, docs/raster-backend.md):
+// sessions are numbered here, the unit and resource headers arrive as JSON text
+// (64-bit ids as decimal strings, handed on as BigInt), bytes as memory ranges.
+// Each of open, define and draw answers 0, or nonzero: the reason's byte count
+// in `error`, or -1 without one.
 function rasterBridge() {
   let memory;
   let active;
+  let next = 1;
+  const sessions = new Map();
+  const json = (ptr, len) => JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len)));
+  const failure = (e, error, capacity) => {
+    try {
+      const output = new Uint8Array(memory.buffer, error, capacity);
+      return new TextEncoder().encodeInto(String(e?.message ?? e), output).written || RASTER_BAD;
+    } catch (_) { return RASTER_BAD; }
+  };
+  const sync = what => {
+    if (typeof what?.then === "function") {
+      Promise.resolve(what).catch(() => {});
+      throw new TypeError("a raster backend's calls are synchronous");
+    }
+  };
   return {
     bind(instance) { memory = instance.exports.memory; },
     emit(backend, call) {
       const previous = active;
       active = backend;
-      try { return call(); } finally { active = previous; }
+      try { return call(); } finally {
+        // A render that trapped leaves its session open: close it here.
+        for (const [id, session] of sessions) { try { session.close?.(); } catch (_) { /* gone */ } sessions.delete(id); }
+        active = previous;
+      }
     },
     imports: {
-      draw(id, tape, length, width, height, dpi, space, pixels, error, capacity) {
+      open(out, error, capacity) {
         try {
-          if (id !== 0 || !active) return -1;
-          const input = new Uint8Array(memory.buffer, tape, length).slice();
-          const expected = width * height * 4;
-          const result = active.render(input, width, height, dpi, space === 1 ? "linear-srgb" : "srgb");
-          if (!(result instanceof Uint8Array) || result.length !== expected) {
-            if (typeof result?.then === "function") Promise.resolve(result).catch(() => {});
-            throw new TypeError(`expected a synchronous Uint8Array of ${expected} pixel bytes`);
+          if (!active) return RASTER_BAD;
+          const session = active.open();
+          sync(session);
+          if (!session || typeof session.define !== "function" || typeof session.render !== "function") {
+            throw new TypeError("a raster backend's open() must return a session with define and render");
           }
-          new Uint8Array(memory.buffer, pixels, expected).set(result);
+          const id = next++;
+          sessions.set(id, session);
+          new Int32Array(memory.buffer, out, 1)[0] = id;
           return 0;
-        } catch (e) {
-          try {
-            const output = new Uint8Array(memory.buffer, error, capacity);
-            return new TextEncoder().encodeInto(String(e?.message ?? e), output).written || -1;
-          } catch (_) { return -1; }
-        }
+        } catch (e) { return failure(e, error, capacity); }
+      },
+      define(id, head, headLength, data, dataLength, error, capacity) {
+        try {
+          const r = json(head, headLength);
+          sync(sessions.get(id).define({
+            id: BigInt(r.id), kind: r.kind, width: r.width, height: r.height, flags: r.flags,
+            data: new Uint8Array(memory.buffer, data, dataLength).slice(),
+          }));
+          return 0;
+        } catch (e) { return failure(e, error, capacity); }
+      },
+      draw(id, head, headLength, tape, tapeLength, dst, dstLength, error, capacity) {
+        try {
+          const u = json(head, headLength);
+          const unit = {
+            kind: u.kind, index: u.index, width: u.width, height: u.height, dpi: u.dpi,
+            format: u.format, surface: BigInt(u.surface), frame: BigInt(u.frame),
+            damage: u.damage && {
+              previous: BigInt(u.damage.previous),
+              regions: u.damage.regions.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 })),
+            },
+            tape: new Uint8Array(memory.buffer, tape, tapeLength).slice(),
+          };
+          sync(sessions.get(id).render(unit, new Uint8Array(memory.buffer, dst, dstLength)));
+          return 0;
+        } catch (e) { return failure(e, error, capacity); }
       },
       notice(id, text, length) {
         try {
-          if (id === 0 && active?.notice) {
-            const bytes = new Uint8Array(memory.buffer, text, length).slice();
-            active.notice(new TextDecoder().decode(bytes));
-          }
+          const session = sessions.get(id);
+          if (session?.notice) session.notice(new TextDecoder().decode(new Uint8Array(memory.buffer, text, length).slice()));
         } catch (_) { /* notices are observational */ }
+      },
+      close(id) {
+        const session = sessions.get(id);
+        sessions.delete(id);
+        try { session?.close?.(); } catch (_) { /* nothing is called on it after */ }
       },
     },
   };
@@ -297,7 +347,7 @@ function workerMain() {
   const start = ({ module, memory, tid, arg, report }, post) => {
     let instance;
     try {
-      instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, () => -6), nome_raster: { draw: () => -1, notice: () => {} } });
+      instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, () => -6), nome_raster: { open: () => -1, define: () => -1, draw: () => -1, notice: () => {}, close: () => {} } });
     } catch (e) { post({ failed: String(e) }); return; }
     post({ ready: tid });
     try { instance.exports.wasi_thread_start(tid, arg); }
@@ -756,20 +806,21 @@ export class Config {
   }
 
   // A backend's functions run on the leader, synchronously during emission.
+  // `{name, capabilities, concurrency?, open()}`; `open()` returns the session
+  // `{define(resource), render(unit, dst), notice?, close?}`. Every call is on
+  // the one thread, so `concurrency` ("concurrent" or "serial") only has to be
+  // a valid word.
   rasterBackend(backend) {
-    if (backend !== null && (typeof backend?.render !== "function" ||
+    if (backend !== null && (typeof backend?.open !== "function" ||
         typeof backend.name !== "string" || !Array.isArray(backend.capabilities) ||
         !backend.capabilities.every(word => typeof word === "string") ||
-        (backend.notice !== undefined && typeof backend.notice !== "function"))) {
-      throw kinded("nome: a raster backend needs a name, capability words and a render function", "config", "", TypeError);
+        (backend.concurrency !== undefined && backend.concurrency !== "serial" && backend.concurrency !== "concurrent"))) {
+      throw kinded("nome: a raster backend needs a name, capability words and an open function", "config", "", TypeError);
     }
     if (!this._nome._raster || typeof this._x.nome_config_raster_backend !== "function") {
       throw kinded("nome: this module does not support raster callbacks", "config");
     }
-    const callbacks = backend === null ? null : {
-      render: backend.render.bind(backend),
-      notice: backend.notice?.bind(backend),
-    };
+    const callbacks = backend === null ? null : { open: backend.open.bind(backend) };
     const parts = [backend?.name ?? "", backend?.capabilities.join(" ") ?? ""].map(s => this._nome._send(s));
     try {
       if (this._x.nome_config_raster_backend(this._id, callbacks ? 0 : -1, ...parts.flat()) !== 0) {

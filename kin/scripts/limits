@@ -259,25 +259,28 @@ if [ -z "$selection" ] || [ "$selection" = held-spill ]; then
     "held-same held-spilled refused:spill-failed"
   [ "$fails" -eq 0 ] || exit 1
 fi
-# D1728 (B27 RQ8): THE RASTER PORT (`Config.rasterBackend`). In every host:
-# the built-in behind the port (`builtin-tape`, the unit lowered to tape v1,
-# serialised, drawn and copied back) gives the default render's PNG bytes, and
-# so does it declaring every capability but `glyph-font`, which lowers a text
-# page's glyph runs (inside a page margin and a rotated paragraph, so the
-# lowering composes transforms) to device outlines (command 64) it then
-# fills; a fake
-# backend that declares every capability but `gradient-linear` (and one
-# word nome does not know) draws the flat page -- its magenta is in page 1 --
-# while the gradient page falls back to the built-in, byte for byte, and its
-# sentences say so (one unit each way, the fallback naming what it lacked);
-# a PDF's filter island goes to the backend too, one sentence a unit drawn; a
-# backend that errs or answers the wrong number of bytes is the named error
-# `raster-backend-failed`, never a panic; and the engine renders the same
-# bytes after.
+# D1728, VT-100..VT-106 (seam v3): THE RASTER PORT (`Config.rasterBackend`).
+# In every host: the built-in behind the port (`builtin-tape`: the unit
+# lowered to tape v3, its resources defined on a session, the unit drawn and
+# copied back) gives the default render's PNG bytes, and so does it declaring
+# every capability but `glyph-font`, which lowers a text page's glyph runs
+# (inside a page margin and a rotated paragraph, so the lowering composes
+# transforms) to device outlines (command 64) it then fills; a fake backend
+# that declares every capability but `gradient-linear` (and one word nome
+# does not know) draws the flat page -- its magenta is in page 1 -- while
+# the gradient page falls back to the built-in, byte for byte, and its
+# sentences say so (one unit each way, the fallback naming what it lacked),
+# on one session opened and closed once; at `quality: master` the backend
+# draws nothing and every unit's sentence says the preset uses the
+# reference; one image drawn on four pages by four workers is defined on the
+# session once, and a `serial` backend is never called twice at once; a
+# PDF's filter island goes to the backend too, one sentence a unit drawn; a
+# backend that errs or panics is the named error `raster-backend-failed`,
+# never a panic; and the engine renders the same bytes after.
 if [ -z "$selection" ] || [ "$selection" = raster ]; then
   run_all raster
   agree "a raster backend draws the units it can, the built-in the rest, by name" \
-    "tape:same outline:same fake:page1-drawn,page2-builtin backend=1 builtin=1:gradient-linear island:drawn primitive:drawn refused:raster-backend-failed refused:raster-backend-failed reused"
+    "tape:same outline:same fake:page1-drawn,page2-builtin backend=1 builtin=1:gradient-linear sessions:1/1 master:backend=0 builtin=0 reference=2: defined:1-at-most-1 serial:1 drawn:4 island:drawn primitive:drawn refused:raster-backend-failed refused:raster-backend-failed reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # D1698 (BG3a): GENERATORS (`Config.generator`). In every host: a generator's

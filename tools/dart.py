@@ -91,8 +91,8 @@ C_TO_FFI = {'void': 'ffi.Void', 'int32_t': 'ffi.Int32', 'int64_t': 'ffi.Int64', 
             'nome_pack_status_fn': 'nome_pack_status_fn', 'nome_pack_event_fn': 'nome_pack_event_fn',
             # D1623: nome_render_to's write callback
             'nome_write_fn': 'nome_write_fn',
-            'nome_raster_render': 'ffi.Pointer<ffi.NativeFunction<NomeRasterRender>>',
-            'nome_raster_notice': 'ffi.Pointer<ffi.NativeFunction<NomeRasterNotice>>',
+            # seam v3: the raster backend's table of callbacks (its structs and callback typedefs are in bindings.dart)
+            'const nome_raster_backend *': 'ffi.Pointer<nome_raster_backend>',
             # D1706: expanders and generators
             'nome_context *': 'ffi.Pointer<nome_context>', 'nome_expander_fn': 'nome_expander_fn',
             'nome_gen_open_fn': 'nome_gen_open_fn', 'nome_gen_next_fn': 'nome_gen_next_fn', 'nome_gen_close_fn': 'nome_gen_close_fn'}

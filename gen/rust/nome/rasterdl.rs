@@ -7,6 +7,7 @@ use crate::nome::filterraster::*;
 use crate::nome::limits::*;
 use crate::nome::raster::*;
 use crate::nome::rastergradient::*;
+use crate::nome::rasterid::*;
 use crate::nome::rasterstroke::*;
 use crate::nome::shadowraster::*;
 use crate::nome::shadowvalue::*;
@@ -115,7 +116,29 @@ pub(crate) fn rdl_grow(mut r#box: &mut crate::port::Cells, x0: i32, y0: i32, x1:
 pub(crate) fn rdl_clip_head() -> i32 {
     return 13;
 }
-pub(crate) fn rdl_cut(r#box: &mut crate::port::Cells, clips: &mut crate::port::Cells, clip: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_scope_reach(mut scope: &mut crate::port::Cells, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    if crate::port::cells_at(scope, 4) >= crate::port::cells_at(scope, 6) {
+        crate::port::cells_set(scope, 4, x0);
+        crate::port::cells_set(scope, 5, y0);
+        crate::port::cells_set(scope, 6, x1);
+        crate::port::cells_set(scope, 7, y1);
+        return 0;
+    }
+    if x0 < crate::port::cells_at(scope, 4) {
+        crate::port::cells_set(scope, 4, x0);
+    }
+    if y0 < crate::port::cells_at(scope, 5) {
+        crate::port::cells_set(scope, 5, y0);
+    }
+    if x1 > crate::port::cells_at(scope, 6) {
+        crate::port::cells_set(scope, 6, x1);
+    }
+    if y1 > crate::port::cells_at(scope, 7) {
+        crate::port::cells_set(scope, 7, y1);
+    }
+    return 0;
+}
+pub(crate) fn rdl_cut(r#box: &mut crate::port::Cells, clips: &mut crate::port::Cells, clip: i32, mut scope: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `box` (x0 y0 x1 y1) cut to the clip's box: where an op may
     // touch anything. Empty is 0 0 0 0.
     crate::port::cells_drop(out, 0);
@@ -142,6 +165,30 @@ pub(crate) fn rdl_cut(r#box: &mut crate::port::Cells, clips: &mut crate::port::C
         y0 = 0;
         x1 = 0;
         y1 = 0;
+    }
+    // VT-105: under a region walk's scope the cut also grows the
+    // scope's reach (what the op could touch anywhere) and is then cut
+    // to the region, outside which nothing is drawn.
+    if (crate::port::cells_len(scope) >= 8) && (x0 < x1) {
+        rdl_scope_reach(scope, x0, y0, x1, y1);
+        if crate::port::cells_at(scope, 0) > x0 {
+            x0 = crate::port::cells_at(scope, 0);
+        }
+        if crate::port::cells_at(scope, 1) > y0 {
+            y0 = crate::port::cells_at(scope, 1);
+        }
+        if crate::port::cells_at(scope, 2) < x1 {
+            x1 = crate::port::cells_at(scope, 2);
+        }
+        if crate::port::cells_at(scope, 3) < y1 {
+            y1 = crate::port::cells_at(scope, 3);
+        }
+        if (x0 >= x1) || (y0 >= y1) {
+            x0 = 0;
+            y0 = 0;
+            x1 = 0;
+            y1 = 0;
+        }
     }
     crate::port::cells_push(out, x0);
     crate::port::cells_push(out, y0);
@@ -410,11 +457,20 @@ pub(crate) fn rdl_clip_depth(clips: &mut crate::port::Cells, clip: i32) -> i32 {
     }
     return n;
 }
-pub(crate) fn rdl_surface(mut pixels: &mut crate::port::Cells, w: i32, h: i32, mut budget: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_surface(mut pixels: &mut crate::port::Cells, w: i32, h: i32, mut budget: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, scope: &mut crate::port::Cells) -> i32 {
     // A transparent w x h surface, charged as `su-new-budget` charges
     // one. A surface this frame already holds at that size is cleared
     // over its dirty box only: everything outside it is still zero; and
     // only that box is charged again (D1714): it is the work redone.
+    // A measuring walk (VT-105) draws nothing, so its surfaces are their
+    // size alone, allocated and charged nothing.
+    if (crate::port::cells_len(scope) >= 9) && (crate::port::cells_at(scope, 8) == 1) {
+        crate::port::cells_drop(pixels, 0);
+        crate::port::cells_push(pixels, w);
+        crate::port::cells_push(pixels, h);
+        rdl_empty(dirty);
+        return 0;
+    }
     if (crate::port::cells_len(dirty) == 4) && (su_width(pixels) == w) && (su_height(pixels) == h) && (crate::port::cells_len(pixels) == (su_head() + ((w * h) * su_channels()))) {
         lk_charge_pixels(budget, crate::port::cells_at(dirty, 2) - crate::port::cells_at(dirty, 0), crate::port::cells_at(dirty, 3) - crate::port::cells_at(dirty, 1));
         let mut y: i32 = crate::port::cells_at(dirty, 1);
@@ -468,13 +524,13 @@ pub(crate) fn rdl_join_within(mut dst: &mut crate::port::Cells, src: &mut crate:
     }
     return 0;
 }
-pub(crate) fn rdl_join(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, sdirty: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, mut ddirty: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_join(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, sdirty: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, mut ddirty: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     // D1713: `src` joined over its dirty box cut to the clip's.
     if rdl_is_empty(sdirty) == 1 {
         return 0;
     }
     let window: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rdl_cut(sdirty, clips, clip, window);
+    rdl_cut(sdirty, clips, clip, scope, window);
     let x0: i32 = crate::port::cells_at(window, 0);
     let y0: i32 = crate::port::cells_at(window, 1);
     let x1: i32 = crate::port::cells_at(window, 2);
@@ -515,7 +571,7 @@ pub(crate) fn rdl_gradient_point(matrix: &mut crate::port::Cells, determinant: i
     }
     return (whole * (2097152 as i64)) + ((n * (2097152 as i64)) / d);
 }
-pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, blend: i32, alpha: i32, tape: &mut crate::port::Cells, gradient: i32, matrix: &mut crate::port::Cells, determinant: i64, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, prior: i32, store: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut sweep: &mut crate::port::Cells, mut hits: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, blend: i32, alpha: i32, tape: &mut crate::port::Cells, gradient: i32, matrix: &mut crate::port::Cells, determinant: i64, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, prior: i32, store: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut sweep: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     // Draws the path, or with `store` >= 0 (the arena's end) pushes it as
     // a clip record inside `prior`. Only the path's box cut to the clip's
     // is visited; outside it the clip is 0 and nothing was ever drawn.
@@ -527,7 +583,7 @@ pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, bl
     let coverage: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let crow: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rdl_bounds(edges, w, h, bounds);
-    rdl_cut(bounds, clips, prior, window);
+    rdl_cut(bounds, clips, prior, scope, window);
     let isrect: i32 = rdl_rect_of(edges, rect);
     let left: i32 = crate::port::cells_at(bounds, 0);
     let right: i32 = crate::port::cells_at(bounds, 2);
@@ -537,6 +593,13 @@ pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, bl
     let y1: i32 = crate::port::cells_at(window, 3);
     let mut y: i32 = y0;
     if store >= 0 {
+        // VT-105: a measuring walk's clip is its whole box, not the
+        // region's empty cut, so the items under it measure where
+        // they could touch; no rows are made, since nothing is drawn.
+        if (crate::port::cells_len(scope) >= 9) && (crate::port::cells_at(scope, 8) == 1) {
+            rdl_cut(bounds, clips, prior, &mut crate::port::Cells::new(), window);
+            y = y1;
+        }
         if isrect == 1 {
             rdl_clip_open(clips, crows, prior, 1, window, rect, rule, edges);
         } else {
@@ -719,7 +782,7 @@ pub(crate) fn rdl_text(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]], 
     }
     return 0;
 }
-pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, blend: i32, alpha: i32, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, store: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut slots: &mut crate::port::Cells, mut outlines: &mut crate::port::Cells, mut edges: &mut crate::port::Cells, mut sweep: &mut crate::port::Cells, mut hits: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, blend: i32, alpha: i32, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, store: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut slots: &mut crate::port::Cells, mut outlines: &mut crate::port::Cells, mut edges: &mut crate::port::Cells, mut sweep: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(edges, 0);
     crate::port::cells_drop(sweep, 0);
     let transform: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -794,7 +857,7 @@ pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: 
             word = dl_glyph_colour(tape, at);
         }
     }
-    return rdl_shape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits);
+    return rdl_shape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits, scope);
 }
 pub(crate) fn rdl_tile_position(x: i32, origin: i32, step: i32) -> i32 {
     if step <= 0 {
@@ -856,7 +919,7 @@ pub(crate) fn rdl_image_color(id: i32, data: &mut crate::port::Cells, rows: &mut
     let d: i32 = fr_pixel(id, data, rows, raw, opacity, info, vx, vy, 0);
     return rdl_mix_word(rdl_mix_word(a, b, tx), rdl_mix_word(c, d, tx), ty);
 }
-pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, depth: i32, sampling: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut gdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, depth: i32, sampling: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut gdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     if (id < 0) || (id >= (crate::port::cells_len(rows) / 13)) {
         return 0;
     }
@@ -937,15 +1000,15 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
         let border_edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let border_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let window: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if rdl_walk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget) < 0 {
+        if rdl_walk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget, scope) < 0 {
             return -1;
         }
         if fr_device_path(border, 0, crate::port::cells_len(border), matrix, 0, 0, 64, 1, border_edges) < 0 {
-            return rdl_join(pixels, group, gdirty, clips, crows, clip, alpha, blend, dirty);
+            return rdl_join(pixels, group, gdirty, clips, crows, clip, alpha, blend, dirty, scope);
         }
         rdl_bounds(border_edges, w, h, border_box);
         // D1713: only where the group drew, inside the border box and the clip's.
-        rdl_cut(gdirty, clips, clip, window);
+        rdl_cut(gdirty, clips, clip, scope, window);
         let mut jx0: i32 = crate::port::cells_at(window, 0);
         let mut jy0: i32 = crate::port::cells_at(window, 1);
         let mut jx1: i32 = crate::port::cells_at(window, 2);
@@ -1011,7 +1074,7 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
     let length: i32 = crate::port::cells_len(path);
     fr_device_path(path, 0, length, matrix, 0, 0, 64, 1, edges);
     rdl_bounds(edges, w, h, bounds);
-    rdl_cut(bounds, clips, clip, cut);
+    rdl_cut(bounds, clips, clip, scope, cut);
     let left: i32 = crate::port::cells_at(bounds, 0);
     let right: i32 = crate::port::cells_at(bounds, 2);
     let isrect: i32 = rdl_rect_of(edges, rect);
@@ -1047,7 +1110,7 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
     }
     return 0;
 }
-pub(crate) fn rdl_pattern_form(tape: &mut crate::port::Cells, at: i32, next: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, depth: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut gdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_pattern_form(tape: &mut crate::port::Cells, at: i32, next: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, depth: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut gdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     let rule: i32 = dl_arg(tape, at, 0);
     let n: i32 = dl_arg(tape, at, 1);
     let from: i32 = at + 4;
@@ -1153,24 +1216,24 @@ pub(crate) fn rdl_pattern_form(tape: &mut crate::port::Cells, at: i32, next: i32
     }
     crate::port::cells_push(paint, 14);
     crate::port::cells_push(paint, 0);
-    rdl_shape(edges, fill_rule, 0, 0, 255, tape, -1, matrix, 0 as i64, clips, crows, clip, store, pixels, dirty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
-    if rdl_walk(paint, 0, crate::port::cells_len(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget) < 0 {
+    rdl_shape(edges, fill_rule, 0, 0, 255, tape, -1, matrix, 0 as i64, clips, crows, clip, store, pixels, dirty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), scope);
+    if rdl_walk(paint, 0, crate::port::cells_len(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget, scope) < 0 {
         rdl_clip_pop(clips, crows, store, budget, w * h);
         return -1;
     }
-    rdl_join(pixels, group, gdirty, clips, crows, store, alpha, blend, dirty);
+    rdl_join(pixels, group, gdirty, clips, crows, store, alpha, blend, dirty, scope);
     rdl_clip_pop(clips, crows, store, budget, w * h);
     return 0;
 }
-pub(crate) fn rdl_mask_image(id: i32, width: i32, height: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, w: i32, h: i32, depth: i32, mut image: &mut crate::port::Cells, mut idirty: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut gdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_mask_image(id: i32, width: i32, height: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, w: i32, h: i32, depth: i32, mut image: &mut crate::port::Cells, mut idirty: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut gdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     let command: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let norows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     dl_put_image(command, id, 0, 0, width, height);
-    rdl_surface(image, w, h, budget, idirty);
-    return rdl_picture(command, 0, id, 3, faces, data, rows, bgbase, matrix, none, norows, -1, 255, 0, depth, 0, image, idirty, group, gdirty, budget);
+    rdl_surface(image, w, h, budget, idirty, scope);
+    return rdl_picture(command, 0, id, 3, faces, data, rows, bgbase, matrix, none, norows, -1, 255, 0, depth, 0, image, idirty, group, gdirty, budget, scope);
 }
-pub(crate) fn rdl_join_masked(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, sdirty: &mut crate::port::Cells, mask: &mut crate::port::Cells, kind: i32, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, mut ddirty: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_join_masked(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, sdirty: &mut crate::port::Cells, mask: &mut crate::port::Cells, kind: i32, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, mut ddirty: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     // D1713: over the source's dirty box cut to the clip's; a pixel
     // the source never drew is transparent and source-over keeps the
     // backdrop there, whatever the mask says.
@@ -1179,7 +1242,7 @@ pub(crate) fn rdl_join_masked(mut dst: &mut crate::port::Cells, src: &mut crate:
     }
     let window: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let crow: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rdl_cut(sdirty, clips, clip, window);
+    rdl_cut(sdirty, clips, clip, scope, window);
     let x0: i32 = crate::port::cells_at(window, 0);
     let y0: i32 = crate::port::cells_at(window, 1);
     let x1: i32 = crate::port::cells_at(window, 2);
@@ -1261,37 +1324,149 @@ pub(crate) fn rdl_shared_clip(tape: &mut crate::port::Cells, start: i32, end: i3
     }
     return common;
 }
-pub(crate) fn rdl_render_group(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, w: i32, h: i32, depth: i32, alpha: i32, blend: i32, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut child: &mut crate::port::Cells, mut cdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_render_group(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, w: i32, h: i32, depth: i32, alpha: i32, blend: i32, mut clips: &mut crate::port::Cells, mut crows: &mut crate::port::Cells, clip: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut child: &mut crate::port::Cells, mut cdirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     let core: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let common: i32 = rdl_shared_clip(tape, from, end, core);
     if common < 0 {
-        if rdl_walk(tape, from, end, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget) < 0 {
+        if rdl_walk(tape, from, end, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget, scope) < 0 {
             return -1;
         }
-        return rdl_join(pixels, child, cdirty, clips, crows, clip, alpha, blend, dirty);
+        return rdl_join(pixels, child, cdirty, clips, crows, clip, alpha, blend, dirty, scope);
     }
     let n: i32 = crate::port::cells_len(core);
-    if rdl_walk(core, 0, n, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget) < 0 {
+    if rdl_walk(core, 0, n, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget, scope) < 0 {
         return -1;
     }
     let mask_at: i32 = crate::port::cells_len(clips);
     let next: i32 = dl_next(tape, common);
     let op: i32 = dl_op(tape, common);
-    if rdl_vector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, mask_at, pixels, dirty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) < 0 {
+    if rdl_vector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, mask_at, pixels, dirty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), scope) < 0 {
         return -1;
     }
     if crate::port::cells_len(clips) == mask_at {
         rdl_clip_none(clips, crows, clip);
     }
-    rdl_join(pixels, child, cdirty, clips, crows, mask_at, alpha, blend, dirty);
+    rdl_join(pixels, child, cdirty, clips, crows, mask_at, alpha, blend, dirty, scope);
     rdl_clip_pop(clips, crows, mask_at, budget, w * h);
     return 0;
 }
-pub(crate) fn rdl_walk(tape: &mut crate::port::Cells, start: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, parent: &mut crate::port::Cells, w: i32, h: i32, depth: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_item_op(op: i32, text_mode: i32) -> i32 {
+    // 1 for the ops that draw: what a changed-region diff compares.
+    if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || (op == 3) || (op == 6) || (op == 32) || (op == 21) || (op == 41) || (op == 31) || (op == 7) {
+        return 1;
+    }
+    if (text_mode != 3) && ((op == 2) || (op == 29)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rdl_context_class(op: i32) -> i32 {
+    // Which state an op opens (its class) or closes (class + 8); -1
+    // for an op that is neither.
+    if op == 13 {
+        return 0;
+    }
+    if op == 14 {
+        return 8;
+    }
+    if op == 18 {
+        return 1;
+    }
+    if op == 19 {
+        return 9;
+    }
+    if op == 25 {
+        return 2;
+    }
+    if op == 26 {
+        return 10;
+    }
+    if op == 43 {
+        return 3;
+    }
+    if op == 44 {
+        return 11;
+    }
+    if op == 45 {
+        return 4;
+    }
+    if op == 46 {
+        return 12;
+    }
+    if (op == 4) || (op == 12) {
+        return 5;
+    }
+    if op == 5 {
+        return 13;
+    }
+    return -1;
+}
+pub(crate) fn rdl_context_change(mut opens: &mut crate::port::Cells, tape: &mut crate::port::Cells, at: i32, next: i32, op: i32) -> i32 {
+    // An open pushes (class, its words' id); a close drops the last
+    // entry of its grade.
+    let grade: i32 = rdl_context_class(op);
+    if grade < 8 {
+        let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        ri_of_words(grade + 16, tape, at, next - at, id);
+        crate::port::cells_push(opens, grade);
+        crate::port::cells_push(opens, crate::port::cells_at(id, 0));
+        crate::port::cells_push(opens, crate::port::cells_at(id, 1));
+        return 0;
+    }
+    let mut i: i32 = crate::port::cells_len(opens) - 3;
+    while i >= 0 {
+        if crate::port::cells_at(opens, i) == (grade - 8) {
+            let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            crate::port::cells_append(rest, opens, i + 3, crate::port::cells_len(opens) - (i + 3));
+            crate::port::cells_drop(opens, i);
+            crate::port::cells_append(opens, rest, 0, crate::port::cells_len(rest));
+            return 0;
+        }
+        i -= 3;
+    }
+    return 0;
+}
+pub(crate) fn rdl_context(opens: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells) -> i32 {
+    ri_of_words(0, opens, 0, crate::port::cells_len(opens), ctx);
+    return 0;
+}
+pub fn rdl_meets(a: &mut crate::port::Cells, i: i32, b: &mut crate::port::Cells, j: i32) -> i32 {
+    // 1 when box a[i..i+3] and box b[j..j+3] share a pixel.
+    if (crate::port::cells_at(a, i) >= crate::port::cells_at(a, i + 2)) || (crate::port::cells_at(a, i + 1) >= crate::port::cells_at(a, i + 3)) {
+        return 0;
+    }
+    if (crate::port::cells_at(b, j) >= crate::port::cells_at(b, j + 2)) || (crate::port::cells_at(b, j + 1) >= crate::port::cells_at(b, j + 3)) {
+        return 0;
+    }
+    if (crate::port::cells_at(a, i) >= crate::port::cells_at(b, j + 2)) || (crate::port::cells_at(b, j) >= crate::port::cells_at(a, i + 2)) {
+        return 0;
+    }
+    if (crate::port::cells_at(a, i + 1) >= crate::port::cells_at(b, j + 3)) || (crate::port::cells_at(b, j + 1) >= crate::port::cells_at(a, i + 3)) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rdl_meets_within(a: &mut crate::port::Cells, i: i32, j: i32) -> i32 {
+    // `rdl-meets` of two boxes of one arena (Rust takes it once).
+    if (crate::port::cells_at(a, i) >= crate::port::cells_at(a, i + 2)) || (crate::port::cells_at(a, i + 1) >= crate::port::cells_at(a, i + 3)) {
+        return 0;
+    }
+    if (crate::port::cells_at(a, j) >= crate::port::cells_at(a, j + 2)) || (crate::port::cells_at(a, j + 1) >= crate::port::cells_at(a, j + 3)) {
+        return 0;
+    }
+    if (crate::port::cells_at(a, i) >= crate::port::cells_at(a, j + 2)) || (crate::port::cells_at(a, j) >= crate::port::cells_at(a, i + 2)) {
+        return 0;
+    }
+    if (crate::port::cells_at(a, i + 1) >= crate::port::cells_at(a, j + 3)) || (crate::port::cells_at(a, j + 1) >= crate::port::cells_at(a, i + 3)) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rdl_walk(tape: &mut crate::port::Cells, start: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, parent: &mut crate::port::Cells, w: i32, h: i32, depth: i32, mut pixels: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, mut scope: &mut crate::port::Cells) -> i32 {
     if depth > 16 {
         return -1;
     }
-    rdl_surface(pixels, w, h, budget, dirty);
+    rdl_surface(pixels, w, h, budget, dirty, scope);
     // D1713: this frame's group and mask surfaces, made on first use and
     // then reused op after op with only their dirty boxes cleared.
     let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1319,168 +1494,217 @@ pub(crate) fn rdl_walk(tape: &mut crate::port::Cells, start: i32, end: i32, face
     let mut text_mode: i32 = 0;
     let mut top: i32 = -1;
     let mut levels: i32 = 0;
+    let opens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut mode: i32 = 0;
+    let mut cursor: i32 = 9;
     crate::port::cells_append(matrices, parent, 0, 6);
+    // VT-105: the page frame of a region walk. Mode 1 measures: each
+    // item (a paint op, an image, a group or mask scope, a pattern)
+    // is recorded with its context's hash and the box it could touch.
+    // Mode 2 draws the region, skipping the items mode 1 found outside it.
+    if (depth == 0) && (crate::port::cells_len(scope) >= 9) {
+        mode = crate::port::cells_at(scope, 8);
+    }
+    if mode == 1 {
+        rdl_context(opens, ctx);
+    }
     while at < end {
         let op: i32 = dl_op(tape, at);
         let mut next: i32 = dl_next(tape, at);
         let clip: i32 = top;
         let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let transform_at: i32 = crate::port::cells_len(matrices) - 6;
+        let mut skip: i32 = 0;
+        let item: i32 = rdl_item_op(op, text_mode);
         crate::port::cells_append(matrix, matrices, transform_at, 6);
-        if op == 13 {
-            let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            crate::port::cells_append(local, tape, at + 2, 6);
-            if vp_compose(matrix, local, total) == 0 {
-                return -1;
+        if (mode == 2) && (item == 1) {
+            while (cursor < crate::port::cells_len(scope)) && (crate::port::cells_at(scope, cursor + 2) < at) {
+                cursor += 8;
             }
-            crate::port::cells_append(matrices, total, 0, 6);
-        }
-        if op == 14 {
-            if transform_at <= 0 {
-                return -1;
-            }
-            crate::port::cells_drop(matrices, transform_at);
-        }
-        if op == 18 {
-            crate::port::cells_push(alphas, alpha);
-            alpha = dl_arg(tape, at, 0);
-        }
-        if op == 19 {
-            let idx: i32 = crate::port::cells_len(alphas) - 1;
-            if idx < 0 {
-                return -1;
-            }
-            alpha = crate::port::cells_at(alphas, idx);
-            crate::port::cells_drop(alphas, idx);
-        }
-        if op == 25 {
-            crate::port::cells_push(text_modes, text_mode);
-            text_mode = dl_arg(tape, at, 0);
-        }
-        if op == 26 {
-            let idx: i32 = crate::port::cells_len(text_modes) - 1;
-            if idx < 0 {
-                return -1;
-            }
-            text_mode = crate::port::cells_at(text_modes, idx);
-            crate::port::cells_drop(text_modes, idx);
-        }
-        if op == 43 {
-            crate::port::cells_push(blends, blend);
-            blend = dl_arg(tape, at, 0);
-        }
-        if op == 45 {
-            crate::port::cells_push(samplings, sampling);
-            sampling = dl_arg(tape, at, 0);
-        }
-        if op == 46 {
-            let idx: i32 = crate::port::cells_len(samplings) - 1;
-            if idx < 0 {
-                return -1;
-            }
-            sampling = crate::port::cells_at(samplings, idx);
-            crate::port::cells_drop(samplings, idx);
-        }
-        if op == 44 {
-            let idx: i32 = crate::port::cells_len(blends) - 1;
-            if idx < 0 {
-                return -1;
-            }
-            blend = crate::port::cells_at(blends, idx);
-            crate::port::cells_drop(blends, idx);
-        }
-        if op == 7 {
-            let stop: i32 = fr_match(tape, next, end, 7, 8);
-            let arg: i32 = dl_arg(tape, at, 0);
-            if stop < 0 {
-                return -1;
-            }
-            if rdl_render_group(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, arg % 256, (arg / 256) % 16, clips, crows, clip, pixels, dirty, child, cdirty, budget) < 0 {
-                return -1;
-            }
-            next = dl_next(tape, stop);
-        }
-        if (op == 4) || (op == 12) {
-            let store: i32 = crate::port::cells_len(clips);
-            if levels >= 16 {
-                return -1;
-            }
-            if rdl_vector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vector_edges, vector_sweep, vector_hits) < 0 {
-                return -1;
-            }
-            if crate::port::cells_len(clips) == store {
-                rdl_clip_none(clips, crows, clip);
-            }
-            top = store;
-            levels += 1;
-        }
-        if op == 5 {
-            if clip < 0 {
-                return -1;
-            }
-            top = crate::port::cells_at(clips, clip);
-            levels -= 1;
-            rdl_clip_pop(clips, crows, clip, budget, w * h);
-        }
-        if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((text_mode != 3) && ((op == 2) || (op == 29))) {
-            if rdl_vector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vector_edges, vector_sweep, vector_hits) < 0 {
-                return -1;
+            if (cursor < crate::port::cells_len(scope)) && (crate::port::cells_at(scope, cursor + 2) == at) && (rdl_meets_within(scope, 0, cursor + 4) == 0) {
+                skip = 1;
+                next = crate::port::cells_at(scope, cursor + 3);
             }
         }
-        if (op == 3) || (op == 6) || (op == 32) {
-            let mut id: i32 = dl_arg(tape, at, 0);
-            if op != 3 {
-                id += bgbase;
-            }
-            if rdl_picture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, sampling, pixels, dirty, child, cdirty, budget) < 0 {
-                return -1;
-            }
+        if (mode == 1) && (item == 1) {
+            crate::port::cells_set(scope, 4, 0);
+            crate::port::cells_set(scope, 5, 0);
+            crate::port::cells_set(scope, 6, 0);
+            crate::port::cells_set(scope, 7, 0);
         }
-        if op == 21 {
-            let image_id: i32 = dl_arg(tape, at, 0);
-            let mask_id: i32 = dl_arg(tape, at, 1);
-            let iw: i32 = dl_arg(tape, at, 2);
-            let ih: i32 = dl_arg(tape, at, 3);
-            let mut kind: i32 = 0;
-            if dl_len(tape, at) == 5 {
-                if dl_arg(tape, at, 4) == 0 {
-                    kind = 1;
+        if skip == 0 {
+            if op == 13 {
+                let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                crate::port::cells_append(local, tape, at + 2, 6);
+                if vp_compose(matrix, local, total) == 0 {
+                    return -1;
+                }
+                crate::port::cells_append(matrices, total, 0, 6);
+            }
+            if op == 14 {
+                if transform_at <= 0 {
+                    return -1;
+                }
+                crate::port::cells_drop(matrices, transform_at);
+            }
+            if op == 18 {
+                crate::port::cells_push(alphas, alpha);
+                alpha = dl_arg(tape, at, 0);
+            }
+            if op == 19 {
+                let idx: i32 = crate::port::cells_len(alphas) - 1;
+                if idx < 0 {
+                    return -1;
+                }
+                alpha = crate::port::cells_at(alphas, idx);
+                crate::port::cells_drop(alphas, idx);
+            }
+            if op == 25 {
+                crate::port::cells_push(text_modes, text_mode);
+                text_mode = dl_arg(tape, at, 0);
+            }
+            if op == 26 {
+                let idx: i32 = crate::port::cells_len(text_modes) - 1;
+                if idx < 0 {
+                    return -1;
+                }
+                text_mode = crate::port::cells_at(text_modes, idx);
+                crate::port::cells_drop(text_modes, idx);
+            }
+            if op == 43 {
+                crate::port::cells_push(blends, blend);
+                blend = dl_arg(tape, at, 0);
+            }
+            if op == 45 {
+                crate::port::cells_push(samplings, sampling);
+                sampling = dl_arg(tape, at, 0);
+            }
+            if op == 46 {
+                let idx: i32 = crate::port::cells_len(samplings) - 1;
+                if idx < 0 {
+                    return -1;
+                }
+                sampling = crate::port::cells_at(samplings, idx);
+                crate::port::cells_drop(samplings, idx);
+            }
+            if op == 44 {
+                let idx: i32 = crate::port::cells_len(blends) - 1;
+                if idx < 0 {
+                    return -1;
+                }
+                blend = crate::port::cells_at(blends, idx);
+                crate::port::cells_drop(blends, idx);
+            }
+            if op == 7 {
+                let stop: i32 = fr_match(tape, next, end, 7, 8);
+                let arg: i32 = dl_arg(tape, at, 0);
+                if stop < 0 {
+                    return -1;
+                }
+                if rdl_render_group(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, arg % 256, (arg / 256) % 16, clips, crows, clip, pixels, dirty, child, cdirty, budget, scope) < 0 {
+                    return -1;
+                }
+                next = dl_next(tape, stop);
+            }
+            if (op == 4) || (op == 12) {
+                let store: i32 = crate::port::cells_len(clips);
+                if levels >= 16 {
+                    return -1;
+                }
+                if rdl_vector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vector_edges, vector_sweep, vector_hits, scope) < 0 {
+                    return -1;
+                }
+                if crate::port::cells_len(clips) == store {
+                    rdl_clip_none(clips, crows, clip);
+                }
+                top = store;
+                levels += 1;
+            }
+            if op == 5 {
+                if clip < 0 {
+                    return -1;
+                }
+                top = crate::port::cells_at(clips, clip);
+                levels -= 1;
+                rdl_clip_pop(clips, crows, clip, budget, w * h);
+            }
+            if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((text_mode != 3) && ((op == 2) || (op == 29))) {
+                if rdl_vector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vector_edges, vector_sweep, vector_hits, scope) < 0 {
+                    return -1;
                 }
             }
-            if rdl_mask_image(image_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, idirty, child, cdirty, budget) < 0 {
+            if (op == 3) || (op == 6) || (op == 32) {
+                let mut id: i32 = dl_arg(tape, at, 0);
+                if op != 3 {
+                    id += bgbase;
+                }
+                if rdl_picture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, sampling, pixels, dirty, child, cdirty, budget, scope) < 0 {
+                    return -1;
+                }
+            }
+            if op == 21 {
+                let image_id: i32 = dl_arg(tape, at, 0);
+                let mask_id: i32 = dl_arg(tape, at, 1);
+                let iw: i32 = dl_arg(tape, at, 2);
+                let ih: i32 = dl_arg(tape, at, 3);
+                let mut kind: i32 = 0;
+                if dl_len(tape, at) == 5 {
+                    if dl_arg(tape, at, 4) == 0 {
+                        kind = 1;
+                    }
+                }
+                if rdl_mask_image(image_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, idirty, child, cdirty, budget, scope) < 0 {
+                    return -1;
+                }
+                if rdl_mask_image(mask_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, mdirty, child, cdirty, budget, scope) < 0 {
+                    return -1;
+                }
+                rdl_join_masked(pixels, image, idirty, mask, kind, clips, crows, clip, alpha, blend, dirty, scope);
+            }
+            if op == 41 {
+                let stop: i32 = fr_match(tape, next, end, 41, 42);
+                let mask_id: i32 = dl_arg(tape, at, 0);
+                let mask_kind: i32 = 1 - dl_arg(tape, at, 1);
+                if (stop < 0) || (mask_id < 0) || (mask_id >= (crate::port::cells_len(rows) / 13)) {
+                    return -1;
+                }
+                let iw: i32 = crate::port::cells_at(rows, (mask_id * 13) + 2);
+                let ih: i32 = crate::port::cells_at(rows, (mask_id * 13) + 3);
+                if rdl_mask_image(mask_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, mdirty, child, cdirty, budget, scope) < 0 {
+                    return -1;
+                }
+                if rdl_walk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, idirty, budget, scope) < 0 {
+                    return -1;
+                }
+                rdl_join_masked(pixels, image, idirty, mask, mask_kind, clips, crows, clip, alpha, blend, dirty, scope);
+                next = dl_next(tape, stop);
+            }
+            if op == 31 {
+                if rdl_pattern_form(tape, at, next, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, pixels, dirty, child, cdirty, budget, scope) < 0 {
+                    return -1;
+                }
+            }
+            if op == 37 {
                 return -1;
             }
-            if rdl_mask_image(mask_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, mdirty, child, cdirty, budget) < 0 {
-                return -1;
-            }
-            rdl_join_masked(pixels, image, idirty, mask, kind, clips, crows, clip, alpha, blend, dirty);
         }
-        if op == 41 {
-            let stop: i32 = fr_match(tape, next, end, 41, 42);
-            let mask_id: i32 = dl_arg(tape, at, 0);
-            let mask_kind: i32 = 1 - dl_arg(tape, at, 1);
-            if (stop < 0) || (mask_id < 0) || (mask_id >= (crate::port::cells_len(rows) / 13)) {
-                return -1;
+        if mode == 1 {
+            if item == 1 {
+                crate::port::cells_push(scope, crate::port::cells_at(ctx, 0));
+                crate::port::cells_push(scope, crate::port::cells_at(ctx, 1));
+                crate::port::cells_push(scope, at);
+                crate::port::cells_push(scope, next);
+                crate::port::cells_push(scope, crate::port::cells_at(scope, 4));
+                crate::port::cells_push(scope, crate::port::cells_at(scope, 5));
+                crate::port::cells_push(scope, crate::port::cells_at(scope, 6));
+                crate::port::cells_push(scope, crate::port::cells_at(scope, 7));
             }
-            let iw: i32 = crate::port::cells_at(rows, (mask_id * 13) + 2);
-            let ih: i32 = crate::port::cells_at(rows, (mask_id * 13) + 3);
-            if rdl_mask_image(mask_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, mdirty, child, cdirty, budget) < 0 {
-                return -1;
+            if rdl_context_class(op) >= 0 {
+                rdl_context_change(opens, tape, at, next, op);
+                rdl_context(opens, ctx);
             }
-            if rdl_walk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, idirty, budget) < 0 {
-                return -1;
-            }
-            rdl_join_masked(pixels, image, idirty, mask, mask_kind, clips, crows, clip, alpha, blend, dirty);
-            next = dl_next(tape, stop);
-        }
-        if op == 31 {
-            if rdl_pattern_form(tape, at, next, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, pixels, dirty, child, cdirty, budget) < 0 {
-                return -1;
-            }
-        }
-        if op == 37 {
-            return -1;
         }
         at = next;
     }
@@ -1506,7 +1730,296 @@ pub fn rdl_render(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut cra
     let scale: i32 = vp_div((dpi as i64) * (65536 as i64), 96 as i64);
     let n: i32 = crate::port::cells_len(tape);
     rdl_matrix(matrix, scale, scale, x * -1024, y * -1024);
-    return rdl_walk(tape, 0, n, faces, data, rows, bgbase, matrix, w, h, 0, pixels, &mut crate::port::Cells::new(), budget);
+    return rdl_walk(tape, 0, n, faces, data, rows, bgbase, matrix, w, h, 0, pixels, &mut crate::port::Cells::new(), budget, &mut crate::port::Cells::new());
+}
+pub(crate) fn rdl_checked(dpi: i32, w: i32, h: i32, x: i32, y: i32, tape: &mut crate::port::Cells) -> i32 {
+    if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rdl_max_side()) || (h > rdl_max_side()) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || (((w as i64) * (h as i64)) > (rdl_max_pixels() as i64)) {
+        return 0;
+    }
+    if dl_walkable(tape) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rdl_device(dpi: i32, x: i32, y: i32, mut matrix: &mut crate::port::Cells) -> i32 {
+    let scale: i32 = vp_div((dpi as i64) * (65536 as i64), 96 as i64);
+    return rdl_matrix(matrix, scale, scale, x * -1024, y * -1024);
+}
+pub fn rdl_measure(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut items: &mut crate::port::Cells) -> i32 {
+    // The page's ITEMS, in tape order, 8 words each: the context's id
+    // (hi lo: the transforms, clips, opacity, blend, sampling and text
+    // mode in force), the op's span (at, next) and the device box it
+    // could touch (x0 y0 x1 y1; 0 0 0 0 nothing). A walk that draws
+    // nothing and allocates nothing. -1 as `rdl-render`.
+    crate::port::cells_drop(items, 0);
+    if rdl_checked(dpi, w, h, x, y, tape) == 0 {
+        return -1;
+    }
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scope: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rdl_device(dpi, x, y, matrix);
+    crate::port::cells_fill(scope, 8, 0);
+    crate::port::cells_push(scope, 1);
+    if rdl_walk(tape, 0, crate::port::cells_len(tape), faces, data, rows, bgbase, matrix, w, h, 0, pixels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), scope) < 0 {
+        return -1;
+    }
+    crate::port::cells_append(items, scope, 9, crate::port::cells_len(scope) - 9);
+    return 0;
+}
+pub fn rdl_render_regions(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, regions: &mut crate::port::Cells, items: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    // `pixels`, the previous frame's w x h surface, drawn again inside
+    // each region (x0 y0 x1 y1 a region): the region cleared, then the
+    // page walked with every window cut to it, skipping the items
+    // (`rdl-measure`'s) whose box misses it. Inside a region the bytes
+    // are `rdl-render`'s; outside every region, untouched.
+    if rdl_checked(dpi, w, h, x, y, tape) == 0 {
+        return -1;
+    }
+    if (su_width(pixels) != w) || (su_height(pixels) != h) || (crate::port::cells_len(pixels) != (su_head() + ((w * h) * su_channels()))) {
+        return -1;
+    }
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    rdl_device(dpi, x, y, matrix);
+    while (r + 3) < crate::port::cells_len(regions) {
+        let scope: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let x0: i32 = rdl_before(crate::port::cells_at(regions, r), w);
+        let y0: i32 = rdl_before(crate::port::cells_at(regions, r + 1), h);
+        let x1: i32 = rdl_before(crate::port::cells_at(regions, r + 2), w);
+        let y1: i32 = rdl_before(crate::port::cells_at(regions, r + 3), h);
+        if (x0 < x1) && (y0 < y1) {
+            crate::port::cells_push(scope, x0);
+            crate::port::cells_push(scope, y0);
+            crate::port::cells_push(scope, x1);
+            crate::port::cells_push(scope, y1);
+            crate::port::cells_fill(scope, 4, 0);
+            crate::port::cells_push(scope, 2);
+            crate::port::cells_append(scope, items, 0, crate::port::cells_len(items));
+            crate::port::cells_push(dirty, x0);
+            crate::port::cells_push(dirty, y0);
+            crate::port::cells_push(dirty, x1);
+            crate::port::cells_push(dirty, y1);
+            if rdl_walk(tape, 0, crate::port::cells_len(tape), faces, data, rows, bgbase, matrix, w, h, 0, pixels, dirty, budget, scope) < 0 {
+                return -1;
+            }
+        }
+        r += 4;
+    }
+    return 0;
+}
+pub(crate) fn rdl_key_same(a: &mut crate::port::Cells, i: i32, b: &mut crate::port::Cells, j: i32) -> i32 {
+    let mut k: i32 = 0;
+    while k < 6 {
+        if crate::port::cells_at(a, i + k) != crate::port::cells_at(b, j + k) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn rdl_damage_add(mut boxes: &mut crate::port::Cells, keys: &mut crate::port::Cells, at: i32, w: i32, h: i32) -> i32 {
+    // Item `at`'s box, cut to the surface, unless that leaves nothing.
+    let x0: i32 = rdl_before(crate::port::cells_at(keys, at + 2), w);
+    let y0: i32 = rdl_before(crate::port::cells_at(keys, at + 3), h);
+    let x1: i32 = rdl_before(crate::port::cells_at(keys, at + 4), w);
+    let y1: i32 = rdl_before(crate::port::cells_at(keys, at + 5), h);
+    if (x0 >= x1) || (y0 >= y1) {
+        return 0;
+    }
+    crate::port::cells_push(boxes, x0);
+    crate::port::cells_push(boxes, y0);
+    crate::port::cells_push(boxes, x1);
+    crate::port::cells_push(boxes, y1);
+    return 0;
+}
+pub(crate) fn rdl_area(x0: i32, y0: i32, x1: i32, y1: i32) -> i64 {
+    if (x0 >= x1) || (y0 >= y1) {
+        return 0 as i64;
+    }
+    return ((x1 - x0) as i64) * ((y1 - y0) as i64);
+}
+pub(crate) fn rdl_union_cost(boxes: &mut crate::port::Cells, i: i32, j: i32) -> i64 {
+    // The pixels a union of boxes i and j adds beyond both.
+    let x0: i32 = crate::port::cells_at(boxes, i);
+    let y0: i32 = crate::port::cells_at(boxes, i + 1);
+    let x1: i32 = crate::port::cells_at(boxes, i + 2);
+    let y1: i32 = crate::port::cells_at(boxes, i + 3);
+    let u0: i32 = crate::port::cells_at(boxes, j);
+    let v0: i32 = crate::port::cells_at(boxes, j + 1);
+    let u1: i32 = crate::port::cells_at(boxes, j + 2);
+    let v1: i32 = crate::port::cells_at(boxes, j + 3);
+    let mut a0: i32 = x0;
+    let mut b0: i32 = y0;
+    let mut a1: i32 = x1;
+    let mut b1: i32 = y1;
+    if u0 < a0 {
+        a0 = u0;
+    }
+    if v0 < b0 {
+        b0 = v0;
+    }
+    if u1 > a1 {
+        a1 = u1;
+    }
+    if v1 > b1 {
+        b1 = v1;
+    }
+    return rdl_area(a0, b0, a1, b1) - (rdl_area(x0, y0, x1, y1) + rdl_area(u0, v0, u1, v1));
+}
+pub(crate) fn rdl_merge_at(mut boxes: &mut crate::port::Cells, i: i32, j: i32) -> i32 {
+    // Box i becomes the union of i and j; box j is removed.
+    if crate::port::cells_at(boxes, j) < crate::port::cells_at(boxes, i) {
+        crate::port::cells_set(boxes, i, crate::port::cells_at(boxes, j));
+    }
+    if crate::port::cells_at(boxes, j + 1) < crate::port::cells_at(boxes, i + 1) {
+        crate::port::cells_set(boxes, i + 1, crate::port::cells_at(boxes, j + 1));
+    }
+    if crate::port::cells_at(boxes, j + 2) > crate::port::cells_at(boxes, i + 2) {
+        crate::port::cells_set(boxes, i + 2, crate::port::cells_at(boxes, j + 2));
+    }
+    if crate::port::cells_at(boxes, j + 3) > crate::port::cells_at(boxes, i + 3) {
+        crate::port::cells_set(boxes, i + 3, crate::port::cells_at(boxes, j + 3));
+    }
+    let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_append(rest, boxes, j + 4, crate::port::cells_len(boxes) - (j + 4));
+    crate::port::cells_drop(boxes, j);
+    crate::port::cells_append(boxes, rest, 0, crate::port::cells_len(rest));
+    return 0;
+}
+pub fn rdl_damage_most() -> i32 {
+    return 8;
+}
+pub fn rdl_damage_lookahead() -> i32 {
+    return 32;
+}
+pub fn rdl_damage(before: &mut crate::port::Cells, after: &mut crate::port::Cells, w: i32, h: i32, mut regions: &mut crate::port::Cells) -> i32 {
+    // Where two frames of one surface may differ, from their items' keys
+    // (6 words an item: id hi lo, box x0 y0 x1 y1; `rt-item-keys`).
+    // Items are matched in order (a common prefix and suffix, then a
+    // greedy walk with a bounded look-ahead): a pixel outside every
+    // unmatched item's box is drawn by the same matched items in the same
+    // order in both frames, so it is unchanged. Answers the region count
+    // (boxes merged until at most `rdl-damage-most`), 0 when nothing
+    // differs, or -1 when a full redraw is the cheaper answer.
+    crate::port::cells_drop(regions, 0);
+    let n: i32 = crate::port::cells_len(before) / 6;
+    let m: i32 = crate::port::cells_len(after) / 6;
+    let mut p: i32 = 0;
+    let mut q: i32 = 0;
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while (p < n) && (p < m) && (rdl_key_same(before, p * 6, after, p * 6) == 1) {
+        p += 1;
+    }
+    while (q < (n - p)) && (q < (m - p)) && (rdl_key_same(before, (n - q - 1) * 6, after, (m - q - 1) * 6) == 1) {
+        q += 1;
+    }
+    let mut gi: i32 = p;
+    let mut gj: i32 = p;
+    let ie: i32 = n - q;
+    let je: i32 = m - q;
+    while (gi < ie) && (gj < je) {
+        if rdl_key_same(before, gi * 6, after, gj * 6) == 1 {
+            gi += 1;
+            gj += 1;
+        } else {
+            let mut da: i32 = -1;
+            let mut db: i32 = -1;
+            let mut gk: i32 = 1;
+            while (gk < rdl_damage_lookahead()) && (da < 0) && ((gj + gk) < je) {
+                if rdl_key_same(before, gi * 6, after, (gj + gk) * 6) == 1 {
+                    da = gk;
+                }
+                gk += 1;
+            }
+            gk = 1;
+            while (gk < rdl_damage_lookahead()) && (db < 0) && ((gi + gk) < ie) {
+                if rdl_key_same(before, (gi + gk) * 6, after, gj * 6) == 1 {
+                    db = gk;
+                }
+                gk += 1;
+            }
+            if (da >= 0) && ((db < 0) || (da <= db)) {
+                while da > 0 {
+                    rdl_damage_add(boxes, after, gj * 6, w, h);
+                    gj += 1;
+                    da -= 1;
+                }
+            } else if db >= 0 {
+                while db > 0 {
+                    rdl_damage_add(boxes, before, gi * 6, w, h);
+                    gi += 1;
+                    db -= 1;
+                }
+            } else {
+                rdl_damage_add(boxes, before, gi * 6, w, h);
+                rdl_damage_add(boxes, after, gj * 6, w, h);
+                gi += 1;
+                gj += 1;
+            }
+        }
+    }
+    while gi < ie {
+        rdl_damage_add(boxes, before, gi * 6, w, h);
+        gi += 1;
+    }
+    while gj < je {
+        rdl_damage_add(boxes, after, gj * 6, w, h);
+        gj += 1;
+    }
+    // Too many boxes to merge cheaply is a full redraw.
+    if crate::port::cells_len(boxes) > (256 * 4) {
+        return -1;
+    }
+    // Merge boxes that overlap or touch, then the cheapest pairs.
+    let mut changed: i32 = 1;
+    while changed == 1 {
+        changed = 0;
+        let mut mi: i32 = 0;
+        while (changed == 0) && (mi < crate::port::cells_len(boxes)) {
+            let mut mj: i32 = mi + 4;
+            while (changed == 0) && (mj < crate::port::cells_len(boxes)) {
+                if (crate::port::cells_at(boxes, mi) <= crate::port::cells_at(boxes, mj + 2)) && (crate::port::cells_at(boxes, mj) <= crate::port::cells_at(boxes, mi + 2)) && (crate::port::cells_at(boxes, mi + 1) <= crate::port::cells_at(boxes, mj + 3)) && (crate::port::cells_at(boxes, mj + 1) <= crate::port::cells_at(boxes, mi + 3)) {
+                    rdl_merge_at(boxes, mi, mj);
+                    changed = 1;
+                }
+                mj += 4;
+            }
+            mi += 4;
+        }
+    }
+    while crate::port::cells_len(boxes) > (rdl_damage_most() * 4) {
+        let mut bi: i32 = 0;
+        let mut bj: i32 = 4;
+        let mut best: i64 = -1 as i64;
+        let mut ci: i32 = 0;
+        while ci < crate::port::cells_len(boxes) {
+            let mut cj: i32 = ci + 4;
+            while cj < crate::port::cells_len(boxes) {
+                let cost: i64 = rdl_union_cost(boxes, ci, cj);
+                if (best < (0 as i64)) || (cost < best) {
+                    best = cost;
+                    bi = ci;
+                    bj = cj;
+                }
+                cj += 4;
+            }
+            ci += 4;
+        }
+        rdl_merge_at(boxes, bi, bj);
+    }
+    let mut total: i64 = 0 as i64;
+    let mut tb: i32 = 0;
+    while tb < crate::port::cells_len(boxes) {
+        total += rdl_area(crate::port::cells_at(boxes, tb), crate::port::cells_at(boxes, tb + 1), crate::port::cells_at(boxes, tb + 2), crate::port::cells_at(boxes, tb + 3));
+        tb += 4;
+    }
+    if (total * (4 as i64)) > (((w as i64) * (h as i64)) * (3 as i64)) {
+        return -1;
+    }
+    crate::port::cells_append(regions, boxes, 0, crate::port::cells_len(boxes));
+    return crate::port::cells_len(boxes) / 4;
 }
 pub fn rdl_probe() -> i32 {
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();

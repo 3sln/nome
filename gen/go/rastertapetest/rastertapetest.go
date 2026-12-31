@@ -7,6 +7,7 @@ import (
 	"nome/cmyk"
 	"nome/displaylist"
 	"nome/filtergraph"
+	"nome/frameformat"
 	"nome/port"
 	"nome/rasterdl"
 	"nome/rasterroute"
@@ -15,6 +16,21 @@ import (
 	"nome/vectorpath"
 	"testing"
 )
+
+func rttThrough(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, dpi int32, w int32, h int32, x int32, y int32, outline int32, stream *port.Cells, store *port.Cells, got *port.Cells) int32 {
+	// The tape lowered to v3, its resources defined on a fresh session
+	// store, and drawn by the reference backend: -1 if any step fails.
+	var reg *port.Cells = port.NewCells()
+	var arena *port.Cells = port.NewCells()
+	var used int32 = rastertape.RtNeeds(tape, faces, data, rows, 0, outline)
+	if rastertape.RtEncode(tape, faces, data, rows, 0, dpi, w, h, x, y, outline, int64(used), 0, stream, reg, arena) < 0 {
+		return -1
+	}
+	if rastertape.RtDefineAll(reg, arena, faces, data, rows, store) < 0 {
+		return -2
+	}
+	return rastertape.RtRender(stream, store, faces, got, port.NewCells())
+}
 
 func rttSquare(path *port.Cells, x int32, y int32, s int32) int32 {
 	vectorpath.VpMove(path, x, y)
@@ -213,7 +229,7 @@ func rttInked(a *port.Cells) int32 {
 	return n
 }
 
-func TestTapeV1CapabilityWordsNameTheirBits(t *testing.T) {
+func TestTapeV3CapabilityWordsNameTheirBits(t *testing.T) {
 	var k int32 = 0
 	var ok int32 = 0
 	for k < rastertape.RtCaps() {
@@ -230,7 +246,7 @@ func TestTapeV1CapabilityWordsNameTheirBits(t *testing.T) {
 	port.AssertEq(t, rastertape.RtCapOf(port.TextBlob("fills")), -1, "nor is a longer word")
 }
 
-func TestTapeV1NeedsAreWhatTheCommandsDraw(t *testing.T) {
+func TestTapeV3NeedsAreWhatTheCommandsDraw(t *testing.T) {
 	var tape *port.Cells = port.NewCells()
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
@@ -258,7 +274,7 @@ func TestTapeV1NeedsAreWhatTheCommandsDraw(t *testing.T) {
 	port.AssertEq(t, rastertape.RtNeeds(tape, [][]byte{}, data, rows, 0, 0), -1, "a command running past the tape")
 }
 
-func TestTapeV1RoundTripDrawsTheBuiltInsPixels(t *testing.T) {
+func TestTapeV3RoundTripDrawsTheBuiltInsPixels(t *testing.T) {
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var which int32 = 0
@@ -273,11 +289,9 @@ func TestTapeV1RoundTripDrawsTheBuiltInsPixels(t *testing.T) {
 		var got *port.Cells = port.NewCells()
 		rttScene(which, tape)
 		rasterdl.RdlRender(tape, [][]byte{}, data, rows, 0, 144, 21, 19, 1, -1, want, port.NewCells())
-		if rastertape.RtEncode(tape, [][]byte{}, data, rows, 0, 144, 21, 19, 1, -1, 0, stream) >= 0 {
-			if rastertape.RtRender(stream, [][]byte{}, got, port.NewCells()) == 0 {
-				if rttDiffer(want, got) == 0 {
-					same += 1
-				}
+		if rttThrough(tape, [][]byte{}, data, rows, 144, 21, 19, 1, -1, 0, stream, port.NewCells(), got) == 0 {
+			if rttDiffer(want, got) == 0 {
+				same += 1
 			}
 		}
 		if rttInked(want) > 20 {
@@ -285,11 +299,11 @@ func TestTapeV1RoundTripDrawsTheBuiltInsPixels(t *testing.T) {
 		}
 		which += 1
 	}
-	port.AssertEq(t, same, 7, "every scene through tape v1 is the built-in's bytes")
+	port.AssertEq(t, same, 7, "every scene through tape v3 is the built-in's bytes")
 	port.AssertEq(t, inked, 7, "and every scene draws something")
 }
 
-func TestTapeV1DecodesAPixelImageToItsSamples(t *testing.T) {
+func TestTapeV3DecodesAPixelImageToItsSamples(t *testing.T) {
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -297,10 +311,11 @@ func TestTapeV1DecodesAPixelImageToItsSamples(t *testing.T) {
 	var t2 *port.Cells = port.NewCells()
 	var d2 *port.Cells = port.NewCells()
 	var r2 *port.Cells = port.NewCells()
+	var store *port.Cells = port.NewCells()
 	rttImage(data, rows, 1)
 	rttScene(4, tape)
-	rastertape.RtEncode(tape, [][]byte{}, data, rows, 0, 96, 8, 8, 0, 0, 0, stream)
-	port.AssertEq(t, rastertape.RtDecode(stream, t2, d2, r2), 0, "decodes")
+	rttThrough(tape, [][]byte{}, data, rows, 96, 8, 8, 0, 0, 0, stream, store, port.NewCells())
+	port.AssertEq(t, rastertape.RtDecode(stream, store, t2, d2, r2), 0, "decodes against the session's store")
 	port.AssertEq(t, port.CellsLen(d2), 4, "a 2x2 image is four words")
 	port.AssertEq(t, port.CellsAt(d2, 0), -65536, "red, opaque")
 	port.AssertEq(t, port.CellsAt(d2, 3), -1, "white, opaque")
@@ -308,7 +323,7 @@ func TestTapeV1DecodesAPixelImageToItsSamples(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(r2, 6), 6, "as a decoded row")
 }
 
-func TestTapeV1RefusesADamagedStream(t *testing.T) {
+func TestTapeV3RefusesADamagedStream(t *testing.T) {
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -318,7 +333,7 @@ func TestTapeV1RefusesADamagedStream(t *testing.T) {
 	var cuts int32 = 0
 	rttImage(data, rows, 0)
 	rttScene(4, tape)
-	rastertape.RtEncode(tape, [][]byte{}, data, rows, 0, 96, 8, 8, 0, 0, 0, stream)
+	rttThrough(tape, [][]byte{}, data, rows, 96, 8, 8, 0, 0, 0, stream, port.NewCells(), port.NewCells())
 	port.AssertEq(t, rastertape.RtValid(stream), 1, "the whole stream is valid")
 	n = port.CellsLen(stream)
 	for n > 0 {
@@ -339,14 +354,14 @@ func TestTapeV1RefusesADamagedStream(t *testing.T) {
 }
 
 func TestRasterRouteNamesWhatABackendLacks(t *testing.T) {
-	var needs int32 = rastertape.RtBit(0) | (rastertape.RtBit(10) | rastertape.RtBit(15))
-	var caps int32 = rastertape.RtBit(0) | rastertape.RtBit(16)
+	var needs int64 = rastertape.RtCapBit(0) | (rastertape.RtCapBit(10) | rastertape.RtCapBit(15))
+	var caps int64 = rastertape.RtCapBit(0) | rastertape.RtCapBit(16)
 	var line *port.Bytes = port.NewBytes()
-	port.AssertEq(t, rasterroute.RrRoute(caps, needs), rastertape.RtBit(10)|rastertape.RtBit(15), "lacks the mesh and the mask")
-	port.AssertEq(t, rasterroute.RrRoute(caps|needs, needs), 0, "a backend with every capability draws it")
-	port.AssertThat(t, rasterroute.RrRoute(-1, -1) != 0, "a tape the scan could not read goes to the built-in")
-	port.AssertEq(t, rasterroute.RrOutline(rastertape.RtBit(16)|rastertape.RtBit(17)), 0, "font bytes when a backend reads fonts")
-	port.AssertEq(t, rasterroute.RrOutline(rastertape.RtBit(17)), 1, "outlines when it only fills them")
+	port.AssertThat(t, rasterroute.RrRoute(caps, needs) == (rastertape.RtCapBit(10)|rastertape.RtCapBit(15)), "lacks the mesh and the mask")
+	port.AssertThat(t, rasterroute.RrRoute(caps|needs, needs) == int64(0), "a backend with every capability draws it")
+	port.AssertThat(t, rasterroute.RrRoute(int64(-1), int64(-1)) != int64(0), "a tape the scan could not read goes to the built-in")
+	port.AssertEq(t, rasterroute.RrOutline(rastertape.RtCapBit(16)|rastertape.RtCapBit(17)), 0, "font bytes when a backend reads fonts")
+	port.AssertEq(t, rasterroute.RrOutline(rastertape.RtCapBit(17)), 1, "outlines when it only fills them")
 	rasterroute.RrDescribe(1, 3, 10, 20, 0, rasterroute.RrRoute(caps, needs), line)
 	var expect []byte = port.TextBlob("PNG page 3 (10x20 px): drawn by the built-in rasteriser; the raster backend lacks gradient-mesh, mask")
 	var i int32 = 0
@@ -404,8 +419,7 @@ func TestDeviceInkTapeKeepsTheScreenColour(t *testing.T) {
 	var pixels *port.Cells = port.NewCells()
 	rttSquare(path, 0, 0, 1024)
 	displaylist.DlPutCurve(commands, 0, cmyk.CySpace(0, 200, 200, 0), -65536, path)
-	rastertape.RtEncode(commands, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 1, 1, 0, 0, 0, tape)
-	port.AssertEq(t, rastertape.RtRender(tape, [][]byte{}, pixels, port.NewCells()), 0, "v2 device ink draws through the reference backend")
+	port.AssertEq(t, rttThrough(commands, [][]byte{}, port.NewCells(), port.NewCells(), 96, 1, 1, 0, 0, 0, tape, port.NewCells(), pixels), 0, "device ink draws through the reference backend")
 	port.AssertEq(t, port.CellsAt(pixels, 2), 255, "cyan-free maximum magenta and yellow make red")
 	port.AssertEq(t, port.CellsAt(pixels, 3), 0, "the resolved green channel is zero")
 	port.AssertEq(t, port.CellsAt(pixels, 5), 255, "the filled pixel is opaque")
@@ -435,4 +449,324 @@ func TestSvgBlurTapeCarriesItsEdgeMode(t *testing.T) {
 	port.AssertEq(t, filtergraph.FqTapeRender(tape, surface, port.NewCells()), 0, "the actual SVG blur parameter layout renders")
 	port.AssertThat(t, (port.CellsAt(surface, 9) > 0) && (port.CellsAt(surface, 9) < 255), "the impulse's centre loses alpha to its neighbours")
 	port.AssertThat(t, port.CellsAt(surface, 5) > 0, "some alpha reaches the left neighbour")
+}
+
+func TestFrameFormatsAreCapabilities(t *testing.T) {
+	var display *port.Cells = port.NewCells()
+	var linear *port.Cells = port.NewCells()
+	frameformat.FfDisplay(display)
+	frameformat.FfFilter(1, linear)
+	port.AssertThat(t, rastertape.RtFormatNeeds(display) == int64(0), "the display format needs no word")
+	port.AssertThat(t, rastertape.RtFormatNeeds(linear) == (rastertape.RtCapBit(21)|rastertape.RtCapBit(45)), "a linearRGB primitive needs linear transfer and linear compositing")
+	port.CellsSet(display, 0, 1)
+	port.AssertThat(t, rastertape.RtFormatNeeds(display) == rastertape.RtCapBit(37), "a u16 sample needs sample-u16")
+}
+
+func TestResourceIdsFollowContentNotSlots(t *testing.T) {
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
+	var two *port.Cells = port.NewCells()
+	var reg1 *port.Cells = port.NewCells()
+	var reg2 *port.Cells = port.NewCells()
+	var arena *port.Cells = port.NewCells()
+	rttImage(data, rows, 0)
+	rttImage(data, rows, 0)
+	displaylist.DlPutImage(tape, 0, 64, 32, 768, 704)
+	rastertape.RtEncode(tape, [][]byte{}, data, rows, 0, 96, 8, 8, 0, 0, 0, int64(0), 0, one, reg1, arena)
+	port.CellsDrop(tape, 0)
+	displaylist.DlPutImage(tape, 1, 64, 32, 768, 704)
+	rastertape.RtEncode(tape, [][]byte{}, data, rows, 0, 96, 8, 8, 0, 0, 0, int64(0), 0, two, reg2, arena)
+	port.AssertEq(t, port.CellsLen(reg1), rastertape.RtRegStride(), "one image named")
+	port.AssertEq(t, port.CellsAt(reg1, 1), port.CellsAt(reg2, 1), "the same pixels in another slot have the same id (hi)")
+	port.AssertEq(t, port.CellsAt(reg1, 2), port.CellsAt(reg2, 2), "and (lo)")
+	port.AssertEq(t, rttDiffer(one, two), 0, "and the same stream")
+	port.CellsDrop(data, 0)
+	port.CellsDrop(rows, 0)
+	rttImage(data, rows, 0)
+	rttImage(data, rows, 1)
+	port.CellsDrop(reg2, 0)
+	rastertape.RtEncode(tape, [][]byte{}, data, rows, 0, 96, 8, 8, 0, 0, 0, int64(0), 0, two, reg2, arena)
+	port.AssertThat(t, (port.CellsAt(reg1, 1) != port.CellsAt(reg2, 1)) || (port.CellsAt(reg1, 2) != port.CellsAt(reg2, 2)), "a different sampling hint is a different resource")
+}
+
+func rttBox(tape *port.Cells, x int32, y int32, s int32, colour int32) int32 {
+	var path *port.Cells = port.NewCells()
+	rttSquare(path, x*1024, y*1024, s*1024)
+	displaylist.DlPutCurve(tape, 0, 0, colour, path)
+	return 0
+}
+
+func rttFrame(which int32, tape *port.Cells) int32 {
+	// Frames of one 48x32 surface: four boxes, a curve and a translucent
+	// group over them; frame 1 moves the third box, frame 2 recolours
+	// the curve, frame 3 adds a box, frame 4 is frame 0; frames 5
+	// and 6 draw the second box under a transform that differs, so
+	// only the context around it changes; frames 7 and 8 draw the
+	// third box under a clip, at frame 0's place and frame 1's.
+	var path *port.Cells = port.NewCells()
+	var matrix *port.Cells = port.NewCells()
+	var clip *port.Cells = port.NewCells()
+	var x3 int32 = 20
+	var colour int32 = -16744320
+	if (which == 1) || (which == 8) {
+		x3 = 27
+	}
+	if which == 2 {
+		colour = -2147418112
+	}
+	rttBox(tape, 1, 1, 8, -65536)
+	if which >= 5 {
+		port.CellsPush(matrix, 65536)
+		port.CellsPush(matrix, 0)
+		port.CellsPush(matrix, 0)
+		port.CellsPush(matrix, 65536)
+		port.CellsPush(matrix, (which-2)*1024)
+		port.CellsPush(matrix, 0)
+		displaylist.DlPutTransform(tape, matrix)
+	}
+	rttBox(tape, 12, 2, 6, -16711936)
+	if which >= 5 {
+		displaylist.DlPutUntransform(tape)
+	}
+	if which >= 7 {
+		rttSquare(clip, 18*1024, 16*1024, 20*1024)
+		displaylist.DlPutCurveClip(tape, 0, clip)
+	}
+	rttBox(tape, x3, 18, 7, -16776961)
+	if which >= 7 {
+		displaylist.DlPutUnclip(tape)
+	}
+	port.CellsPush(tape, 7)
+	port.CellsPush(tape, 1)
+	port.CellsPush(tape, 180+(256*1))
+	rttBox(tape, 30, 4, 10, -256)
+	port.CellsPush(tape, 8)
+	port.CellsPush(tape, 0)
+	rttBlob(path)
+	displaylist.DlPutCurve(tape, 1, 0, colour, path)
+	if which == 3 {
+		rttBox(tape, 40, 24, 5, -16777216)
+	}
+	return 0
+}
+
+func rttPattern(pixels *port.Cells, w int32, h int32) int32 {
+	// A surface no render makes: what `outside the regions` must keep.
+	port.CellsDrop(pixels, 0)
+	port.CellsPush(pixels, w)
+	port.CellsPush(pixels, h)
+	var i int32 = 0
+	for i < ((w * h) * 4) {
+		port.CellsPush(pixels, ((i*37)+11)%251)
+		i += 1
+	}
+	return 0
+}
+
+func rttRegionLaw(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, dpi int32, w int32, h int32, regions *port.Cells) int32 {
+	regionsV := regions.V
+	// Draws `tape` over a pattern inside `regions`: answers the pixels
+	// that break the law -- inside a region not the full render's,
+	// outside every region not the pattern's -- or -1 if a step fails.
+	var full *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var start *port.Cells = port.NewCells()
+	var bad int32 = 0
+	var py int32 = 0
+	if rasterdl.RdlRender(tape, faces, data, rows, 0, dpi, w, h, 0, 0, full, port.NewCells()) < 0 {
+		return -1
+	}
+	if rasterdl.RdlMeasure(tape, faces, data, rows, 0, dpi, w, h, 0, 0, items) < 0 {
+		return -1
+	}
+	rttPattern(pixels, w, h)
+	rttPattern(start, w, h)
+	if rasterdl.RdlRenderRegions(tape, faces, data, rows, 0, dpi, w, h, 0, 0, regions, items, pixels, port.NewCells()) < 0 {
+		return -1
+	}
+	for py < h {
+		var px int32 = 0
+		for px < w {
+			var inside int32 = 0
+			var r int32 = 0
+			var at int32 = 2 + (((py * w) + px) * 4)
+			var c int32 = 0
+			for r < int32(len(regionsV)) {
+				if (px >= regionsV[r]) && (py >= regionsV[r+1]) && (px < regionsV[r+2]) && (py < regionsV[r+3]) {
+					inside = 1
+				}
+				r += 4
+			}
+			for c < 4 {
+				if (inside == 1) && (port.CellsAt(pixels, at+c) != port.CellsAt(full, at+c)) {
+					bad += 1
+				}
+				if (inside == 0) && (port.CellsAt(pixels, at+c) != port.CellsAt(start, at+c)) {
+					bad += 1
+				}
+				c += 1
+			}
+			px += 1
+		}
+		py += 1
+	}
+	return bad
+}
+
+func TestARegionRedrawIsTheFullRedrawInsideAndUntouchedOutside(t *testing.T) {
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var which int32 = 0
+	var good int32 = 0
+	rttImage(data, rows, 0)
+	rttImage(data, rows, 1)
+	// Every round-trip scene and every frame, under regions that cut
+	// through items, miss them, and touch the edges.
+	for which < 16 {
+		var tape *port.Cells = port.NewCells()
+		var regions *port.Cells = port.NewCells()
+		if which < 7 {
+			rttScene(which, tape)
+		} else {
+			rttFrame(which-7, tape)
+		}
+		port.CellsPush(regions, 3)
+		port.CellsPush(regions, 2)
+		port.CellsPush(regions, 11)
+		port.CellsPush(regions, 9)
+		port.CellsPush(regions, 14)
+		port.CellsPush(regions, 0)
+		port.CellsPush(regions, 21)
+		port.CellsPush(regions, 19)
+		port.CellsPush(regions, 0)
+		port.CellsPush(regions, 15)
+		port.CellsPush(regions, 2)
+		port.CellsPush(regions, 19)
+		if rttRegionLaw(tape, [][]byte{}, data, rows, 144, 21, 19, regions) == 0 {
+			good += 1
+		}
+		which += 1
+	}
+	port.AssertEq(t, good, 16, "inside every region the full render's bytes, outside them the old pixels")
+}
+
+func rttKeys(tape *port.Cells, keys *port.Cells) int32 {
+	var items *port.Cells = port.NewCells()
+	rasterdl.RdlMeasure(tape, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, items)
+	return rastertape.RtItemKeys(tape, items, [][]byte{}, port.NewCells(), port.NewCells(), 0, keys)
+}
+
+func rttIncremental(a int32, b int32) int32 {
+	// Frame b drawn from frame a's pixels inside `rdl-damage`'s regions:
+	// the pixels that differ from frame b drawn in full (-1 a failure,
+	// -2 a full redraw asked for).
+	var ta *port.Cells = port.NewCells()
+	var tb *port.Cells = port.NewCells()
+	var ka *port.Cells = port.NewCells()
+	var kb *port.Cells = port.NewCells()
+	var regions *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	rttFrame(a, ta)
+	rttFrame(b, tb)
+	if (rttKeys(ta, ka) < 0) || (rttKeys(tb, kb) < 0) {
+		return -1
+	}
+	var n int32 = rasterdl.RdlDamage(ka, kb, 48, 32, regions)
+	if n < 0 {
+		return -2
+	}
+	rasterdl.RdlRender(ta, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, pixels, port.NewCells())
+	rasterdl.RdlRender(tb, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, want, port.NewCells())
+	rasterdl.RdlMeasure(tb, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, items)
+	if n > 0 {
+		if rasterdl.RdlRenderRegions(tb, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, regions, items, pixels, port.NewCells()) < 0 {
+			return -1
+		}
+	}
+	return rttDiffer(pixels, want)
+}
+
+func TestAChangedFrameRedrawnInItsDamageIsTheFullFrame(t *testing.T) {
+	var k0 *port.Cells = port.NewCells()
+	var k4 *port.Cells = port.NewCells()
+	var k1 *port.Cells = port.NewCells()
+	var regions *port.Cells = port.NewCells()
+	var t0 *port.Cells = port.NewCells()
+	var t1 *port.Cells = port.NewCells()
+	var t4 *port.Cells = port.NewCells()
+	port.AssertEq(t, rttIncremental(0, 1), 0, "a moved box")
+	port.AssertEq(t, rttIncremental(1, 0), 0, "moved back")
+	port.AssertEq(t, rttIncremental(0, 2), 0, "a recoloured curve under a group")
+	port.AssertEq(t, rttIncremental(0, 3), 0, "an added box")
+	port.AssertEq(t, rttIncremental(3, 0), 0, "a removed box")
+	port.AssertEq(t, rttIncremental(1, 3), 0, "two changes at once")
+	port.AssertEq(t, rttIncremental(5, 6), 0, "a box whose transform alone changed")
+	port.AssertEq(t, rttIncremental(0, 5), 0, "a box put under a transform")
+	port.AssertEq(t, rttIncremental(7, 8), 0, "a box moved under a clip")
+	port.AssertEq(t, rttIncremental(0, 7), 0, "a box put under a clip")
+	port.AssertEq(t, rttIncremental(8, 1), 0, "a box taken out of a clip")
+	rttFrame(0, t0)
+	rttFrame(4, t4)
+	rttFrame(1, t1)
+	rttKeys(t0, k0)
+	rttKeys(t4, k4)
+	rttKeys(t1, k1)
+	port.AssertEq(t, rasterdl.RdlDamage(k0, k4, 48, 32, regions), 0, "an unchanged frame has no damage")
+	port.AssertEq(t, rasterdl.RdlDamage(k0, k1, 48, 32, regions), 1, "a moved box is one region")
+	port.AssertEq(t, port.CellsAt(regions, 0), 20, "from the box's old left edge")
+	port.AssertEq(t, port.CellsAt(regions, 2), 34, "to its new right edge")
+	port.AssertThat(t, ((port.CellsAt(regions, 2)-port.CellsAt(regions, 0))*(port.CellsAt(regions, 3)-port.CellsAt(regions, 1))) < ((48*32)/4), "and much less than the surface")
+}
+
+func TestASequenceOfFramesRedrawsThroughItsHistory(t *testing.T) {
+	var t0 *port.Cells = port.NewCells()
+	var t1 *port.Cells = port.NewCells()
+	var p0 *port.Cells = port.NewCells()
+	var p1 *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var f0 *port.Cells = port.NewCells()
+	var f1 *port.Cells = port.NewCells()
+	var h0 *port.Cells = port.NewCells()
+	var h1 *port.Cells = port.NewCells()
+	rttFrame(0, t0)
+	rttFrame(1, t1)
+	port.CellsPush(f0, 0)
+	port.CellsPush(f0, 9)
+	port.CellsPush(f0, 0)
+	port.CellsPush(f0, 1)
+	port.CellsPush(f1, 0)
+	port.CellsPush(f1, 9)
+	port.CellsPush(f1, 0)
+	port.CellsPush(f1, 2)
+	port.AssertEq(t, rasterroute.RrRenderFrame(t0, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, p0, port.NewCells(), 1, 0, f0, port.NewCells(), h0), 0, "the first frame draws")
+	port.AssertThat(t, port.CellsLen(h0) > 0, "and leaves a history")
+	port.AssertEq(t, rasterroute.RrRenderFrame(t1, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, p1, port.NewCells(), 1, 1, f1, h0, h1), 0, "the second draws from it")
+	rasterdl.RdlRender(t1, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, want, port.NewCells())
+	port.AssertEq(t, rttDiffer(p1, want), 0, "with the full redraw's bytes")
+}
+
+func TestTheReferenceBackendHonoursARegionHint(t *testing.T) {
+	var t0 *port.Cells = port.NewCells()
+	var t1 *port.Cells = port.NewCells()
+	var stream *port.Cells = port.NewCells()
+	var store *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var regions *port.Cells = port.NewCells()
+	var k0 *port.Cells = port.NewCells()
+	var k1 *port.Cells = port.NewCells()
+	rttFrame(0, t0)
+	rttFrame(1, t1)
+	rttKeys(t0, k0)
+	rttKeys(t1, k1)
+	rasterdl.RdlDamage(k0, k1, 48, 32, regions)
+	rasterdl.RdlRender(t0, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 48, 32, 0, 0, pixels, port.NewCells())
+	rttThrough(t1, [][]byte{}, port.NewCells(), port.NewCells(), 96, 48, 32, 0, 0, 0, stream, store, want)
+	port.AssertEq(t, rastertape.RtRenderRegions(stream, store, [][]byte{}, regions, pixels, port.NewCells()), 0, "draws the regions")
+	port.AssertEq(t, rttDiffer(pixels, want), 0, "and the frame is the full render's")
 }

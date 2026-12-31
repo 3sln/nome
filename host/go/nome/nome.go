@@ -27,6 +27,7 @@ package nome
 import (
 	"crypto/rand"
 	"errors"
+	"os"
 	"fmt"
 	"io"
 	"maps"
@@ -46,6 +47,7 @@ import (
 	"nome/expand"
 	"nome/extension"
 	"nome/filtergraph"
+	"nome/frameformat"
 	"nome/hyphenreg"
 	"nome/impose"
 	"nome/layoutfill"
@@ -53,6 +55,7 @@ import (
 	"nome/paintfill"
 	"nome/pdfjob"
 	"nome/port"
+	"nome/rasterroute"
 	"nome/rastertape"
 	"nome/registry"
 	"nome/resources"
@@ -714,6 +717,11 @@ func init() {
 	port.FactsJob = layoutfill.LoFactsJob
 	// D1714: the page-raster jobs' unit.
 	port.RasterJob = emitfile.EfRasterJob
+	// VT-105: `NOME_RASTER_CHAIN=1`, the changed-region gate's poke -- each
+	// page drawn as the next frame of the page before (`ef-raster-chain-job`).
+	if os.Getenv("NOME_RASTER_CHAIN") == "1" {
+		port.RasterJob = emitfile.EfRasterChainJob
+	}
 	// PP4 (D1496): the text pass's paragraph jobs' unit.
 	port.TextJob = textpass.TpLiftJob
 	port.HyphenationMerge = func(first, then []byte) []byte {
@@ -1175,6 +1183,13 @@ func settingNamed(name, value string) map[int32]int32 {
 			return map[int32]int32{settings.SkSvgText(): 1}
 		}
 		return bad("SVG text", "text, outline")
+	// VT-101: the quality preset; today it picks the raster tier.
+	case "quality":
+		q := settings.SkQualityOf([]byte(value))
+		if q < 0 {
+			return bad("quality preset", "thumbnail, draft, preview, review, master")
+		}
+		return map[int32]int32{settings.SkQuality(): q}
 	case "raster-dpi":
 		dpi, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || settings.SkHolds(settings.SkRasterDpi(), int32(dpi)) != 1 {
@@ -1249,7 +1264,7 @@ func settingNamed(name, value string) map[int32]int32 {
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
 		"pdf-ua, duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, "+
 		"encryption, user-password, owner-password, permissions, factur-x, "+
-		"object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, "+
+		"object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, quality, "+
 		"time, strict-timeline, frame-size, output-scale.", name))
 }
 
@@ -1488,23 +1503,45 @@ func (c *Config) Sheet(css string, origin int32) *Config {
 	return c
 }
 
-// ------------------------------------------- the raster port (B27 RQ8, D1728)
+// ------------------------------------ the raster port (seam v3, VT-100..VT-106)
 
-// RasterBackend draws raster units -- PNG pages, and the raster islands of
-// PDF and SVG pages -- from their raster tape streams (docs/raster-backend.md).
-// nome hands a unit to the backend when the backend declares every
-// capability the unit uses (`Capabilities`, the raster tape words), and draws it
-// with the built-in rasteriser otherwise. Render answers width x height x 4
-// bytes of premultiplied RGBA8 in the requested colour space, rows top to bottom, and may be
-// called from several goroutines at once (PNG pages are executor units). An
-// error, a panic or a wrong number of bytes fails the render with an *Error
-// named `raster-backend-failed`; there is no retry on the built-in. A backend
-// that also has `RasterNotice(note string)` (RasterNoticer) hears, a sentence
-// a unit, which rasteriser drew it and why. OUTPUT IDENTITY IS PER BACKEND:
-// the built-in's bytes are the reference, and every gate runs on it.
+// RasterBackend makes the sessions that draw raster units -- PNG pages, the
+// raster islands of PDF and SVG pages, filter primitives -- from their raster
+// tape v3 streams (docs/raster-backend.md). nome hands a unit to the backend
+// when the `quality` setting is a fast preset (`thumbnail`, `draft`,
+// `preview`, the default) and the backend declares every capability the unit
+// uses and every word of its frame format (`Capabilities`); the built-in
+// rasteriser draws it otherwise, and always at `review` and `master`. A
+// session is opened at a render's first unit and closed when the render
+// ends; the resources a unit names are defined on it once, by content id.
+// `Concurrency` "serial" runs every session call on one goroutine;
+// "concurrent" lets Render run on several at once (PNG pages are executor
+// units). An error, a panic or a wrong answer fails the render with an
+// *Error named `raster-backend-failed`; there is no retry on the built-in. A
+// session that also has `RasterNotice(note string)` (RasterNoticer) hears, a
+// sentence a unit, which rasteriser drew it and why. OUTPUT IDENTITY IS PER
+// BACKEND: the built-in's bytes are the reference, and every gate runs on it.
 type RasterBackend = port.RasterBackend
 
-// RasterNoticer is RasterBackend's optional diagnostic method.
+// RasterSession is a backend's state for one render or scene.
+type RasterSession = port.RasterSession
+
+// RasterUnit is one unit a session draws.
+type RasterUnit = port.RasterUnit
+
+// RasterResource is a font, image, picture or gradient a unit names by id.
+type RasterResource = port.RasterResource
+
+// RasterDamage is a frame's changed-region hint.
+type RasterDamage = port.RasterDamage
+
+// RasterRect is a device-pixel rectangle.
+type RasterRect = port.RasterRect
+
+// RasterFrameFormat is the pixel format a unit is drawn and answered in.
+type RasterFrameFormat = port.RasterFrameFormat
+
+// RasterNoticer is RasterSession's optional diagnostic method.
 type RasterNoticer = port.RasterNoticer
 
 // RasterBackend sets the backend this config's renders hand their raster
@@ -1538,56 +1575,111 @@ func rasterInstall(b RasterBackend) *port.RasterInstall {
 			caps |= 1 << k
 		}
 	}
-	return &port.RasterInstall{Backend: b, Caps: caps}
+	return &port.RasterInstall{Backend: b, Caps: caps, Serial: b.Concurrency() == "serial"}
 }
 
 // TapeBackend is `builtin-tape`: the built-in rasteriser behind the port,
-// drawing the raster tape stream it is handed. It declares every capability and
-// gives the built-in's bytes -- the reference a conformance kit compares
-// another backend against, and the proof that lowering to raster tape loses
-// nothing (D1727).
+// drawing the units it is handed from the resources its session was given.
+// It declares every capability (each format but the display one's words
+// excepted: it draws the display format) and gives the built-in's bytes --
+// the reference a conformance kit compares another backend against, and the
+// proof that lowering to raster tape loses nothing (D1727). It honours a
+// changed-region hint, redrawing only the regions.
 func TapeBackend() RasterBackend { return tapeBackend{} }
 
 type tapeBackend struct{}
 
-func (tapeBackend) Name() string           { return "builtin-tape" }
-func (tapeBackend) Capabilities() []string { return RasterCapabilities() }
-
-func (tapeBackend) Render(stream []byte, width, height, dpi int, colorSpace string) ([]byte, error) {
-	s := port.NewCells()
-	for i := 0; i+3 < len(stream); i += 4 {
-		port.CellsPush(s, int32(uint32(stream[i])|uint32(stream[i+1])<<8|uint32(stream[i+2])<<16|uint32(stream[i+3])<<24))
-	}
-	if len(stream)%4 != 0 || rastertape.RtValid(s) == 0 ||
-		width != int(rastertape.RtField(s, 3)) || height != int(rastertape.RtField(s, 4)) {
-		return nil, errors.New("not a raster tape stream")
-	}
-	n := rastertape.RtFontCount(s)
-	faces := make([][]byte, n)
-	for f := int32(0); f < n; f++ {
-		length, at := rastertape.RtFontAt(s, f, 0), rastertape.RtFontAt(s, f, 1)
-		if length > 0 {
-			faces[f] = stream[at : at+length]
-		} else {
-			faces[f] = []byte{}
+func (tapeBackend) Name() string { return "builtin-tape" }
+func (tapeBackend) Capabilities() []string {
+	var out []string
+	for k := int32(0); k < rastertape.RtCaps(); k++ {
+		if k == 18 || (k >= 37 && k != 45) {
+			continue
 		}
+		b := port.NewBytes()
+		rastertape.RtCapName(k, b)
+		out = append(out, string(b.V))
 	}
+	return out
+}
+func (tapeBackend) Concurrency() string { return "concurrent" }
+func (tapeBackend) Open() (RasterSession, error) {
+	return &tapeSession{store: port.NewCells()}, nil
+}
+
+type tapeSession struct {
+	mu    sync.RWMutex
+	store *port.Cells
+	faces [][]byte
+}
+
+var tapeKinds = map[string]int32{"empty": 0, "font": 1, "image": 2, "picture": 3, "gradient": 4}
+
+func wordsOf(b []byte) *port.Cells {
+	c := port.NewCells()
+	for i := 0; i+3 < len(b); i += 4 {
+		port.CellsPush(c, int32(uint32(b[i])|uint32(b[i+1])<<8|uint32(b[i+2])<<16|uint32(b[i+3])<<24))
+	}
+	return c
+}
+
+func (s *tapeSession) Define(r RasterResource) error {
+	kind, ok := tapeKinds[r.Kind]
+	if !ok || len(r.Data)%4 != 0 && r.Kind != "font" {
+		return errors.New("not a raster resource")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hi, lo := int32(uint32(r.ID>>32)), int32(uint32(r.ID))
+	if r.Kind == "font" {
+		s.faces = append(s.faces, r.Data)
+		rastertape.RtStorePut(s.store, kind, hi, lo, int32(len(s.faces)-1), 0, 0, port.NewCells())
+		return nil
+	}
+	rastertape.RtStorePut(s.store, kind, hi, lo, int32(r.Width), int32(r.Height), int32(r.Flags), wordsOf(r.Data))
+	return nil
+}
+
+func (s *tapeSession) Render(u RasterUnit, dst []byte) error {
+	t := wordsOf(u.Tape)
+	if len(u.Tape)%4 != 0 || rastertape.RtValid(t) == 0 || u.Width != int(t.V[3]) || u.Height != int(t.V[4]) ||
+		len(dst) != u.Width*u.Height*4 {
+		return errors.New("not a raster tape stream in a format builtin-tape answers")
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	pixels := port.NewCells()
 	var status int32
-	if rastertape.RtFilterUnit(s) != 0 {
-		status = filtergraph.FqTapeRender(s, pixels, port.NewCells())
-	} else {
-		status = rastertape.RtRender(s, faces, pixels, port.NewCells())
+	switch {
+	case rastertape.RtFilterUnit(t) != 0:
+		status = filtergraph.FqTapeRender(t, pixels, port.NewCells())
+	case u.Damage != nil:
+		port.CellsPush(pixels, int32(u.Width))
+		port.CellsPush(pixels, int32(u.Height))
+		for _, b := range dst {
+			port.CellsPush(pixels, int32(b))
+		}
+		regions := port.NewCells()
+		for _, r := range u.Damage.Regions {
+			port.CellsPush(regions, int32(r.X0))
+			port.CellsPush(regions, int32(r.Y0))
+			port.CellsPush(regions, int32(r.X1))
+			port.CellsPush(regions, int32(r.Y1))
+		}
+		status = rastertape.RtRenderRegions(t, s.store, s.faces, regions, pixels, port.NewCells())
+	default:
+		status = rastertape.RtRender(t, s.store, s.faces, pixels, port.NewCells())
 	}
-	if status < 0 {
-		return nil, errors.New("the built-in did not draw the unit")
+	if status < 0 || len(pixels.V) != len(dst)+2 {
+		return errors.New("the built-in did not draw the unit")
 	}
-	out := make([]byte, width*height*4)
-	for i := range out {
-		out[i] = byte(pixels.V[i+2])
+	for i := range dst {
+		dst[i] = byte(pixels.V[i+2])
 	}
-	return out, nil
+	return nil
 }
+
+func (s *tapeSession) Close() error { return nil }
 
 func init() {
 	// D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke from outside.
@@ -1596,5 +1688,14 @@ func init() {
 			return rasterInstall(TapeBackend())
 		}
 		return nil
+	}
+	port.RasterWord = func(field, code int32) string {
+		b := port.NewBytes()
+		if field < 0 {
+			rasterroute.RrUnitWord(code, b)
+		} else {
+			frameformat.FfWord(field, code, b)
+		}
+		return string(b.V)
 	}
 }

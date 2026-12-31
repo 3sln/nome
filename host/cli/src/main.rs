@@ -904,33 +904,72 @@ fn main() {
     if let Err(e) = result { eprintln!("nome: {e}"); std::process::exit(1); }
 }
 
-/// A backend that prints each unit's sentence to standard error (`--raster-report`).
+/// `--raster-report`: a backend whose sessions print each unit's sentence to
+/// standard error (`raster: NAME: SENTENCE`) and pass it on to the wrapped
+/// backend's session; everything else is the wrapped backend's.
 struct Reported(std::sync::Arc<dyn nome::RasterBackend>, bool);
 
 impl nome::RasterBackend for Reported {
     fn name(&self) -> &str { self.0.name() }
     fn capabilities(&self) -> Vec<String> { self.0.capabilities() }
-    fn render(&self, stream: &[u8], w: u32, h: u32, dpi: u32, cs: &str) -> Result<Vec<u8>, String> {
-        self.0.render(stream, w, h, dpi, cs)
+    fn concurrency(&self) -> nome::RasterConcurrency { self.0.concurrency() }
+    fn open(&self) -> Result<Box<dyn nome::RasterSession>, String> {
+        Ok(Box::new(ReportedSession { inner: self.0.open()?, name: self.0.name().to_string(), report: self.1 }))
     }
-    fn notice(&self, note: &str) { if self.1 { eprintln!("raster: {}: {}", self.0.name(), note); } }
 }
 
-/// The backend `--raster-backend` names: `builtin` (the default, no backend,
-/// so `--raster-report` alone reports nothing), `builtin-tape` (the built-in
-/// behind the port, the reference), or `tiny-skia` (the reference plugin,
-/// with the `tiny-skia` feature).
+struct ReportedSession { inner: Box<dyn nome::RasterSession>, name: String, report: bool }
+
+impl nome::RasterSession for ReportedSession {
+    fn define(&self, r: &nome::RasterResource) -> Result<(), String> { self.inner.define(r) }
+    fn render(&self, u: &nome::RasterUnit, dst: &mut [u8]) -> Result<(), String> { self.inner.render(u, dst) }
+    fn notice(&self, note: &str) {
+        if self.report { eprintln!("raster: {}: {}", self.name, note); }
+        self.inner.notice(note)
+    }
+    fn close(&self) { self.inner.close() }
+}
+
+/// How `--raster-backend` makes one of its choices.
+enum RasterMake {
+    /// No backend: the built-in rasteriser draws every unit directly.
+    Builtin,
+    /// A backend behind the raster port.
+    Backend(fn() -> std::sync::Arc<dyn nome::RasterBackend>),
+    /// A backend this build left out, and the cargo feature that builds it.
+    Unbuilt(&'static str),
+}
+
+fn tape_backend() -> std::sync::Arc<dyn nome::RasterBackend> { std::sync::Arc::new(nome::TapeBackend) }
+#[cfg(feature = "tiny-skia")]
+fn tiny_skia_backend() -> std::sync::Arc<dyn nome::RasterBackend> { std::sync::Arc::new(skia::Skia) }
+
+/// `--raster-backend`'s choices, in the order its usage names them. A backend
+/// behind a build feature is one entry per `cfg` (VT-107: Skia would slot in
+/// here as `tiny-skia` does).
+const RASTER_BACKENDS: &[(&str, RasterMake)] = &[
+    ("builtin", RasterMake::Builtin),
+    ("builtin-tape", RasterMake::Backend(tape_backend)),
+    #[cfg(feature = "tiny-skia")]
+    ("tiny-skia", RasterMake::Backend(tiny_skia_backend)),
+    #[cfg(not(feature = "tiny-skia"))]
+    ("tiny-skia", RasterMake::Unbuilt("tiny-skia")),
+];
+
+/// The backend `--raster-backend` names, wrapped for `--raster-report`:
+/// `builtin` (the default) installs none, so `--raster-report` alone reports
+/// nothing; `builtin-tape` is the built-in behind the port, the reference;
+/// `tiny-skia` the reference plugin, with the `tiny-skia` feature.
 fn raster_backend_named(name: &str, report: bool) -> Result<Option<std::sync::Arc<dyn nome::RasterBackend>>, String> {
-    let b: std::sync::Arc<dyn nome::RasterBackend> = match name {
-        "builtin" => return Ok(None),
-        "builtin-tape" => std::sync::Arc::new(nome::TapeBackend),
-        #[cfg(feature = "tiny-skia")]
-        "tiny-skia" => std::sync::Arc::new(skia::Skia),
-        #[cfg(not(feature = "tiny-skia"))]
-        "tiny-skia" => return Err("--raster-backend tiny-skia: this nome was built without the `tiny-skia` feature".into()),
-        other => return Err(format!("--raster-backend {other}: builtin, builtin-tape or tiny-skia")),
+    let Some((_, make)) = RASTER_BACKENDS.iter().find(|(n, _)| *n == name) else {
+        let names: Vec<&str> = RASTER_BACKENDS.iter().map(|(n, _)| *n).collect();
+        return Err(format!("--raster-backend {name}: {}", names.join(", ")));
     };
-    Ok(Some(std::sync::Arc::new(Reported(b, report))))
+    match make {
+        RasterMake::Builtin => Ok(None),
+        RasterMake::Backend(f) => Ok(Some(std::sync::Arc::new(Reported(f(), report)))),
+        RasterMake::Unbuilt(feature) => Err(format!("--raster-backend {name}: this nome was built without the `{feature}` feature")),
+    }
 }
 
 /// D1911: THE CLI'S WHOLE RENDER HOLDS WHAT `render_to` HOLDS. A document the

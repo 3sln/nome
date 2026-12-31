@@ -60,7 +60,7 @@ sRGB. The rest of this note works out the gap.
 | images | PNG/GIF/WebP decoded to 8-bit straight `0xAARRGGBB`; 16-bit PNG reduced to 8 bits; `iCCP` read only for PDF; **raster ignores profiles**; JPEG/JP2 have header readers only, so a JPEG never reaches a PNG page | deep images, input colour management, and JPEG stills through the decoder seam |
 | sampling | nearest or bilinear at the device pixel centre | minification aliases; needs a prefilter |
 | raster cost | D1713: ops cost their own area; D1714: a page is an executor unit (window 16), `pixels-total` a page; 1080p chart frame 440 ms serial, 108-114 ms at 8 threads; **PNG deflate ~40% of a 1080p frame** | raw frames skip PNG encoding; 8K needs bands (§8.2) |
-| raster port | tape v1/v2: colours `0xAARRGGBB` sRGB, units answer premultiplied RGBA8 in `srgb`/`linear-srgb` | deep units must be routed (capability), the built-in draws them by default |
+| raster port | seam v3 (VT-100..VT-108, [vt-raster-seam-2026-12.md](vt-raster-seam-2026-12.md)): sessions, content-hashed resources, the frame format record with a capability word per non-display value, quality routing, changed-region hints | deep units are routed by the format words; the built-in draws them by default once VT-P1a gives it a deep walk |
 | output | PNG: 8-bit sRGB RGBA, no colour tags | PNG16 with `cICP`, and frame formats with full colour metadata at both seams |
 
 ## 2. Time: frame rates, timecode, frame-accurate cues
@@ -792,12 +792,12 @@ shipped:
 | # | slice | contents | needs | gates | size |
 | --- | --- | --- | --- | --- | --- |
 | VT-P0 | **Rates, timecode, scale** | NTSC aliases, `timecode-start`, timecode times (DF/NDF), `vt-cue-between-frames`, timecode in summary and header; rational device scale (dpi denominator) if not done in VT5 | VT2 | timecode laws, cue-landing fixtures at 30000/1001 | S |
-| VT-P1a | **Deep raster** | Q24 working walk in `nome.surface`/`rasterdl` (parameter, not fork), 16-bit coverage, deep paint boundary (sRGB primaries), deep gradient sampling, 16-bit PNG decode kept deep, blue-noise dither (+ generator law), frame formats `u16`/`f16` at the Encoder seam, PNG16 writer with `cICP`, `review`/`master` presets, `color-deep` routing | VT5 | deep→8 law, dither metrics, 16-bit goldens on 4 hosts + Wasm, `bb identity` (display unchanged) | L |
+| VT-P1a | **Deep raster** (the raster port already carries the format record and routes by its words, VT-102) | Q24 working walk in `nome.surface`/`rasterdl` (parameter, not fork), 16-bit coverage, deep paint boundary (sRGB primaries), deep gradient sampling, 16-bit PNG decode kept deep, blue-noise dither (+ generator law), frame formats `u16`/`f16` at the Encoder seam, PNG16 writer with `cICP`, `review`/`master` presets, `color-deep` routing | VT5 | deep→8 law, dither metrics, 16-bit goldens on 4 hosts + Wasm, `bb identity` (display unchanged) | L |
 | VT-P1b | **Wide gamut + input colour management** | working primaries P3/Rec.2020, gamut map to the working gamut, `compositing=linear`, output transfers `srgb`/`bt709`(+exact)/`linear`, PNG/WebP tags via `nome.cms` RGB profiles, decoder frame records (`u16`, `f16`, tags) | VT-P1a, VT6 | colour value laws, input CM fixtures | M |
 | VT-P2 | **Motion blur** | §6 settings, subframes, linear accumulation, fast paths | VT3, VT-P1a | ramp, identities, T6 | M |
 | VT-P3 | **HDR** | PQ/HLG output, reference white, peak clamp, HDR media input, BT.2390 tone map to SDR, measured MaxCLL/MaxFALL, `--hdr-measure` | VT-P1b | PQ/HLG value laws; HDR fixtures | M |
 | VT-P4 | **Image quality** | mip pyramid + clamped Catmull-Rom (`resample=quality`), `aa=fast/off`, jitter gate | VT-P1a | resampling laws, jitter gate | M |
-| VT-P5 | **Throughput** | bands (byte-identical, executor units), window by bytes, bounded media memo, batch first-frame ordering and per-batch bound, `bb bench-vt` + `benchscene.py`, `bb engine` guards, targets T1/T3/T4/T5 recorded | VT5 (bands need nothing else; T1 needs VT-P1a) | bands == whole; guards; bench rows | M |
+| VT-P5 | **Throughput** (changed-region redraw landed with seam v3, VT-105: the built-in redraws only a frame's changed regions, byte-identically) | bands (byte-identical, executor units), window by bytes, bounded media memo, batch first-frame ordering and per-batch bound, `bb bench-vt` + `benchscene.py`, `bb engine` guards, targets T1/T3/T4/T5 recorded | VT5 (bands need nothing else; T1 needs VT-P1a) | bands == whole; guards; bench rows | M |
 | VT-P6 | **Profiles and delivery** | `vtprofiles.json`/`vt-recipes.json`, `--profile`/`--quality` files, the eight profiles of §10.1, the recipe template, `bb vt-deliver` with ffprobe/decode-back checks | VT7, VT-P1b (HDR profiles: VT-P3) | `bb vt-deliver` green on the CI Linux runner | M |
 
 Order: VT-P0 after VT2. VT-P5 straight after VT5 (it speeds up everything
@@ -872,6 +872,9 @@ P6 (SDR)**. HDR (P3) and motion blur (P2) follow.
   measurement reported, and a two-pass option.
 - **VT-81 Audio**: one absolute time→sample mapping, sample-unit recipes,
   layouts in the header; nome still mixes nothing.
+- **VT-100..VT-108** (the raster seam v3: quality routing, format record,
+  resource ids, sessions, changed regions, concurrency, Skia, identity) are
+  in [vt-raster-seam-2026-12.md](vt-raster-seam-2026-12.md).
 
 ## 15. Owner questions (each has a default; work proceeds on it)
 

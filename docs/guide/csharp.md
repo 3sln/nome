@@ -82,13 +82,19 @@ The default is serial and is the byte reference; **any thread count gives the sa
 sealed class Mine : Nome.IRasterBackend {
     public string Name => "mine";
     public IReadOnlyList<string> Capabilities => new[] { "fill", "clip", "glyph-outline" };
-    public byte[] Render(byte[] stream, int w, int h, int dpi, string cs) { /* raster tape -> w*h*4 premultiplied RGBA */ }
-    public void Notice(string note) => Console.Error.WriteLine(note); // optional
+    // public Nome.RasterConcurrency Concurrency => Nome.RasterConcurrency.Serial; // default Concurrent
+    public Nome.IRasterSession Open() => new Session();
+    sealed class Session : Nome.IRasterSession {
+        public void Define(Nome.RasterResource r) { /* keep r.Id's font, image, picture or gradient */ }
+        public void Render(Nome.RasterUnit u, byte[] dst) { /* u.Tape (raster tape v3) -> dst, Width*Height*4 samples */ }
+        public void Notice(string note) => Console.Error.WriteLine(note); // optional
+        public void Dispose() {}
+    }
 }
 cfg.RasterBackend(new Mine()); // Nome.RasterBackends.BuiltinTape() is the built-in behind the port
 ```
 
-A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+A unit the backend declares every capability for (and every word of its frame format) -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape v3 stream and drawn by a session of the backend; any other is drawn by the built-in rasteriser, and the session hears one sentence a unit saying which and why. The `quality` setting picks the tier: `thumbnail`, `draft` and `preview` (the default) are fast, `review` and `master` always use the built-in. A session opens at a render's first raster unit and closes when the render ends; each resource a unit names (a font, image, picture or gradient, by content id) is defined on it once. `Render` fills `dst` with width x height x 4 samples in the unit's frame format and, by default (`Concurrency` is `RasterConcurrency.Concurrent`), may run on several threads at once; a `Serial` backend is called one call at a time. A failing backend (an exception, or an `Open` that gives no session) fails the render with the named error `raster-backend-failed` (a `NomeException`), with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
 
 ## Writing to a stream
 

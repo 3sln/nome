@@ -53,8 +53,44 @@ final class Settings {
     public static int skScene() {
         return 15;
     }
-    public static int skKinds() {
+    public static int skQuality() {
         return 16;
+    }
+    public static int skQualityReview() {
+        return 3;
+    }
+    public static final int[] SK_QUALITY_NAMES = {
+        5, 11, 7, 18, 9, 27, 5, 32, 6, 38, 6, 112, 114, 101, 118, 105,
+        101, 119, 116, 104, 117, 109, 98, 110, 97, 105, 108, 100, 114, 97, 102, 116,
+        114, 101, 118, 105, 101, 119, 109, 97, 115, 116, 101, 114
+    };
+    public static int skQualityOf(byte[] name) {
+        // The preset `name` names, or -1: what each host's `quality`
+        // setting parses through, so the names are written once.
+        int k = 0;
+        while (k < 5) {
+            int start = SK_QUALITY_NAMES[1 + (k * 2)];
+            int n = SK_QUALITY_NAMES[2 + (k * 2)];
+            int same = 1;
+            int i = 0;
+            if (n != Port.blobLen(name)) {
+                same = 0;
+            }
+            while ((same == 1) && (i < n)) {
+                if (Port.blobU8(name, i) != SK_QUALITY_NAMES[start + i]) {
+                    same = 0;
+                }
+                i += 1;
+            }
+            if (same == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int skKinds() {
+        return 17;
     }
     public static int skMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -147,6 +183,9 @@ final class Settings {
         }
         if (kind == skScene()) {
             return 1;
+        }
+        if (kind == skQuality()) {
+            return 4;
         }
         return -1;
     }

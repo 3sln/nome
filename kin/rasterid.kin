@@ -1,0 +1,97 @@
+;; VT-103 (seam v3): STABLE RESOURCE IDENTITIES for the raster port.
+;;
+;; A raster backend is handed fonts, images, pictures and gradients once a
+;; session (`raster-backend-define`) and every later unit names them by id,
+;; so a backend can decode, upload or cache a resource once across units and
+;; frames. An id is a 64-bit CONTENT HASH: the same content has the same id
+;; in every unit, frame, session, document and host, and different content
+;; (to 1 in 2^64) a different one. It is a cache key and not a digest: no
+;; security rests on it (a backend that must survive adversarial collisions
+;; compares the bytes it is given).
+;;
+;; TWO 32-BIT LANES IN `I64`, each byte folded in by xor and a multiply whose
+;; product stays below 2^63 (FNV-1a's prime in one lane, MurmurHash2's
+;; constant in the other), then each lane avalanched (the `0x45d9f3b` mixer,
+;; again with products below 2^63). Integer only, no wrapping arithmetic,
+;; so the four hosts and Wasm agree by construction. A state is two `Cells`
+;; words [hi lo] while it is built; `ri-hi`/`ri-lo` read the result.
+(ns nome.rasterid
+  (:require [nome.lang :refer [I32 I64 Cells Blob i32 i64 new-cells shr64]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop blob-len blob-u8]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem
+                              < > <= >= == != and or bit-and bit-xor]]))
+
+(defn ^I64 ri-mask [] (return (i64 4294967295)))
+
+(defn ^I64 ri-u [^I32 v]
+  (comment "A cell read as the unsigned word it stands for.")
+  (return (bit-and (i64 v) (ri-mask))))
+
+(defn ^:pub ^I32 ri-byte [^:mut ^Cells h ^I32 b]
+  (let [^I64 a (bit-and (* (bit-xor (ri-u (cells-at h 0)) (i64 b)) (i64 16777619)) (ri-mask))
+        ^I64 c (bit-and (* (bit-xor (ri-u (cells-at h 1)) (i64 b)) (i64 1540483477)) (ri-mask))]
+    (cells-set h 0 (i32 a)) (cells-set h 1 (i32 c)))
+  (return 0))
+
+(defn ^I32 ri-start [^:mut ^Cells h ^I32 kind]
+  (comment "A fresh state for a resource of `kind` (the kind is the first")
+  (comment "byte, so a font and an image of the same bytes differ).")
+  (cells-drop h 0)
+  (cells-push h -2128831035) (cells-push h 1540483477)
+  (return (ri-byte h (bit-and kind 255))))
+
+(defn ^:pub ^I32 ri-word [^:mut ^Cells h ^I32 w]
+  (comment "A word folded in as its four little-endian bytes.")
+  (let [^I64 u (ri-u w)]
+    (ri-byte h (i32 (bit-and u (i64 255))))
+    (ri-byte h (i32 (bit-and (shr64 u 8) (i64 255))))
+    (ri-byte h (i32 (bit-and (shr64 u 16) (i64 255))))
+    (ri-byte h (i32 (shr64 u 24))))
+  (return 0))
+
+(defn ^:pub ^I32 ri-words [^:mut ^Cells h ^Cells c ^I32 from ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (ri-word h (cells-at c (+ from i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ri-blob [^:mut ^Cells h ^Blob b]
+  (let [^I32 n (blob-len b) ^:mut ^I32 i 0]
+    (while (< i n) (do (ri-byte h (blob-u8 b i)) (set i (+ i 1))))
+    (ri-word h n))
+  (return 0))
+
+(defn ^I64 ri-mix [^I64 v]
+  (let [^:mut ^I64 x v]
+    (set x (bit-and (* (bit-xor (shr64 x 16) x) (i64 73244475)) (ri-mask)))
+    (set x (bit-and (* (bit-xor (shr64 x 16) x) (i64 73244475)) (ri-mask)))
+    (return (bit-xor (shr64 x 16) x))))
+
+(defn ^:pub ^I32 ri-hi [^Cells h] (return (i32 (ri-mix (ri-u (cells-at h 0))))))
+(defn ^:pub ^I32 ri-lo [^Cells h] (return (i32 (ri-mix (ri-u (cells-at h 1))))))
+
+(defn ^:pub ^I32 ri-begin [^:mut ^Cells h ^I32 kind] (return (ri-start h kind)))
+
+(defn ^:pub ^I32 ri-of-words [^I32 kind ^Cells c ^I32 from ^I32 n ^:mut ^Cells id]
+  (comment "`id` := [hi lo] of a resource of `kind` whose content is the words.")
+  (let [^Cells h (new-cells)]
+    (ri-start h kind) (ri-words h c from n) (ri-word h n)
+    (cells-drop id 0) (cells-push id (ri-hi h)) (cells-push id (ri-lo h)))
+  (return 0))
+
+(defn ^:pub ^I32 ri-of-blob [^I32 kind ^Blob b ^:mut ^Cells id]
+  (let [^Cells h (new-cells)]
+    (ri-start h kind) (ri-blob h b)
+    (cells-drop id 0) (cells-push id (ri-hi h)) (cells-push id (ri-lo h)))
+  (return 0))
+
+(defn ^:pub ^I32 ri-probe []
+  (comment "Through the identity gate: three ids the hosts must agree on.")
+  (let [^Cells c (new-cells) ^Cells id (new-cells) ^:mut ^I32 acc 7]
+    (cells-push c 0) (cells-push c -1) (cells-push c 2147483647) (cells-push c -2147483648)
+    (ri-of-words 1 c 0 4 id)
+    (set acc (+ (* acc 31) (cells-at id 0))) (set acc (+ (* acc 31) (cells-at id 1)))
+    (ri-of-words 2 c 0 4 id)
+    (set acc (+ (* acc 31) (cells-at id 0))) (set acc (+ (* acc 31) (cells-at id 1)))
+    (ri-of-words 1 c 1 3 id)
+    (set acc (+ (* acc 31) (cells-at id 0))) (set acc (+ (* acc 31) (cells-at id 1)))
+    (return acc)))

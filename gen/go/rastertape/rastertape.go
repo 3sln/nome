@@ -10,19 +10,20 @@ import (
 	"nome/filterraster"
 	"nome/port"
 	"nome/rasterdl"
+	"nome/rasterid"
 	"nome/shadowraster"
 )
 
 func RtMagic() int32 {
-	return 827609678
+	return 861164110
 }
 
 func RtVersion() int32 {
-	return 1
+	return 3
 }
 
 func RtHeader() int32 {
-	return 16
+	return 18
 }
 
 func RtOutlineOp() int32 {
@@ -33,25 +34,46 @@ func rtRowStride() int32 {
 	return 13
 }
 
-var rtPhrases [510]int32 = [510]int32{
-	37, 75, 4, 79, 12, 91, 6, 97, 4, 101, 9, 110, 5, 115, 7, 122,
-	5, 127, 15, 142, 15, 157, 13, 170, 5, 175, 10, 185, 7, 192, 7, 199,
-	4, 203, 10, 213, 13, 226, 9, 235, 9, 244, 17, 261, 17, 278, 12, 290,
-	13, 303, 11, 314, 16, 330, 12, 342, 19, 361, 12, 373, 18, 391, 25, 416,
-	17, 433, 11, 444, 17, 461, 19, 480, 15, 495, 15, 102, 105, 108, 108, 102,
-	105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107,
-	101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114,
-	111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103,
-	114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114,
-	97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97,
-	100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105,
-	109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101,
-	112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104,
-	45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105,
-	110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108, 111, 114,
-	45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105, 99, 101,
-	45, 99, 109, 121, 107, 99, 111, 108, 111, 114, 45, 108, 105, 110, 101, 97,
-	114, 45, 115, 114, 103, 98, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
+func RtNone() int32 {
+	return 0
+}
+
+func RtFont() int32 {
+	return 1
+}
+
+func RtImage() int32 {
+	return 2
+}
+
+func RtPicture() int32 {
+	return 3
+}
+
+func RtGradient() int32 {
+	return 4
+}
+
+var rtPhrases [652]int32 = [652]int32{
+	46, 93, 4, 97, 12, 109, 6, 115, 4, 119, 9, 128, 5, 133, 7, 140,
+	5, 145, 15, 160, 15, 175, 13, 188, 5, 193, 10, 203, 7, 210, 7, 217,
+	4, 221, 10, 231, 13, 244, 9, 253, 9, 262, 17, 279, 15, 294, 12, 306,
+	13, 319, 11, 330, 16, 346, 12, 358, 19, 377, 12, 389, 18, 407, 25, 432,
+	17, 449, 11, 460, 17, 477, 19, 496, 15, 511, 15, 526, 10, 536, 10, 546,
+	14, 560, 20, 580, 17, 597, 14, 611, 11, 622, 12, 634, 18, 102, 105, 108,
+	108, 102, 105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114,
+	111, 107, 101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109,
+	103, 114, 111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110,
+	100, 103, 114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114,
+	103, 114, 97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103,
+	114, 97, 100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103,
+	101, 105, 109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117,
+	114, 101, 112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121,
+	112, 104, 45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116,
+	108, 105, 110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108,
+	111, 114, 45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105,
+	99, 101, 45, 99, 109, 121, 107, 116, 114, 97, 110, 115, 102, 101, 114, 45,
+	108, 105, 110, 101, 97, 114, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
 	111, 100, 102, 105, 108, 116, 101, 114, 45, 111, 102, 102, 115, 101, 116, 102,
 	105, 108, 116, 101, 114, 45, 98, 108, 117, 114, 102, 105, 108, 116, 101, 114,
 	45, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 105, 108, 116, 101, 114,
@@ -65,11 +87,19 @@ var rtPhrases [510]int32 = [510]int32{
 	101, 114, 45, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102, 105, 108,
 	116, 101, 114, 45, 100, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
 	102, 105, 108, 116, 101, 114, 45, 99, 111, 110, 118, 111, 108, 118, 101, 102,
-	105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103,
+	105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103, 115, 97,
+	109, 112, 108, 101, 45, 117, 49, 54, 115, 97, 109, 112, 108, 101, 45, 102,
+	49, 54, 97, 108, 112, 104, 97, 45, 115, 116, 114, 97, 105, 103, 104, 116,
+	112, 114, 105, 109, 97, 114, 105, 101, 115, 45, 100, 105, 115, 112, 108, 97,
+	121, 45, 112, 51, 112, 114, 105, 109, 97, 114, 105, 101, 115, 45, 114, 101,
+	99, 50, 48, 50, 48, 116, 114, 97, 110, 115, 102, 101, 114, 45, 98, 116,
+	55, 48, 57, 116, 114, 97, 110, 115, 102, 101, 114, 45, 112, 113, 116, 114,
+	97, 110, 115, 102, 101, 114, 45, 104, 108, 103, 99, 111, 109, 112, 111, 115,
+	105, 116, 105, 110, 103, 45, 108, 105, 110, 101, 97, 114,
 }
 
 func RtCaps() int32 {
-	return 37
+	return 46
 }
 
 func rtNomeOnly() int32 {
@@ -116,6 +146,13 @@ func RtHas(bits int32, k int32) int32 {
 	return 1
 }
 
+func RtHas64(bits int64, k int32) int32 {
+	if (bits & RtCapBit(k)) == int64(0) {
+		return 0
+	}
+	return 1
+}
+
 func RtCapName(k int32, out *port.Bytes) int32 {
 	// Writes capability `k`'s word to `out` and answers its length.
 	if (k < 0) || (k >= RtCaps()) {
@@ -157,12 +194,12 @@ func RtCapOf(name []byte) int32 {
 	return -1
 }
 
-func RtCapNames(bits int32, out *port.Bytes) int32 {
+func RtCapNames(bits int64, out *port.Bytes) int32 {
 	// The words of `bits`, comma and space between; answers how many.
 	var k int32 = 0
 	var n int32 = 0
-	for k <= 20 {
-		if RtHas(bits, k) == 1 {
+	for k < RtCaps() {
+		if RtHas64(bits, k) == 1 {
 			if n > 0 {
 				port.BytesPush(out, 44)
 				port.BytesPush(out, 32)
@@ -173,6 +210,47 @@ func RtCapNames(bits int32, out *port.Bytes) int32 {
 		k += 1
 	}
 	return n
+}
+
+func RtFormatNeeds(format *port.Cells) int64 {
+	formatV := format.V
+	// The capability words a unit asked for in `format` needs: one for
+	// each field that is not the display pipeline's value.
+	var bits int64 = int64(0)
+	var sample int32 = formatV[0]
+	var primaries int32 = formatV[2]
+	var transfer int32 = formatV[3]
+	if sample == 1 {
+		bits |= RtCapBit(37)
+	}
+	if sample == 2 {
+		bits |= RtCapBit(38)
+	}
+	if formatV[1] == 1 {
+		bits |= RtCapBit(39)
+	}
+	if primaries == 1 {
+		bits |= RtCapBit(40)
+	}
+	if primaries == 2 {
+		bits |= RtCapBit(41)
+	}
+	if transfer == 1 {
+		bits |= RtCapBit(42)
+	}
+	if transfer == 2 {
+		bits |= RtCapBit(43)
+	}
+	if transfer == 3 {
+		bits |= RtCapBit(44)
+	}
+	if transfer == 4 {
+		bits |= RtCapBit(21)
+	}
+	if formatV[5] == 1 {
+		bits |= RtCapBit(45)
+	}
+	return bits
 }
 
 func rtProfileMarker() int32 {
@@ -503,19 +581,222 @@ func rtOutline(tape *port.Cells, at int32, faces [][]byte, visible int32, colour
 	return 0
 }
 
-func rtCommands(tape *port.Cells, from int32, end int32, faces [][]byte, outline int32, profiles *port.Cells, out *port.Cells) int32 {
-	// Commands from..end, verbatim -- or with every glyph run lowered to
-	// 64 (a picture's too: its edges are in its own user space).
-	if outline == 0 {
-		port.CellsAppend(out, tape, from, end-from)
+func rtMixRange(h *port.Cells, data *port.Cells, from int32, n int32) int32 {
+	dataV := data.V
+	// Folds data[from, from+n) into the hash, with its length; a range
+	// that lies outside `data` folds in only a marker.
+	if (from < 0) || (n < 0) || ((int64(from) + int64(n)) > int64(int32(len(dataV)))) {
+		rasterid.RiWord(h, -1)
 		return 0
 	}
+	rasterid.RiWords(h, data, from, n)
+	rasterid.RiWord(h, n)
+	return 0
+}
+
+func rtSourceId(id int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	dataV := data.V
+	rowsV := rows.V
+	// A pixel image's id: a hash of what decides its samples -- the
+	// row's size, channels, depth, kind and smooth hint, its data, its
+	// palette, its alpha plane and its tint program -- and not where in
+	// `data` they sit. Two rows that decode alike by these have one id.
+	var h *port.Cells = port.NewCells()
+	var base int32 = id * rtRowStride()
+	var flags int32 = rowsV[base+5]
+	rasterid.RiBegin(h, RtImage())
+	rasterid.RiWord(h, rowsV[base+2])
+	rasterid.RiWord(h, rowsV[base+3])
+	rasterid.RiWord(h, rowsV[base+4])
+	rasterid.RiWord(h, flags%8)
+	rasterid.RiWord(h, rowsV[base+6])
+	rasterid.RiWord(h, rowsV[base+7])
+	rasterid.RiWord(h, rowsV[base+12])
+	rtMixRange(h, data, rowsV[base], rowsV[base+1])
+	if rowsV[base+9] > 0 {
+		rtMixRange(h, data, rowsV[base+8], rowsV[base+9]*3)
+	} else {
+		rasterid.RiWord(h, 0)
+	}
+	if rowsV[base+11] > 0 {
+		rtMixRange(h, data, rowsV[base+10], rowsV[base+11])
+	} else {
+		rasterid.RiWord(h, 0)
+	}
+	if flags >= 8 {
+		var program int32 = (flags / 8) - 1
+		if (program >= 0) && ((program + 1) < int32(len(dataV))) {
+			rtMixRange(h, data, program+1, 1+(2*dataV[program+1]))
+		} else {
+			rasterid.RiWord(h, -1)
+		}
+	} else {
+		rasterid.RiWord(h, 0)
+	}
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, rasterid.RiHi(h))
+	port.CellsPush(out, rasterid.RiLo(h))
+	return 0
+}
+
+func RtRegStride() int32 {
+	return 9
+}
+
+func rtRegFind(reg *port.Cells, kind int32, hi int32, lo int32) int32 {
+	regV := reg.V
+	var i int32 = 0
+	for i < int32(len(regV)) {
+		if (regV[i] == kind) && (regV[i+1] == hi) && (regV[i+2] == lo) {
+			return i
+		}
+		i += RtRegStride()
+	}
+	return -1
+}
+
+func rtRegPut(reg *port.Cells, kind int32, hi int32, lo int32, slot int32, at int32, n int32, w int32, h int32, flags int32) int32 {
+	if rtRegFind(reg, kind, hi, lo) >= 0 {
+		return 0
+	}
+	port.CellsPush(reg, kind)
+	port.CellsPush(reg, hi)
+	port.CellsPush(reg, lo)
+	port.CellsPush(reg, slot)
+	port.CellsPush(reg, at)
+	port.CellsPush(reg, n)
+	port.CellsPush(reg, w)
+	port.CellsPush(reg, h)
+	port.CellsPush(reg, flags)
+	return 0
+}
+
+func rtRef(refs *port.Cells, kind int32, hi int32, lo int32) int32 {
+	// The list's table index of (kind, id), appended when new.
+	var i int32 = 0
+	for i < port.CellsLen(refs) {
+		if (port.CellsAt(refs, i) == kind) && (port.CellsAt(refs, i+1) == hi) && (port.CellsAt(refs, i+2) == lo) {
+			return i / 3
+		}
+		i += 3
+	}
+	port.CellsPush(refs, kind)
+	port.CellsPush(refs, hi)
+	port.CellsPush(refs, lo)
+	return (port.CellsLen(refs) / 3) - 1
+}
+
+func rtFaceRef(face int32, faces [][]byte, nimages int32, memo *port.Cells, reg *port.Cells, refs *port.Cells) int32 {
+	memoV := memo.V
+	if (face < 0) || (face >= int32(len(faces))) {
+		return -1
+	}
+	var at int32 = (nimages * 4) + (face * 3)
+	if memoV[at] == 0 {
+		var id *port.Cells = port.NewCells()
+		rasterid.RiOfBlob(RtFont(), (faces)[face], id)
+		memoV[at] = 1
+		memoV[at+1] = port.CellsAt(id, 0)
+		memoV[at+2] = port.CellsAt(id, 1)
+		rtRegPut(reg, RtFont(), port.CellsAt(id, 0), port.CellsAt(id, 1), face, -1, 0, 0, 0, 0)
+	}
+	return rtRef(refs, RtFont(), memoV[at+1], memoV[at+2])
+}
+
+func rtRowRef(slot int32, faces [][]byte, data *port.Cells, rows *port.Cells, outline int32, depth int32, memo *port.Cells, reg *port.Cells, arena *port.Cells, refs *port.Cells) int32 {
+	// The list's table index of image row `slot` (a none, pixel image
+	// or picture resource), lowering a picture the first time; -1 for a
+	// row that does not exist, a raster the built-in alone draws, or a
+	// picture that contains itself.
+	var kind int32 = rtImageKind(rows, slot)
+	var at int32 = slot * 4
+	if (kind < 0) || (kind == 3) {
+		return -1
+	}
+	if port.CellsAt(memo, at) < 0 {
+		return -1
+	}
+	if port.CellsAt(memo, at) == 0 {
+		var base int32 = slot * rtRowStride()
+		var w int32 = port.CellsAt(rows, base+2)
+		var h int32 = port.CellsAt(rows, base+3)
+		var id *port.Cells = port.NewCells()
+		if kind == 0 {
+			var size *port.Cells = port.NewCells()
+			port.CellsPush(size, w)
+			port.CellsPush(size, h)
+			rasterid.RiOfWords(RtNone(), size, 0, 2, id)
+			rtRegPut(reg, RtNone(), port.CellsAt(id, 0), port.CellsAt(id, 1), slot, -1, 0, w, h, 0)
+			port.CellsSet(memo, at+1, RtNone())
+		}
+		if kind == 1 {
+			var smooth int32 = 0
+			if ((port.CellsAt(rows, base+5) / 2) % 4) == 2 {
+				smooth = 1
+			}
+			rtSourceId(slot, data, rows, id)
+			rtRegPut(reg, RtImage(), port.CellsAt(id, 0), port.CellsAt(id, 1), slot, -1, 0, w, h, smooth)
+			port.CellsSet(memo, at+1, RtImage())
+		}
+		if kind == 2 {
+			var from int32 = port.CellsAt(rows, base)
+			var n int32 = port.CellsAt(rows, base+1)
+			var variant int32 = port.CellsAt(rows, base+6)
+			var sub *port.Cells = port.NewCells()
+			var prefs *port.Cells = port.NewCells()
+			var pout *port.Cells = port.NewCells()
+			var h2 *port.Cells = port.NewCells()
+			if depth > 16 {
+				return -1
+			}
+			port.CellsSet(memo, at, -1)
+			port.CellsAppend(sub, data, from, n)
+			if rtLower(sub, 0, n, faces, data, rows, 0, outline, depth+1, memo, reg, arena, prefs, pout) < 0 {
+				return -1
+			}
+			var start int32 = port.CellsLen(arena)
+			port.CellsPush(arena, port.CellsLen(prefs)/3)
+			port.CellsAppend(arena, prefs, 0, port.CellsLen(prefs))
+			port.CellsAppend(arena, pout, 0, port.CellsLen(pout))
+			rasterid.RiBegin(h2, RtPicture())
+			rasterid.RiWord(h2, w)
+			rasterid.RiWord(h2, h)
+			rasterid.RiWord(h2, variant)
+			rasterid.RiWords(h2, arena, start, port.CellsLen(arena)-start)
+			rasterid.RiWord(h2, port.CellsLen(arena)-start)
+			port.CellsPush(id, rasterid.RiHi(h2))
+			port.CellsPush(id, rasterid.RiLo(h2))
+			if rtRegFind(reg, RtPicture(), port.CellsAt(id, 0), port.CellsAt(id, 1)) >= 0 {
+				port.CellsDrop(arena, start)
+			} else {
+				rtRegPut(reg, RtPicture(), port.CellsAt(id, 0), port.CellsAt(id, 1), slot, start, port.CellsLen(arena)-start, w, h, variant)
+			}
+			port.CellsSet(memo, at+1, RtPicture())
+		}
+		port.CellsSet(memo, at, 1)
+		port.CellsSet(memo, at+2, port.CellsAt(id, 0))
+		port.CellsSet(memo, at+3, port.CellsAt(id, 1))
+	}
+	return rtRef(refs, port.CellsAt(memo, at+1), port.CellsAt(memo, at+2), port.CellsAt(memo, at+3))
+}
+
+func rtSwapArg(out *port.Cells, at int32, i int32, v int32) int32 {
+	outV := out.V
+	outV[at+2+i] = v
+	return 0
+}
+
+func rtLower(tape *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, outline int32, depth int32, memo *port.Cells, reg *port.Cells, arena *port.Cells, refs *port.Cells, out *port.Cells) int32 {
+	// Commands from..end of `tape` as v3 into `out`, their references
+	// indices of `refs`; glyph runs as 64 when `outline` is 1. -1 when a
+	// command cannot be lowered (the built-in then draws the unit).
 	var modes *port.Cells = port.NewCells()
 	var mode int32 = 0
 	var at int32 = from
 	for at < end {
 		var op int32 = displaylist.DlOp(tape, at)
 		var next int32 = displaylist.DlNext(tape, at)
+		var here int32 = port.CellsLen(out)
 		if (displaylist.DlLen(tape, at) < 0) || (next > end) {
 			return -1
 		}
@@ -530,221 +811,183 @@ func rtCommands(tape *port.Cells, from int32, end int32, faces [][]byte, outline
 				port.CellsDrop(modes, last)
 			}
 		}
-		if (op == 2) || (op == 29) {
+		if ((op == 2) || (op == 29)) && (outline == 1) {
 			var visible int32 = 1
 			var colourSpace int32 = 0
 			var ink int32 = displaylist.DlGlyphSpace(tape, at)
 			if mode == 3 {
 				visible = 0
-			} else if rtSpaceBits(profiles, ink, displaylist.DlGlyphColour(tape, at)) != 0 {
+			} else if rtSpaceBits(data, ink, displaylist.DlGlyphColour(tape, at)) != 0 {
 				colourSpace = ink
 			}
 			if rtOutline(tape, at, faces, visible, colourSpace, out) < 0 {
 				return -1
 			}
-		} else {
+		}
+		if op == 17 {
+			var rule int32 = displaylist.DlArg(tape, at, 0)
+			var n int32 = displaylist.DlArg(tape, at, 1)
+			var record int32 = at + 4 + n
+			var stop int32 = next
+			var id *port.Cells = port.NewCells()
+			if (n < 0) || ((record + 15) > next) {
+				return -1
+			}
+			if rule == 2 {
+				stop = record + 17 + (port.CellsAt(tape, record+14) * 3)
+			}
+			if (stop < (record + 15)) || (stop > next) {
+				return -1
+			}
+			rasterid.RiOfWords(RtGradient(), tape, record, stop-record, id)
+			if rtRegFind(reg, RtGradient(), port.CellsAt(id, 0), port.CellsAt(id, 1)) < 0 {
+				var start int32 = port.CellsLen(arena)
+				port.CellsAppend(arena, tape, record, stop-record)
+				rtRegPut(reg, RtGradient(), port.CellsAt(id, 0), port.CellsAt(id, 1), -1, start, stop-record, 0, 0, 0)
+			}
+			port.CellsPush(out, 17)
+			port.CellsPush(out, 3+n+(next-stop))
+			port.CellsPush(out, rule)
+			port.CellsPush(out, n)
+			port.CellsAppend(out, tape, at+4, n)
+			port.CellsPush(out, rtRef(refs, RtGradient(), port.CellsAt(id, 0), port.CellsAt(id, 1)))
+			port.CellsAppend(out, tape, stop, next-stop)
+		}
+		if (op != 17) && ((outline == 0) || ((op != 2) && (op != 29))) {
 			port.CellsAppend(out, tape, at, next-at)
+			if (op == 2) || (op == 29) {
+				var rf int32 = rtFaceRef(displaylist.DlArg(tape, at, 0), faces, port.CellsLen(rows)/rtRowStride(), memo, reg, refs)
+				if rf < 0 {
+					return -1
+				}
+				rtSwapArg(out, here, 0, rf)
+			}
+			if (op == 3) || (op == 41) || (op == 6) || (op == 32) {
+				var slot int32 = displaylist.DlArg(tape, at, 0)
+				if (op == 6) || (op == 32) {
+					slot += bgbase
+				}
+				var rs int32 = rtRowRef(slot, faces, data, rows, outline, depth, memo, reg, arena, refs)
+				if rs < 0 {
+					return -1
+				}
+				rtSwapArg(out, here, 0, rs)
+			}
+			if op == 21 {
+				var r0 int32 = rtRowRef(displaylist.DlArg(tape, at, 0), faces, data, rows, outline, depth, memo, reg, arena, refs)
+				var r1 int32 = rtRowRef(displaylist.DlArg(tape, at, 1), faces, data, rows, outline, depth, memo, reg, arena, refs)
+				if (r0 < 0) || (r1 < 0) {
+					return -1
+				}
+				rtSwapArg(out, here, 0, r0)
+				rtSwapArg(out, here, 1, r1)
+			}
+			if op == 31 {
+				var formAt int32 = at + 4 + displaylist.DlArg(tape, at, 1)
+				if (formAt + 11) > next {
+					return -1
+				}
+				var rp int32 = rtRowRef(port.CellsAt(tape, formAt+10), faces, data, rows, outline, depth, memo, reg, arena, refs)
+				if rp < 0 {
+					return -1
+				}
+				port.CellsSet(out, here+((formAt+10)-at), rp)
+			}
 		}
 		at = next
 	}
 	return 0
 }
 
-func rtPackBytes(b []byte, out *port.Cells) int32 {
-	// A face's bytes, four to a word, the first in the low byte.
-	var n int32 = port.BlobLen(b)
-	var i int32 = 0
-	for i < n {
-		var word int32 = 0
-		var k int32 = 3
-		for k >= 0 {
-			word *= 256
-			if (i + k) < n {
-				if k == 3 {
-					var hi int32 = port.BlobU8(b, i+3)
-					if hi >= 128 {
-						hi -= 256
-					}
-					word += hi
-				} else {
-					word += port.BlobU8(b, i+k)
-				}
-			}
-			k -= 1
-		}
-		port.CellsPush(out, word)
-		i += 4
-	}
-	return 0
-}
-
-func rtImageEntry(id int32, data *port.Cells, rows *port.Cells, faces [][]byte, outline int32, dir *port.Cells, body *port.Cells, baseAt int32) int32 {
+func RtLowerMemo(faces [][]byte, rows *port.Cells, memo *port.Cells) int32 {
 	rowsV := rows.V
-	// Image `id`'s directory entry and data. A pixel image is every
-	// sample's `fr-pixel` word, row by row; -1 when it does not decode.
-	var kind int32 = rtImageKind(rows, id)
-	var base int32 = id * rtRowStride()
-	var w int32 = rowsV[base+2]
-	var h int32 = rowsV[base+3]
-	var at int32 = baseAt + port.CellsLen(body)
-	if kind == 2 {
-		var from int32 = rowsV[base]
-		var n int32 = rowsV[base+1]
-		var lowered *port.Cells = port.NewCells()
-		if outline == 0 {
-			port.CellsAppend(lowered, data, from, n)
-		} else {
-			var picture *port.Cells = port.NewCells()
-			port.CellsAppend(picture, data, from, n)
-			if rtCommands(picture, 0, n, faces, outline, data, lowered) < 0 {
-				return -1
-			}
-		}
-		port.CellsPush(dir, 2)
-		port.CellsPush(dir, w)
-		port.CellsPush(dir, h)
-		port.CellsPush(dir, rowsV[base+6])
-		port.CellsPush(dir, at)
-		port.CellsPush(dir, port.CellsLen(lowered))
-		port.CellsAppend(body, lowered, 0, port.CellsLen(lowered))
-		return 0
-	}
-	if kind == 1 {
-		var raw *port.Cells = port.NewCells()
-		var opacity *port.Cells = port.NewCells()
-		var info *port.Cells = port.NewCells()
-		var smooth int32 = 0
-		var py int32 = 0
-		if filterraster.FrDecode(id, data, rows, raw, opacity, info) < 0 {
-			return -1
-		}
-		if ((rowsV[base+5] / 2) % 4) == 2 {
-			smooth = 1
-		}
-		port.CellsPush(dir, 1)
-		port.CellsPush(dir, w)
-		port.CellsPush(dir, h)
-		port.CellsPush(dir, smooth)
-		port.CellsPush(dir, at)
-		port.CellsPush(dir, w*h)
-		for py < h {
-			var px int32 = 0
-			for px < w {
-				port.CellsPush(body, filterraster.FrPixel(id, data, rows, raw, opacity, info, px, py, 0))
-				px += 1
-			}
-			py += 1
-		}
-		return 0
-	}
-	port.CellsPush(dir, kind)
-	port.CellsPush(dir, w)
-	port.CellsPush(dir, h)
-	port.CellsPush(dir, 0)
-	port.CellsPush(dir, at)
-	port.CellsPush(dir, 0)
+	port.CellsDrop(memo, 0)
+	port.CellsFill(memo, ((int32(len(rowsV))/rtRowStride())*4)+(int32(len(faces))*3), 0)
 	return 0
 }
 
-func RtEncode(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, outline int32, out *port.Cells) int32 {
-	// The unit as a v1 stream in `out`; answers its capability bits, or
-	// -1 when it cannot be lowered (the built-in then draws it).
+func RtEncode(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, outline int32, needs int64, space int32, out *port.Cells, reg *port.Cells, arena *port.Cells) int32 {
+	// The unit as a v3 stream in `out`, the resources it names in `reg`
+	// and `arena` (`rt-lower`'s); -1 when it cannot be lowered.
 	port.CellsDrop(out, 0)
+	port.CellsDrop(reg, 0)
+	port.CellsDrop(arena, 0)
 	if displaylist.DlWalkable(tape) == 0 {
 		return -1
 	}
-	var marks *port.Cells = port.NewCells()
-	var fonts *port.Cells = port.NewCells()
-	var nimages int32 = port.CellsLen(rows) / rtRowStride()
-	var nfaces int32 = int32(len(faces))
-	var bits int32 = 0
-	port.CellsFill(marks, nimages, 0)
-	port.CellsFill(fonts, nfaces, 0)
-	bits = rtScan(tape, 0, port.CellsLen(tape), data, rows, bgbase, nfaces, outline, 0, marks, fonts)
-	if bits < 0 {
+	var memo *port.Cells = port.NewCells()
+	var refs *port.Cells = port.NewCells()
+	var commands *port.Cells = port.NewCells()
+	RtLowerMemo(faces, rows, memo)
+	if rtLower(tape, 0, port.CellsLen(tape), faces, data, rows, bgbase, outline, 0, memo, reg, arena, refs, commands) < 0 {
 		return -1
 	}
-	var spaces int32 = bits & (RtBit(19) + RtBit(20))
 	port.CellsPush(out, RtMagic())
-	if spaces == 0 {
-		port.CellsPush(out, RtVersion())
-		port.CellsPush(out, RtHeader())
-	} else {
-		port.CellsPush(out, 2)
-		port.CellsPush(out, 18)
-	}
+	port.CellsPush(out, RtVersion())
+	port.CellsPush(out, RtHeader())
 	port.CellsPush(out, w)
 	port.CellsPush(out, h)
 	port.CellsPush(out, dpi)
-	port.CellsPush(out, 0)
+	port.CellsPush(out, space)
 	port.CellsPush(out, x)
 	port.CellsPush(out, y)
-	port.CellsPush(out, bgbase)
 	port.CellsPush(out, outline)
-	port.CellsPush(out, bits)
+	port.CellsPush(out, int32(needs&int64(4294967295)))
+	port.CellsPush(out, int32((needs/RtCapBit(32))&int64(4294967295)))
+	port.CellsPush(out, RtHeader())
+	port.CellsPush(out, port.CellsLen(commands))
+	port.CellsPush(out, RtHeader()+port.CellsLen(commands))
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
-	port.CellsPush(out, 0)
-	if port.CellsAt(out, 1) == 2 {
-		port.CellsPush(out, 0)
-		port.CellsPush(out, 0)
-	}
-	port.CellsSet(out, 12, port.CellsLen(out))
-	if rtCommands(tape, 0, port.CellsLen(tape), faces, outline, data, out) < 0 {
-		return -1
-	}
-	port.CellsSet(out, 13, port.CellsLen(out)-port.CellsAt(out, 12))
-	port.CellsSet(out, 14, port.CellsLen(out))
-	var fdir *port.Cells = port.NewCells()
-	var fbody *port.Cells = port.NewCells()
-	var fbase int32 = port.CellsLen(out) + 1 + (nfaces * 2)
-	var f int32 = 0
-	for f < nfaces {
-		if port.CellsAt(fonts, f) == 0 {
-			port.CellsPush(fdir, 0)
-			port.CellsPush(fdir, 0)
-		} else {
-			var face []byte = (faces)[f]
-			port.CellsPush(fdir, port.BlobLen(face))
-			port.CellsPush(fdir, fbase+port.CellsLen(fbody))
-			rtPackBytes(face, fbody)
-		}
-		f += 1
-	}
-	port.CellsPush(out, nfaces)
-	port.CellsAppend(out, fdir, 0, port.CellsLen(fdir))
-	port.CellsAppend(out, fbody, 0, port.CellsLen(fbody))
-	port.CellsSet(out, 15, port.CellsLen(out))
-	var idir *port.Cells = port.NewCells()
-	var ibody *port.Cells = port.NewCells()
-	var ibase int32 = port.CellsLen(out) + 1 + (nimages * 6)
-	var i int32 = 0
-	for i < nimages {
-		if port.CellsAt(marks, i) == 0 {
-			port.CellsPush(idir, 0)
-			port.CellsPush(idir, 0)
-			port.CellsPush(idir, 0)
-			port.CellsPush(idir, 0)
-			port.CellsPush(idir, 0)
-			port.CellsPush(idir, 0)
-		} else if rtImageEntry(i, data, rows, faces, outline, idir, ibody, ibase) < 0 {
-			return -1
-		}
-		i += 1
-	}
-	port.CellsPush(out, nimages)
-	port.CellsAppend(out, idir, 0, port.CellsLen(idir))
-	port.CellsAppend(out, ibody, 0, port.CellsLen(ibody))
-	if RtHas(bits, 19) == 1 {
-		port.CellsSet(out, 16, port.CellsLen(out))
+	port.CellsAppend(out, commands, 0, port.CellsLen(commands))
+	port.CellsPush(out, port.CellsLen(refs)/3)
+	port.CellsAppend(out, refs, 0, port.CellsLen(refs))
+	if RtHas64(needs, 19) == 1 {
+		port.CellsSet(out, 15, port.CellsLen(out))
 		port.CellsAppend(out, data, 2, port.CellsAt(data, 1))
 	}
-	return bits
+	return 0
+}
+
+func rtSwapRb(word int32) int32 {
+	// 0xAARRGGBB <-> 0xAABBGGRR: swaps the low and the third byte.
+	var low int32 = word & 255
+	var third int32 = ((word & 16711680) / 65536) & 255
+	return (word - low - (third * 65536)) + third + (low * 65536)
+}
+
+func RtImageWords(slot int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	rowsV := rows.V
+	// A pixel image resource's definition: every sample's `fr-pixel`
+	// word, row by row, straight alpha, red in the low byte (so the
+	// little-endian bytes are R G B A). -1 when it does not decode.
+	port.CellsDrop(out, 0)
+	var base int32 = slot * rtRowStride()
+	var w int32 = rowsV[base+2]
+	var h int32 = rowsV[base+3]
+	var raw *port.Cells = port.NewCells()
+	var opacity *port.Cells = port.NewCells()
+	var info *port.Cells = port.NewCells()
+	var py int32 = 0
+	if filterraster.FrDecode(slot, data, rows, raw, opacity, info) < 0 {
+		return -1
+	}
+	for py < h {
+		var px int32 = 0
+		for px < w {
+			var word int32 = filterraster.FrPixel(slot, data, rows, raw, opacity, info, px, py, 0)
+			port.CellsPush(out, rtSwapRb(word))
+			px += 1
+		}
+		py += 1
+	}
+	return 0
 }
 
 func RtFilterEncode(kind int32, w int32, h int32, dpi int32, space int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, params *port.Cells, samples *port.Cells, out *port.Cells) int32 {
 	samplesV := samples.V
+	// A filter primitive unit: one command 65 and an empty table.
 	var np int32 = port.CellsLen(params)
 	var ns int32 = int32(len(samplesV)) / 4
 	var capability int32 = RtFilterCap(kind)
@@ -760,9 +1003,12 @@ func RtFilterEncode(kind int32, w int32, h int32, dpi int32, space int32, left i
 	} else {
 		high = RtBit(capability - 32)
 	}
+	if space == 1 {
+		high += RtBit(45 - 32)
+	}
 	port.CellsPush(out, RtMagic())
-	port.CellsPush(out, 2)
-	port.CellsPush(out, 18)
+	port.CellsPush(out, RtVersion())
+	port.CellsPush(out, RtHeader())
 	port.CellsPush(out, w)
 	port.CellsPush(out, h)
 	port.CellsPush(out, dpi)
@@ -770,14 +1016,14 @@ func RtFilterEncode(kind int32, w int32, h int32, dpi int32, space int32, left i
 	port.CellsPush(out, left)
 	port.CellsPush(out, top)
 	port.CellsPush(out, 0)
-	port.CellsPush(out, 0)
 	port.CellsPush(out, low)
+	port.CellsPush(out, high)
 	port.CellsPush(out, 18)
 	port.CellsPush(out, 9+np+ns)
 	port.CellsPush(out, 27+np+ns)
-	port.CellsPush(out, 28+np+ns)
 	port.CellsPush(out, 0)
-	port.CellsPush(out, high)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
 	port.CellsPush(out, 65)
 	port.CellsPush(out, 7+np+ns)
 	port.CellsPush(out, kind)
@@ -799,13 +1045,12 @@ func RtFilterEncode(kind int32, w int32, h int32, dpi int32, space int32, left i
 		i += 4
 	}
 	port.CellsPush(out, 0)
-	port.CellsPush(out, 0)
 	return 0
 }
 
 func RtFilterUnit(s *port.Cells) int32 {
 	sV := s.V
-	if (int32(len(sV)) >= 27) && (sV[1] == 2) && (sV[12] == 18) && (sV[18] == 65) {
+	if (int32(len(sV)) >= 27) && (sV[1] == RtVersion()) && (sV[12] == 18) && (sV[18] == 65) {
 		return 1
 	}
 	return 0
@@ -854,156 +1099,321 @@ func rtValidColours(s *port.Cells, at int32, n int32) int32 {
 
 func RtValid(s *port.Cells) int32 {
 	sV := s.V
-	// 1 when `s` is a v1 stream whose sections lie inside it.
+	// 1 when `s` is a v3 stream whose sections lie inside it.
 	var n int32 = int32(len(sV))
 	if n < RtHeader() {
 		return 0
 	}
-	if sV[0] != RtMagic() {
+	if (sV[0] != RtMagic()) || (sV[1] != RtVersion()) || (sV[2] != RtHeader()) {
 		return 0
 	}
-	var version int32 = sV[1]
-	var head int32 = sV[2]
-	if (version == 1) && (head != RtHeader()) {
+	if (sV[12] < RtHeader()) || (sV[13] < 0) || ((int64(sV[12]) + int64(sV[13])) > int64(n)) {
 		return 0
 	}
-	if (version == 2) && ((head != 18) || (n < 18)) {
+	var table int32 = sV[14]
+	if (table < 0) || (table >= n) || (sV[table] < 0) || ((int64(table) + int64(1) + (int64(sV[table]) * int64(3))) > int64(n)) {
 		return 0
 	}
-	if version == 2 {
-		var directory int32 = sV[16]
-		if rtValidColours(s, directory, n) == 0 {
-			return 0
-		}
-	}
-	if (version < 1) || (version > 2) || (sV[12] < head) || (sV[13] < 0) || ((int64(sV[12]) + int64(sV[13])) > int64(n)) {
+	if rtValidColours(s, sV[15], n) == 0 {
 		return 0
-	}
-	if (sV[14] < 0) || (sV[14] >= n) || (sV[15] < 0) || (sV[15] >= n) {
-		return 0
-	}
-	var fonts int32 = sV[14]
-	var images int32 = sV[15]
-	if (sV[fonts] < 0) || ((int64(fonts) + int64(1) + (int64(sV[fonts]) * int64(2))) > int64(n)) {
-		return 0
-	}
-	if (sV[images] < 0) || ((int64(images) + int64(1) + (int64(sV[images]) * int64(6))) > int64(n)) {
-		return 0
-	}
-	var f int32 = 0
-	for f < sV[fonts] {
-		var e int32 = fonts + 1 + (f * 2)
-		var length int32 = sV[fonts+1+(f*2)]
-		if (length < 0) || (sV[e+1] < 0) || ((int64(length) + (int64(sV[e+1]) * int64(4))) > (int64(n) * int64(4))) {
-			return 0
-		}
-		f += 1
-	}
-	var i int32 = 0
-	for i < sV[images] {
-		var e int32 = images + 1 + (i * 6)
-		if (sV[e+4] < 0) || (sV[e+5] < 0) || ((int64(sV[e+4]) + int64(sV[e+5])) > int64(n)) {
-			return 0
-		}
-		if (sV[e] == 1) && ((int64(sV[e+1]) * int64(sV[e+2])) != int64(sV[e+5])) {
-			return 0
-		}
-		i += 1
 	}
 	return 1
 }
 
-func RtField(s *port.Cells, i int32) int32 {
-	sV := s.V
-	return sV[i]
+func RtStorePut(store *port.Cells, kind int32, hi int32, lo int32, w int32, h int32, flags int32, words *port.Cells) int32 {
+	port.CellsPush(store, kind)
+	port.CellsPush(store, hi)
+	port.CellsPush(store, lo)
+	port.CellsPush(store, w)
+	port.CellsPush(store, h)
+	port.CellsPush(store, flags)
+	port.CellsPush(store, port.CellsLen(words))
+	port.CellsAppend(store, words, 0, port.CellsLen(words))
+	return 0
 }
 
-func RtFontCount(s *port.Cells) int32 {
-	sV := s.V
-	return sV[sV[14]]
-}
-
-func RtFontAt(s *port.Cells, f int32, field int32) int32 {
-	sV := s.V
-	// Face `f`'s byte length (field 0) or its byte offset in the
-	// stream (field 1), for a host to slice the stream's bytes.
-	var e int32 = sV[14] + 1 + (f * 2)
-	if field == 0 {
-		return sV[e]
+func rtStoreFind(store *port.Cells, kind int32, hi int32, lo int32) int32 {
+	storeV := store.V
+	var at int32 = 0
+	for (at + 7) <= int32(len(storeV)) {
+		if (storeV[at] == kind) && (storeV[at+1] == hi) && (storeV[at+2] == lo) {
+			return at
+		}
+		at = at + 7 + storeV[at+6]
 	}
-	return sV[e+1] * 4
+	return -1
 }
 
-func RtDecode(s *port.Cells, tape *port.Cells, data *port.Cells, rows *port.Cells) int32 {
-	// The walk's inputs from a v1 stream: the commands, and the image
-	// rows and data (a pixel image is row kind 6, its decoded words).
+func rtResolve(src *port.Cells, table int32, index int32, store *port.Cells, depth int32, done *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	srcV := src.V
+	// Table entry `index` of the list whose table is at src[table], as
+	// the walk names it: a face index, a gradient's store offset, or an
+	// image row, made the first time. -1 when it is not in the store.
+	if (index < 0) || (index >= srcV[table]) {
+		return -1
+	}
+	var e int32 = table + 1 + (index * 3)
+	var kind int32 = srcV[e]
+	var at int32 = rtStoreFind(store, kind, srcV[e+1], srcV[e+2])
+	if at < 0 {
+		return -1
+	}
+	if kind == RtFont() {
+		return port.CellsAt(store, at+3)
+	}
+	if kind == RtGradient() {
+		return at
+	}
+	var i int32 = 0
+	for i < port.CellsLen(done) {
+		if port.CellsAt(done, i) == at {
+			return port.CellsAt(done, i+1)
+		}
+		i += 2
+	}
+	var w int32 = port.CellsAt(store, at+3)
+	var h int32 = port.CellsAt(store, at+4)
+	var flags int32 = port.CellsAt(store, at+5)
+	var n int32 = port.CellsAt(store, at+6)
+	var words int32 = at + 7
+	var rowN int32 = 0
+	var rowC int32 = 0
+	var rowFlags int32 = 0
+	var rowKind int32 = 0
+	var rowDepth int32 = 0
+	var from int32 = port.CellsLen(data)
+	if kind == RtImage() {
+		var k int32 = 0
+		if n != (w * h) {
+			return -1
+		}
+		for k < n {
+			port.CellsPush(data, rtSwapRb(port.CellsAt(store, words+k)))
+			k += 1
+		}
+		rowN = n
+		rowC = 3
+		rowKind = 6
+		rowDepth = 8
+		if (flags & 1) == 1 {
+			rowFlags = 4
+		}
+	}
+	if kind == RtPicture() {
+		var body *port.Cells = port.NewCells()
+		var picture *port.Cells = port.NewCells()
+		var refs int32 = port.CellsAt(store, words)
+		if (depth > 16) || (refs < 0) || ((1 + (refs * 3)) > n) {
+			return -1
+		}
+		port.CellsAppend(picture, store, words, n)
+		if rtUnlower(picture, 1+(refs*3), n, 0, store, depth+1, done, body, data, rows) < 0 {
+			return -1
+		}
+		from = port.CellsLen(data)
+		port.CellsAppend(data, body, 0, port.CellsLen(body))
+		rowN = port.CellsLen(body)
+		rowKind = flags
+	}
+	if (kind != RtNone()) && (kind != RtImage()) && (kind != RtPicture()) {
+		return -1
+	}
+	var slot int32 = port.CellsLen(rows) / rtRowStride()
+	port.CellsPush(rows, from)
+	port.CellsPush(rows, rowN)
+	port.CellsPush(rows, w)
+	port.CellsPush(rows, h)
+	port.CellsPush(rows, rowC)
+	port.CellsPush(rows, rowFlags)
+	port.CellsPush(rows, rowKind)
+	port.CellsPush(rows, rowDepth)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(done, at)
+	port.CellsPush(done, slot)
+	return slot
+}
+
+func rtUnlower(src *port.Cells, from int32, end int32, table int32, store *port.Cells, depth int32, done *port.Cells, out *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	// `rt-lower` undone: src's commands from..end with every table
+	// index replaced by what the walk names, a gradient's record put
+	// back inline. -1 for a malformed list or a missing resource.
+	var at int32 = from
+	for at < end {
+		var op int32 = displaylist.DlOp(src, at)
+		var next int32 = displaylist.DlNext(src, at)
+		var here int32 = port.CellsLen(out)
+		if (displaylist.DlLen(src, at) < 0) || (next > end) {
+			return -1
+		}
+		if op == 17 {
+			var n int32 = displaylist.DlArg(src, at, 1)
+			var gref int32 = at + 4 + n
+			if (n < 0) || (gref >= next) {
+				return -1
+			}
+			var gi int32 = port.CellsAt(src, gref)
+			var g int32 = rtResolve(src, table, gi, store, depth, done, data, rows)
+			if g < 0 {
+				return -1
+			}
+			var count int32 = port.CellsAt(store, g+6)
+			port.CellsPush(out, 17)
+			port.CellsPush(out, 2+n+count+(next-gref-1))
+			port.CellsPush(out, displaylist.DlArg(src, at, 0))
+			port.CellsPush(out, n)
+			port.CellsAppend(out, src, at+4, n)
+			port.CellsAppend(out, store, g+7, count)
+			port.CellsAppend(out, src, gref+1, next-gref-1)
+		}
+		if op != 17 {
+			port.CellsAppend(out, src, at, next-at)
+			if (op == 2) || (op == 29) || (op == 3) || (op == 41) || (op == 6) || (op == 32) {
+				var a0 int32 = displaylist.DlArg(src, at, 0)
+				var v int32 = rtResolve(src, table, a0, store, depth, done, data, rows)
+				if v < 0 {
+					return -1
+				}
+				rtSwapArg(out, here, 0, v)
+			}
+			if op == 21 {
+				var m0 int32 = displaylist.DlArg(src, at, 0)
+				var m1 int32 = displaylist.DlArg(src, at, 1)
+				var v0 int32 = rtResolve(src, table, m0, store, depth, done, data, rows)
+				var v1 int32 = rtResolve(src, table, m1, store, depth, done, data, rows)
+				if (v0 < 0) || (v1 < 0) {
+					return -1
+				}
+				rtSwapArg(out, here, 0, v0)
+				rtSwapArg(out, here, 1, v1)
+			}
+			if op == 31 {
+				var formRef int32 = at + 4 + displaylist.DlArg(src, at, 1) + 10
+				if formRef >= next {
+					return -1
+				}
+				var fr int32 = port.CellsAt(src, formRef)
+				var vf int32 = rtResolve(src, table, fr, store, depth, done, data, rows)
+				if vf < 0 {
+					return -1
+				}
+				port.CellsSet(out, here+(formRef-at), vf)
+			}
+		}
+		at = next
+	}
+	return 0
+}
+
+func RtDecode(s *port.Cells, store *port.Cells, tape *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	// The walk's inputs from a v3 stream and a session's store.
 	port.CellsDrop(tape, 0)
 	port.CellsDrop(data, 0)
 	port.CellsDrop(rows, 0)
 	if RtValid(s) == 0 {
 		return -1
 	}
-	port.CellsAppend(tape, s, port.CellsAt(s, 12), port.CellsAt(s, 13))
-	var images int32 = port.CellsAt(s, 15)
+	var done *port.Cells = port.NewCells()
+	var from int32 = port.CellsAt(s, 12)
+	return rtUnlower(s, from, from+port.CellsAt(s, 13), port.CellsAt(s, 14), store, 0, done, tape, data, rows)
+}
+
+func RtRender(s *port.Cells, store *port.Cells, faces [][]byte, pixels *port.Cells, budget *port.Cells) int32 {
+	// THE BUILT-IN AS A V3 BACKEND (`builtin-tape`): the stream drawn
+	// by `rdl-render` against the session's store and faces. Today's
+	// bytes; -1 as `rdl-render`.
+	var tape *port.Cells = port.NewCells()
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	if RtDecode(s, store, tape, data, rows) < 0 {
+		return -1
+	}
+	return rasterdl.RdlRender(tape, faces, data, rows, 0, port.CellsAt(s, 5), port.CellsAt(s, 3), port.CellsAt(s, 4), port.CellsAt(s, 7), port.CellsAt(s, 8), pixels, budget)
+}
+
+func RtRenderRegions(s *port.Cells, store *port.Cells, faces [][]byte, regions *port.Cells, pixels *port.Cells, budget *port.Cells) int32 {
+	// `rt-render` of a frame with a changed-region hint: `pixels`, the
+	// previous frame's surface, drawn again inside `regions` only
+	// (`rdl-render-regions`) -- inside them, `rt-render`'s bytes.
+	var tape *port.Cells = port.NewCells()
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	if RtDecode(s, store, tape, data, rows) < 0 {
+		return -1
+	}
+	if rasterdl.RdlMeasure(tape, faces, data, rows, 0, port.CellsAt(s, 5), port.CellsAt(s, 3), port.CellsAt(s, 4), port.CellsAt(s, 7), port.CellsAt(s, 8), items) < 0 {
+		return -1
+	}
+	return rasterdl.RdlRenderRegions(tape, faces, data, rows, 0, port.CellsAt(s, 5), port.CellsAt(s, 3), port.CellsAt(s, 4), port.CellsAt(s, 7), port.CellsAt(s, 8), regions, items, pixels, budget)
+}
+
+func RtDefineAll(reg *port.Cells, arena *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, store *port.Cells) int32 {
+	regV := reg.V
+	// Every resource of `reg` put in `store` as a session would be given
+	// it, skipping those already there: what `builtin-tape`'s session
+	// holds, for laws and probes. A font keeps its index in `faces`.
 	var i int32 = 0
-	for i < port.CellsAt(s, images) {
-		var e int32 = images + 1 + (i * 6)
-		var kind int32 = port.CellsAt(s, e)
-		var iw int32 = port.CellsAt(s, e+1)
-		var ih int32 = port.CellsAt(s, e+2)
-		var flags int32 = port.CellsAt(s, e+3)
-		var n int32 = port.CellsAt(s, e+5)
-		var from int32 = port.CellsLen(data)
-		var rowN int32 = 0
-		var rowKind int32 = 0
-		var rowFlags int32 = 0
-		var rowC int32 = 0
-		var rowDepth int32 = 0
-		if (kind == 1) || (kind == 2) {
-			port.CellsAppend(data, s, port.CellsAt(s, e+4), n)
-			rowN = n
-		}
-		if kind == 1 {
-			rowKind = 6
-			rowC = 3
-			rowDepth = 8
-			if (flags & 1) == 1 {
-				rowFlags = 4
+	for i < int32(len(regV)) {
+		var kind int32 = regV[i]
+		var hi int32 = regV[i+1]
+		var lo int32 = regV[i+2]
+		var words *port.Cells = port.NewCells()
+		if rtStoreFind(store, kind, hi, lo) < 0 {
+			if kind == RtFont() {
+				RtStorePut(store, kind, hi, lo, regV[i+3], 0, 0, words)
+			}
+			if kind == RtImage() {
+				if RtImageWords(regV[i+3], data, rows, words) < 0 {
+					return -1
+				}
+				RtStorePut(store, kind, hi, lo, regV[i+6], regV[i+7], regV[i+8], words)
+			}
+			if (kind == RtPicture()) || (kind == RtGradient()) || (kind == RtNone()) {
+				if regV[i+4] >= 0 {
+					port.CellsAppend(words, arena, regV[i+4], regV[i+5])
+				}
+				RtStorePut(store, kind, hi, lo, regV[i+6], regV[i+7], regV[i+8], words)
 			}
 		}
-		if kind == 2 {
-			rowKind = flags
-		}
-		if kind == 3 {
-			rowN = 1
-		}
-		port.CellsPush(rows, from)
-		port.CellsPush(rows, rowN)
-		port.CellsPush(rows, iw)
-		port.CellsPush(rows, ih)
-		port.CellsPush(rows, rowC)
-		port.CellsPush(rows, rowFlags)
-		port.CellsPush(rows, rowKind)
-		port.CellsPush(rows, rowDepth)
-		port.CellsPush(rows, 0)
-		port.CellsPush(rows, 0)
-		port.CellsPush(rows, 0)
-		port.CellsPush(rows, 0)
-		port.CellsPush(rows, 0)
-		i += 1
+		i += RtRegStride()
 	}
 	return 0
 }
 
-func RtRender(s *port.Cells, faces [][]byte, pixels *port.Cells, budget *port.Cells) int32 {
-	// THE BUILT-IN AS A V1 BACKEND (`builtin-tape`): the stream drawn
-	// by `rdl-render`, `faces` the stream's own faces as the host sliced
-	// them (`rt-font-at`). Today's bytes; -1 as `rdl-render`.
-	var tape *port.Cells = port.NewCells()
-	var data *port.Cells = port.NewCells()
-	var rows *port.Cells = port.NewCells()
-	if RtDecode(s, tape, data, rows) < 0 {
-		return -1
+func RtItemKeys(tape *port.Cells, items *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, keys *port.Cells) int32 {
+	// Each item of `rdl-measure` as a changed-region key, 6 words: an
+	// id over its context and its v3 words with every reference
+	// replaced by the referenced resource's id (so a key is the same
+	// wherever its fonts and images sit), then its box. Two frames'
+	// items with one key draw the same pixels. -1 for an item that
+	// cannot be lowered: the caller then redraws everything.
+	port.CellsDrop(keys, 0)
+	var memo *port.Cells = port.NewCells()
+	var reg *port.Cells = port.NewCells()
+	var arena *port.Cells = port.NewCells()
+	var i int32 = 0
+	RtLowerMemo(faces, rows, memo)
+	for (i + 8) <= port.CellsLen(items) {
+		var refs *port.Cells = port.NewCells()
+		var out *port.Cells = port.NewCells()
+		var h *port.Cells = port.NewCells()
+		if rtLower(tape, port.CellsAt(items, i+2), port.CellsAt(items, i+3), faces, data, rows, bgbase, 0, 0, memo, reg, arena, refs, out) < 0 {
+			return -1
+		}
+		rasterid.RiBegin(h, 5)
+		rasterid.RiWord(h, port.CellsAt(items, i))
+		rasterid.RiWord(h, port.CellsAt(items, i+1))
+		rasterid.RiWords(h, out, 0, port.CellsLen(out))
+		rasterid.RiWord(h, port.CellsLen(out))
+		rasterid.RiWords(h, refs, 0, port.CellsLen(refs))
+		port.CellsPush(keys, rasterid.RiHi(h))
+		port.CellsPush(keys, rasterid.RiLo(h))
+		port.CellsAppend(keys, items, i+4, 4)
+		i += 8
 	}
-	return rasterdl.RdlRender(tape, faces, data, rows, port.CellsAt(s, 9), port.CellsAt(s, 5), port.CellsAt(s, 3), port.CellsAt(s, 4), port.CellsAt(s, 7), port.CellsAt(s, 8), pixels, budget)
+	return 0
 }

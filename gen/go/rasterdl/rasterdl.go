@@ -11,6 +11,7 @@ import (
 	"nome/port"
 	"nome/raster"
 	"nome/rastergradient"
+	"nome/rasterid"
 	"nome/rasterstroke"
 	"nome/shadowraster"
 	"nome/shadowvalue"
@@ -130,9 +131,34 @@ func rdlClipHead() int32 {
 	return 13
 }
 
-func rdlCut(box *port.Cells, clips *port.Cells, clip int32, out *port.Cells) int32 {
+func rdlScopeReach(scope *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32) int32 {
+	scopeV := scope.V
+	if scopeV[4] >= scopeV[6] {
+		scopeV[4] = x0
+		scopeV[5] = y0
+		scopeV[6] = x1
+		scopeV[7] = y1
+		return 0
+	}
+	if x0 < scopeV[4] {
+		scopeV[4] = x0
+	}
+	if y0 < scopeV[5] {
+		scopeV[5] = y0
+	}
+	if x1 > scopeV[6] {
+		scopeV[6] = x1
+	}
+	if y1 > scopeV[7] {
+		scopeV[7] = y1
+	}
+	return 0
+}
+
+func rdlCut(box *port.Cells, clips *port.Cells, clip int32, scope *port.Cells, out *port.Cells) int32 {
 	boxV := box.V
 	clipsV := clips.V
+	scopeV := scope.V
 	// `box` (x0 y0 x1 y1) cut to the clip's box: where an op may
 	// touch anything. Empty is 0 0 0 0.
 	port.CellsDrop(out, 0)
@@ -159,6 +185,30 @@ func rdlCut(box *port.Cells, clips *port.Cells, clip int32, out *port.Cells) int
 		y0 = 0
 		x1 = 0
 		y1 = 0
+	}
+	// VT-105: under a region walk's scope the cut also grows the
+	// scope's reach (what the op could touch anywhere) and is then cut
+	// to the region, outside which nothing is drawn.
+	if (int32(len(scopeV)) >= 8) && (x0 < x1) {
+		rdlScopeReach(scope, x0, y0, x1, y1)
+		if scopeV[0] > x0 {
+			x0 = scopeV[0]
+		}
+		if scopeV[1] > y0 {
+			y0 = scopeV[1]
+		}
+		if scopeV[2] < x1 {
+			x1 = scopeV[2]
+		}
+		if scopeV[3] < y1 {
+			y1 = scopeV[3]
+		}
+		if (x0 >= x1) || (y0 >= y1) {
+			x0 = 0
+			y0 = 0
+			x1 = 0
+			y1 = 0
+		}
 	}
 	port.CellsPush(out, x0)
 	port.CellsPush(out, y0)
@@ -444,11 +494,21 @@ func rdlClipDepth(clips *port.Cells, clip int32) int32 {
 	return n
 }
 
-func rdlSurface(pixels *port.Cells, w int32, h int32, budget *port.Cells, dirty *port.Cells) int32 {
+func rdlSurface(pixels *port.Cells, w int32, h int32, budget *port.Cells, dirty *port.Cells, scope *port.Cells) int32 {
+	scopeV := scope.V
 	// A transparent w x h surface, charged as `su-new-budget` charges
 	// one. A surface this frame already holds at that size is cleared
 	// over its dirty box only: everything outside it is still zero; and
 	// only that box is charged again (D1714): it is the work redone.
+	// A measuring walk (VT-105) draws nothing, so its surfaces are their
+	// size alone, allocated and charged nothing.
+	if (int32(len(scopeV)) >= 9) && (scopeV[8] == 1) {
+		port.CellsDrop(pixels, 0)
+		port.CellsPush(pixels, w)
+		port.CellsPush(pixels, h)
+		rdlEmpty(dirty)
+		return 0
+	}
 	if (port.CellsLen(dirty) == 4) && (surface.SuWidth(pixels) == w) && (surface.SuHeight(pixels) == h) && (port.CellsLen(pixels) == (surface.SuHead() + ((w * h) * surface.SuChannels()))) {
 		limits.LkChargePixels(budget, port.CellsAt(dirty, 2)-port.CellsAt(dirty, 0), port.CellsAt(dirty, 3)-port.CellsAt(dirty, 1))
 		var y int32 = port.CellsAt(dirty, 1)
@@ -505,13 +565,13 @@ func rdlJoinWithin(dst *port.Cells, src *port.Cells, clips *port.Cells, crows *p
 	return 0
 }
 
-func rdlJoin(dst *port.Cells, src *port.Cells, sdirty *port.Cells, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, ddirty *port.Cells) int32 {
+func rdlJoin(dst *port.Cells, src *port.Cells, sdirty *port.Cells, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, ddirty *port.Cells, scope *port.Cells) int32 {
 	// D1713: `src` joined over its dirty box cut to the clip's.
 	if rdlIsEmpty(sdirty) == 1 {
 		return 0
 	}
 	var window *port.Cells = port.NewCells()
-	rdlCut(sdirty, clips, clip, window)
+	rdlCut(sdirty, clips, clip, scope, window)
 	var x0 int32 = port.CellsAt(window, 0)
 	var y0 int32 = port.CellsAt(window, 1)
 	var x1 int32 = port.CellsAt(window, 2)
@@ -558,8 +618,9 @@ func rdlGradientPoint(matrix *port.Cells, determinant int64, x int32, y int32, a
 	return (whole * int64(2097152)) + ((n * int64(2097152)) / d)
 }
 
-func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int32, tape *port.Cells, gradient int32, matrix *port.Cells, determinant int64, clips *port.Cells, crows *port.Cells, prior int32, store int32, pixels *port.Cells, dirty *port.Cells, sweep *port.Cells, hits *port.Cells) int32 {
+func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int32, tape *port.Cells, gradient int32, matrix *port.Cells, determinant int64, clips *port.Cells, crows *port.Cells, prior int32, store int32, pixels *port.Cells, dirty *port.Cells, sweep *port.Cells, hits *port.Cells, scope *port.Cells) int32 {
 	pixelsV := pixels.V
+	scopeV := scope.V
 	// Draws the path, or with `store` >= 0 (the arena's end) pushes it as
 	// a clip record inside `prior`. Only the path's box cut to the clip's
 	// is visited; outside it the clip is 0 and nothing was ever drawn.
@@ -571,7 +632,7 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 	var coverage *port.Cells = port.NewCells()
 	var crow *port.Cells = port.NewCells()
 	rdlBounds(edges, w, h, bounds)
-	rdlCut(bounds, clips, prior, window)
+	rdlCut(bounds, clips, prior, scope, window)
 	var isrect int32 = rdlRectOf(edges, rect)
 	var left int32 = port.CellsAt(bounds, 0)
 	var right int32 = port.CellsAt(bounds, 2)
@@ -581,6 +642,13 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 	var y1 int32 = port.CellsAt(window, 3)
 	var y int32 = y0
 	if store >= 0 {
+		// VT-105: a measuring walk's clip is its whole box, not the
+		// region's empty cut, so the items under it measure where
+		// they could touch; no rows are made, since nothing is drawn.
+		if (int32(len(scopeV)) >= 9) && (scopeV[8] == 1) {
+			rdlCut(bounds, clips, prior, port.NewCells(), window)
+			y = y1
+		}
 		if isrect == 1 {
 			rdlClipOpen(clips, crows, prior, 1, window, rect, rule, edges)
 		} else {
@@ -768,7 +836,7 @@ func rdlText(tape *port.Cells, at int32, faces [][]byte, matrix *port.Cells, slo
 	return 0
 }
 
-func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte, matrix *port.Cells, blend int32, alpha int32, clips *port.Cells, crows *port.Cells, clip int32, store int32, pixels *port.Cells, dirty *port.Cells, slots *port.Cells, outlines *port.Cells, edges *port.Cells, sweep *port.Cells, hits *port.Cells) int32 {
+func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte, matrix *port.Cells, blend int32, alpha int32, clips *port.Cells, crows *port.Cells, clip int32, store int32, pixels *port.Cells, dirty *port.Cells, slots *port.Cells, outlines *port.Cells, edges *port.Cells, sweep *port.Cells, hits *port.Cells, scope *port.Cells) int32 {
 	port.CellsDrop(edges, 0)
 	port.CellsDrop(sweep, 0)
 	var transform *port.Cells = port.NewCells()
@@ -843,7 +911,7 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 			word = displaylist.DlGlyphColour(tape, at)
 		}
 	}
-	return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits)
+	return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits, scope)
 }
 
 func rdlTilePosition(x int32, origin int32, step int32) int32 {
@@ -915,7 +983,7 @@ func rdlImageColor(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells
 	return rdlMixWord(rdlMixWord(a, b, tx), rdlMixWord(c, d, tx), ty)
 }
 
-func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, depth int32, sampling int32, pixels *port.Cells, dirty *port.Cells, group *port.Cells, gdirty *port.Cells, budget *port.Cells) int32 {
+func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, depth int32, sampling int32, pixels *port.Cells, dirty *port.Cells, group *port.Cells, gdirty *port.Cells, budget *port.Cells, scope *port.Cells) int32 {
 	if (id < 0) || (id >= (port.CellsLen(rows) / 13)) {
 		return 0
 	}
@@ -996,15 +1064,15 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 		var borderEdges *port.Cells = port.NewCells()
 		var borderBox *port.Cells = port.NewCells()
 		var window *port.Cells = port.NewCells()
-		if rdlWalk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth+1, group, gdirty, budget) < 0 {
+		if rdlWalk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth+1, group, gdirty, budget, scope) < 0 {
 			return -1
 		}
 		if filterraster.FrDevicePath(border, 0, port.CellsLen(border), matrix, 0, 0, 64, 1, borderEdges) < 0 {
-			return rdlJoin(pixels, group, gdirty, clips, crows, clip, alpha, blend, dirty)
+			return rdlJoin(pixels, group, gdirty, clips, crows, clip, alpha, blend, dirty, scope)
 		}
 		rdlBounds(borderEdges, w, h, borderBox)
 		// D1713: only where the group drew, inside the border box and the clip's.
-		rdlCut(gdirty, clips, clip, window)
+		rdlCut(gdirty, clips, clip, scope, window)
 		var jx0 int32 = port.CellsAt(window, 0)
 		var jy0 int32 = port.CellsAt(window, 1)
 		var jx1 int32 = port.CellsAt(window, 2)
@@ -1070,7 +1138,7 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	var length int32 = port.CellsLen(path)
 	filterraster.FrDevicePath(path, 0, length, matrix, 0, 0, 64, 1, edges)
 	rdlBounds(edges, w, h, bounds)
-	rdlCut(bounds, clips, clip, cut)
+	rdlCut(bounds, clips, clip, scope, cut)
 	var left int32 = port.CellsAt(bounds, 0)
 	var right int32 = port.CellsAt(bounds, 2)
 	var isrect int32 = rdlRectOf(edges, rect)
@@ -1107,7 +1175,7 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	return 0
 }
 
-func rdlPatternForm(tape *port.Cells, at int32, next int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, depth int32, pixels *port.Cells, dirty *port.Cells, group *port.Cells, gdirty *port.Cells, budget *port.Cells) int32 {
+func rdlPatternForm(tape *port.Cells, at int32, next int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, depth int32, pixels *port.Cells, dirty *port.Cells, group *port.Cells, gdirty *port.Cells, budget *port.Cells, scope *port.Cells) int32 {
 	var rule int32 = displaylist.DlArg(tape, at, 0)
 	var n int32 = displaylist.DlArg(tape, at, 1)
 	var from int32 = at + 4
@@ -1213,26 +1281,26 @@ func rdlPatternForm(tape *port.Cells, at int32, next int32, faces [][]byte, data
 	}
 	port.CellsPush(paint, 14)
 	port.CellsPush(paint, 0)
-	rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, int64(0), clips, crows, clip, store, pixels, dirty, port.NewCells(), port.NewCells())
-	if rdlWalk(paint, 0, port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth+1, group, gdirty, budget) < 0 {
+	rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, int64(0), clips, crows, clip, store, pixels, dirty, port.NewCells(), port.NewCells(), scope)
+	if rdlWalk(paint, 0, port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth+1, group, gdirty, budget, scope) < 0 {
 		rdlClipPop(clips, crows, store, budget, w*h)
 		return -1
 	}
-	rdlJoin(pixels, group, gdirty, clips, crows, store, alpha, blend, dirty)
+	rdlJoin(pixels, group, gdirty, clips, crows, store, alpha, blend, dirty, scope)
 	rdlClipPop(clips, crows, store, budget, w*h)
 	return 0
 }
 
-func rdlMaskImage(id int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, w int32, h int32, depth int32, image *port.Cells, idirty *port.Cells, group *port.Cells, gdirty *port.Cells, budget *port.Cells) int32 {
+func rdlMaskImage(id int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, w int32, h int32, depth int32, image *port.Cells, idirty *port.Cells, group *port.Cells, gdirty *port.Cells, budget *port.Cells, scope *port.Cells) int32 {
 	var command *port.Cells = port.NewCells()
 	var none *port.Cells = port.NewCells()
 	var norows *port.Cells = port.NewCells()
 	displaylist.DlPutImage(command, id, 0, 0, width, height)
-	rdlSurface(image, w, h, budget, idirty)
-	return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, none, norows, -1, 255, 0, depth, 0, image, idirty, group, gdirty, budget)
+	rdlSurface(image, w, h, budget, idirty, scope)
+	return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, none, norows, -1, 255, 0, depth, 0, image, idirty, group, gdirty, budget, scope)
 }
 
-func rdlJoinMasked(dst *port.Cells, src *port.Cells, sdirty *port.Cells, mask *port.Cells, kind int32, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, ddirty *port.Cells) int32 {
+func rdlJoinMasked(dst *port.Cells, src *port.Cells, sdirty *port.Cells, mask *port.Cells, kind int32, clips *port.Cells, crows *port.Cells, clip int32, alpha int32, blend int32, ddirty *port.Cells, scope *port.Cells) int32 {
 	// D1713: over the source's dirty box cut to the clip's; a pixel
 	// the source never drew is transparent and source-over keeps the
 	// backdrop there, whatever the mask says.
@@ -1241,7 +1309,7 @@ func rdlJoinMasked(dst *port.Cells, src *port.Cells, sdirty *port.Cells, mask *p
 	}
 	var window *port.Cells = port.NewCells()
 	var crow *port.Cells = port.NewCells()
-	rdlCut(sdirty, clips, clip, window)
+	rdlCut(sdirty, clips, clip, scope, window)
 	var x0 int32 = port.CellsAt(window, 0)
 	var y0 int32 = port.CellsAt(window, 1)
 	var x1 int32 = port.CellsAt(window, 2)
@@ -1326,38 +1394,160 @@ func rdlSharedClip(tape *port.Cells, start int32, end int32, child *port.Cells) 
 	return common
 }
 
-func rdlRenderGroup(tape *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, w int32, h int32, depth int32, alpha int32, blend int32, clips *port.Cells, crows *port.Cells, clip int32, pixels *port.Cells, dirty *port.Cells, child *port.Cells, cdirty *port.Cells, budget *port.Cells) int32 {
+func rdlRenderGroup(tape *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, w int32, h int32, depth int32, alpha int32, blend int32, clips *port.Cells, crows *port.Cells, clip int32, pixels *port.Cells, dirty *port.Cells, child *port.Cells, cdirty *port.Cells, budget *port.Cells, scope *port.Cells) int32 {
 	var core *port.Cells = port.NewCells()
 	var common int32 = rdlSharedClip(tape, from, end, core)
 	if common < 0 {
-		if rdlWalk(tape, from, end, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget) < 0 {
+		if rdlWalk(tape, from, end, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget, scope) < 0 {
 			return -1
 		}
-		return rdlJoin(pixels, child, cdirty, clips, crows, clip, alpha, blend, dirty)
+		return rdlJoin(pixels, child, cdirty, clips, crows, clip, alpha, blend, dirty, scope)
 	}
 	var n int32 = port.CellsLen(core)
-	if rdlWalk(core, 0, n, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget) < 0 {
+	if rdlWalk(core, 0, n, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget, scope) < 0 {
 		return -1
 	}
 	var maskAt int32 = port.CellsLen(clips)
 	var next int32 = displaylist.DlNext(tape, common)
 	var op int32 = displaylist.DlOp(tape, common)
-	if rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) < 0 {
+	if rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), scope) < 0 {
 		return -1
 	}
 	if port.CellsLen(clips) == maskAt {
 		rdlClipNone(clips, crows, clip)
 	}
-	rdlJoin(pixels, child, cdirty, clips, crows, maskAt, alpha, blend, dirty)
+	rdlJoin(pixels, child, cdirty, clips, crows, maskAt, alpha, blend, dirty, scope)
 	rdlClipPop(clips, crows, maskAt, budget, w*h)
 	return 0
 }
 
-func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, parent *port.Cells, w int32, h int32, depth int32, pixels *port.Cells, dirty *port.Cells, budget *port.Cells) int32 {
+func rdlItemOp(op int32, textMode int32) int32 {
+	// 1 for the ops that draw: what a changed-region diff compares.
+	if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || (op == 3) || (op == 6) || (op == 32) || (op == 21) || (op == 41) || (op == 31) || (op == 7) {
+		return 1
+	}
+	if (textMode != 3) && ((op == 2) || (op == 29)) {
+		return 1
+	}
+	return 0
+}
+
+func rdlContextClass(op int32) int32 {
+	// Which state an op opens (its class) or closes (class + 8); -1
+	// for an op that is neither.
+	if op == 13 {
+		return 0
+	}
+	if op == 14 {
+		return 8
+	}
+	if op == 18 {
+		return 1
+	}
+	if op == 19 {
+		return 9
+	}
+	if op == 25 {
+		return 2
+	}
+	if op == 26 {
+		return 10
+	}
+	if op == 43 {
+		return 3
+	}
+	if op == 44 {
+		return 11
+	}
+	if op == 45 {
+		return 4
+	}
+	if op == 46 {
+		return 12
+	}
+	if (op == 4) || (op == 12) {
+		return 5
+	}
+	if op == 5 {
+		return 13
+	}
+	return -1
+}
+
+func rdlContextChange(opens *port.Cells, tape *port.Cells, at int32, next int32, op int32) int32 {
+	// An open pushes (class, its words' id); a close drops the last
+	// entry of its grade.
+	var grade int32 = rdlContextClass(op)
+	if grade < 8 {
+		var id *port.Cells = port.NewCells()
+		rasterid.RiOfWords(grade+16, tape, at, next-at, id)
+		port.CellsPush(opens, grade)
+		port.CellsPush(opens, port.CellsAt(id, 0))
+		port.CellsPush(opens, port.CellsAt(id, 1))
+		return 0
+	}
+	var i int32 = port.CellsLen(opens) - 3
+	for i >= 0 {
+		if port.CellsAt(opens, i) == (grade - 8) {
+			var rest *port.Cells = port.NewCells()
+			port.CellsAppend(rest, opens, i+3, port.CellsLen(opens)-(i+3))
+			port.CellsDrop(opens, i)
+			port.CellsAppend(opens, rest, 0, port.CellsLen(rest))
+			return 0
+		}
+		i -= 3
+	}
+	return 0
+}
+
+func rdlContext(opens *port.Cells, ctx *port.Cells) int32 {
+	opensV := opens.V
+	rasterid.RiOfWords(0, opens, 0, int32(len(opensV)), ctx)
+	return 0
+}
+
+func RdlMeets(a *port.Cells, i int32, b *port.Cells, j int32) int32 {
+	aV := a.V
+	bV := b.V
+	// 1 when box a[i..i+3] and box b[j..j+3] share a pixel.
+	if (aV[i] >= aV[i+2]) || (aV[i+1] >= aV[i+3]) {
+		return 0
+	}
+	if (bV[j] >= bV[j+2]) || (bV[j+1] >= bV[j+3]) {
+		return 0
+	}
+	if (aV[i] >= bV[j+2]) || (bV[j] >= aV[i+2]) {
+		return 0
+	}
+	if (aV[i+1] >= bV[j+3]) || (bV[j+1] >= aV[i+3]) {
+		return 0
+	}
+	return 1
+}
+
+func rdlMeetsWithin(a *port.Cells, i int32, j int32) int32 {
+	aV := a.V
+	// `rdl-meets` of two boxes of one arena (Rust takes it once).
+	if (aV[i] >= aV[i+2]) || (aV[i+1] >= aV[i+3]) {
+		return 0
+	}
+	if (aV[j] >= aV[j+2]) || (aV[j+1] >= aV[j+3]) {
+		return 0
+	}
+	if (aV[i] >= aV[j+2]) || (aV[j] >= aV[i+2]) {
+		return 0
+	}
+	if (aV[i+1] >= aV[j+3]) || (aV[j+1] >= aV[i+3]) {
+		return 0
+	}
+	return 1
+}
+
+func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, parent *port.Cells, w int32, h int32, depth int32, pixels *port.Cells, dirty *port.Cells, budget *port.Cells, scope *port.Cells) int32 {
 	if depth > 16 {
 		return -1
 	}
-	rdlSurface(pixels, w, h, budget, dirty)
+	rdlSurface(pixels, w, h, budget, dirty, scope)
 	// D1713: this frame's group and mask surfaces, made on first use and
 	// then reused op after op with only their dirty boxes cleared.
 	var slots *port.Cells = port.NewCells()
@@ -1385,168 +1575,217 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 	var textMode int32 = 0
 	var top int32 = -1
 	var levels int32 = 0
+	var opens *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var mode int32 = 0
+	var cursor int32 = 9
 	port.CellsAppend(matrices, parent, 0, 6)
+	// VT-105: the page frame of a region walk. Mode 1 measures: each
+	// item (a paint op, an image, a group or mask scope, a pattern)
+	// is recorded with its context's hash and the box it could touch.
+	// Mode 2 draws the region, skipping the items mode 1 found outside it.
+	if (depth == 0) && (port.CellsLen(scope) >= 9) {
+		mode = port.CellsAt(scope, 8)
+	}
+	if mode == 1 {
+		rdlContext(opens, ctx)
+	}
 	for at < end {
 		var op int32 = displaylist.DlOp(tape, at)
 		var next int32 = displaylist.DlNext(tape, at)
 		var clip int32 = top
 		var matrix *port.Cells = port.NewCells()
 		var transformAt int32 = port.CellsLen(matrices) - 6
+		var skip int32 = 0
+		var item int32 = rdlItemOp(op, textMode)
 		port.CellsAppend(matrix, matrices, transformAt, 6)
-		if op == 13 {
-			var local *port.Cells = port.NewCells()
-			var total *port.Cells = port.NewCells()
-			port.CellsAppend(local, tape, at+2, 6)
-			if vectorpath.VpCompose(matrix, local, total) == 0 {
-				return -1
+		if (mode == 2) && (item == 1) {
+			for (cursor < port.CellsLen(scope)) && (port.CellsAt(scope, cursor+2) < at) {
+				cursor += 8
 			}
-			port.CellsAppend(matrices, total, 0, 6)
-		}
-		if op == 14 {
-			if transformAt <= 0 {
-				return -1
-			}
-			port.CellsDrop(matrices, transformAt)
-		}
-		if op == 18 {
-			port.CellsPush(alphas, alpha)
-			alpha = displaylist.DlArg(tape, at, 0)
-		}
-		if op == 19 {
-			var idx int32 = port.CellsLen(alphas) - 1
-			if idx < 0 {
-				return -1
-			}
-			alpha = port.CellsAt(alphas, idx)
-			port.CellsDrop(alphas, idx)
-		}
-		if op == 25 {
-			port.CellsPush(textModes, textMode)
-			textMode = displaylist.DlArg(tape, at, 0)
-		}
-		if op == 26 {
-			var idx int32 = port.CellsLen(textModes) - 1
-			if idx < 0 {
-				return -1
-			}
-			textMode = port.CellsAt(textModes, idx)
-			port.CellsDrop(textModes, idx)
-		}
-		if op == 43 {
-			port.CellsPush(blends, blend)
-			blend = displaylist.DlArg(tape, at, 0)
-		}
-		if op == 45 {
-			port.CellsPush(samplings, sampling)
-			sampling = displaylist.DlArg(tape, at, 0)
-		}
-		if op == 46 {
-			var idx int32 = port.CellsLen(samplings) - 1
-			if idx < 0 {
-				return -1
-			}
-			sampling = port.CellsAt(samplings, idx)
-			port.CellsDrop(samplings, idx)
-		}
-		if op == 44 {
-			var idx int32 = port.CellsLen(blends) - 1
-			if idx < 0 {
-				return -1
-			}
-			blend = port.CellsAt(blends, idx)
-			port.CellsDrop(blends, idx)
-		}
-		if op == 7 {
-			var stop int32 = filterraster.FrMatch(tape, next, end, 7, 8)
-			var arg int32 = displaylist.DlArg(tape, at, 0)
-			if stop < 0 {
-				return -1
-			}
-			if rdlRenderGroup(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth+1, arg%256, (arg/256)%16, clips, crows, clip, pixels, dirty, child, cdirty, budget) < 0 {
-				return -1
-			}
-			next = displaylist.DlNext(tape, stop)
-		}
-		if (op == 4) || (op == 12) {
-			var store int32 = port.CellsLen(clips)
-			if levels >= 16 {
-				return -1
-			}
-			if rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0 {
-				return -1
-			}
-			if port.CellsLen(clips) == store {
-				rdlClipNone(clips, crows, clip)
-			}
-			top = store
-			levels += 1
-		}
-		if op == 5 {
-			if clip < 0 {
-				return -1
-			}
-			top = port.CellsAt(clips, clip)
-			levels -= 1
-			rdlClipPop(clips, crows, clip, budget, w*h)
-		}
-		if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29))) {
-			if rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0 {
-				return -1
+			if (cursor < port.CellsLen(scope)) && (port.CellsAt(scope, cursor+2) == at) && (rdlMeetsWithin(scope, 0, cursor+4) == 0) {
+				skip = 1
+				next = port.CellsAt(scope, cursor+3)
 			}
 		}
-		if (op == 3) || (op == 6) || (op == 32) {
-			var id int32 = displaylist.DlArg(tape, at, 0)
-			if op != 3 {
-				id += bgbase
-			}
-			if rdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, sampling, pixels, dirty, child, cdirty, budget) < 0 {
-				return -1
-			}
+		if (mode == 1) && (item == 1) {
+			port.CellsSet(scope, 4, 0)
+			port.CellsSet(scope, 5, 0)
+			port.CellsSet(scope, 6, 0)
+			port.CellsSet(scope, 7, 0)
 		}
-		if op == 21 {
-			var imageId int32 = displaylist.DlArg(tape, at, 0)
-			var maskId int32 = displaylist.DlArg(tape, at, 1)
-			var iw int32 = displaylist.DlArg(tape, at, 2)
-			var ih int32 = displaylist.DlArg(tape, at, 3)
-			var kind int32 = 0
-			if displaylist.DlLen(tape, at) == 5 {
-				if displaylist.DlArg(tape, at, 4) == 0 {
-					kind = 1
+		if skip == 0 {
+			if op == 13 {
+				var local *port.Cells = port.NewCells()
+				var total *port.Cells = port.NewCells()
+				port.CellsAppend(local, tape, at+2, 6)
+				if vectorpath.VpCompose(matrix, local, total) == 0 {
+					return -1
+				}
+				port.CellsAppend(matrices, total, 0, 6)
+			}
+			if op == 14 {
+				if transformAt <= 0 {
+					return -1
+				}
+				port.CellsDrop(matrices, transformAt)
+			}
+			if op == 18 {
+				port.CellsPush(alphas, alpha)
+				alpha = displaylist.DlArg(tape, at, 0)
+			}
+			if op == 19 {
+				var idx int32 = port.CellsLen(alphas) - 1
+				if idx < 0 {
+					return -1
+				}
+				alpha = port.CellsAt(alphas, idx)
+				port.CellsDrop(alphas, idx)
+			}
+			if op == 25 {
+				port.CellsPush(textModes, textMode)
+				textMode = displaylist.DlArg(tape, at, 0)
+			}
+			if op == 26 {
+				var idx int32 = port.CellsLen(textModes) - 1
+				if idx < 0 {
+					return -1
+				}
+				textMode = port.CellsAt(textModes, idx)
+				port.CellsDrop(textModes, idx)
+			}
+			if op == 43 {
+				port.CellsPush(blends, blend)
+				blend = displaylist.DlArg(tape, at, 0)
+			}
+			if op == 45 {
+				port.CellsPush(samplings, sampling)
+				sampling = displaylist.DlArg(tape, at, 0)
+			}
+			if op == 46 {
+				var idx int32 = port.CellsLen(samplings) - 1
+				if idx < 0 {
+					return -1
+				}
+				sampling = port.CellsAt(samplings, idx)
+				port.CellsDrop(samplings, idx)
+			}
+			if op == 44 {
+				var idx int32 = port.CellsLen(blends) - 1
+				if idx < 0 {
+					return -1
+				}
+				blend = port.CellsAt(blends, idx)
+				port.CellsDrop(blends, idx)
+			}
+			if op == 7 {
+				var stop int32 = filterraster.FrMatch(tape, next, end, 7, 8)
+				var arg int32 = displaylist.DlArg(tape, at, 0)
+				if stop < 0 {
+					return -1
+				}
+				if rdlRenderGroup(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth+1, arg%256, (arg/256)%16, clips, crows, clip, pixels, dirty, child, cdirty, budget, scope) < 0 {
+					return -1
+				}
+				next = displaylist.DlNext(tape, stop)
+			}
+			if (op == 4) || (op == 12) {
+				var store int32 = port.CellsLen(clips)
+				if levels >= 16 {
+					return -1
+				}
+				if rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits, scope) < 0 {
+					return -1
+				}
+				if port.CellsLen(clips) == store {
+					rdlClipNone(clips, crows, clip)
+				}
+				top = store
+				levels += 1
+			}
+			if op == 5 {
+				if clip < 0 {
+					return -1
+				}
+				top = port.CellsAt(clips, clip)
+				levels -= 1
+				rdlClipPop(clips, crows, clip, budget, w*h)
+			}
+			if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29))) {
+				if rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits, scope) < 0 {
+					return -1
 				}
 			}
-			if rdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, image, idirty, child, cdirty, budget) < 0 {
+			if (op == 3) || (op == 6) || (op == 32) {
+				var id int32 = displaylist.DlArg(tape, at, 0)
+				if op != 3 {
+					id += bgbase
+				}
+				if rdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, sampling, pixels, dirty, child, cdirty, budget, scope) < 0 {
+					return -1
+				}
+			}
+			if op == 21 {
+				var imageId int32 = displaylist.DlArg(tape, at, 0)
+				var maskId int32 = displaylist.DlArg(tape, at, 1)
+				var iw int32 = displaylist.DlArg(tape, at, 2)
+				var ih int32 = displaylist.DlArg(tape, at, 3)
+				var kind int32 = 0
+				if displaylist.DlLen(tape, at) == 5 {
+					if displaylist.DlArg(tape, at, 4) == 0 {
+						kind = 1
+					}
+				}
+				if rdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, image, idirty, child, cdirty, budget, scope) < 0 {
+					return -1
+				}
+				if rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, mask, mdirty, child, cdirty, budget, scope) < 0 {
+					return -1
+				}
+				rdlJoinMasked(pixels, image, idirty, mask, kind, clips, crows, clip, alpha, blend, dirty, scope)
+			}
+			if op == 41 {
+				var stop int32 = filterraster.FrMatch(tape, next, end, 41, 42)
+				var maskId int32 = displaylist.DlArg(tape, at, 0)
+				var maskKind int32 = 1 - displaylist.DlArg(tape, at, 1)
+				if (stop < 0) || (maskId < 0) || (maskId >= (port.CellsLen(rows) / 13)) {
+					return -1
+				}
+				var iw int32 = port.CellsAt(rows, (maskId*13)+2)
+				var ih int32 = port.CellsAt(rows, (maskId*13)+3)
+				if rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, mask, mdirty, child, cdirty, budget, scope) < 0 {
+					return -1
+				}
+				if rdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth+1, image, idirty, budget, scope) < 0 {
+					return -1
+				}
+				rdlJoinMasked(pixels, image, idirty, mask, maskKind, clips, crows, clip, alpha, blend, dirty, scope)
+				next = displaylist.DlNext(tape, stop)
+			}
+			if op == 31 {
+				if rdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, pixels, dirty, child, cdirty, budget, scope) < 0 {
+					return -1
+				}
+			}
+			if op == 37 {
 				return -1
 			}
-			if rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, mask, mdirty, child, cdirty, budget) < 0 {
-				return -1
-			}
-			rdlJoinMasked(pixels, image, idirty, mask, kind, clips, crows, clip, alpha, blend, dirty)
 		}
-		if op == 41 {
-			var stop int32 = filterraster.FrMatch(tape, next, end, 41, 42)
-			var maskId int32 = displaylist.DlArg(tape, at, 0)
-			var maskKind int32 = 1 - displaylist.DlArg(tape, at, 1)
-			if (stop < 0) || (maskId < 0) || (maskId >= (port.CellsLen(rows) / 13)) {
-				return -1
+		if mode == 1 {
+			if item == 1 {
+				port.CellsPush(scope, port.CellsAt(ctx, 0))
+				port.CellsPush(scope, port.CellsAt(ctx, 1))
+				port.CellsPush(scope, at)
+				port.CellsPush(scope, next)
+				port.CellsPush(scope, port.CellsAt(scope, 4))
+				port.CellsPush(scope, port.CellsAt(scope, 5))
+				port.CellsPush(scope, port.CellsAt(scope, 6))
+				port.CellsPush(scope, port.CellsAt(scope, 7))
 			}
-			var iw int32 = port.CellsAt(rows, (maskId*13)+2)
-			var ih int32 = port.CellsAt(rows, (maskId*13)+3)
-			if rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, mask, mdirty, child, cdirty, budget) < 0 {
-				return -1
+			if rdlContextClass(op) >= 0 {
+				rdlContextChange(opens, tape, at, next, op)
+				rdlContext(opens, ctx)
 			}
-			if rdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth+1, image, idirty, budget) < 0 {
-				return -1
-			}
-			rdlJoinMasked(pixels, image, idirty, mask, maskKind, clips, crows, clip, alpha, blend, dirty)
-			next = displaylist.DlNext(tape, stop)
-		}
-		if op == 31 {
-			if rdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, pixels, dirty, child, cdirty, budget) < 0 {
-				return -1
-			}
-		}
-		if op == 37 {
-			return -1
 		}
 		at = next
 	}
@@ -1575,7 +1814,315 @@ func RdlRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Ce
 	var scale int32 = vectorpath.VpDiv(int64(dpi)*int64(65536), int64(96))
 	var n int32 = port.CellsLen(tape)
 	rdlMatrix(matrix, scale, scale, x*-1024, y*-1024)
-	return rdlWalk(tape, 0, n, faces, data, rows, bgbase, matrix, w, h, 0, pixels, port.NewCells(), budget)
+	return rdlWalk(tape, 0, n, faces, data, rows, bgbase, matrix, w, h, 0, pixels, port.NewCells(), budget, port.NewCells())
+}
+
+func rdlChecked(dpi int32, w int32, h int32, x int32, y int32, tape *port.Cells) int32 {
+	if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > RdlMaxSide()) || (h > RdlMaxSide()) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || ((int64(w) * int64(h)) > int64(RdlMaxPixels())) {
+		return 0
+	}
+	if displaylist.DlWalkable(tape) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func rdlDevice(dpi int32, x int32, y int32, matrix *port.Cells) int32 {
+	var scale int32 = vectorpath.VpDiv(int64(dpi)*int64(65536), int64(96))
+	return rdlMatrix(matrix, scale, scale, x*-1024, y*-1024)
+}
+
+func RdlMeasure(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, items *port.Cells) int32 {
+	// The page's ITEMS, in tape order, 8 words each: the context's id
+	// (hi lo: the transforms, clips, opacity, blend, sampling and text
+	// mode in force), the op's span (at, next) and the device box it
+	// could touch (x0 y0 x1 y1; 0 0 0 0 nothing). A walk that draws
+	// nothing and allocates nothing. -1 as `rdl-render`.
+	port.CellsDrop(items, 0)
+	if rdlChecked(dpi, w, h, x, y, tape) == 0 {
+		return -1
+	}
+	var matrix *port.Cells = port.NewCells()
+	var scope *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	rdlDevice(dpi, x, y, matrix)
+	port.CellsFill(scope, 8, 0)
+	port.CellsPush(scope, 1)
+	if rdlWalk(tape, 0, port.CellsLen(tape), faces, data, rows, bgbase, matrix, w, h, 0, pixels, port.NewCells(), port.NewCells(), scope) < 0 {
+		return -1
+	}
+	port.CellsAppend(items, scope, 9, port.CellsLen(scope)-9)
+	return 0
+}
+
+func RdlRenderRegions(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, regions *port.Cells, items *port.Cells, pixels *port.Cells, budget *port.Cells) int32 {
+	regionsV := regions.V
+	// `pixels`, the previous frame's w x h surface, drawn again inside
+	// each region (x0 y0 x1 y1 a region): the region cleared, then the
+	// page walked with every window cut to it, skipping the items
+	// (`rdl-measure`'s) whose box misses it. Inside a region the bytes
+	// are `rdl-render`'s; outside every region, untouched.
+	if rdlChecked(dpi, w, h, x, y, tape) == 0 {
+		return -1
+	}
+	if (surface.SuWidth(pixels) != w) || (surface.SuHeight(pixels) != h) || (port.CellsLen(pixels) != (surface.SuHead() + ((w * h) * surface.SuChannels()))) {
+		return -1
+	}
+	var matrix *port.Cells = port.NewCells()
+	var r int32 = 0
+	rdlDevice(dpi, x, y, matrix)
+	for (r + 3) < int32(len(regionsV)) {
+		var scope *port.Cells = port.NewCells()
+		var dirty *port.Cells = port.NewCells()
+		var x0 int32 = rdlBefore(regionsV[r], w)
+		var y0 int32 = rdlBefore(regionsV[r+1], h)
+		var x1 int32 = rdlBefore(regionsV[r+2], w)
+		var y1 int32 = rdlBefore(regionsV[r+3], h)
+		if (x0 < x1) && (y0 < y1) {
+			port.CellsPush(scope, x0)
+			port.CellsPush(scope, y0)
+			port.CellsPush(scope, x1)
+			port.CellsPush(scope, y1)
+			port.CellsFill(scope, 4, 0)
+			port.CellsPush(scope, 2)
+			port.CellsAppend(scope, items, 0, port.CellsLen(items))
+			port.CellsPush(dirty, x0)
+			port.CellsPush(dirty, y0)
+			port.CellsPush(dirty, x1)
+			port.CellsPush(dirty, y1)
+			if rdlWalk(tape, 0, port.CellsLen(tape), faces, data, rows, bgbase, matrix, w, h, 0, pixels, dirty, budget, scope) < 0 {
+				return -1
+			}
+		}
+		r += 4
+	}
+	return 0
+}
+
+func rdlKeySame(a *port.Cells, i int32, b *port.Cells, j int32) int32 {
+	aV := a.V
+	bV := b.V
+	var k int32 = 0
+	for k < 6 {
+		if aV[i+k] != bV[j+k] {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func rdlDamageAdd(boxes *port.Cells, keys *port.Cells, at int32, w int32, h int32) int32 {
+	keysV := keys.V
+	// Item `at`'s box, cut to the surface, unless that leaves nothing.
+	var x0 int32 = rdlBefore(keysV[at+2], w)
+	var y0 int32 = rdlBefore(keysV[at+3], h)
+	var x1 int32 = rdlBefore(keysV[at+4], w)
+	var y1 int32 = rdlBefore(keysV[at+5], h)
+	if (x0 >= x1) || (y0 >= y1) {
+		return 0
+	}
+	port.CellsPush(boxes, x0)
+	port.CellsPush(boxes, y0)
+	port.CellsPush(boxes, x1)
+	port.CellsPush(boxes, y1)
+	return 0
+}
+
+func rdlArea(x0 int32, y0 int32, x1 int32, y1 int32) int64 {
+	if (x0 >= x1) || (y0 >= y1) {
+		return int64(0)
+	}
+	return int64(x1-x0) * int64(y1-y0)
+}
+
+func rdlUnionCost(boxes *port.Cells, i int32, j int32) int64 {
+	boxesV := boxes.V
+	// The pixels a union of boxes i and j adds beyond both.
+	var x0 int32 = boxesV[i]
+	var y0 int32 = boxesV[i+1]
+	var x1 int32 = boxesV[i+2]
+	var y1 int32 = boxesV[i+3]
+	var u0 int32 = boxesV[j]
+	var v0 int32 = boxesV[j+1]
+	var u1 int32 = boxesV[j+2]
+	var v1 int32 = boxesV[j+3]
+	var a0 int32 = x0
+	var b0 int32 = y0
+	var a1 int32 = x1
+	var b1 int32 = y1
+	if u0 < a0 {
+		a0 = u0
+	}
+	if v0 < b0 {
+		b0 = v0
+	}
+	if u1 > a1 {
+		a1 = u1
+	}
+	if v1 > b1 {
+		b1 = v1
+	}
+	return rdlArea(a0, b0, a1, b1) - (rdlArea(x0, y0, x1, y1) + rdlArea(u0, v0, u1, v1))
+}
+
+func rdlMergeAt(boxes *port.Cells, i int32, j int32) int32 {
+	// Box i becomes the union of i and j; box j is removed.
+	if port.CellsAt(boxes, j) < port.CellsAt(boxes, i) {
+		port.CellsSet(boxes, i, port.CellsAt(boxes, j))
+	}
+	if port.CellsAt(boxes, j+1) < port.CellsAt(boxes, i+1) {
+		port.CellsSet(boxes, i+1, port.CellsAt(boxes, j+1))
+	}
+	if port.CellsAt(boxes, j+2) > port.CellsAt(boxes, i+2) {
+		port.CellsSet(boxes, i+2, port.CellsAt(boxes, j+2))
+	}
+	if port.CellsAt(boxes, j+3) > port.CellsAt(boxes, i+3) {
+		port.CellsSet(boxes, i+3, port.CellsAt(boxes, j+3))
+	}
+	var rest *port.Cells = port.NewCells()
+	port.CellsAppend(rest, boxes, j+4, port.CellsLen(boxes)-(j+4))
+	port.CellsDrop(boxes, j)
+	port.CellsAppend(boxes, rest, 0, port.CellsLen(rest))
+	return 0
+}
+
+func RdlDamageMost() int32 {
+	return 8
+}
+
+func RdlDamageLookahead() int32 {
+	return 32
+}
+
+func RdlDamage(before *port.Cells, after *port.Cells, w int32, h int32, regions *port.Cells) int32 {
+	beforeV := before.V
+	afterV := after.V
+	// Where two frames of one surface may differ, from their items' keys
+	// (6 words an item: id hi lo, box x0 y0 x1 y1; `rt-item-keys`).
+	// Items are matched in order (a common prefix and suffix, then a
+	// greedy walk with a bounded look-ahead): a pixel outside every
+	// unmatched item's box is drawn by the same matched items in the same
+	// order in both frames, so it is unchanged. Answers the region count
+	// (boxes merged until at most `rdl-damage-most`), 0 when nothing
+	// differs, or -1 when a full redraw is the cheaper answer.
+	port.CellsDrop(regions, 0)
+	var n int32 = int32(len(beforeV)) / 6
+	var m int32 = int32(len(afterV)) / 6
+	var p int32 = 0
+	var q int32 = 0
+	var boxes *port.Cells = port.NewCells()
+	for (p < n) && (p < m) && (rdlKeySame(before, p*6, after, p*6) == 1) {
+		p += 1
+	}
+	for (q < (n - p)) && (q < (m - p)) && (rdlKeySame(before, (n-q-1)*6, after, (m-q-1)*6) == 1) {
+		q += 1
+	}
+	var gi int32 = p
+	var gj int32 = p
+	var ie int32 = n - q
+	var je int32 = m - q
+	for (gi < ie) && (gj < je) {
+		if rdlKeySame(before, gi*6, after, gj*6) == 1 {
+			gi += 1
+			gj += 1
+		} else {
+			var da int32 = -1
+			var db int32 = -1
+			var gk int32 = 1
+			for (gk < RdlDamageLookahead()) && (da < 0) && ((gj + gk) < je) {
+				if rdlKeySame(before, gi*6, after, (gj+gk)*6) == 1 {
+					da = gk
+				}
+				gk += 1
+			}
+			gk = 1
+			for (gk < RdlDamageLookahead()) && (db < 0) && ((gi + gk) < ie) {
+				if rdlKeySame(before, (gi+gk)*6, after, gj*6) == 1 {
+					db = gk
+				}
+				gk += 1
+			}
+			if (da >= 0) && ((db < 0) || (da <= db)) {
+				for da > 0 {
+					rdlDamageAdd(boxes, after, gj*6, w, h)
+					gj += 1
+					da -= 1
+				}
+			} else if db >= 0 {
+				for db > 0 {
+					rdlDamageAdd(boxes, before, gi*6, w, h)
+					gi += 1
+					db -= 1
+				}
+			} else {
+				rdlDamageAdd(boxes, before, gi*6, w, h)
+				rdlDamageAdd(boxes, after, gj*6, w, h)
+				gi += 1
+				gj += 1
+			}
+		}
+	}
+	for gi < ie {
+		rdlDamageAdd(boxes, before, gi*6, w, h)
+		gi += 1
+	}
+	for gj < je {
+		rdlDamageAdd(boxes, after, gj*6, w, h)
+		gj += 1
+	}
+	// Too many boxes to merge cheaply is a full redraw.
+	if port.CellsLen(boxes) > (256 * 4) {
+		return -1
+	}
+	// Merge boxes that overlap or touch, then the cheapest pairs.
+	var changed int32 = 1
+	for changed == 1 {
+		changed = 0
+		var mi int32 = 0
+		for (changed == 0) && (mi < port.CellsLen(boxes)) {
+			var mj int32 = mi + 4
+			for (changed == 0) && (mj < port.CellsLen(boxes)) {
+				if (port.CellsAt(boxes, mi) <= port.CellsAt(boxes, mj+2)) && (port.CellsAt(boxes, mj) <= port.CellsAt(boxes, mi+2)) && (port.CellsAt(boxes, mi+1) <= port.CellsAt(boxes, mj+3)) && (port.CellsAt(boxes, mj+1) <= port.CellsAt(boxes, mi+3)) {
+					rdlMergeAt(boxes, mi, mj)
+					changed = 1
+				}
+				mj += 4
+			}
+			mi += 4
+		}
+	}
+	for port.CellsLen(boxes) > (RdlDamageMost() * 4) {
+		var bi int32 = 0
+		var bj int32 = 4
+		var best int64 = int64(-1)
+		var ci int32 = 0
+		for ci < port.CellsLen(boxes) {
+			var cj int32 = ci + 4
+			for cj < port.CellsLen(boxes) {
+				var cost int64 = rdlUnionCost(boxes, ci, cj)
+				if (best < int64(0)) || (cost < best) {
+					best = cost
+					bi = ci
+					bj = cj
+				}
+				cj += 4
+			}
+			ci += 4
+		}
+		rdlMergeAt(boxes, bi, bj)
+	}
+	var total int64 = int64(0)
+	var tb int32 = 0
+	for tb < port.CellsLen(boxes) {
+		total += rdlArea(port.CellsAt(boxes, tb), port.CellsAt(boxes, tb+1), port.CellsAt(boxes, tb+2), port.CellsAt(boxes, tb+3))
+		tb += 4
+	}
+	if (total * int64(4)) > ((int64(w) * int64(h)) * int64(3)) {
+		return -1
+	}
+	port.CellsAppend(regions, boxes, 0, port.CellsLen(boxes))
+	return port.CellsLen(boxes) / 4
 }
 
 func RdlProbe() int32 {

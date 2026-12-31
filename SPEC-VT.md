@@ -180,8 +180,17 @@ preference as `want`):
 | `reference-white` | nits, default 203 |
 | `peak` | nits (`pq`) |
 
-The default record is `rgba u8 8 premultiplied srgb srgb` (the raster port's
-contract). `f16` converts to and from nome's working values by integer bit
+The default record is `rgba u8 8 premultiplied srgb srgb` (the raster
+port's display format). The raster port carries the same record, minus
+`layout`, `depth` and `peak` (VT-102, docs/raster-backend.md): a backend
+declares each non-display value as a capability word and draws only the
+units whose format it declares. A frame of a sequence crosses the raster
+port with its surface and frame ids and, when nome can prove it, the
+previous frame's id and the regions that changed; the built-in redraws only
+those regions, byte-identical to a full redraw (VT-105). The `quality`
+preset picks the rasteriser: `thumbnail`, `draft` and `preview` an installed
+fast backend where it can, `review` and `master` always the built-in
+(VT-101). `f16` converts to and from nome's working values by integer bit
 operations. An `rgb` format composites over nothing (`vt-alpha-dropped`
 when the frame has transparency). The encoder header also carries
 `timecode`, and `finish(stats)` reports frame count, repeats and, for `pq`,

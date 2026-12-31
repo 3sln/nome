@@ -5,9 +5,11 @@ package rasterroute
 
 import (
 	"nome/blur"
+	"nome/frameformat"
 	"nome/port"
 	"nome/rasterdl"
 	"nome/rastertape"
+	"nome/settings"
 	"nome/surface"
 )
 
@@ -35,25 +37,40 @@ func RrConicIsland() int32 {
 	return 5
 }
 
-var rrPhrases [283]int32 = [283]int32{
-	10, 21, 11, 32, 8, 40, 13, 53, 15, 68, 17, 85, 12, 97, 29, 126,
-	61, 187, 80, 267, 16, 114, 97, 115, 116, 101, 114, 32, 117, 110, 105, 116,
-	80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116, 101, 114, 32, 105,
-	115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111, 112, 32, 105, 115,
-	108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116, 101, 114, 32, 105,
-	115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105, 115, 108, 97, 110,
-	100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32,
-	114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101, 110, 100, 58, 32,
-	100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105,
-	108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114,
-	59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99,
-	107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58, 32, 100, 114, 97,
-	119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105, 108, 116, 45,
-	105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114, 59, 32, 116,
-	104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108, 100, 32, 110, 111,
-	116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100, 32, 116, 111, 32,
-	114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102, 105, 108, 116, 101,
-	114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101,
+var rrPhrases [514]int32 = [514]int32{
+	20, 41, 11, 52, 8, 60, 13, 73, 15, 88, 17, 105, 12, 117, 29, 146,
+	61, 207, 80, 287, 16, 303, 73, 376, 8, 384, 13, 397, 15, 412, 17, 429,
+	12, 441, 16, 457, 36, 493, 13, 506, 8, 114, 97, 115, 116, 101, 114, 32,
+	117, 110, 105, 116, 80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116,
+	101, 114, 32, 105, 115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111,
+	112, 32, 105, 115, 108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116,
+	101, 114, 32, 105, 115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105,
+	115, 108, 97, 110, 100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32,
+	116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101,
+	110, 100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101,
+	32, 98, 117, 105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114,
+	105, 115, 101, 114, 59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114,
+	32, 98, 97, 99, 107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58,
+	32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117,
+	105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101,
+	114, 59, 32, 116, 104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108,
+	100, 32, 110, 111, 116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100,
+	32, 116, 111, 32, 114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102,
+	105, 108, 116, 101, 114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101, 58,
+	32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117,
+	105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101,
+	114, 59, 32, 116, 104, 101, 32, 113, 117, 97, 108, 105, 116, 121, 32, 112,
+	114, 101, 115, 101, 116, 32, 117, 115, 101, 115, 32, 116, 104, 101, 32, 114,
+	101, 102, 101, 114, 101, 110, 99, 101, 112, 110, 103, 45, 112, 97, 103, 101,
+	102, 105, 108, 116, 101, 114, 45, 105, 115, 108, 97, 110, 100, 98, 97, 99,
+	107, 100, 114, 111, 112, 45, 105, 115, 108, 97, 110, 100, 115, 118, 103, 45,
+	102, 105, 108, 116, 101, 114, 45, 105, 115, 108, 97, 110, 100, 99, 111, 110,
+	105, 99, 45, 105, 115, 108, 97, 110, 100, 102, 105, 108, 116, 101, 114, 45,
+	112, 114, 105, 109, 105, 116, 105, 118, 101, 44, 32, 117, 110, 99, 104, 97,
+	110, 103, 101, 100, 32, 115, 105, 110, 99, 101, 32, 116, 104, 101, 32, 112,
+	114, 101, 118, 105, 111, 117, 115, 32, 102, 114, 97, 109, 101, 44, 32, 114,
+	101, 100, 114, 97, 119, 110, 32, 105, 110, 32, 32, 114, 101, 103, 105, 111,
+	110, 115,
 }
 
 func rrSay(k int32, out *port.Bytes) int32 {
@@ -64,6 +81,15 @@ func rrSay(k int32, out *port.Bytes) int32 {
 		port.BytesPush(out, rrPhrases[start+i])
 		i += 1
 	}
+	return 0
+}
+
+func RrUnitWord(unit int32, out *port.Bytes) int32 {
+	// The unit kind's word, as a backend's typed unit names it.
+	if (unit < 1) || (unit > 6) {
+		return 0
+	}
+	rrSay(unit+10, out)
 	return 0
 }
 
@@ -82,10 +108,10 @@ func rrDigits(v int32, out *port.Bytes) int32 {
 	return 0
 }
 
-func RrDescribe(unit int32, index int32, w int32, h int32, decision int32, missing int32, out *port.Bytes) int32 {
+func RrDescribe(unit int32, index int32, w int32, h int32, decision int32, missing int64, out *port.Bytes) int32 {
 	// The unit's sentence: `PNG page 3 (816x1056 px): drawn by ...`.
 	// `decision` 1 the backend, 0 a fallback for `missing`, -1 one that
-	// could not be lowered.
+	// could not be lowered, 2 the reference tier.
 	var k int32 = unit
 	if k == 6 {
 		k = 9
@@ -117,80 +143,389 @@ func RrDescribe(unit int32, index int32, w int32, h int32, decision int32, missi
 	if decision < 0 {
 		rrSay(8, out)
 	}
+	if decision == 2 {
+		rrSay(10, out)
+	}
 	return 0
 }
 
-func rrNote(unit int32, index int32, w int32, h int32, decision int32, missing int32) int32 {
-	var line *port.Bytes = port.NewBytes()
-	RrDescribe(unit, index, w, h, decision, missing, line)
+func rrNoteLine(line *port.Bytes, regions int32) int32 {
+	// A frame's sentence ends with how much of it was drawn again.
+	if regions == 0 {
+		rrSay(17, line)
+	}
+	if regions > 0 {
+		rrSay(18, line)
+		rrDigits(regions, line)
+		rrSay(19, line)
+	}
 	return port.RasterBackendNote(port.BytesBlob(line))
 }
 
-func RrRoute(caps int32, needs int32) int32 {
-	// What the backend lacks for a unit that uses `needs`: 0 when it
-	// can draw it. A unit `rt-needs` could not read lacks everything.
-	if needs < 0 {
-		return -1
-	}
-	return needs & (caps ^ -1)
+func rrNote(unit int32, index int32, w int32, h int32, decision int32, missing int64, regions int32) int32 {
+	var line *port.Bytes = port.NewBytes()
+	RrDescribe(unit, index, w, h, decision, missing, line)
+	return rrNoteLine(line, regions)
 }
 
-func RrOutline(caps int32) int32 {
+func RrRoute(caps int64, needs int64) int64 {
+	// What the backend lacks for a unit that uses `needs`: 0 when it
+	// can draw it. A unit `rt-needs` could not read lacks everything.
+	if needs < int64(0) {
+		return int64(-1)
+	}
+	return needs & (caps ^ int64(-1))
+}
+
+func RrOutline(caps int64) int32 {
 	// Glyph runs as outlines (1) for a backend that reads no fonts but
 	// fills outlines; as font bytes (0) otherwise.
-	if rastertape.RtHas(caps, 16) == 1 {
+	if rastertape.RtHas64(caps, 16) == 1 {
 		return 0
 	}
-	if rastertape.RtHas(caps, 17) == 1 {
+	if rastertape.RtHas64(caps, 17) == 1 {
 		return 1
 	}
 	return 0
 }
 
-func RrRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32) int32 {
-	// `rdl-render`, through the installed raster backend when it can
-	// draw the unit. `unit` and `index` name it in the diagnostic.
-	var allCaps int64 = port.RasterBackendCaps()
-	if allCaps < int64(0) {
-		return rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+func RrReferenceTier() int32 {
+	// 1 when the `quality` setting asks for the reference rasteriser.
+	if settings.SkOf(settings.SkQuality()) >= settings.SkQualityReview() {
+		return 1
 	}
-	if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rasterdl.RdlMaxSide()) || (h > rasterdl.RdlMaxSide()) || ((int64(w) * int64(h)) > int64(rasterdl.RdlMaxPixels())) {
-		return rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+	return 0
+}
+
+func rrHistoryMarker() int32 {
+	return 1314018098
+}
+
+func rrHistoryHead() int32 {
+	return 18
+}
+
+func rrHistoryFits(before *port.Cells, frame *port.Cells, drawer int32, dpi int32, w int32, h int32, x int32, y int32, format *port.Cells) int32 {
+	beforeV := before.V
+	frameV := frame.V
+	formatV := format.V
+	// 1 when `before` is the previous frame of this unit's surface, drawn
+	// by the same rasteriser at the same geometry and format.
+	if (int32(len(beforeV)) < rrHistoryHead()) || (int32(len(frameV)) < 4) {
+		return 0
 	}
-	var caps int32 = int32(allCaps & int64(2147483647))
-	var outline int32 = RrOutline(caps)
-	var missing int32 = RrRoute(caps, rastertape.RtNeeds(tape, faces, data, rows, bgbase, outline))
-	if missing != 0 {
-		rrNote(unit, index, w, h, 0, missing)
-		return rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+	if (beforeV[0] != rrHistoryMarker()) || (beforeV[1] != frameV[0]) || (beforeV[2] != frameV[1]) || (beforeV[5] != drawer) || (beforeV[6] != w) || (beforeV[7] != h) || (beforeV[8] != dpi) || (beforeV[9] != x) || (beforeV[10] != y) {
+		return 0
 	}
-	var stream *port.Cells = port.NewCells()
-	var out *port.Cells = port.NewCells()
-	if rastertape.RtEncode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, stream) < 0 {
-		rrNote(unit, index, w, h, -1, 0)
-		return rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+	var f int32 = 0
+	for f < frameformat.FfFields() {
+		if beforeV[11+f] != formatV[f] {
+			return 0
+		}
+		f += 1
 	}
-	// The surface is charged as the built-in's is; what the backend
-	// itself allocates is its own.
-	surface.SuNewBudget(pixels, w, h, budget)
-	if port.RasterBackendDraw(stream, w, h, dpi, 0, out) != 0 {
-		panic("raster-backend-failed: the raster backend did not draw the unit")
+	if int32(len(beforeV)) < (rrHistoryHead() + beforeV[17]) {
+		return 0
 	}
-	if port.CellsLen(out) != ((w * h) * 4) {
+	return 1
+}
+
+func rrHistoryPut(after *port.Cells, frame *port.Cells, drawer int32, dpi int32, w int32, h int32, x int32, y int32, format *port.Cells, keys *port.Cells, pixels *port.Cells, from int32) int32 {
+	frameV := frame.V
+	port.CellsDrop(after, 0)
+	if int32(len(frameV)) < 4 {
+		return 0
+	}
+	port.CellsPush(after, rrHistoryMarker())
+	port.CellsPush(after, frameV[0])
+	port.CellsPush(after, frameV[1])
+	port.CellsPush(after, frameV[2])
+	port.CellsPush(after, frameV[3])
+	port.CellsPush(after, drawer)
+	port.CellsPush(after, w)
+	port.CellsPush(after, h)
+	port.CellsPush(after, dpi)
+	port.CellsPush(after, x)
+	port.CellsPush(after, y)
+	port.CellsAppend(after, format, 0, frameformat.FfFields())
+	port.CellsPush(after, port.CellsLen(keys))
+	port.CellsAppend(after, keys, 0, port.CellsLen(keys))
+	port.CellsAppend(after, pixels, from, port.CellsLen(pixels)-from)
+	return 0
+}
+
+func rrHistoryPixels(before *port.Cells) int32 {
+	beforeV := before.V
+	return rrHistoryHead() + beforeV[17]
+}
+
+func rrHistoryCopy(before *port.Cells, out *port.Cells) int32 {
+	// The previous frame's pixels (or samples) into `out`.
+	var from int32 = rrHistoryPixels(before)
+	var n int32 = port.CellsLen(before) - from
+	port.CellsDrop(out, 0)
+	port.CellsAppend(out, before, from, n)
+	return 0
+}
+
+func rrHistoryDamage(before *port.Cells, keys *port.Cells, w int32, h int32, regions *port.Cells) int32 {
+	// `rdl-damage` between the previous frame's keys and this one's.
+	var old *port.Cells = port.NewCells()
+	port.CellsAppend(old, before, rrHistoryHead(), port.CellsAt(before, 17))
+	return rasterdl.RdlDamage(old, keys, w, h, regions)
+}
+
+func rrShown(frame *port.Cells, before *port.Cells, count int32, shown *port.Cells) int32 {
+	beforeV := before.V
+	// The id the frame's pixels go by: its own, or with nothing redrawn
+	// the previous frame's, whose pixels they still are.
+	port.CellsDrop(shown, 0)
+	port.CellsAppend(shown, frame, 0, 4)
+	if count == 0 {
+		port.CellsSet(shown, 2, beforeV[3])
+		port.CellsSet(shown, 3, beforeV[4])
+	}
+	return 0
+}
+
+func rrFrameKeys(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, items *port.Cells, keys *port.Cells) int32 {
+	port.CellsDrop(keys, 0)
+	if rasterdl.RdlMeasure(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items) < 0 {
+		return -1
+	}
+	return rastertape.RtItemKeys(tape, items, faces, data, rows, bgbase, keys)
+}
+
+func rrBuiltin(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, format *port.Cells, frame *port.Cells, before *port.Cells, after *port.Cells) int32 {
+	// The built-in draws the unit; a frame of a sequence only where it
+	// differs from `before` (VT-105). Answers `rdl-render`'s status,
+	// and the regions redrawn in the frame's sentence's terms: -1 all.
+	port.CellsDrop(after, 0)
+	if port.CellsLen(frame) < 4 {
+		if rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
+			return -2
+		}
+		return -1
+	}
+	var items *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var regions *port.Cells = port.NewCells()
+	var count int32 = -1
+	if rrFrameKeys(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items, keys) < 0 {
+		if rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
+			return -2
+		}
+		return -1
+	}
+	if rrHistoryFits(before, frame, 0, dpi, w, h, x, y, format) == 1 {
+		count = rrHistoryDamage(before, keys, w, h, regions)
+	}
+	if count >= 0 {
+		rrHistoryCopy(before, pixels)
+		if count > 0 {
+			if rasterdl.RdlRenderRegions(tape, faces, data, rows, bgbase, dpi, w, h, x, y, regions, items, pixels, budget) < 0 {
+				return -2
+			}
+		}
+	}
+	if count < 0 {
+		if rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
+			return -2
+		}
+	}
+	var shown *port.Cells = port.NewCells()
+	rrShown(frame, before, count, shown)
+	rrHistoryPut(after, shown, 0, dpi, w, h, x, y, format, keys, pixels, 0)
+	return count
+}
+
+func rrDefine(reg *port.Cells, arena *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
+	regV := reg.V
+	// Every resource of the unit the session does not hold yet, defined.
+	var i int32 = 0
+	for i < int32(len(regV)) {
+		var kind int32 = regV[i]
+		var hi int32 = regV[i+1]
+		var lo int32 = regV[i+2]
+		if port.RasterBackendHas(hi, lo) == 0 {
+			if kind == rastertape.RtFont() {
+				port.RasterBackendDefineFont(hi, lo, (faces)[regV[i+3]])
+			}
+			if kind == rastertape.RtImage() {
+				var words *port.Cells = port.NewCells()
+				if rastertape.RtImageWords(regV[i+3], data, rows, words) < 0 {
+					return -1
+				}
+				port.RasterBackendDefine(kind, hi, lo, regV[i+6], regV[i+7], regV[i+8], words)
+			}
+			if (kind != rastertape.RtFont()) && (kind != rastertape.RtImage()) {
+				var payload *port.Cells = port.NewCells()
+				if regV[i+4] >= 0 {
+					port.CellsAppend(payload, arena, regV[i+4], regV[i+5])
+				}
+				port.RasterBackendDefine(kind, hi, lo, regV[i+6], regV[i+7], regV[i+8], payload)
+			}
+		}
+		i += rastertape.RtRegStride()
+	}
+	return 0
+}
+
+func rrUnitHead(unit *port.Cells, kind int32, index int32, w int32, h int32, dpi int32, format *port.Cells, frame *port.Cells, before *port.Cells, regions *port.Cells, count int32) int32 {
+	beforeV := before.V
+	port.CellsPush(unit, kind)
+	port.CellsPush(unit, index)
+	port.CellsPush(unit, w)
+	port.CellsPush(unit, h)
+	port.CellsPush(unit, dpi)
+	port.CellsAppend(unit, format, 0, frameformat.FfFields())
+	if port.CellsLen(frame) >= 4 {
+		port.CellsAppend(unit, frame, 0, 4)
+	} else {
+		port.CellsFill(unit, 4, 0)
+	}
+	if count > 0 {
+		port.CellsPush(unit, beforeV[3])
+		port.CellsPush(unit, beforeV[4])
+		port.CellsPush(unit, count)
+		port.CellsAppend(unit, regions, 0, count*4)
+	} else {
+		port.CellsPush(unit, 0)
+		port.CellsPush(unit, 0)
+		port.CellsPush(unit, -1)
+	}
+	return 0
+}
+
+func RrUnitTape(unit *port.Cells) int32 {
+	unitV := unit.V
+	// Where a unit's tape v3 stream starts (`raster-backend-draw`).
+	if int32(len(unitV)) < 18 {
+		return int32(len(unitV))
+	}
+	var count int32 = unitV[17]
+	if count < 0 {
+		return 18
+	}
+	return 18 + (count * 4)
+}
+
+func rrAnswer(out *port.Cells, w int32, h int32, pixels *port.Cells, budget *port.Cells) int32 {
+	outV := out.V
+	// The backend's answer into the surface: charged as the built-in's
+	// would be (what the backend allocates itself is its own).
+	if int32(len(outV)) != ((w * h) * 4) {
 		panic("raster-backend-failed: the raster backend answered the wrong number of pixels")
 	}
+	surface.SuNewBudget(pixels, w, h, budget)
 	var py int32 = 0
 	for py < h {
 		var px int32 = 0
 		for px < w {
 			var at int32 = ((py * w) + px) * 4
-			surface.SuSet(pixels, px, py, port.CellsAt(out, at), port.CellsAt(out, at+1), port.CellsAt(out, at+2), port.CellsAt(out, at+3))
+			surface.SuSet(pixels, px, py, outV[at], outV[at+1], outV[at+2], outV[at+3])
 			px += 1
 		}
 		py += 1
 	}
-	rrNote(unit, index, w, h, 1, 0)
 	return 0
+}
+
+func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32, frame *port.Cells, before *port.Cells, after *port.Cells) int32 {
+	// `rdl-render`, through the installed raster backend when the tier,
+	// its capabilities and the format let it draw the unit. `frame` is
+	// [surface hi, lo, frame hi, lo] for a frame of a sequence (empty
+	// otherwise), `before` the previous frame's history (`after` gets
+	// this one's). `unit` and `index` name it in the diagnostic.
+	var caps int64 = port.RasterBackendCaps()
+	var format *port.Cells = port.NewCells()
+	frameformat.FfDisplay(format)
+	if (caps < int64(0)) || (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rasterdl.RdlMaxSide()) || (h > rasterdl.RdlMaxSide()) || ((int64(w) * int64(h)) > int64(rasterdl.RdlMaxPixels())) {
+		var quiet int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		if quiet == -2 {
+			return -1
+		}
+		return 0
+	}
+	if RrReferenceTier() == 1 {
+		var tier int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		if tier == -2 {
+			return -1
+		}
+		rrNote(unit, index, w, h, 2, int64(0), tier)
+		return 0
+	}
+	var outline int32 = RrOutline(caps)
+	var used int32 = rastertape.RtNeeds(tape, faces, data, rows, bgbase, outline)
+	var needs int64 = int64(used) | rastertape.RtFormatNeeds(format)
+	var missing int64 = RrRoute(caps, needs)
+	if (used < 0) || (missing != int64(0)) {
+		var fell int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		if fell == -2 {
+			return -1
+		}
+		rrNote(unit, index, w, h, 0, missing, fell)
+		return 0
+	}
+	var stream *port.Cells = port.NewCells()
+	var reg *port.Cells = port.NewCells()
+	var arena *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var request *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var regions *port.Cells = port.NewCells()
+	var shown *port.Cells = port.NewCells()
+	var count int32 = -1
+	if rastertape.RtEncode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, needs, 0, stream, reg, arena) < 0 {
+		var raw int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		if raw == -2 {
+			return -1
+		}
+		rrNote(unit, index, w, h, -1, int64(0), raw)
+		return 0
+	}
+	if rrDefine(reg, arena, faces, data, rows) < 0 {
+		var undecoded int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		if undecoded == -2 {
+			return -1
+		}
+		rrNote(unit, index, w, h, -1, int64(0), undecoded)
+		return 0
+	}
+	port.CellsDrop(after, 0)
+	if port.CellsLen(frame) >= 4 {
+		if rrFrameKeys(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items, keys) < 0 {
+			port.CellsDrop(keys, 0)
+		} else if rrHistoryFits(before, frame, 1, dpi, w, h, x, y, format) == 1 {
+			count = rrHistoryDamage(before, keys, w, h, regions)
+		}
+	}
+	if count == 0 {
+		rrHistoryCopy(before, out)
+	}
+	if count != 0 {
+		rrUnitHead(request, unit, index, w, h, dpi, format, frame, before, regions, count)
+		port.CellsAppend(request, stream, 0, port.CellsLen(stream))
+		if count > 0 {
+			rrHistoryCopy(before, out)
+		}
+		if port.RasterBackendDraw(request, out) != 0 {
+			panic("raster-backend-failed: the raster backend did not draw the unit")
+		}
+	}
+	rrAnswer(out, w, h, pixels, budget)
+	if port.CellsLen(frame) >= 4 {
+		rrShown(frame, before, count, shown)
+		rrHistoryPut(after, shown, 1, dpi, w, h, x, y, format, keys, out, 0)
+	}
+	rrNote(unit, index, w, h, 1, int64(0), count)
+	return 0
+}
+
+func RrRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32) int32 {
+	// A unit that is no frame of a sequence: no history, no hint.
+	return RrRenderFrame(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, unit, index, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func rrFilterMissing(caps int64, capability int32) int32 {
@@ -203,43 +538,39 @@ func rrFilterMissing(caps int64, capability int32) int32 {
 func RrFilterRoute(kind int32, w int32, h int32, space int32) int32 {
 	var caps int64 = port.RasterBackendCaps()
 	var capability int32 = rastertape.RtFilterCap(kind)
+	var format *port.Cells = port.NewCells()
 	if caps < int64(0) {
 		return 0
 	}
-	var missing int32 = rrFilterMissing(caps, capability)
-	var linear int32 = 0
-	if space == 1 {
-		linear = rrFilterMissing(caps, 21)
+	if RrReferenceTier() == 1 {
+		rrNote(RrFilterPrimitive(), -1, w, h, 2, int64(0), -1)
+		return 0
 	}
-	if (missing == 0) && (linear == 0) {
+	frameformat.FfFilter(space, format)
+	var missing int64 = RrRoute(caps, rastertape.RtCapBit(capability)|rastertape.RtFormatNeeds(format))
+	if missing == int64(0) {
 		return 1
 	}
-	var line *port.Bytes = port.NewBytes()
-	RrDescribe(RrFilterPrimitive(), -1, w, h, 0, 0, line)
-	if missing == 1 {
-		rastertape.RtCapName(capability, line)
-	}
-	if (missing == 1) && (linear == 1) {
-		port.BytesPush(line, 44)
-		port.BytesPush(line, 32)
-	}
-	if linear == 1 {
-		rastertape.RtCapName(21, line)
-	}
-	port.RasterBackendNote(port.BytesBlob(line))
+	rrNote(RrFilterPrimitive(), -1, w, h, 0, missing, -1)
 	return 0
 }
 
 func RrFilterDraw(kind int32, w int32, h int32, dpi int32, space int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, params *port.Cells, samples *port.Cells, out *port.Cells) int32 {
 	var stream *port.Cells = port.NewCells()
+	var request *port.Cells = port.NewCells()
+	var format *port.Cells = port.NewCells()
+	frameformat.FfFilter(space, format)
 	rastertape.RtFilterEncode(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, stream)
-	if port.RasterBackendDraw(stream, w, h, dpi, space, out) != 0 {
+	rrUnitHead(request, RrFilterPrimitive(), -1, w, h, dpi, format, port.NewCells(), port.NewCells(), port.NewCells(), -1)
+	port.CellsAppend(request, stream, 0, port.CellsLen(stream))
+	port.CellsDrop(out, 0)
+	if port.RasterBackendDraw(request, out) != 0 {
 		panic("raster-backend-failed: the raster backend did not draw the filter unit")
 	}
 	if port.CellsLen(out) != ((w * h) * 4) {
 		panic("raster-backend-failed: the raster backend answered the wrong number of filter pixels")
 	}
-	rrNote(RrFilterPrimitive(), -1, w, h, 1, 0)
+	rrNote(RrFilterPrimitive(), -1, w, h, 1, int64(0), -1)
 	return 0
 }
 

@@ -24,24 +24,39 @@ final class Rasterroute {
         return 5;
     }
     public static final int[] RR_PHRASES = {
-        10, 21, 11, 32, 8, 40, 13, 53, 15, 68, 17, 85, 12, 97, 29, 126,
-        61, 187, 80, 267, 16, 114, 97, 115, 116, 101, 114, 32, 117, 110, 105, 116,
-        80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116, 101, 114, 32, 105,
-        115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111, 112, 32, 105, 115,
-        108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116, 101, 114, 32, 105,
-        115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105, 115, 108, 97, 110,
-        100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32,
-        114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101, 110, 100, 58, 32,
-        100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105,
-        108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114,
-        59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99,
-        107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58, 32, 100, 114, 97,
-        119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105, 108, 116, 45,
-        105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114, 59, 32, 116,
-        104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108, 100, 32, 110, 111,
-        116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100, 32, 116, 111, 32,
-        114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102, 105, 108, 116, 101,
-        114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101
+        20, 41, 11, 52, 8, 60, 13, 73, 15, 88, 17, 105, 12, 117, 29, 146,
+        61, 207, 80, 287, 16, 303, 73, 376, 8, 384, 13, 397, 15, 412, 17, 429,
+        12, 441, 16, 457, 36, 493, 13, 506, 8, 114, 97, 115, 116, 101, 114, 32,
+        117, 110, 105, 116, 80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116,
+        101, 114, 32, 105, 115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111,
+        112, 32, 105, 115, 108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116,
+        101, 114, 32, 105, 115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105,
+        115, 108, 97, 110, 100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32,
+        116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101,
+        110, 100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101,
+        32, 98, 117, 105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114,
+        105, 115, 101, 114, 59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114,
+        32, 98, 97, 99, 107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58,
+        32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117,
+        105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101,
+        114, 59, 32, 116, 104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108,
+        100, 32, 110, 111, 116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100,
+        32, 116, 111, 32, 114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102,
+        105, 108, 116, 101, 114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101, 58,
+        32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117,
+        105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101,
+        114, 59, 32, 116, 104, 101, 32, 113, 117, 97, 108, 105, 116, 121, 32, 112,
+        114, 101, 115, 101, 116, 32, 117, 115, 101, 115, 32, 116, 104, 101, 32, 114,
+        101, 102, 101, 114, 101, 110, 99, 101, 112, 110, 103, 45, 112, 97, 103, 101,
+        102, 105, 108, 116, 101, 114, 45, 105, 115, 108, 97, 110, 100, 98, 97, 99,
+        107, 100, 114, 111, 112, 45, 105, 115, 108, 97, 110, 100, 115, 118, 103, 45,
+        102, 105, 108, 116, 101, 114, 45, 105, 115, 108, 97, 110, 100, 99, 111, 110,
+        105, 99, 45, 105, 115, 108, 97, 110, 100, 102, 105, 108, 116, 101, 114, 45,
+        112, 114, 105, 109, 105, 116, 105, 118, 101, 44, 32, 117, 110, 99, 104, 97,
+        110, 103, 101, 100, 32, 115, 105, 110, 99, 101, 32, 116, 104, 101, 32, 112,
+        114, 101, 118, 105, 111, 117, 115, 32, 102, 114, 97, 109, 101, 44, 32, 114,
+        101, 100, 114, 97, 119, 110, 32, 105, 110, 32, 32, 114, 101, 103, 105, 111,
+        110, 115
     };
     public static int rrSay(int k, Port.Bytes out) {
         int start = RR_PHRASES[1 + (k * 2)];
@@ -51,6 +66,14 @@ final class Rasterroute {
             Port.bytesPush(out, RR_PHRASES[start + i]);
             i += 1;
         }
+        return 0;
+    }
+    public static int rrUnitWord(int unit, Port.Bytes out) {
+        // The unit kind's word, as a backend's typed unit names it.
+        if ((unit < 1) || (unit > 6)) {
+            return 0;
+        }
+        rrSay(unit + 10, out);
         return 0;
     }
     public static int rrDigits(int v, Port.Bytes out) {
@@ -67,10 +90,10 @@ final class Rasterroute {
         }
         return 0;
     }
-    public static int rrDescribe(int unit, int index, int w, int h, int decision, int missing, Port.Bytes out) {
+    public static int rrDescribe(int unit, int index, int w, int h, int decision, long missing, Port.Bytes out) {
         // The unit's sentence: `PNG page 3 (816x1056 px): drawn by ...`.
         // `decision` 1 the backend, 0 a fallback for `missing`, -1 one that
-        // could not be lowered.
+        // could not be lowered, 2 the reference tier.
         int k = unit;
         if (k == 6) {
             k = 9;
@@ -102,64 +125,252 @@ final class Rasterroute {
         if (decision < 0) {
             rrSay(8, out);
         }
+        if (decision == 2) {
+            rrSay(10, out);
+        }
         return 0;
     }
-    public static int rrNote(int unit, int index, int w, int h, int decision, int missing) {
-        Port.Bytes line = Port.newBytes();
-        rrDescribe(unit, index, w, h, decision, missing, line);
+    public static int rrNoteLine(Port.Bytes line, int regions) {
+        // A frame's sentence ends with how much of it was drawn again.
+        if (regions == 0) {
+            rrSay(17, line);
+        }
+        if (regions > 0) {
+            rrSay(18, line);
+            rrDigits(regions, line);
+            rrSay(19, line);
+        }
         return Port.rasterBackendNote(Port.bytesBlob(line));
     }
-    public static int rrRoute(int caps, int needs) {
+    public static int rrNote(int unit, int index, int w, int h, int decision, long missing, int regions) {
+        Port.Bytes line = Port.newBytes();
+        rrDescribe(unit, index, w, h, decision, missing, line);
+        return rrNoteLine(line, regions);
+    }
+    public static long rrRoute(long caps, long needs) {
         // What the backend lacks for a unit that uses `needs`: 0 when it
         // can draw it. A unit `rt-needs` could not read lacks everything.
-        if (needs < 0) {
-            return -1;
+        if (needs < ((long) 0)) {
+            return (long) -1;
         }
-        return needs & (caps ^ -1);
+        return needs & (caps ^ ((long) -1));
     }
-    public static int rrOutline(int caps) {
+    public static int rrOutline(long caps) {
         // Glyph runs as outlines (1) for a backend that reads no fonts but
         // fills outlines; as font bytes (0) otherwise.
-        if (Rastertape.rtHas(caps, 16) == 1) {
+        if (Rastertape.rtHas64(caps, 16) == 1) {
             return 0;
         }
-        if (Rastertape.rtHas(caps, 17) == 1) {
+        if (Rastertape.rtHas64(caps, 17) == 1) {
             return 1;
         }
         return 0;
     }
-    public static int rrRender(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index) {
-        // `rdl-render`, through the installed raster backend when it can
-        // draw the unit. `unit` and `index` name it in the diagnostic.
-        long allCaps = Port.rasterBackendCaps();
-        if (allCaps < ((long) 0)) {
-            return Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    public static int rrReferenceTier() {
+        // 1 when the `quality` setting asks for the reference rasteriser.
+        if (Settings.skOf(Settings.skQuality()) >= Settings.skQualityReview()) {
+            return 1;
         }
-        if ((dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > Rasterdl.rdlMaxSide()) || (h > Rasterdl.rdlMaxSide()) || ((((long) w) * ((long) h)) > ((long) Rasterdl.rdlMaxPixels()))) {
-            return Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+        return 0;
+    }
+    public static int rrHistoryMarker() {
+        return 1314018098;
+    }
+    public static int rrHistoryHead() {
+        return 18;
+    }
+    public static int rrHistoryFits(Port.Cells before, Port.Cells frame, int drawer, int dpi, int w, int h, int x, int y, Port.Cells format) {
+        // 1 when `before` is the previous frame of this unit's surface, drawn
+        // by the same rasteriser at the same geometry and format.
+        if ((Port.cellsLen(before) < rrHistoryHead()) || (Port.cellsLen(frame) < 4)) {
+            return 0;
         }
-        int caps = (int) (allCaps & ((long) 2147483647));
-        int outline = rrOutline(caps);
-        int missing = rrRoute(caps, Rastertape.rtNeeds(tape, faces, data, rows, bgbase, outline));
-        if (missing != 0) {
-            rrNote(unit, index, w, h, 0, missing);
-            return Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+        if ((Port.cellsAt(before, 0) != rrHistoryMarker()) || (Port.cellsAt(before, 1) != Port.cellsAt(frame, 0)) || (Port.cellsAt(before, 2) != Port.cellsAt(frame, 1)) || (Port.cellsAt(before, 5) != drawer) || (Port.cellsAt(before, 6) != w) || (Port.cellsAt(before, 7) != h) || (Port.cellsAt(before, 8) != dpi) || (Port.cellsAt(before, 9) != x) || (Port.cellsAt(before, 10) != y)) {
+            return 0;
         }
-        Port.Cells stream = Port.newCells();
-        Port.Cells out = Port.newCells();
-        if (Rastertape.rtEncode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, stream) < 0) {
-            rrNote(unit, index, w, h, -1, 0);
-            return Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+        int f = 0;
+        while (f < Frameformat.ffFields()) {
+            if (Port.cellsAt(before, 11 + f) != Port.cellsAt(format, f)) {
+                return 0;
+            }
+            f += 1;
         }
-        // The surface is charged as the built-in's is; what the backend
-        // itself allocates is its own.
-        Surface.suNewBudget(pixels, w, h, budget);
-        if (Port.rasterBackendDraw(stream, w, h, dpi, 0, out) != 0) {
-            throw new IllegalArgumentException("raster-backend-failed: the raster backend did not draw the unit");
+        if (Port.cellsLen(before) < (rrHistoryHead() + Port.cellsAt(before, 17))) {
+            return 0;
         }
+        return 1;
+    }
+    public static int rrHistoryPut(Port.Cells after, Port.Cells frame, int drawer, int dpi, int w, int h, int x, int y, Port.Cells format, Port.Cells keys, Port.Cells pixels, int from) {
+        Port.cellsDrop(after, 0);
+        if (Port.cellsLen(frame) < 4) {
+            return 0;
+        }
+        Port.cellsPush(after, rrHistoryMarker());
+        Port.cellsPush(after, Port.cellsAt(frame, 0));
+        Port.cellsPush(after, Port.cellsAt(frame, 1));
+        Port.cellsPush(after, Port.cellsAt(frame, 2));
+        Port.cellsPush(after, Port.cellsAt(frame, 3));
+        Port.cellsPush(after, drawer);
+        Port.cellsPush(after, w);
+        Port.cellsPush(after, h);
+        Port.cellsPush(after, dpi);
+        Port.cellsPush(after, x);
+        Port.cellsPush(after, y);
+        Port.cellsAppend(after, format, 0, Frameformat.ffFields());
+        Port.cellsPush(after, Port.cellsLen(keys));
+        Port.cellsAppend(after, keys, 0, Port.cellsLen(keys));
+        Port.cellsAppend(after, pixels, from, Port.cellsLen(pixels) - from);
+        return 0;
+    }
+    public static int rrHistoryPixels(Port.Cells before) {
+        return rrHistoryHead() + Port.cellsAt(before, 17);
+    }
+    public static int rrHistoryCopy(Port.Cells before, Port.Cells out) {
+        // The previous frame's pixels (or samples) into `out`.
+        int from = rrHistoryPixels(before);
+        int n = Port.cellsLen(before) - from;
+        Port.cellsDrop(out, 0);
+        Port.cellsAppend(out, before, from, n);
+        return 0;
+    }
+    public static int rrHistoryDamage(Port.Cells before, Port.Cells keys, int w, int h, Port.Cells regions) {
+        // `rdl-damage` between the previous frame's keys and this one's.
+        Port.Cells old = Port.newCells();
+        Port.cellsAppend(old, before, rrHistoryHead(), Port.cellsAt(before, 17));
+        return Rasterdl.rdlDamage(old, keys, w, h, regions);
+    }
+    public static int rrShown(Port.Cells frame, Port.Cells before, int count, Port.Cells shown) {
+        // The id the frame's pixels go by: its own, or with nothing redrawn
+        // the previous frame's, whose pixels they still are.
+        Port.cellsDrop(shown, 0);
+        Port.cellsAppend(shown, frame, 0, 4);
+        if (count == 0) {
+            Port.cellsSet(shown, 2, Port.cellsAt(before, 3));
+            Port.cellsSet(shown, 3, Port.cellsAt(before, 4));
+        }
+        return 0;
+    }
+    public static int rrFrameKeys(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells items, Port.Cells keys) {
+        Port.cellsDrop(keys, 0);
+        if (Rasterdl.rdlMeasure(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items) < 0) {
+            return -1;
+        }
+        return Rastertape.rtItemKeys(tape, items, faces, data, rows, bgbase, keys);
+    }
+    public static int rrBuiltin(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, Port.Cells format, Port.Cells frame, Port.Cells before, Port.Cells after) {
+        // The built-in draws the unit; a frame of a sequence only where it
+        // differs from `before` (VT-105). Answers `rdl-render`'s status,
+        // and the regions redrawn in the frame's sentence's terms: -1 all.
+        Port.cellsDrop(after, 0);
+        if (Port.cellsLen(frame) < 4) {
+            if (Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0) {
+                return -2;
+            }
+            return -1;
+        }
+        Port.Cells items = Port.newCells();
+        Port.Cells keys = Port.newCells();
+        Port.Cells regions = Port.newCells();
+        int count = -1;
+        if (rrFrameKeys(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items, keys) < 0) {
+            if (Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0) {
+                return -2;
+            }
+            return -1;
+        }
+        if (rrHistoryFits(before, frame, 0, dpi, w, h, x, y, format) == 1) {
+            count = rrHistoryDamage(before, keys, w, h, regions);
+        }
+        if (count >= 0) {
+            rrHistoryCopy(before, pixels);
+            if (count > 0) {
+                if (Rasterdl.rdlRenderRegions(tape, faces, data, rows, bgbase, dpi, w, h, x, y, regions, items, pixels, budget) < 0) {
+                    return -2;
+                }
+            }
+        }
+        if (count < 0) {
+            if (Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0) {
+                return -2;
+            }
+        }
+        Port.Cells shown = Port.newCells();
+        rrShown(frame, before, count, shown);
+        rrHistoryPut(after, shown, 0, dpi, w, h, x, y, format, keys, pixels, 0);
+        return count;
+    }
+    public static int rrDefine(Port.Cells reg, Port.Cells arena, byte[][] faces, Port.Cells data, Port.Cells rows) {
+        // Every resource of the unit the session does not hold yet, defined.
+        int i = 0;
+        while (i < Port.cellsLen(reg)) {
+            int kind = Port.cellsAt(reg, i);
+            int hi = Port.cellsAt(reg, i + 1);
+            int lo = Port.cellsAt(reg, i + 2);
+            if (Port.rasterBackendHas(hi, lo) == 0) {
+                if (kind == Rastertape.rtFont()) {
+                    Port.rasterBackendDefineFont(hi, lo, (faces)[Port.cellsAt(reg, i + 3)]);
+                }
+                if (kind == Rastertape.rtImage()) {
+                    Port.Cells words = Port.newCells();
+                    if (Rastertape.rtImageWords(Port.cellsAt(reg, i + 3), data, rows, words) < 0) {
+                        return -1;
+                    }
+                    Port.rasterBackendDefine(kind, hi, lo, Port.cellsAt(reg, i + 6), Port.cellsAt(reg, i + 7), Port.cellsAt(reg, i + 8), words);
+                }
+                if ((kind != Rastertape.rtFont()) && (kind != Rastertape.rtImage())) {
+                    Port.Cells payload = Port.newCells();
+                    if (Port.cellsAt(reg, i + 4) >= 0) {
+                        Port.cellsAppend(payload, arena, Port.cellsAt(reg, i + 4), Port.cellsAt(reg, i + 5));
+                    }
+                    Port.rasterBackendDefine(kind, hi, lo, Port.cellsAt(reg, i + 6), Port.cellsAt(reg, i + 7), Port.cellsAt(reg, i + 8), payload);
+                }
+            }
+            i += Rastertape.rtRegStride();
+        }
+        return 0;
+    }
+    public static int rrUnitHead(Port.Cells unit, int kind, int index, int w, int h, int dpi, Port.Cells format, Port.Cells frame, Port.Cells before, Port.Cells regions, int count) {
+        Port.cellsPush(unit, kind);
+        Port.cellsPush(unit, index);
+        Port.cellsPush(unit, w);
+        Port.cellsPush(unit, h);
+        Port.cellsPush(unit, dpi);
+        Port.cellsAppend(unit, format, 0, Frameformat.ffFields());
+        if (Port.cellsLen(frame) >= 4) {
+            Port.cellsAppend(unit, frame, 0, 4);
+        } else {
+            Port.cellsFill(unit, 4, 0);
+        }
+        if (count > 0) {
+            Port.cellsPush(unit, Port.cellsAt(before, 3));
+            Port.cellsPush(unit, Port.cellsAt(before, 4));
+            Port.cellsPush(unit, count);
+            Port.cellsAppend(unit, regions, 0, count * 4);
+        } else {
+            Port.cellsPush(unit, 0);
+            Port.cellsPush(unit, 0);
+            Port.cellsPush(unit, -1);
+        }
+        return 0;
+    }
+    public static int rrUnitTape(Port.Cells unit) {
+        // Where a unit's tape v3 stream starts (`raster-backend-draw`).
+        if (Port.cellsLen(unit) < 18) {
+            return Port.cellsLen(unit);
+        }
+        int count = Port.cellsAt(unit, 17);
+        if (count < 0) {
+            return 18;
+        }
+        return 18 + (count * 4);
+    }
+    public static int rrAnswer(Port.Cells out, int w, int h, Port.Cells pixels, Port.Cells budget) {
+        // The backend's answer into the surface: charged as the built-in's
+        // would be (what the backend allocates itself is its own).
         if (Port.cellsLen(out) != ((w * h) * 4)) {
             throw new IllegalArgumentException("raster-backend-failed: the raster backend answered the wrong number of pixels");
         }
+        Surface.suNewBudget(pixels, w, h, budget);
         int py = 0;
         while (py < h) {
             int px = 0;
@@ -170,8 +381,102 @@ final class Rasterroute {
             }
             py += 1;
         }
-        rrNote(unit, index, w, h, 1, 0);
         return 0;
+    }
+    public static int rrRenderFrame(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index, Port.Cells frame, Port.Cells before, Port.Cells after) {
+        // `rdl-render`, through the installed raster backend when the tier,
+        // its capabilities and the format let it draw the unit. `frame` is
+        // [surface hi, lo, frame hi, lo] for a frame of a sequence (empty
+        // otherwise), `before` the previous frame's history (`after` gets
+        // this one's). `unit` and `index` name it in the diagnostic.
+        long caps = Port.rasterBackendCaps();
+        Port.Cells format = Port.newCells();
+        Frameformat.ffDisplay(format);
+        if ((caps < ((long) 0)) || (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > Rasterdl.rdlMaxSide()) || (h > Rasterdl.rdlMaxSide()) || ((((long) w) * ((long) h)) > ((long) Rasterdl.rdlMaxPixels()))) {
+            int quiet = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            if (quiet == -2) {
+                return -1;
+            }
+            return 0;
+        }
+        if (rrReferenceTier() == 1) {
+            int tier = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            if (tier == -2) {
+                return -1;
+            }
+            rrNote(unit, index, w, h, 2, (long) 0, tier);
+            return 0;
+        }
+        int outline = rrOutline(caps);
+        int used = Rastertape.rtNeeds(tape, faces, data, rows, bgbase, outline);
+        long needs = ((long) used) | Rastertape.rtFormatNeeds(format);
+        long missing = rrRoute(caps, needs);
+        if ((used < 0) || (missing != ((long) 0))) {
+            int fell = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            if (fell == -2) {
+                return -1;
+            }
+            rrNote(unit, index, w, h, 0, missing, fell);
+            return 0;
+        }
+        Port.Cells stream = Port.newCells();
+        Port.Cells reg = Port.newCells();
+        Port.Cells arena = Port.newCells();
+        Port.Cells out = Port.newCells();
+        Port.Cells request = Port.newCells();
+        Port.Cells items = Port.newCells();
+        Port.Cells keys = Port.newCells();
+        Port.Cells regions = Port.newCells();
+        Port.Cells shown = Port.newCells();
+        int count = -1;
+        if (Rastertape.rtEncode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, needs, 0, stream, reg, arena) < 0) {
+            int raw = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            if (raw == -2) {
+                return -1;
+            }
+            rrNote(unit, index, w, h, -1, (long) 0, raw);
+            return 0;
+        }
+        if (rrDefine(reg, arena, faces, data, rows) < 0) {
+            int undecoded = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            if (undecoded == -2) {
+                return -1;
+            }
+            rrNote(unit, index, w, h, -1, (long) 0, undecoded);
+            return 0;
+        }
+        Port.cellsDrop(after, 0);
+        if (Port.cellsLen(frame) >= 4) {
+            if (rrFrameKeys(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items, keys) < 0) {
+                Port.cellsDrop(keys, 0);
+            } else if (rrHistoryFits(before, frame, 1, dpi, w, h, x, y, format) == 1) {
+                count = rrHistoryDamage(before, keys, w, h, regions);
+            }
+        }
+        if (count == 0) {
+            rrHistoryCopy(before, out);
+        }
+        if (count != 0) {
+            rrUnitHead(request, unit, index, w, h, dpi, format, frame, before, regions, count);
+            Port.cellsAppend(request, stream, 0, Port.cellsLen(stream));
+            if (count > 0) {
+                rrHistoryCopy(before, out);
+            }
+            if (Port.rasterBackendDraw(request, out) != 0) {
+                throw new IllegalArgumentException("raster-backend-failed: the raster backend did not draw the unit");
+            }
+        }
+        rrAnswer(out, w, h, pixels, budget);
+        if (Port.cellsLen(frame) >= 4) {
+            rrShown(frame, before, count, shown);
+            rrHistoryPut(after, shown, 1, dpi, w, h, x, y, format, keys, out, 0);
+        }
+        rrNote(unit, index, w, h, 1, (long) 0, count);
+        return 0;
+    }
+    public static int rrRender(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index) {
+        // A unit that is no frame of a sequence: no history, no hint.
+        return rrRenderFrame(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, unit, index, Port.newCells(), Port.newCells(), Port.newCells());
     }
     public static int rrFilterMissing(long caps, int capability) {
         if ((caps & Rastertape.rtCapBit(capability)) == ((long) 0)) {
@@ -182,42 +487,38 @@ final class Rasterroute {
     public static int rrFilterRoute(int kind, int w, int h, int space) {
         long caps = Port.rasterBackendCaps();
         int capability = Rastertape.rtFilterCap(kind);
+        Port.Cells format = Port.newCells();
         if (caps < ((long) 0)) {
             return 0;
         }
-        int missing = rrFilterMissing(caps, capability);
-        int linear = 0;
-        if (space == 1) {
-            linear = rrFilterMissing(caps, 21);
+        if (rrReferenceTier() == 1) {
+            rrNote(rrFilterPrimitive(), -1, w, h, 2, (long) 0, -1);
+            return 0;
         }
-        if ((missing == 0) && (linear == 0)) {
+        Frameformat.ffFilter(space, format);
+        long missing = rrRoute(caps, Rastertape.rtCapBit(capability) | Rastertape.rtFormatNeeds(format));
+        if (missing == ((long) 0)) {
             return 1;
         }
-        Port.Bytes line = Port.newBytes();
-        rrDescribe(rrFilterPrimitive(), -1, w, h, 0, 0, line);
-        if (missing == 1) {
-            Rastertape.rtCapName(capability, line);
-        }
-        if ((missing == 1) && (linear == 1)) {
-            Port.bytesPush(line, 44);
-            Port.bytesPush(line, 32);
-        }
-        if (linear == 1) {
-            Rastertape.rtCapName(21, line);
-        }
-        Port.rasterBackendNote(Port.bytesBlob(line));
+        rrNote(rrFilterPrimitive(), -1, w, h, 0, missing, -1);
         return 0;
     }
     public static int rrFilterDraw(int kind, int w, int h, int dpi, int space, int left, int top, int x0, int y0, int x1, int y1, Port.Cells params, Port.Cells samples, Port.Cells out) {
         Port.Cells stream = Port.newCells();
+        Port.Cells request = Port.newCells();
+        Port.Cells format = Port.newCells();
+        Frameformat.ffFilter(space, format);
         Rastertape.rtFilterEncode(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, stream);
-        if (Port.rasterBackendDraw(stream, w, h, dpi, space, out) != 0) {
+        rrUnitHead(request, rrFilterPrimitive(), -1, w, h, dpi, format, Port.newCells(), Port.newCells(), Port.newCells(), -1);
+        Port.cellsAppend(request, stream, 0, Port.cellsLen(stream));
+        Port.cellsDrop(out, 0);
+        if (Port.rasterBackendDraw(request, out) != 0) {
             throw new IllegalArgumentException("raster-backend-failed: the raster backend did not draw the filter unit");
         }
         if (Port.cellsLen(out) != ((w * h) * 4)) {
             throw new IllegalArgumentException("raster-backend-failed: the raster backend answered the wrong number of filter pixels");
         }
-        rrNote(rrFilterPrimitive(), -1, w, h, 1, 0);
+        rrNote(rrFilterPrimitive(), -1, w, h, 1, (long) 0, -1);
         return 0;
     }
     public static int rrBlurSurface(Port.Cells source, int sigma, int dpi, int left, int top, Port.Cells out) {

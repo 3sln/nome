@@ -346,29 +346,88 @@ internal static class Port {
         return was;
     }
 
-    // ------------------------------------------------- the raster port (D1728)
-    // B27 RQ8: an embedder's raster backend draws the raster units it declares
-    // every capability for, from tape v1 (`nome.rastertape`); `nome.rasterroute`
-    // decides per unit. Thin plumbing: words out as little-endian bytes,
-    // premultiplied RGBA back, a failure raised by name.
+    // ------------------------------------------------- the raster port (seam v3)
+    // B27 RQ8, VT-100..VT-106: an embedder's raster backend draws the raster
+    // units `nome.rasterroute` routes to it (by the `quality` tier, its
+    // capabilities and frame formats) from tape v3 (`nome.rastertape`), on a
+    // session that holds the resources units name, defined once by id. Thin
+    // plumbing: words out as little-endian bytes, samples back, a failure
+    // raised by name. The SDK's types are the engine layer's; Port compiles
+    // without them.
+
+    /// A session as the port drives it; the engine layer adapts the SDK's.
+    public interface IRasterPortSession {
+        void Define(ulong id, string kind, int w, int h, int flags, byte[] data);
+        /// `unit` is `nome.rasterroute`'s header words (0..17 and the regions), `dst` w x h x 4 samples.
+        void Render(int[] unit, byte[] tape, byte[] dst);
+        void Notice(string note);
+        void Close();
+    }
 
     /// A backend with its capability bits (kin's `rt-cap-of` of each word).
     public sealed class RasterInstall {
-        // The backend's parts by the port's own types: Port compiles without the SDK's interfaces.
         internal readonly string Name;
-        internal readonly System.Func<byte[], int, int, int, string, byte[]> Draw;
-        internal readonly System.Action<string> Notice;
+        internal readonly System.Func<IRasterPortSession> Open;
+        internal readonly bool Serial;
         internal readonly long Caps;
-        public RasterInstall(string name, System.Func<byte[], int, int, int, string, byte[]> draw, System.Action<string> notice, long caps) {
-            Name = name; Draw = draw; Notice = notice; Caps = caps;
+        public RasterInstall(string name, System.Func<IRasterPortSession> open, bool serial, long caps) {
+            Name = name; Open = open; Serial = serial; Caps = caps;
         }
     }
 
-    /// The running engine's raster backend, installed by its stages; null is the built-in.
-    [System.ThreadStatic] private static RasterInstall installedRaster;
+    /// A render's use of a backend (VT-104): its session, opened at the first unit, and the ids it holds.
+    public sealed class RasterRun {
+        internal readonly RasterInstall Install;
+        private IRasterPortSession session;
+        private bool opened;
+        private string failed;
+        private readonly System.Collections.Generic.HashSet<ulong> defined = new();
+        internal readonly object SerialLock = new();
+        private readonly object own = new();
+        internal RasterRun(RasterInstall install) { Install = install; }
 
-    /// Puts an engine's raster backend in force on this thread and answers the one it replaced.
-    public static RasterInstall InstallRaster(RasterInstall r) {
+        internal IRasterPortSession Open(int w, int h) {
+            lock (Install.Serial ? SerialLock : own) lock (own) {
+                if (!opened) {
+                    opened = true;
+                    try {
+                        session = Install.Open();
+                        if (session == null) failed = "it opened no session";
+                    } catch (System.Exception err) { failed = err.Message; }
+                }
+                if (failed != null) throw RasterBackendFailed(Install.Name, w, h, failed);
+                return session;
+            }
+        }
+
+        internal bool Has(ulong id) { lock (own) return defined.Contains(id); }
+
+        internal void Define(ulong id, string kind, int w, int h, int flags, byte[] data) {
+            var s = Open(w, h);
+            lock (Install.Serial ? SerialLock : own) lock (own) {
+                if (defined.Contains(id)) return;
+                try { s.Define(id, kind, w, h, flags, data); }
+                catch (System.Exception err) { throw RasterBackendFailed(Install.Name, w, h, "defining a " + kind + ": " + err.Message); }
+                defined.Add(id);
+            }
+        }
+
+        /// Ends the session, when one was opened.
+        public void Close() {
+            lock (Install.Serial ? SerialLock : own) lock (own) {
+                if (session != null) {
+                    try { session.Close(); } catch (System.Exception) {}
+                    session = null;
+                }
+            }
+        }
+    }
+
+    /// The running render's raster run, installed by its stages; null is the built-in.
+    [System.ThreadStatic] private static RasterRun installedRaster;
+
+    /// Puts a render's raster run in force on this thread and answers the one it replaced.
+    public static RasterRun InstallRaster(RasterRun r) {
         var was = installedRaster;
         installedRaster = r;
         return was;
@@ -381,49 +440,110 @@ internal static class Port {
         return string.IsNullOrEmpty(name) || EnvRaster == null ? null : EnvRaster(name);
     });
 
-    internal static RasterInstall CurrentRaster() => installedRaster ?? envRasterValue.Value;
+    /// A render's run: the config's backend, or the gates' poke; null for the built-in.
+    public static RasterRun NewRasterRun(RasterInstall configured) {
+        var r = configured ?? envRasterValue.Value;
+        return r == null ? null : new RasterRun(r);
+    }
+
+    internal static RasterRun CurrentRaster() => installedRaster;
 
     // @kin:link:form:raster-backend-caps: {:template "Port.RasterBackendCaps()" :arity 0}
     /// The installed backend's capability bits, or -1 when none is installed.
     public static long RasterBackendCaps() {
         var r = CurrentRaster();
-        return r == null ? -1 : r.Caps;
+        return r == null ? -1 : r.Install.Caps;
     }
 
     static System.Exception RasterBackendFailed(string name, int w, int h, string why) =>
         new System.InvalidOperationException("raster-backend-failed: the raster backend \"" + name + "\" failed on a "
             + w + "x" + h + " unit: " + why);
 
-    // @kin:link:form:raster-backend-draw: {:template "Port.RasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
-    /// Hands the backend a raster tape stream; appends its w x h x 4 premultiplied channels to `out_`.
-    public static int RasterBackendDraw(Cells stream, int w, int h, int dpi, int space, Cells out_) {
+    internal static ulong RasterId(int hi, int lo) => ((ulong)(uint)hi << 32) | (uint)lo;
+
+    // @kin:link:form:raster-backend-has: {:template "Port.RasterBackendHas({0}, {1})" :arity 2}
+    /// 1 when the session holds resource (hi, lo).
+    public static int RasterBackendHas(int hi, int lo) {
+        var r = CurrentRaster();
+        return r != null && r.Has(RasterId(hi, lo)) ? 1 : 0;
+    }
+
+    private static readonly string[] RasterKinds = { "empty", "font", "image", "picture", "gradient" };
+
+    static byte[] LeBytes(int[] v, int from, int n) {
+        var outb = new byte[n * 4];
+        for (int i = 0; i < n; i++) {
+            uint x = (uint)v[from + i];
+            outb[4 * i] = (byte)x; outb[4 * i + 1] = (byte)(x >> 8);
+            outb[4 * i + 2] = (byte)(x >> 16); outb[4 * i + 3] = (byte)(x >> 24);
+        }
+        return outb;
+    }
+
+    // @kin:link:form:raster-backend-define: {:template "Port.RasterBackendDefine({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+    /// Defines an image (straight RGBA words, red low), picture, gradient or empty resource.
+    public static int RasterBackendDefine(int kind, int hi, int lo, int w, int h, int flags, Cells words) {
         var r = CurrentRaster();
         if (r == null) throw RasterBackendFailed("", w, h, "no raster backend is installed");
-        var bytes = new byte[stream.N * 4];
-        for (int i = 0; i < stream.N; i++) {
-            uint v = (uint)stream.V[i];
-            bytes[4 * i] = (byte)v; bytes[4 * i + 1] = (byte)(v >> 8);
-            bytes[4 * i + 2] = (byte)(v >> 16); bytes[4 * i + 3] = (byte)(v >> 24);
-        }
-        byte[] px;
+        if (kind < 0 || kind >= RasterKinds.Length) throw RasterBackendFailed(r.Install.Name, w, h, "an unknown resource kind");
+        r.Define(RasterId(hi, lo), RasterKinds[kind], w, h, flags, LeBytes(words.V, 0, words.N));
+        return 0;
+    }
+
+    // @kin:link:form:raster-backend-define-font: {:template "Port.RasterBackendDefineFont({0}, {1}, {2})" :arity 3}
+    /// Defines a font resource: the face's file bytes.
+    public static int RasterBackendDefineFont(int hi, int lo, byte[] face) {
+        var r = CurrentRaster();
+        if (r == null) throw RasterBackendFailed("", 0, 0, "no raster backend is installed");
+        r.Define(RasterId(hi, lo), "font", 0, 0, 0, face);
+        return 0;
+    }
+
+    // @kin:link:form:raster-backend-draw: {:template "Port.RasterBackendDraw({0}, {1})" :arity 2}
+    /// Hands the session a unit (`nome.rasterroute`'s words) and leaves its w x h x 4 samples in `out_`,
+    /// one cell each (a u16 or f16 sample its 16 bits); `out_` arrives holding the previous frame's
+    /// samples when the unit carries regions.
+    public static int RasterBackendDraw(Cells unit, Cells out_) {
+        var r = CurrentRaster();
+        int w = unit.N >= 4 ? unit.V[2] : 0, h = unit.N >= 4 ? unit.V[3] : 0;
+        if (r == null) throw RasterBackendFailed("", w, h, "no raster backend is installed");
+        if (unit.N < 18 || w < 0 || h < 0 || (unit.V[17] >= 0 && 18L + 4L * unit.V[17] > unit.N))
+            throw RasterBackendFailed(r.Install.Name, w, h, "the unit is malformed");
+        int at = unit.V[17] < 0 ? 18 : 18 + 4 * unit.V[17];
+        var head = new int[at];
+        System.Array.Copy(unit.V, head, at);
+        var tape = LeBytes(unit.V, at, unit.N - at);
+        int sample = unit.V[5] == 0 ? 1 : 2;
+        int n = w * h * 4;
+        var dst = new byte[n * sample];
+        if (unit.V[17] >= 0 && out_.N == n)
+            for (int i = 0; i < n; i++) {
+                int v = out_.V[i];
+                if (sample == 1) dst[i] = (byte)v; else { dst[2 * i] = (byte)v; dst[2 * i + 1] = (byte)(v >> 8); }
+            }
+        var s = r.Open(w, h);
         try {
-            px = r.Draw(bytes, w, h, dpi, space == 1 ? "linear-srgb" : "srgb");
+            if (r.Install.Serial) lock (r.SerialLock) s.Render(head, tape, dst);
+            else s.Render(head, tape, dst);
         } catch (System.Exception err) {
-            throw RasterBackendFailed(r.Name, w, h, err.Message);
+            throw RasterBackendFailed(r.Install.Name, w, h, err.Message);
         }
-        long want = (long)w * h * 4;
-        if (px == null || px.Length != want)
-            throw RasterBackendFailed(r.Name, w, h, "it answered " + (px == null ? 0 : px.Length) + " bytes, not "
-                + want + " (width x height x 4 premultiplied RGBA)");
-        foreach (var b in px) CellsPush(out_, b);
+        out_.N = 0;
+        if (sample == 1) foreach (var b in dst) CellsPush(out_, b);
+        else for (int i = 0; i + 1 < dst.Length; i += 2) CellsPush(out_, dst[i] | dst[i + 1] << 8);
         return 0;
     }
 
     // @kin:link:form:raster-backend-note: {:template "Port.RasterBackendNote({0})" :arity 1}
-    /// Gives the installed backend a unit's sentence.
+    /// Gives the session a unit's sentence.
     public static int RasterBackendNote(byte[] line) {
         var r = CurrentRaster();
-        if (r != null && r.Notice != null) r.Notice(System.Text.Encoding.UTF8.GetString(line));
+        if (r == null) return 0;
+        var s = r.Open(0, 0);
+        var text = System.Text.Encoding.UTF8.GetString(line);
+        try {
+            if (r.Install.Serial) lock (r.SerialLock) s.Notice(text); else s.Notice(text);
+        } catch (System.Exception) {}
         return 0;
     }
 
@@ -954,6 +1074,7 @@ internal static class Port {
             case 13: return "FILTER_DPI";
             case 14: return "EAGER_WINDOW_PAGES";
             case 15: return "SCENE";
+            case 16: return "QUALITY";
             default: return "UNKNOWN";
         }
     }

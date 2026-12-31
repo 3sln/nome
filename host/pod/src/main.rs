@@ -474,27 +474,102 @@ struct PodRaster {
     caps: Vec<String>,
 }
 
+/// The client's raster session: opened at a render's first unit, closed when
+/// the render ends, both implied -- the client sees `raster-define` and
+/// `raster` requests, tagged with the session's number.
+struct PodRasterSession {
+    name: String,
+    number: u32,
+}
+
+thread_local! {
+    static RASTER_SESSIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
+fn num(n: impl Into<f64>) -> Json { Json::Num(n.into()) }
+fn text_json(s: &str) -> Json { Json::Str(s.into()) }
+
+/// Sends the client one request (the render's reply) and waits for its
+/// `raster-answer`.
+fn raster_request(kind: &str, value: Json) -> RasterAnswer {
+    let (tx, rx) = mpsc::channel();
+    RASTER_SESSION.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let session = slot.as_mut().ok_or("use raster-start for a render with callbacks")?;
+        let event = raster_event(kind, value, std::mem::take(&mut session.notices));
+        session.replies.send(Reply::Raster(event, tx)).map_err(|_| "the raster client disconnected")
+    })?;
+    rx.recv_timeout(Duration::from_secs(300)).map_err(|_| "the raster client did not answer")?
+}
+
 impl nome_api::RasterBackend for PodRaster {
     fn name(&self) -> &str { &self.name }
     fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+    // The client owns the message loop: one call at a time.
+    fn concurrency(&self) -> nome_api::RasterConcurrency { nome_api::RasterConcurrency::Serial }
 
-    fn render(&self, tape: &[u8], w: u32, h: u32, dpi: u32, space: &str) -> RasterAnswer {
-        let (tx, rx) = mpsc::channel();
-        RASTER_SESSION.with(|slot| {
-            let mut slot = slot.borrow_mut();
-            let session = slot.as_mut().ok_or("use raster-start for a render with callbacks")?;
-            let unit = Json::Obj(vec![
-                ("backend".into(), Json::Str(self.name.clone())),
-                ("tape".into(), Json::Str(tape.iter().map(|b| format!("{b:02x}")).collect())),
-                ("width".into(), Json::Num(w as f64)),
-                ("height".into(), Json::Num(h as f64)),
-                ("dpi".into(), Json::Num(dpi as f64)),
-                ("colorSpace".into(), Json::Str(space.into())),
-            ]);
-            let event = raster_event("raster", unit, std::mem::take(&mut session.notices));
-            session.replies.send(Reply::Raster(event, tx)).map_err(|_| "the raster client disconnected")
-        })?;
-        rx.recv_timeout(Duration::from_secs(300)).map_err(|_| "the raster client did not answer")?
+    fn open(&self) -> Result<Box<dyn nome_api::RasterSession>, String> {
+        if RASTER_SESSION.with(|slot| slot.borrow().is_none()) { return Err("use raster-start for a render with callbacks".into()); }
+        let number = RASTER_SESSIONS.with(|n| { n.set(n.get() + 1); n.get() });
+        Ok(Box::new(PodRasterSession { name: self.name.clone(), number }))
+    }
+}
+
+impl nome_api::RasterSession for PodRasterSession {
+    fn define(&self, r: &nome_api::RasterResource) -> Result<(), String> {
+        let resource = Json::Obj(vec![
+            ("backend".into(), text_json(&self.name)),
+            ("session".into(), num(self.number)),
+            ("id".into(), Json::Str(r.id.to_string())),
+            ("kind".into(), text_json(&r.kind)),
+            ("width".into(), num(r.width)),
+            ("height".into(), num(r.height)),
+            ("flags".into(), num(r.flags)),
+            ("data".into(), Json::Str(hex(&r.data))),
+        ]);
+        raster_request("raster-define", resource).map(|_| ())
+    }
+
+    fn render(&self, u: &nome_api::RasterUnit, dst: &mut [u8]) -> Result<(), String> {
+        let f = &u.format;
+        let damage = match &u.damage {
+            None => Json::Null,
+            Some(d) => Json::Obj(vec![
+                ("previous".into(), Json::Str(d.previous.to_string())),
+                ("regions".into(), Json::Arr(d.regions.iter().map(|r| Json::Arr(vec![num(r.x0), num(r.y0), num(r.x1), num(r.y1)])).collect())),
+            ]),
+        };
+        let mut fields = vec![
+            ("backend".into(), text_json(&self.name)),
+            ("session".into(), num(self.number)),
+            ("kind".into(), text_json(&u.kind)),
+            ("index".into(), num(u.index)),
+            ("width".into(), num(u.width)),
+            ("height".into(), num(u.height)),
+            ("dpi".into(), num(u.dpi)),
+            ("format".into(), Json::Obj(vec![
+                ("sample".into(), text_json(&f.sample)),
+                ("alpha".into(), text_json(&f.alpha)),
+                ("primaries".into(), text_json(&f.primaries)),
+                ("transfer".into(), text_json(&f.transfer)),
+                ("referenceWhite".into(), num(f.reference_white)),
+                ("compositing".into(), text_json(&f.compositing)),
+            ])),
+            ("surface".into(), Json::Str(u.surface.to_string())),
+            ("frame".into(), Json::Str(u.frame.to_string())),
+            ("damage".into(), damage),
+            ("size".into(), num(dst.len() as f64)),
+            ("tape".into(), Json::Str(hex(&u.tape))),
+        ];
+        // With a damage hint the pixels are the previous frame's.
+        if u.damage.is_some() { fields.push(("pixels".into(), Json::Str(hex(dst)))); }
+        let drawn = raster_request("raster", Json::Obj(fields))?;
+        if drawn.len() != dst.len() {
+            return Err(format!("the raster answer was {} bytes, not the {} bytes of the unit", drawn.len(), dst.len()));
+        }
+        dst.copy_from_slice(&drawn);
+        Ok(())
     }
 
     fn notice(&self, line: &str) {
@@ -520,7 +595,9 @@ fn raster_answer(args: &[Json]) -> RasterAnswer {
     }
     match args.first() {
         Some(Json::Str(hex)) if hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(unhex(hex)),
-        _ => Err("the raster response must be a hex pixel string or an error".into()),
+        // An acknowledgement: all a `raster-define` needs.
+        None | Some(Json::Null) => Ok(Vec::new()),
+        _ => Err("the raster response must be a hex pixel string, nil or an error".into()),
     }
 }
 

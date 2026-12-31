@@ -1605,6 +1605,52 @@ pub fn ef_raster_job(tapes: &mut crate::port::Cells, spans: &mut crate::port::Ce
     }
     return crate::port::cells_len(out);
 }
+pub fn ef_raster_chain_job(tapes: &mut crate::port::Cells, spans: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // VT-105's IDENTITY CHECK, a gate's job and never a render's: page
+    // `page` drawn as the next frame of page `page - 1`'s surface (when
+    // they are the same size) -- the previous page drawn first as frame
+    // one, this one redrawn from its pixels only where their items
+    // differ -- and encoded as `ef-raster-job` encodes it. The gate
+    // requires every tracked input's PNG bytes to be the ordinary job's.
+    let at: i32 = page * ef_raster_stride();
+    let prior: i32 = (page - 1) * ef_raster_stride();
+    if (page == 0) || (crate::port::cells_at(spans, at + 2) != crate::port::cells_at(spans, prior + 2)) || (crate::port::cells_at(spans, at + 3) != crate::port::cells_at(spans, prior + 3)) {
+        return ef_raster_job(tapes, spans, faces, data, rows, bgbase, dpi, page, out);
+    }
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let early: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let two: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let history: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_append(first, tapes, crate::port::cells_at(spans, prior), crate::port::cells_at(spans, prior + 1));
+    crate::port::cells_append(tape, tapes, crate::port::cells_at(spans, at), crate::port::cells_at(spans, at + 1));
+    crate::port::cells_append(early, spans, prior + 4, 3);
+    crate::port::cells_append(budget, spans, at + 4, 3);
+    crate::port::cells_push(one, 0);
+    crate::port::cells_push(one, 1);
+    crate::port::cells_push(one, 0);
+    crate::port::cells_push(one, page);
+    crate::port::cells_push(two, 0);
+    crate::port::cells_push(two, 1);
+    crate::port::cells_push(two, 0);
+    crate::port::cells_push(two, page + 1);
+    crate::port::cells_drop(out, 0);
+    if rr_render_frame(first, faces, data, rows, bgbase, dpi, crate::port::cells_at(spans, prior + 2), crate::port::cells_at(spans, prior + 3), 0, 0, scratch, early, rr_png_page(), crate::port::cells_at(spans, prior + 7), one, &mut crate::port::Cells::new(), history) < 0 {
+        panic!("{}", "kin rasterisation failed for this page");
+    }
+    if rr_render_frame(tape, faces, data, rows, bgbase, dpi, crate::port::cells_at(spans, at + 2), crate::port::cells_at(spans, at + 3), 0, 0, pixels, budget, rr_png_page(), crate::port::cells_at(spans, at + 7), two, history, next) < 0 {
+        panic!("{}", "kin rasterisation failed for this page");
+    }
+    if pn_encode(pixels, dpi, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) != 0 {
+        panic!("{}", "PNG encoding failed for this page");
+    }
+    return crate::port::cells_len(out);
+}
 pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells) -> i32 {
     // D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
     // INDEPENDENT UNIT through the host's executor (`raster-each`). The

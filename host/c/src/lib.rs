@@ -676,74 +676,152 @@ pub unsafe extern "C" fn nome_config_threads(cfg: *mut nome_api::Config, threads
     guard(-1, || { k.threads(threads as usize); 0 })
 }
 
-// --- the raster port (D1728) ----------------------------------------------------
+// --- the raster port (seam v3) ---------------------------------------------------
 //
-// B27 RQ8 (docs/raster-backend.md): a C raster backend. `render` draws one
-// raster tape stream into `pixels` -- width * height * 4 bytes of premultiplied
-// RGBA8 in the requested colour space, rows top to bottom -- and answers 0, or nonzero with a
-// NUL-terminated reason in `error` (at most `error_cap` bytes); `notice`, when
-// not NULL, hears a sentence a unit. Both may be called from any thread that
-// renders, at once. The failure is `raster-backend-failed`.
-pub type NomeRasterRender = Option<unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize, i32, i32, i32,
-    *const std::os::raw::c_char, *mut u8, *mut std::os::raw::c_char, i32) -> i32>;
-pub type NomeRasterNotice = Option<unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, i32)>;
+// docs/raster-backend.md: a C raster backend is a `nome_raster_backend` table of
+// callbacks. `open` makes a session handle (a pointer C keeps); `define` gives
+// it a resource, `render` fills `dst` for a unit, `notice` hears a sentence a
+// unit, `close` ends it. Each answers 0, or nonzero with a NUL-terminated
+// reason in `error`; the failure is `raster-backend-failed`.
+use std::os::raw::c_char;
+use std::ffi::c_void;
 
-struct CRaster {
-    name: String,
-    caps: Vec<String>,
-    render: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize, i32, i32, i32,
-        *const std::os::raw::c_char, *mut u8, *mut std::os::raw::c_char, i32) -> i32,
-    notice: NomeRasterNotice,
-    user: *mut std::ffi::c_void,
+#[repr(C)]
+pub struct NomeRasterFrameFormat {
+    pub sample: *const c_char, pub alpha: *const c_char, pub primaries: *const c_char,
+    pub transfer: *const c_char, pub compositing: *const c_char, pub reference_white: u32,
 }
+#[repr(C)]
+pub struct NomeRasterRect { pub x0: i32, pub y0: i32, pub x1: i32, pub y1: i32 }
+#[repr(C)]
+pub struct NomeRasterUnit {
+    pub kind: *const c_char, pub index: i32, pub width: u32, pub height: u32, pub dpi: u32,
+    pub format: NomeRasterFrameFormat, pub surface: u64, pub frame: u64, pub previous: u64,
+    pub damage: *const NomeRasterRect, pub damage_count: i32, pub tape: *const u8, pub tape_len: usize,
+}
+#[repr(C)]
+pub struct NomeRasterResource {
+    pub id: u64, pub kind: *const c_char, pub width: u32, pub height: u32, pub flags: u32,
+    pub data: *const u8, pub data_len: usize,
+}
+type ROpen = unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_char, i32) -> i32;
+type RDefine = unsafe extern "C" fn(*mut c_void, *const NomeRasterResource, *mut c_char, i32) -> i32;
+type RRender = unsafe extern "C" fn(*mut c_void, *const NomeRasterUnit, *mut u8, usize, *mut c_char, i32) -> i32;
+type RNotice = unsafe extern "C" fn(*mut c_void, *const c_char, i32);
+type RClose = unsafe extern "C" fn(*mut c_void);
+#[repr(C)]
+pub struct NomeRasterBackend {
+    pub user: *mut c_void, pub name: *const c_char, pub capabilities: *const c_char, pub serial: i32,
+    pub open: Option<ROpen>, pub define: Option<RDefine>, pub render: Option<RRender>,
+    pub notice: Option<RNotice>, pub close: Option<RClose>,
+}
+
+#[derive(Clone, Copy)]
+struct CRasterFns {
+    user: *mut c_void, open: ROpen, define: RDefine, render: RRender, notice: Option<RNotice>, close: Option<RClose>,
+}
+struct CRaster { name: String, caps: Vec<String>, serial: bool, fns: CRasterFns }
 unsafe impl Send for CRaster {}
 unsafe impl Sync for CRaster {}
+struct CRasterSession { handle: *mut c_void, fns: CRasterFns }
+unsafe impl Send for CRasterSession {}
+unsafe impl Sync for CRasterSession {}
+
+fn reason(why: &[u8], rc: i32) -> String {
+    let end = why.iter().position(|&b| b == 0).unwrap_or(why.len());
+    let text = String::from_utf8_lossy(&why[..end]).into_owned();
+    if text.is_empty() { format!("it answered {}", rc) } else { text }
+}
+fn cstr(s: &str) -> std::ffi::CString {
+    std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default()
+}
 
 impl nome_api::RasterBackend for CRaster {
     fn name(&self) -> &str { &self.name }
     fn capabilities(&self) -> Vec<String> { self.caps.clone() }
-    fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, color_space: &str) -> Result<Vec<u8>, String> {
-        let mut px = vec![0u8; width as usize * height as usize * 4];
-        let mut why = vec![0u8; 512];
-        let cs: &[u8] = if color_space == "linear-srgb" { b"linear-srgb\0" } else { b"srgb\0" };
-        let rc = unsafe {
-            (self.render)(self.user, stream.as_ptr(), stream.len(), width as i32, height as i32, dpi as i32,
-                cs.as_ptr() as *const std::os::raw::c_char, px.as_mut_ptr(),
-                why.as_mut_ptr() as *mut std::os::raw::c_char, why.len() as i32)
-        };
-        if rc != 0 {
-            let end = why.iter().position(|&b| b == 0).unwrap_or(why.len());
-            let text = String::from_utf8_lossy(&why[..end]).into_owned();
-            return Err(if text.is_empty() { format!("it answered {}", rc) } else { text });
-        }
-        Ok(px)
+    fn concurrency(&self) -> nome_api::RasterConcurrency {
+        if self.serial { nome_api::RasterConcurrency::Serial } else { nome_api::RasterConcurrency::Concurrent }
     }
-    fn notice(&self, note: &str) {
-        if let Some(f) = self.notice { unsafe { f(self.user, note.as_ptr(), note.len() as i32) } }
+    fn open(&self) -> Result<Box<dyn nome_api::RasterSession>, String> {
+        let mut why = vec![0u8; 512];
+        let mut handle: *mut c_void = std::ptr::null_mut();
+        let rc = unsafe { (self.fns.open)(self.fns.user, &mut handle, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        Ok(Box::new(CRasterSession { handle, fns: self.fns }))
     }
 }
 
-/// Sets the config's raster backend. `render` NULL with `name`
-/// "builtin-tape" installs the built-in behind the port (the reference);
-/// `render` NULL with an empty name restores the built-in. `capabilities` is
-/// the raster tape words separated by spaces or commas.
+impl nome_api::RasterSession for CRasterSession {
+    fn define(&self, r: &nome_api::RasterResource) -> Result<(), String> {
+        let kind = cstr(&r.kind);
+        let res = NomeRasterResource { id: r.id, kind: kind.as_ptr(), width: r.width, height: r.height, flags: r.flags,
+                                       data: r.data.as_ptr(), data_len: r.data.len() };
+        let mut why = vec![0u8; 512];
+        let rc = unsafe { (self.fns.define)(self.handle, &res, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        Ok(())
+    }
+    fn render(&self, u: &nome_api::RasterUnit, dst: &mut [u8]) -> Result<(), String> {
+        let (kind, sample, alpha, primaries, transfer, compositing) =
+            (cstr(&u.kind), cstr(&u.format.sample), cstr(&u.format.alpha), cstr(&u.format.primaries),
+             cstr(&u.format.transfer), cstr(&u.format.compositing));
+        let rects: Vec<NomeRasterRect> = u.damage.as_ref().map(|d| d.regions.iter()
+            .map(|r| NomeRasterRect { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }).collect()).unwrap_or_default();
+        let unit = NomeRasterUnit {
+            kind: kind.as_ptr(), index: u.index, width: u.width, height: u.height, dpi: u.dpi,
+            format: NomeRasterFrameFormat { sample: sample.as_ptr(), alpha: alpha.as_ptr(), primaries: primaries.as_ptr(),
+                                       transfer: transfer.as_ptr(), compositing: compositing.as_ptr(),
+                                       reference_white: u.format.reference_white },
+            surface: u.surface, frame: u.frame,
+            previous: u.damage.as_ref().map(|d| d.previous).unwrap_or(0),
+            damage: if u.damage.is_some() { rects.as_ptr() } else { std::ptr::null() },
+            damage_count: if u.damage.is_some() { rects.len() as i32 } else { -1 },
+            tape: u.tape.as_ptr(), tape_len: u.tape.len(),
+        };
+        let mut why = vec![0u8; 512];
+        let rc = unsafe { (self.fns.render)(self.handle, &unit, dst.as_mut_ptr(), dst.len(), why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        Ok(())
+    }
+    fn notice(&self, note: &str) {
+        if let Some(f) = self.fns.notice { unsafe { f(self.handle, note.as_ptr() as *const c_char, note.len() as i32) } }
+    }
+    fn close(&self) {
+        if let Some(f) = self.fns.close { unsafe { f(self.handle) } }
+    }
+}
+
+unsafe fn c_text(p: *const c_char) -> String {
+    if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() }
+}
+
+/// Sets the config's raster backend from a table of callbacks (copied; its
+/// name and capabilities are NUL-terminated, the capabilities raster tape
+/// words separated by spaces or commas). NULL restores the built-in.
+/// `open`, `define` and `render` are required.
 #[no_mangle]
-pub unsafe extern "C" fn nome_config_raster_backend(cfg: *mut nome_api::Config,
-    name: *const u8, name_len: i32, capabilities: *const u8, capabilities_len: i32,
-    render: NomeRasterRender, notice: NomeRasterNotice, user: *mut std::ffi::c_void) -> i32 {
+pub unsafe extern "C" fn nome_config_raster_backend(cfg: *mut nome_api::Config, backend: *const NomeRasterBackend) -> i32 {
     let Some(k) = cfg.as_mut() else { return -1 };
-    let name = text(name, name_len);
-    let words: Vec<String> = text(capabilities, capabilities_len)
+    let Some(b) = backend.as_ref() else {
+        return guard(-1, || { k.raster_backend(None); 0 });
+    };
+    let (Some(open), Some(define), Some(render)) = (b.open, b.define, b.render) else {
+        failed(&nome_api::Error::config("a raster backend needs open, define and render"));
+        return -1;
+    };
+    let name = c_text(b.name);
+    let words: Vec<String> = c_text(b.capabilities)
         .split(|c: char| c == ',' || c.is_whitespace()).filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
-    guard(-1, || {
-        match render {
-            Some(f) => k.raster_backend(Some(std::sync::Arc::new(CRaster { name, caps: words, render: f, notice, user }))),
-            None if name == "builtin-tape" => k.raster_backend(Some(std::sync::Arc::new(nome_api::TapeBackend))),
-            None if name.is_empty() => k.raster_backend(None),
-            None => { failed(&nome_api::Error::config(&format!("`{}` is not a raster backend nome has; give a render function, or \"builtin-tape\"", name))); return -1; }
-        }
-        0
-    })
+    let r = CRaster { name, caps: words, serial: b.serial != 0,
+                      fns: CRasterFns { user: b.user, open, define, render, notice: b.notice, close: b.close } };
+    guard(-1, || { k.raster_backend(Some(std::sync::Arc::new(r))); 0 })
+}
+
+/// The built-in rasteriser behind the port (`builtin-tape`), the reference.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_raster_builtin_tape(cfg: *mut nome_api::Config) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    guard(-1, || { k.raster_backend(Some(std::sync::Arc::new(nome_api::TapeBackend))); 0 })
 }
 
 // --- the engine and the document ---------------------------------------------

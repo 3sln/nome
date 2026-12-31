@@ -2,8 +2,10 @@
 // source: nome.rasterroute
 
 use crate::nome::blur::*;
+use crate::nome::frameformat::*;
 use crate::nome::rasterdl::*;
 use crate::nome::rastertape::*;
+use crate::nome::settings::*;
 use crate::nome::surface::*;
 
 pub fn rr_png_page() -> i32 {
@@ -24,25 +26,40 @@ pub fn rr_svg_filter_island() -> i32 {
 pub fn rr_conic_island() -> i32 {
     return 5;
 }
-pub(crate) static RR_PHRASES: [i32; 283] = [
-    10, 21, 11, 32, 8, 40, 13, 53, 15, 68, 17, 85, 12, 97, 29, 126,
-    61, 187, 80, 267, 16, 114, 97, 115, 116, 101, 114, 32, 117, 110, 105, 116,
-    80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116, 101, 114, 32, 105,
-    115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111, 112, 32, 105, 115,
-    108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116, 101, 114, 32, 105,
-    115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105, 115, 108, 97, 110,
-    100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32,
-    114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101, 110, 100, 58, 32,
-    100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105,
-    108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114,
-    59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99,
-    107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58, 32, 100, 114, 97,
-    119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105, 108, 116, 45,
-    105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114, 59, 32, 116,
-    104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108, 100, 32, 110, 111,
-    116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100, 32, 116, 111, 32,
-    114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102, 105, 108, 116, 101,
-    114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101
+pub(crate) static RR_PHRASES: [i32; 514] = [
+    20, 41, 11, 52, 8, 60, 13, 73, 15, 88, 17, 105, 12, 117, 29, 146,
+    61, 207, 80, 287, 16, 303, 73, 376, 8, 384, 13, 397, 15, 412, 17, 429,
+    12, 441, 16, 457, 36, 493, 13, 506, 8, 114, 97, 115, 116, 101, 114, 32,
+    117, 110, 105, 116, 80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116,
+    101, 114, 32, 105, 115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111,
+    112, 32, 105, 115, 108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116,
+    101, 114, 32, 105, 115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105,
+    115, 108, 97, 110, 100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32,
+    116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101,
+    110, 100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101,
+    32, 98, 117, 105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114,
+    105, 115, 101, 114, 59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114,
+    32, 98, 97, 99, 107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58,
+    32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117,
+    105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101,
+    114, 59, 32, 116, 104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108,
+    100, 32, 110, 111, 116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100,
+    32, 116, 111, 32, 114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102,
+    105, 108, 116, 101, 114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101, 58,
+    32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117,
+    105, 108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101,
+    114, 59, 32, 116, 104, 101, 32, 113, 117, 97, 108, 105, 116, 121, 32, 112,
+    114, 101, 115, 101, 116, 32, 117, 115, 101, 115, 32, 116, 104, 101, 32, 114,
+    101, 102, 101, 114, 101, 110, 99, 101, 112, 110, 103, 45, 112, 97, 103, 101,
+    102, 105, 108, 116, 101, 114, 45, 105, 115, 108, 97, 110, 100, 98, 97, 99,
+    107, 100, 114, 111, 112, 45, 105, 115, 108, 97, 110, 100, 115, 118, 103, 45,
+    102, 105, 108, 116, 101, 114, 45, 105, 115, 108, 97, 110, 100, 99, 111, 110,
+    105, 99, 45, 105, 115, 108, 97, 110, 100, 102, 105, 108, 116, 101, 114, 45,
+    112, 114, 105, 109, 105, 116, 105, 118, 101, 44, 32, 117, 110, 99, 104, 97,
+    110, 103, 101, 100, 32, 115, 105, 110, 99, 101, 32, 116, 104, 101, 32, 112,
+    114, 101, 118, 105, 111, 117, 115, 32, 102, 114, 97, 109, 101, 44, 32, 114,
+    101, 100, 114, 97, 119, 110, 32, 105, 110, 32, 32, 114, 101, 103, 105, 111,
+    110, 115
 ];
 pub(crate) fn rr_say(k: i32, mut out: &mut Vec<u8>) -> i32 {
     let start: i32 = RR_PHRASES[(1 + (k * 2)) as usize];
@@ -52,6 +69,14 @@ pub(crate) fn rr_say(k: i32, mut out: &mut Vec<u8>) -> i32 {
         crate::port::bytes_push(out, RR_PHRASES[(start + i) as usize]);
         i += 1;
     }
+    return 0;
+}
+pub fn rr_unit_word(unit: i32, mut out: &mut Vec<u8>) -> i32 {
+    // The unit kind's word, as a backend's typed unit names it.
+    if (unit < 1) || (unit > 6) {
+        return 0;
+    }
+    rr_say(unit + 10, out);
     return 0;
 }
 pub(crate) fn rr_digits(v: i32, mut out: &mut Vec<u8>) -> i32 {
@@ -68,10 +93,10 @@ pub(crate) fn rr_digits(v: i32, mut out: &mut Vec<u8>) -> i32 {
     }
     return 0;
 }
-pub fn rr_describe(unit: i32, index: i32, w: i32, h: i32, decision: i32, missing: i32, mut out: &mut Vec<u8>) -> i32 {
+pub fn rr_describe(unit: i32, index: i32, w: i32, h: i32, decision: i32, missing: i64, mut out: &mut Vec<u8>) -> i32 {
     // The unit's sentence: `PNG page 3 (816x1056 px): drawn by ...`.
     // `decision` 1 the backend, 0 a fallback for `missing`, -1 one that
-    // could not be lowered.
+    // could not be lowered, 2 the reference tier.
     let mut k: i32 = unit;
     if k == 6 {
         k = 9;
@@ -103,64 +128,252 @@ pub fn rr_describe(unit: i32, index: i32, w: i32, h: i32, decision: i32, missing
     if decision < 0 {
         rr_say(8, out);
     }
+    if decision == 2 {
+        rr_say(10, out);
+    }
     return 0;
 }
-pub(crate) fn rr_note(unit: i32, index: i32, w: i32, h: i32, decision: i32, missing: i32) -> i32 {
-    let line: &mut Vec<u8> = &mut Vec::<u8>::new();
-    rr_describe(unit, index, w, h, decision, missing, line);
+pub(crate) fn rr_note_line(line: &mut Vec<u8>, regions: i32) -> i32 {
+    // A frame's sentence ends with how much of it was drawn again.
+    if regions == 0 {
+        rr_say(17, line);
+    }
+    if regions > 0 {
+        rr_say(18, line);
+        rr_digits(regions, line);
+        rr_say(19, line);
+    }
     return crate::port::raster_backend_note(&(line)[..]);
 }
-pub fn rr_route(caps: i32, needs: i32) -> i32 {
+pub(crate) fn rr_note(unit: i32, index: i32, w: i32, h: i32, decision: i32, missing: i64, regions: i32) -> i32 {
+    let line: &mut Vec<u8> = &mut Vec::<u8>::new();
+    rr_describe(unit, index, w, h, decision, missing, line);
+    return rr_note_line(line, regions);
+}
+pub fn rr_route(caps: i64, needs: i64) -> i64 {
     // What the backend lacks for a unit that uses `needs`: 0 when it
     // can draw it. A unit `rt-needs` could not read lacks everything.
-    if needs < 0 {
-        return -1;
+    if needs < (0 as i64) {
+        return -1 as i64;
     }
-    return needs & (caps ^ -1);
+    return needs & (caps ^ (-1 as i64));
 }
-pub fn rr_outline(caps: i32) -> i32 {
+pub fn rr_outline(caps: i64) -> i32 {
     // Glyph runs as outlines (1) for a backend that reads no fonts but
     // fills outlines; as font bytes (0) otherwise.
-    if rt_has(caps, 16) == 1 {
+    if rt_has64(caps, 16) == 1 {
         return 0;
     }
-    if rt_has(caps, 17) == 1 {
+    if rt_has64(caps, 17) == 1 {
         return 1;
     }
     return 0;
 }
-pub fn rr_render(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32) -> i32 {
-    // `rdl-render`, through the installed raster backend when it can
-    // draw the unit. `unit` and `index` name it in the diagnostic.
-    let all_caps: i64 = crate::port::raster_backend_caps();
-    if all_caps < (0 as i64) {
-        return rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+pub fn rr_reference_tier() -> i32 {
+    // 1 when the `quality` setting asks for the reference rasteriser.
+    if sk_of(sk_quality()) >= sk_quality_review() {
+        return 1;
     }
-    if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rdl_max_side()) || (h > rdl_max_side()) || (((w as i64) * (h as i64)) > (rdl_max_pixels() as i64)) {
-        return rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    return 0;
+}
+pub(crate) fn rr_history_marker() -> i32 {
+    return 1314018098;
+}
+pub(crate) fn rr_history_head() -> i32 {
+    return 18;
+}
+pub(crate) fn rr_history_fits(before: &mut crate::port::Cells, frame: &mut crate::port::Cells, drawer: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, format: &mut crate::port::Cells) -> i32 {
+    // 1 when `before` is the previous frame of this unit's surface, drawn
+    // by the same rasteriser at the same geometry and format.
+    if (crate::port::cells_len(before) < rr_history_head()) || (crate::port::cells_len(frame) < 4) {
+        return 0;
     }
-    let caps: i32 = (all_caps & (2147483647 as i64)) as i32;
-    let outline: i32 = rr_outline(caps);
-    let missing: i32 = rr_route(caps, rt_needs(tape, faces, data, rows, bgbase, outline));
-    if missing != 0 {
-        rr_note(unit, index, w, h, 0, missing);
-        return rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    if (crate::port::cells_at(before, 0) != rr_history_marker()) || (crate::port::cells_at(before, 1) != crate::port::cells_at(frame, 0)) || (crate::port::cells_at(before, 2) != crate::port::cells_at(frame, 1)) || (crate::port::cells_at(before, 5) != drawer) || (crate::port::cells_at(before, 6) != w) || (crate::port::cells_at(before, 7) != h) || (crate::port::cells_at(before, 8) != dpi) || (crate::port::cells_at(before, 9) != x) || (crate::port::cells_at(before, 10) != y) {
+        return 0;
     }
-    let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if rt_encode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, stream) < 0 {
-        rr_note(unit, index, w, h, -1, 0);
-        return rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    let mut f: i32 = 0;
+    while f < ff_fields() {
+        if crate::port::cells_at(before, 11 + f) != crate::port::cells_at(format, f) {
+            return 0;
+        }
+        f += 1;
     }
-    // The surface is charged as the built-in's is; what the backend
-    // itself allocates is its own.
-    su_new_budget(pixels, w, h, budget);
-    if crate::port::raster_backend_draw(stream, w, h, dpi, 0, out) != 0 {
-        panic!("{}", "raster-backend-failed: the raster backend did not draw the unit");
+    if crate::port::cells_len(before) < (rr_history_head() + crate::port::cells_at(before, 17)) {
+        return 0;
     }
+    return 1;
+}
+pub(crate) fn rr_history_put(mut after: &mut crate::port::Cells, frame: &mut crate::port::Cells, drawer: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, format: &mut crate::port::Cells, keys: &mut crate::port::Cells, pixels: &mut crate::port::Cells, from: i32) -> i32 {
+    crate::port::cells_drop(after, 0);
+    if crate::port::cells_len(frame) < 4 {
+        return 0;
+    }
+    crate::port::cells_push(after, rr_history_marker());
+    crate::port::cells_push(after, crate::port::cells_at(frame, 0));
+    crate::port::cells_push(after, crate::port::cells_at(frame, 1));
+    crate::port::cells_push(after, crate::port::cells_at(frame, 2));
+    crate::port::cells_push(after, crate::port::cells_at(frame, 3));
+    crate::port::cells_push(after, drawer);
+    crate::port::cells_push(after, w);
+    crate::port::cells_push(after, h);
+    crate::port::cells_push(after, dpi);
+    crate::port::cells_push(after, x);
+    crate::port::cells_push(after, y);
+    crate::port::cells_append(after, format, 0, ff_fields());
+    crate::port::cells_push(after, crate::port::cells_len(keys));
+    crate::port::cells_append(after, keys, 0, crate::port::cells_len(keys));
+    crate::port::cells_append(after, pixels, from, crate::port::cells_len(pixels) - from);
+    return 0;
+}
+pub(crate) fn rr_history_pixels(before: &mut crate::port::Cells) -> i32 {
+    return rr_history_head() + crate::port::cells_at(before, 17);
+}
+pub(crate) fn rr_history_copy(before: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The previous frame's pixels (or samples) into `out`.
+    let from: i32 = rr_history_pixels(before);
+    let n: i32 = crate::port::cells_len(before) - from;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_append(out, before, from, n);
+    return 0;
+}
+pub(crate) fn rr_history_damage(before: &mut crate::port::Cells, keys: &mut crate::port::Cells, w: i32, h: i32, mut regions: &mut crate::port::Cells) -> i32 {
+    // `rdl-damage` between the previous frame's keys and this one's.
+    let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_append(old, before, rr_history_head(), crate::port::cells_at(before, 17));
+    return rdl_damage(old, keys, w, h, regions);
+}
+pub(crate) fn rr_shown(frame: &mut crate::port::Cells, before: &mut crate::port::Cells, count: i32, mut shown: &mut crate::port::Cells) -> i32 {
+    // The id the frame's pixels go by: its own, or with nothing redrawn
+    // the previous frame's, whose pixels they still are.
+    crate::port::cells_drop(shown, 0);
+    crate::port::cells_append(shown, frame, 0, 4);
+    if count == 0 {
+        crate::port::cells_set(shown, 2, crate::port::cells_at(before, 3));
+        crate::port::cells_set(shown, 3, crate::port::cells_at(before, 4));
+    }
+    return 0;
+}
+pub(crate) fn rr_frame_keys(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut items: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(keys, 0);
+    if rdl_measure(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items) < 0 {
+        return -1;
+    }
+    return rt_item_keys(tape, items, faces, data, rows, bgbase, keys);
+}
+pub(crate) fn rr_builtin(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, format: &mut crate::port::Cells, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells) -> i32 {
+    // The built-in draws the unit; a frame of a sequence only where it
+    // differs from `before` (VT-105). Answers `rdl-render`'s status,
+    // and the regions redrawn in the frame's sentence's terms: -1 all.
+    crate::port::cells_drop(after, 0);
+    if crate::port::cells_len(frame) < 4 {
+        if rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
+            return -2;
+        }
+        return -1;
+    }
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let regions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = -1;
+    if rr_frame_keys(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items, keys) < 0 {
+        if rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
+            return -2;
+        }
+        return -1;
+    }
+    if rr_history_fits(before, frame, 0, dpi, w, h, x, y, format) == 1 {
+        count = rr_history_damage(before, keys, w, h, regions);
+    }
+    if count >= 0 {
+        rr_history_copy(before, pixels);
+        if count > 0 {
+            if rdl_render_regions(tape, faces, data, rows, bgbase, dpi, w, h, x, y, regions, items, pixels, budget) < 0 {
+                return -2;
+            }
+        }
+    }
+    if count < 0 {
+        if rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
+            return -2;
+        }
+    }
+    let shown: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rr_shown(frame, before, count, shown);
+    rr_history_put(after, shown, 0, dpi, w, h, x, y, format, keys, pixels, 0);
+    return count;
+}
+pub(crate) fn rr_define(reg: &mut crate::port::Cells, arena: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells) -> i32 {
+    // Every resource of the unit the session does not hold yet, defined.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(reg) {
+        let kind: i32 = crate::port::cells_at(reg, i);
+        let hi: i32 = crate::port::cells_at(reg, i + 1);
+        let lo: i32 = crate::port::cells_at(reg, i + 2);
+        if crate::port::raster_backend_has(hi, lo) == 0 {
+            if kind == rt_font() {
+                crate::port::raster_backend_define_font(hi, lo, (faces)[(crate::port::cells_at(reg, i + 3)) as usize]);
+            }
+            if kind == rt_image() {
+                let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if rt_image_words(crate::port::cells_at(reg, i + 3), data, rows, words) < 0 {
+                    return -1;
+                }
+                crate::port::raster_backend_define(kind, hi, lo, crate::port::cells_at(reg, i + 6), crate::port::cells_at(reg, i + 7), crate::port::cells_at(reg, i + 8), words);
+            }
+            if (kind != rt_font()) && (kind != rt_image()) {
+                let payload: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if crate::port::cells_at(reg, i + 4) >= 0 {
+                    crate::port::cells_append(payload, arena, crate::port::cells_at(reg, i + 4), crate::port::cells_at(reg, i + 5));
+                }
+                crate::port::raster_backend_define(kind, hi, lo, crate::port::cells_at(reg, i + 6), crate::port::cells_at(reg, i + 7), crate::port::cells_at(reg, i + 8), payload);
+            }
+        }
+        i += rt_reg_stride();
+    }
+    return 0;
+}
+pub(crate) fn rr_unit_head(mut unit: &mut crate::port::Cells, kind: i32, index: i32, w: i32, h: i32, dpi: i32, format: &mut crate::port::Cells, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, regions: &mut crate::port::Cells, count: i32) -> i32 {
+    crate::port::cells_push(unit, kind);
+    crate::port::cells_push(unit, index);
+    crate::port::cells_push(unit, w);
+    crate::port::cells_push(unit, h);
+    crate::port::cells_push(unit, dpi);
+    crate::port::cells_append(unit, format, 0, ff_fields());
+    if crate::port::cells_len(frame) >= 4 {
+        crate::port::cells_append(unit, frame, 0, 4);
+    } else {
+        crate::port::cells_fill(unit, 4, 0);
+    }
+    if count > 0 {
+        crate::port::cells_push(unit, crate::port::cells_at(before, 3));
+        crate::port::cells_push(unit, crate::port::cells_at(before, 4));
+        crate::port::cells_push(unit, count);
+        crate::port::cells_append(unit, regions, 0, count * 4);
+    } else {
+        crate::port::cells_push(unit, 0);
+        crate::port::cells_push(unit, 0);
+        crate::port::cells_push(unit, -1);
+    }
+    return 0;
+}
+pub fn rr_unit_tape(unit: &mut crate::port::Cells) -> i32 {
+    // Where a unit's tape v3 stream starts (`raster-backend-draw`).
+    if crate::port::cells_len(unit) < 18 {
+        return crate::port::cells_len(unit);
+    }
+    let count: i32 = crate::port::cells_at(unit, 17);
+    if count < 0 {
+        return 18;
+    }
+    return 18 + (count * 4);
+}
+pub(crate) fn rr_answer(out: &mut crate::port::Cells, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    // The backend's answer into the surface: charged as the built-in's
+    // would be (what the backend allocates itself is its own).
     if crate::port::cells_len(out) != ((w * h) * 4) {
         panic!("{}", "raster-backend-failed: the raster backend answered the wrong number of pixels");
     }
+    su_new_budget(pixels, w, h, budget);
     let mut py: i32 = 0;
     while py < h {
         let mut px: i32 = 0;
@@ -171,8 +384,102 @@ pub fn rr_render(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crat
         }
         py += 1;
     }
-    rr_note(unit, index, w, h, 1, 0);
     return 0;
+}
+pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells) -> i32 {
+    // `rdl-render`, through the installed raster backend when the tier,
+    // its capabilities and the format let it draw the unit. `frame` is
+    // [surface hi, lo, frame hi, lo] for a frame of a sequence (empty
+    // otherwise), `before` the previous frame's history (`after` gets
+    // this one's). `unit` and `index` name it in the diagnostic.
+    let caps: i64 = crate::port::raster_backend_caps();
+    let format: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ff_display(format);
+    if (caps < (0 as i64)) || (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rdl_max_side()) || (h > rdl_max_side()) || (((w as i64) * (h as i64)) > (rdl_max_pixels() as i64)) {
+        let quiet: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        if quiet == -2 {
+            return -1;
+        }
+        return 0;
+    }
+    if rr_reference_tier() == 1 {
+        let tier: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        if tier == -2 {
+            return -1;
+        }
+        rr_note(unit, index, w, h, 2, 0 as i64, tier);
+        return 0;
+    }
+    let outline: i32 = rr_outline(caps);
+    let used: i32 = rt_needs(tape, faces, data, rows, bgbase, outline);
+    let needs: i64 = (used as i64) | rt_format_needs(format);
+    let missing: i64 = rr_route(caps, needs);
+    if (used < 0) || (missing != (0 as i64)) {
+        let fell: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        if fell == -2 {
+            return -1;
+        }
+        rr_note(unit, index, w, h, 0, missing, fell);
+        return 0;
+    }
+    let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let request: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let regions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shown: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = -1;
+    if rt_encode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, needs, 0, stream, reg, arena) < 0 {
+        let raw: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        if raw == -2 {
+            return -1;
+        }
+        rr_note(unit, index, w, h, -1, 0 as i64, raw);
+        return 0;
+    }
+    if rr_define(reg, arena, faces, data, rows) < 0 {
+        let undecoded: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        if undecoded == -2 {
+            return -1;
+        }
+        rr_note(unit, index, w, h, -1, 0 as i64, undecoded);
+        return 0;
+    }
+    crate::port::cells_drop(after, 0);
+    if crate::port::cells_len(frame) >= 4 {
+        if rr_frame_keys(tape, faces, data, rows, bgbase, dpi, w, h, x, y, items, keys) < 0 {
+            crate::port::cells_drop(keys, 0);
+        } else if rr_history_fits(before, frame, 1, dpi, w, h, x, y, format) == 1 {
+            count = rr_history_damage(before, keys, w, h, regions);
+        }
+    }
+    if count == 0 {
+        rr_history_copy(before, out);
+    }
+    if count != 0 {
+        rr_unit_head(request, unit, index, w, h, dpi, format, frame, before, regions, count);
+        crate::port::cells_append(request, stream, 0, crate::port::cells_len(stream));
+        if count > 0 {
+            rr_history_copy(before, out);
+        }
+        if crate::port::raster_backend_draw(request, out) != 0 {
+            panic!("{}", "raster-backend-failed: the raster backend did not draw the unit");
+        }
+    }
+    rr_answer(out, w, h, pixels, budget);
+    if crate::port::cells_len(frame) >= 4 {
+        rr_shown(frame, before, count, shown);
+        rr_history_put(after, shown, 1, dpi, w, h, x, y, format, keys, out, 0);
+    }
+    rr_note(unit, index, w, h, 1, 0 as i64, count);
+    return 0;
+}
+pub fn rr_render(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32) -> i32 {
+    // A unit that is no frame of a sequence: no history, no hint.
+    return rr_render_frame(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, unit, index, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub(crate) fn rr_filter_missing(caps: i64, capability: i32) -> i32 {
     if (caps & rt_cap_bit(capability)) == (0 as i64) {
@@ -183,42 +490,38 @@ pub(crate) fn rr_filter_missing(caps: i64, capability: i32) -> i32 {
 pub fn rr_filter_route(kind: i32, w: i32, h: i32, space: i32) -> i32 {
     let caps: i64 = crate::port::raster_backend_caps();
     let capability: i32 = rt_filter_cap(kind);
+    let format: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if caps < (0 as i64) {
         return 0;
     }
-    let missing: i32 = rr_filter_missing(caps, capability);
-    let mut linear: i32 = 0;
-    if space == 1 {
-        linear = rr_filter_missing(caps, 21);
+    if rr_reference_tier() == 1 {
+        rr_note(rr_filter_primitive(), -1, w, h, 2, 0 as i64, -1);
+        return 0;
     }
-    if (missing == 0) && (linear == 0) {
+    ff_filter(space, format);
+    let missing: i64 = rr_route(caps, rt_cap_bit(capability) | rt_format_needs(format));
+    if missing == (0 as i64) {
         return 1;
     }
-    let line: &mut Vec<u8> = &mut Vec::<u8>::new();
-    rr_describe(rr_filter_primitive(), -1, w, h, 0, 0, line);
-    if missing == 1 {
-        rt_cap_name(capability, line);
-    }
-    if (missing == 1) && (linear == 1) {
-        crate::port::bytes_push(line, 44);
-        crate::port::bytes_push(line, 32);
-    }
-    if linear == 1 {
-        rt_cap_name(21, line);
-    }
-    crate::port::raster_backend_note(&(line)[..]);
+    rr_note(rr_filter_primitive(), -1, w, h, 0, missing, -1);
     return 0;
 }
 pub fn rr_filter_draw(kind: i32, w: i32, h: i32, dpi: i32, space: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, params: &mut crate::port::Cells, samples: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let request: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let format: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ff_filter(space, format);
     rt_filter_encode(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, stream);
-    if crate::port::raster_backend_draw(stream, w, h, dpi, space, out) != 0 {
+    rr_unit_head(request, rr_filter_primitive(), -1, w, h, dpi, format, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1);
+    crate::port::cells_append(request, stream, 0, crate::port::cells_len(stream));
+    crate::port::cells_drop(out, 0);
+    if crate::port::raster_backend_draw(request, out) != 0 {
         panic!("{}", "raster-backend-failed: the raster backend did not draw the filter unit");
     }
     if crate::port::cells_len(out) != ((w * h) * 4) {
         panic!("{}", "raster-backend-failed: the raster backend answered the wrong number of filter pixels");
     }
-    rr_note(rr_filter_primitive(), -1, w, h, 1, 0);
+    rr_note(rr_filter_primitive(), -1, w, h, 1, 0 as i64, -1);
     return 0;
 }
 pub fn rr_blur_surface(source: &mut crate::port::Cells, sigma: i32, dpi: i32, left: i32, top: i32, mut out: &mut crate::port::Cells) -> i32 {

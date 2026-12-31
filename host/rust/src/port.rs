@@ -1026,7 +1026,8 @@ static ENGINE_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// A fresh identity for an engine (never 0, which is "none installed").
 pub(crate) fn next_engine_id() -> u64 { ENGINE_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
 
-pub(crate) struct EngineInstall(Option<(u64, Seed, Option<std::sync::Arc<dyn Executor>>, Option<RasterInstall>)>);
+pub(crate) struct EngineInstall(Option<(u64, Seed, Option<std::sync::Arc<dyn Executor>>, Option<std::sync::Arc<RasterRun>>,
+                                       Option<std::sync::Arc<RasterRun>>)>);
 
 impl EngineInstall {
     /// Puts this engine's installs in force on the thread unless they are.
@@ -1045,14 +1046,18 @@ impl EngineInstall {
         };
         install_hyphenation(hyphenation);
         let was_exec = install_executor(executor.clone());
-        let was_raster = install_raster(raster.clone());
-        EngineInstall(Some((was_id, was, was_exec, was_raster)))
+        // VT-104: the render's own run of the backend -- the config's, or the
+        // gates' poke -- whose session ends with it.
+        let run = raster.clone().or_else(env_raster_install).map(|i| std::sync::Arc::new(RasterRun::new(i)));
+        let was_raster = install_raster(run.clone());
+        EngineInstall(Some((was_id, was, was_exec, was_raster, run)))
     }
 }
 
 impl Drop for EngineInstall {
     fn drop(&mut self) {
-        if let Some((id, was, exec, raster)) = self.0.take() {
+        if let Some((id, was, exec, raster, run)) = self.0.take() {
+            if let Some(run) = run { run.close(); }
             let Seed { settings, limits, hyphenation, .. } = was;
             INSTALLED.with(|m| *m.borrow_mut() = settings);
             INSTALLED_LIMITS.with(|m| *m.borrow_mut() = limits);
@@ -1134,7 +1139,7 @@ struct Seed {
     limits: std::collections::HashMap<i32, i32>,
     hyphenation: &'static [u8],
     quiet: u32,
-    raster: Option<RasterInstall>,
+    raster: Option<std::sync::Arc<RasterRun>>,
 }
 
 impl Seed {
@@ -1450,33 +1455,111 @@ pub fn raster_each(tapes: &Cells, spans: &Cells, faces: &[&[u8]], data: &Cells, 
     1
 }
 
-// ------------------------------------------------- the raster port (D1728)
+// ------------------------------------------------- the raster port (seam v3)
 //
-// B27 RQ8: an embedder-supplied raster backend draws the raster units (PNG
-// pages; PDF/SVG raster islands) it declares every capability for, from the
-// unit lowered to raster tape (`nome.rastertape`, docs/raster-backend.md);
-// `nome.rasterroute` decides, per unit, and says which drew it. Thin
-// plumbing: the stream's words as little-endian bytes out, the backend's
-// premultiplied RGBA bytes back in, a failure raised by name.
+// B27 RQ8, VT-100..VT-106: an embedder-supplied raster backend draws the
+// raster units (PNG pages; PDF/SVG raster islands; filter primitives) that
+// `nome.rasterroute` routes to it -- by the `quality` setting's tier, the
+// capabilities and frame formats it declares -- from the unit lowered to
+// raster tape v3 (`nome.rastertape`, docs/raster-backend.md). The resources a
+// unit names are defined on the backend's session once, by content id. Thin
+// plumbing: words out as little-endian bytes, samples back in, a failure
+// raised by name.
 
-/// A raster backend (D1728): draws raster tape streams. `render` answers
-/// `width * height * 4` bytes of premultiplied RGBA8 in the requested colour space, rows top to
-/// bottom; it may be called from several threads at once (PNG pages are
-/// executor units), hence `Send + Sync`.
+/// The pixel format a unit is drawn and answered in (VT-102,
+/// `nome.frameformat`): sample `u8` | `u16` | `f16`; alpha `premultiplied` |
+/// `straight`; primaries `srgb` | `display-p3` | `rec2020`; transfer `srgb` |
+/// `bt709` | `pq` | `hlg` | `linear`; reference white in nits; compositing
+/// `srgb` | `linear`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RasterFrameFormat {
+    pub sample: String,
+    pub alpha: String,
+    pub primaries: String,
+    pub transfer: String,
+    pub reference_white: u32,
+    pub compositing: String,
+}
+
+/// A device-pixel rectangle: x0, y0 inside; x1, y1 past.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RasterRect { pub x0: i32, pub y0: i32, pub x1: i32, pub y1: i32 }
+
+/// A frame's changed-region hint (VT-105): `previous` was the last frame
+/// drawn on this unit's surface, and every pixel outside `regions` is the
+/// same in this one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RasterDamage { pub previous: u64, pub regions: Vec<RasterRect> }
+
+/// One unit to draw. `kind` is `png-page`, `filter-island`,
+/// `backdrop-island`, `svg-filter-island`, `conic-island` or
+/// `filter-primitive`; `index` the page (or -1); `surface` and `frame`
+/// identify a frame of a sequence (0 outside one); `tape` the raster tape v3
+/// stream.
+#[derive(Clone, Debug)]
+pub struct RasterUnit {
+    pub kind: String,
+    pub index: i32,
+    pub width: u32,
+    pub height: u32,
+    pub dpi: u32,
+    pub format: RasterFrameFormat,
+    pub surface: u64,
+    pub frame: u64,
+    pub damage: Option<RasterDamage>,
+    pub tape: Vec<u8>,
+}
+
+/// A resource a unit names by id (VT-103): `font` (data the font file),
+/// `image` (straight RGBA8, width x height, red first; flags 1 smooth),
+/// `picture` or `gradient` (data its raster tape words, little-endian), or
+/// `empty` (an image of nothing, width x height).
+#[derive(Clone, Debug)]
+pub struct RasterResource {
+    pub id: u64,
+    pub kind: String,
+    pub width: u32,
+    pub height: u32,
+    pub flags: u32,
+    pub data: Vec<u8>,
+}
+
+/// Whether a session's calls may overlap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RasterConcurrency {
+    /// `render` and `notice` may run on several threads at once; `open`,
+    /// `define` and `close` never overlap each other.
+    Concurrent,
+    /// One session call at a time, in the order made. A backend bound to one
+    /// thread (a GPU context) owns that thread and forwards to it.
+    Serial,
+}
+
+/// A raster backend: makes the sessions that draw raster units.
 pub trait RasterBackend: Send + Sync {
     /// The backend's own name, for diagnostics.
     fn name(&self) -> &str;
-    /// Tape v1's capability words the backend draws (`fill`,
-    /// `gradient-mesh`, ...); a word nome does not know is ignored.
+    /// The raster tape words (drawing and frame format) it supports; a word
+    /// nome does not know is ignored.
     fn capabilities(&self) -> Vec<String>;
-    /// Draws one unit: `stream` is a raster tape stream, the device size and dpi
-    /// its header's, `color_space` "srgb". An `Err` fails the render with
-    /// `raster-backend-failed`.
-    fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, color_space: &str)
-              -> std::result::Result<Vec<u8>, String>;
-    /// One sentence a unit: whether the backend drew it or why the built-in
-    /// did. May be called concurrently and in any order. Ignored by default.
+    /// Whether its sessions' calls may overlap.
+    fn concurrency(&self) -> RasterConcurrency { RasterConcurrency::Concurrent }
+    /// Starts a session: one render, or one scene.
+    fn open(&self) -> std::result::Result<Box<dyn RasterSession>, String>;
+}
+
+/// A backend's state for one render or scene.
+pub trait RasterSession: Send + Sync {
+    /// Gives the session a resource; each id is defined once.
+    fn define(&self, resource: &RasterResource) -> std::result::Result<(), String>;
+    /// Draws the unit into `dst`, width x height x 4 samples in its format.
+    /// With a damage hint `dst` holds the previous frame's pixels and only
+    /// the regions need drawing; otherwise it is zeroed.
+    fn render(&self, unit: &RasterUnit, dst: &mut [u8]) -> std::result::Result<(), String>;
+    /// One sentence a unit: which rasteriser drew it and why. Ignored by default.
     fn notice(&self, _note: &str) {}
+    /// Releases the session; nothing is called on it after.
+    fn close(&self) {}
 }
 
 /// A backend with its capability bits (kin's `rt-cap-of` of each word).
@@ -1486,14 +1569,87 @@ pub struct RasterInstall {
     pub caps: i64,
 }
 
-thread_local! {
-    /// The running engine's raster backend (D1728), installed by its stages.
-    static RASTER: std::cell::RefCell<Option<RasterInstall>> = const { std::cell::RefCell::new(None) };
+#[derive(Default)]
+struct RasterRunState {
+    session: Option<std::sync::Arc<dyn RasterSession>>,
+    opened: bool,
+    failed: Option<String>,
+    defined: std::collections::HashSet<u64>,
 }
 
-/// Puts an engine's raster backend in force on this thread; `None` is the
+/// A render's use of a backend (VT-104): the session, opened at its first
+/// unit and closed when the render ends, and the ids it holds.
+pub struct RasterRun {
+    install: RasterInstall,
+    state: std::sync::Mutex<RasterRunState>,
+    serial: std::sync::Mutex<()>,
+}
+
+impl RasterRun {
+    pub fn new(install: RasterInstall) -> RasterRun {
+        RasterRun { install, state: std::sync::Mutex::new(RasterRunState::default()), serial: std::sync::Mutex::new(()) }
+    }
+    fn state(&self) -> std::sync::MutexGuard<'_, RasterRunState> { self.state.lock().unwrap_or_else(|p| p.into_inner()) }
+    fn one(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        if self.install.backend.concurrency() == RasterConcurrency::Serial {
+            Some(self.serial.lock().unwrap_or_else(|p| p.into_inner()))
+        } else { None }
+    }
+    fn open(&self, w: i32, h: i32) -> std::sync::Arc<dyn RasterSession> {
+        let _one = self.one();
+        let mut st = self.state();
+        if !st.opened {
+            st.opened = true;
+            match guarded(|| self.install.backend.open()) {
+                Ok(s) => st.session = Some(std::sync::Arc::from(s)),
+                Err(e) => st.failed = Some(e),
+            }
+        }
+        if let Some(e) = st.failed.clone() { drop(st); raster_backend_failed(self.install.backend.name(), w, h, &e) }
+        st.session.clone().expect("an opened raster session")
+    }
+    fn define(&self, r: RasterResource) {
+        let s = self.open(r.width as i32, r.height as i32);
+        let _one = self.one();
+        let mut st = self.state();
+        if st.defined.contains(&r.id) { return; }
+        match guarded(|| s.define(&r)) {
+            Ok(()) => { st.defined.insert(r.id); }
+            Err(e) => {
+                drop(st);
+                raster_backend_failed(self.install.backend.name(), r.width as i32, r.height as i32,
+                                      &format!("defining a {}: {}", r.kind, e))
+            }
+        }
+    }
+    /// Ends the session, when one was opened.
+    pub fn close(&self) {
+        let _one = self.one();
+        let mut st = self.state();
+        if let Some(s) = st.session.take() { let _ = guarded(|| { s.close(); Ok(()) }); }
+    }
+}
+
+fn guarded<T>(f: impl FnOnce() -> std::result::Result<T, String>) -> std::result::Result<T, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(p) => {
+            let why = p.downcast_ref::<String>().cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "a panic".to_string());
+            Err(format!("it panicked: {}", why))
+        }
+    }
+}
+
+thread_local! {
+    /// The running render's raster run (VT-104), installed by its stages.
+    static RASTER: std::cell::RefCell<Option<std::sync::Arc<RasterRun>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts a render's raster run in force on this thread; `None` is the
 /// built-in. Answers the one it replaced.
-pub fn install_raster(r: Option<RasterInstall>) -> Option<RasterInstall> {
+pub fn install_raster(r: Option<std::sync::Arc<RasterRun>>) -> Option<std::sync::Arc<RasterRun>> {
     RASTER.with(|x| std::mem::replace(&mut *x.borrow_mut(), r))
 }
 
@@ -1508,8 +1664,20 @@ pub fn set_env_raster(f: EnvRasterFn) {
     let _ = ENV_RASTER_FN.set(f);
 }
 
-fn current_raster() -> Option<RasterInstall> {
-    if let Some(r) = RASTER.with(|x| x.borrow().clone()) { return Some(r); }
+/// The engine layer's `rr-unit-word` (field -1) and `ff-word` (0..5).
+pub type RasterWordFn = fn(i32, i32) -> String;
+static RASTER_WORD: std::sync::OnceLock<RasterWordFn> = std::sync::OnceLock::new();
+
+pub fn set_raster_word(f: RasterWordFn) {
+    let _ = RASTER_WORD.set(f);
+}
+
+fn raster_word(field: i32, code: i32) -> String {
+    RASTER_WORD.get().map(|f| f(field, code)).unwrap_or_default()
+}
+
+/// The install a render without a configured backend uses: the gates' poke.
+pub fn env_raster_install() -> Option<RasterInstall> {
     ENV_RASTER.get_or_init(|| {
         #[cfg(target_arch = "wasm32")]
         { None }
@@ -1522,10 +1690,14 @@ fn current_raster() -> Option<RasterInstall> {
     }).clone()
 }
 
+fn current_raster() -> Option<std::sync::Arc<RasterRun>> {
+    RASTER.with(|x| x.borrow().clone())
+}
+
 // @kin:link:form:raster-backend-caps: {:template "crate::port::raster_backend_caps()" :arity 0}
 /// The installed backend's capability bits, or -1 when none is installed.
 pub fn raster_backend_caps() -> i64 {
-    match current_raster() { Some(r) => r.caps, None => -1 }
+    match current_raster() { Some(r) => r.install.caps, None => -1 }
 }
 
 /// Raises `raster-backend-failed`; the SDK boundary answers it as an error.
@@ -1533,42 +1705,99 @@ pub fn raster_backend_failed(name: &str, w: i32, h: i32, why: &str) -> ! {
     panic!("raster-backend-failed: the raster backend {:?} failed on a {}x{} unit: {}", name, w, h, why)
 }
 
-// @kin:link:form:raster-backend-draw: {:template "crate::port::raster_backend_draw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
-/// Hands the installed backend a raster tape stream and appends its w x h x 4
-/// premultiplied channels to `out`, one cell each. Answers 0; any failure is
-/// `raster-backend-failed`.
-pub fn raster_backend_draw(stream: &Cells, w: i32, h: i32, dpi: i32, space: i32, out: &mut Cells) -> i32 {
+fn raster_id(hi: i32, lo: i32) -> u64 { ((hi as u32 as u64) << 32) | (lo as u32 as u64) }
+
+// @kin:link:form:raster-backend-has: {:template "crate::port::raster_backend_has({0}, {1})" :arity 2}
+/// 1 when the session holds resource (hi, lo).
+pub fn raster_backend_has(hi: i32, lo: i32) -> i32 {
+    match current_raster() { Some(r) if r.state().defined.contains(&raster_id(hi, lo)) => 1, _ => 0 }
+}
+
+const RASTER_KINDS: [&str; 5] = ["empty", "font", "image", "picture", "gradient"];
+
+// @kin:link:form:raster-backend-define: {:template "crate::port::raster_backend_define({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+/// Defines an image, picture, gradient or empty resource: an image's words
+/// are straight RGBA, red in the low byte; any other's cross as they are.
+pub fn raster_backend_define(kind: i32, hi: i32, lo: i32, w: i32, h: i32, flags: i32, words: &Cells) -> i32 {
     let Some(r) = current_raster() else { raster_backend_failed("", w, h, "no raster backend is installed") };
-    let mut bytes = Vec::with_capacity(stream.v.len() * 4);
-    for &v in stream.v.iter() { bytes.extend_from_slice(&(v as u32).to_le_bytes()); }
-    let cs = if space == 1 { "linear-srgb" } else { "srgb" };
-    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        r.backend.render(&bytes, w.max(0) as u32, h.max(0) as u32, dpi.max(0) as u32, cs)
-    }));
-    let px = match got {
-        Ok(Ok(px)) => px,
-        Ok(Err(e)) => raster_backend_failed(r.backend.name(), w, h, &e),
-        Err(p) => {
-            let why = p.downcast_ref::<String>().cloned()
-                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "a panic".to_string());
-            raster_backend_failed(r.backend.name(), w, h, &format!("it panicked: {}", why))
-        }
+    if kind < 0 || kind as usize >= RASTER_KINDS.len() { raster_backend_failed(r.install.backend.name(), w, h, "an unknown resource kind") }
+    let mut data = Vec::with_capacity(words.v.len() * 4);
+    for &v in words.v.iter() { data.extend_from_slice(&(v as u32).to_le_bytes()); }
+    r.define(RasterResource { id: raster_id(hi, lo), kind: RASTER_KINDS[kind as usize].to_string(),
+                              width: w.max(0) as u32, height: h.max(0) as u32, flags: flags.max(0) as u32, data });
+    0
+}
+
+// @kin:link:form:raster-backend-define-font: {:template "crate::port::raster_backend_define_font({0}, {1}, {2})" :arity 3}
+/// Defines a font resource: the face's file bytes.
+pub fn raster_backend_define_font(hi: i32, lo: i32, face: &[u8]) -> i32 {
+    let Some(r) = current_raster() else { raster_backend_failed("", 0, 0, "no raster backend is installed") };
+    r.define(RasterResource { id: raster_id(hi, lo), kind: "font".to_string(), width: 0, height: 0, flags: 0, data: face.to_vec() });
+    0
+}
+
+/// `nome.rasterroute`'s unit header (words 0..17, the regions) and stream;
+/// with the bytes a sample takes.
+fn raster_unit_of(c: &[i32]) -> Option<(RasterUnit, usize)> {
+    if c.len() < 18 { return None; }
+    let mut unit = RasterUnit {
+        kind: raster_word(-1, c[0]), index: c[1], width: c[2].max(0) as u32, height: c[3].max(0) as u32,
+        dpi: c[4].max(0) as u32,
+        format: RasterFrameFormat { sample: raster_word(0, c[5]), alpha: raster_word(1, c[6]), primaries: raster_word(2, c[7]),
+                              transfer: raster_word(3, c[8]), reference_white: c[9].max(0) as u32,
+                              compositing: raster_word(5, c[10]) },
+        surface: raster_id(c[11], c[12]), frame: raster_id(c[13], c[14]), damage: None, tape: Vec::new(),
     };
-    let want = (w.max(0) as i64) * (h.max(0) as i64) * 4;
-    if px.len() as i64 != want {
-        raster_backend_failed(r.backend.name(), w, h,
-            &format!("it answered {} bytes, not {} (width x height x 4 premultiplied RGBA)", px.len(), want));
+    let mut at = 18;
+    if c[17] >= 0 {
+        let n = c[17] as usize;
+        if 18 + 4 * n > c.len() { return None; }
+        let regions = (0..n).map(|i| { let r = &c[18 + 4 * i..]; RasterRect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] } }).collect();
+        unit.damage = Some(RasterDamage { previous: raster_id(c[15], c[16]), regions });
+        at = 18 + 4 * n;
     }
-    buf_reserve(&mut out.v, px.len());
-    out.v.extend(px.iter().map(|&b| b as i32));
+    let mut tape = Vec::with_capacity((c.len() - at) * 4);
+    for &v in &c[at..] { tape.extend_from_slice(&(v as u32).to_le_bytes()); }
+    unit.tape = tape;
+    Some((unit, if c[5] == 0 { 1 } else { 2 }))
+}
+
+// @kin:link:form:raster-backend-draw: {:template "crate::port::raster_backend_draw({0}, {1})" :arity 2}
+/// Hands the session a unit (`nome.rasterroute`'s words) and leaves its w x h
+/// x 4 samples in `out`, one cell each (a u16 or f16 sample its 16 bits);
+/// `out` arrives holding the previous frame's samples when the unit carries
+/// regions. Answers 0; any failure is `raster-backend-failed`.
+pub fn raster_backend_draw(unit: &Cells, out: &mut Cells) -> i32 {
+    let parsed = raster_unit_of(&unit.v);
+    let (w, h) = parsed.as_ref().map(|(u, _)| (u.width as i32, u.height as i32)).unwrap_or((0, 0));
+    let Some(r) = current_raster() else { raster_backend_failed("", w, h, "no raster backend is installed") };
+    let Some((u, sample)) = parsed else { raster_backend_failed(r.install.backend.name(), w, h, "the unit is malformed") };
+    let s = r.open(w, h);
+    let n = (u.width as usize) * (u.height as usize) * 4;
+    let mut dst = vec![0u8; n * sample];
+    if u.damage.is_some() && out.v.len() == n {
+        for (i, &v) in out.v.iter().enumerate() {
+            if sample == 1 { dst[i] = v as u8 } else { dst[2 * i] = v as u8; dst[2 * i + 1] = (v >> 8) as u8; }
+        }
+    }
+    let got = { let _one = r.one(); guarded(|| s.render(&u, &mut dst)) };
+    if let Err(e) = got { raster_backend_failed(r.install.backend.name(), w, h, &e) }
+    out.v.clear();
+    buf_reserve(&mut out.v, n);
+    if sample == 1 { out.v.extend(dst.iter().map(|&b| b as i32)); }
+    else { out.v.extend(dst.chunks_exact(2).map(|p| (p[0] as i32) | ((p[1] as i32) << 8))); }
     0
 }
 
 // @kin:link:form:raster-backend-note: {:template "crate::port::raster_backend_note({0})" :arity 1}
-/// Gives the installed backend a unit's sentence.
+/// Gives the session a unit's sentence.
 pub fn raster_backend_note(line: &[u8]) -> i32 {
-    if let Some(r) = current_raster() { r.backend.notice(&String::from_utf8_lossy(line)); }
+    if let Some(r) = current_raster() {
+        let s = r.open(0, 0);
+        let _one = r.one();
+        let text = String::from_utf8_lossy(line);
+        let _ = guarded(|| { s.notice(&text); Ok(()) });
+    }
     0
 }
 
@@ -1886,6 +2115,7 @@ fn setting_spec(kind: i32) -> (&'static str, i32) {
         13 => ("FILTER_DPI", 300),
         14 => ("EAGER_WINDOW_PAGES", 128),
         15 => ("SCENE", 0),
+        16 => ("QUALITY", 0),
         _ => ("UNKNOWN", 0),
     }
 }

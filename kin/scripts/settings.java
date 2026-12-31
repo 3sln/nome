@@ -27,6 +27,7 @@ public class Main {
             case "filter-dpi": return Settings.skFilterDpi();
             case "eager-window-pages": return Settings.skEagerWindowPages();
             case "scene": return Settings.skScene();
+            case "quality": return Settings.skQuality();
             case "svg-text": return Settings.skSvgText();
             case "prince-compat": return Settings.skPrinceCompat();
         case "extensions": return Settings.skExtensions();
@@ -78,6 +79,8 @@ public class Main {
         {"prince-compat", "on"},
         {"eager-window-pages", "0"},
         {"time", "2.5s"},
+        {"quality", "master"},
+        {"quality", "thumbnail"},
             };
             StringBuilder out = new StringBuilder();
             for (String[] sv : said) {

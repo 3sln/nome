@@ -278,14 +278,101 @@ class Generator {
   final bool replayable;
 }
 
-/// A raster backend receives a tape and returns premultiplied RGBA in its output colour space.
-class RasterBackend {
-  const RasterBackend(this.name, this.capabilities, this.render, {this.notice});
+/// The pixel format a raster unit is drawn and answered in ([RasterBackend], docs/raster-backend.md).
+class RasterFrameFormat {
+  const RasterFrameFormat(this.sample, this.alpha, this.primaries, this.transfer, this.referenceWhite, this.compositing);
 
-  final String name;
-  final List<String> capabilities;
-  final Uint8List Function(Uint8List tape, int width, int height, int dpi, String colorSpace) render;
-  final void Function(String sentence)? notice;
+  /// `u8`, `u16` or `f16` (16-bit samples little-endian).
+  final String sample;
+
+  /// `premultiplied` or `straight`.
+  final String alpha;
+
+  /// `srgb`, `display-p3` or `rec2020`.
+  final String primaries;
+
+  /// `srgb`, `bt709`, `pq`, `hlg` or `linear`.
+  final String transfer;
+
+  /// Nits where CSS white sits (203).
+  final int referenceWhite;
+
+  /// `srgb` or `linear`: the space blends and filters work in.
+  final String compositing;
+}
+
+/// A device-pixel rectangle: [x0], [y0] inside; [x1], [y1] past.
+class RasterRect {
+  const RasterRect(this.x0, this.y0, this.x1, this.y1);
+
+  final int x0, y0, x1, y1;
+}
+
+/// A frame's changed-region hint: every pixel outside [regions] is frame [previous]'s, which `dst` already holds.
+class RasterDamage {
+  const RasterDamage(this.previous, this.regions);
+
+  final int previous;
+  final List<RasterRect> regions;
+}
+
+/// One raster unit to draw. [kind] is `png-page`, `filter-island`, `backdrop-island`, `svg-filter-island`,
+/// `conic-island` or `filter-primitive`; [index] the page, or -1; [surface] and [frame] identify a frame of a sequence
+/// (0 outside one). [tape] is the raster tape v3 stream, a view valid for the call (copy it to keep it).
+class RasterUnit {
+  const RasterUnit(this.kind, this.index, this.width, this.height, this.dpi, this.format, this.surface, this.frame,
+      this.damage, this.tape);
+
+  final String kind;
+  final int index;
+  final int width, height, dpi;
+  final RasterFrameFormat format;
+  final int surface, frame;
+  final RasterDamage? damage;
+  final Uint8List tape;
+}
+
+/// A resource a unit names by [id] (a content hash): [kind] is `font`, `image`, `picture`, `gradient` or `empty`.
+/// [data] is a view valid for the call.
+class RasterResource {
+  const RasterResource(this.id, this.kind, this.width, this.height, this.flags, this.data);
+
+  final int id;
+  final String kind;
+  final int width, height, flags;
+  final Uint8List data;
+}
+
+/// A raster backend (docs/raster-backend.md, seam v3): makes the [RasterSession]s that draw raster units, on the
+/// isolate that renders. A call that throws fails the render with `raster-backend-failed`, the thrown object its
+/// [NomeException.cause].
+abstract class RasterBackend {
+  const RasterBackend();
+
+  /// The backend's own name, for diagnostics.
+  String get name;
+
+  /// The raster tape words it supports; a word nome does not know is ignored.
+  List<String> get capabilities;
+
+  /// Starts a session: one render, or one scene.
+  RasterSession open();
+}
+
+/// A backend's state for one render, opened at its first raster unit and closed when it ends.
+abstract class RasterSession {
+  /// Gives the session a resource; each id is defined once, before the first unit that names it.
+  void define(RasterResource resource);
+
+  /// Draws [unit] into [dst], width x height x 4 samples in the unit's format (a view valid for the call). With a
+  /// damage hint [dst] holds the previous frame; otherwise it is zeroed.
+  void render(RasterUnit unit, Uint8List dst);
+
+  /// One sentence a unit: which rasteriser drew it, and why.
+  void notice(String sentence) {}
+
+  /// Releases the session; nothing is called on it afterwards.
+  void close() {}
 }
 
 class _RasterCallbacks {
@@ -293,52 +380,121 @@ class _RasterCallbacks {
 
   final RasterBackend backend;
   Object? thrown;
-  late final draw = NativeCallable<c.NomeRasterRender>.isolateLocal(_draw, exceptionalReturn: -1);
-  late final note = NativeCallable<c.NomeRasterNotice>.isolateLocal(_note);
+  // A session handle crossing the C ABI is its key here.
+  final _sessions = <int, RasterSession>{};
+  var _next = 1;
+  late final _open = NativeCallable<c.NomeRasterOpen>.isolateLocal(_openSession, exceptionalReturn: -1);
+  late final _define = NativeCallable<c.NomeRasterDefine>.isolateLocal(_defineResource, exceptionalReturn: -1);
+  late final _render = NativeCallable<c.NomeRasterRender>.isolateLocal(_draw, exceptionalReturn: -1);
+  late final _note = NativeCallable<c.NomeRasterNotice>.isolateLocal(_notice);
+  late final _close = NativeCallable<c.NomeRasterClose>.isolateLocal(_closeSession);
 
   void install(Pointer<c.nome_config> cfg) {
-    draw.keepIsolateAlive = false;
-    note.keepIsolateAlive = false;
+    for (final f in [_open, _define, _render, _note, _close]) {
+      f.keepIsolateAlive = false;
+    }
     using((arena) {
-      final (name, nameLen) = _utf8(backend.name, arena);
-      final (caps, capsLen) = _utf8(backend.capabilities.join(' '), arena);
-      if (c.nome_config_raster_backend(cfg, name, nameLen, caps, capsLen, draw.nativeFunction, note.nativeFunction, nullptr) != 0) {
-        throw _failure('raster backend refused');
-      }
+      final (name, _) = _utf8(backend.name, arena);
+      final (caps, _) = _utf8(backend.capabilities.join(' '), arena);
+      final table = arena<c.nome_raster_backend>();
+      table.ref
+        ..user = nullptr
+        ..name = name
+        ..capabilities = caps
+        ..serial = 1 // the callbacks are isolate-local: one call at a time
+        ..open = _open.nativeFunction
+        ..define = _define.nativeFunction
+        ..render = _render.nativeFunction
+        ..notice = _note.nativeFunction
+        ..close = _close.nativeFunction;
+      if (c.nome_config_raster_backend(cfg, table) != 0) throw _failure('raster backend refused');
     });
   }
 
-  int _draw(Pointer<Void> user, Pointer<Uint8> tape, int length, int width, int height, int dpi,
-      Pointer<Uint8> colorSpace, Pointer<Uint8> pixels, Pointer<Uint8> error, int errorCap) {
+  int _fail(Object e, Pointer<Uint8> error, int errorCap) {
+    thrown = e;
+    final reason = utf8.encode(e.toString());
+    final len = reason.length < errorCap - 1 ? reason.length : errorCap - 1;
+    error.asTypedList(errorCap).setRange(0, len, reason);
+    error[len] = 0;
+    return -1;
+  }
+
+  String _text(Pointer<Uint8> p) => p.cast<Utf8>().toDartString();
+
+  int _openSession(Pointer<Void> user, Pointer<Pointer<Void>> session, Pointer<Uint8> error, int errorCap) {
     try {
-      final expected = width * height * 4;
-      final result = backend.render(Uint8List.fromList(tape.asTypedList(length)), width, height, dpi, colorSpace.cast<Utf8>().toDartString());
-      if (result.length != expected) {
-        throw StateError('expected $expected pixel bytes, got ${result.length}');
-      }
-      pixels.asTypedList(expected).setAll(0, result);
+      final id = _next++;
+      _sessions[id] = backend.open();
+      session.value = Pointer<Void>.fromAddress(id);
       return 0;
     } catch (e) {
-      thrown = e;
-      final reason = utf8.encode(e.toString());
-      final len = reason.length < errorCap - 1 ? reason.length : errorCap - 1;
-      error.asTypedList(errorCap).setRange(0, len, reason);
-      error[len] = 0;
-      return -1;
+      return _fail(e, error, errorCap);
     }
   }
 
-  void _note(Pointer<Void> user, Pointer<Uint8> text, int length) {
+  int _defineResource(Pointer<Void> session, Pointer<c.nome_raster_resource> resource, Pointer<Uint8> error, int errorCap) {
     try {
-      backend.notice?.call(utf8.decode(text.asTypedList(length)));
+      final r = resource.ref;
+      _sessions[session.address]!.define(RasterResource(
+          r.id, _text(r.kind), r.width, r.height, r.flags, r.dataLen == 0 ? Uint8List(0) : r.data.asTypedList(r.dataLen)));
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  int _draw(Pointer<Void> session, Pointer<c.nome_raster_unit> unit, Pointer<Uint8> dst, int dstLen, Pointer<Uint8> error,
+      int errorCap) {
+    try {
+      final u = unit.ref;
+      final f = u.format;
+      final damage = u.damageCount < 0
+          ? null
+          : RasterDamage(u.previous, [
+              for (var i = 0; i < u.damageCount; i++)
+                RasterRect(u.damage[i].x0, u.damage[i].y0, u.damage[i].x1, u.damage[i].y1),
+            ]);
+      _sessions[session.address]!.render(
+          RasterUnit(
+              _text(u.kind),
+              u.index,
+              u.width,
+              u.height,
+              u.dpi,
+              RasterFrameFormat(_text(f.sample), _text(f.alpha), _text(f.primaries), _text(f.transfer), f.referenceWhite,
+                  _text(f.compositing)),
+              u.surface,
+              u.frame,
+              damage,
+              u.tapeLen == 0 ? Uint8List(0) : u.tape.asTypedList(u.tapeLen)),
+          dst.asTypedList(dstLen));
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  void _notice(Pointer<Void> session, Pointer<Uint8> text, int length) {
+    try {
+      _sessions[session.address]?.notice(utf8.decode(text.asTypedList(length)));
     } catch (_) {
       // Diagnostics are observational, as on the Rust host.
     }
   }
 
+  void _closeSession(Pointer<Void> session) {
+    try {
+      _sessions.remove(session.address)?.close();
+    } catch (_) {
+      // Nothing is called on the session afterwards.
+    }
+  }
+
   void close() {
-    draw.close();
-    note.close();
+    for (final f in [_open, _define, _render, _note, _close]) {
+      f.close();
+    }
   }
 }
 

@@ -141,12 +141,67 @@ export declare class Medium {
   readonly dir: number;
 }
 
-/** Synchronous tape renderer, returning premultiplied RGBA in row order. */
+/** The pixel format a raster unit is drawn in. */
+export interface RasterFrameFormat {
+  sample: "u8" | "u16" | "f16";
+  alpha: "premultiplied" | "straight";
+  primaries: "srgb" | "display-p3" | "rec2020";
+  transfer: "srgb" | "bt709" | "pq" | "hlg" | "linear";
+  /** Nits where CSS white sits (203). */
+  referenceWhite: number;
+  compositing: "srgb" | "linear";
+}
+
+/** A device-pixel rectangle: x0, y0 inside; x1, y1 past. */
+export interface RasterRect { x0: number; y0: number; x1: number; y1: number; }
+
+/** One unit to draw (docs/raster-backend.md). */
+export interface RasterUnit {
+  kind: "png-page" | "filter-island" | "backdrop-island" | "svg-filter-island" | "conic-island" | "filter-primitive";
+  /** The page, or -1. */
+  index: number;
+  width: number;
+  height: number;
+  dpi: number;
+  format: RasterFrameFormat;
+  /** Ids of a frame of a sequence; 0n outside one. */
+  surface: bigint;
+  frame: bigint;
+  /** With a hint, `dst` already holds frame `previous`; only `regions` need drawing. */
+  damage: { previous: bigint; regions: RasterRect[] } | null;
+  /** The raster tape v3 stream. */
+  tape: Uint8Array;
+}
+
+/** A resource a unit names by id. */
+export interface RasterResource {
+  id: bigint;
+  kind: "font" | "image" | "picture" | "gradient" | "empty";
+  width: number;
+  height: number;
+  flags: number;
+  data: Uint8Array;
+}
+
+/** A backend's state for one render or scene; every call is synchronous. */
+export interface RasterSession {
+  /** Gives the session a resource; each id is defined once. */
+  define(resource: RasterResource): void;
+  /** Draws `unit` into `dst` (width * height * 4 samples in its format; a view into nome's memory, valid for the call). */
+  render(unit: RasterUnit, dst: Uint8Array): void;
+  /** One sentence a unit: which rasteriser drew it, and why. */
+  notice?(sentence: string): void;
+  close?(): void;
+}
+
+/** A raster backend: makes the sessions that draw raster units. */
 export interface RasterBackend {
   name: string;
+  /** Raster tape words; an unknown word is ignored. */
   capabilities: readonly string[];
-  render(tape: Uint8Array, width: number, height: number, dpi: number, colorSpace: "srgb" | "linear-srgb"): Uint8Array;
-  notice?(sentence: string): void;
+  /** Calls all run on the instantiating thread, so this only has to be a valid word. */
+  concurrency?: "concurrent" | "serial";
+  open(): RasterSession;
 }
 
 export declare class Config {

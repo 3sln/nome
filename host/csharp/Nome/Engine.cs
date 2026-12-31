@@ -279,6 +279,13 @@ public sealed partial class Engine {
                 outp[Nome.Settings.SkEagerWindowPages()] = pages;
                 return outp;
             }
+            // VT-101: the quality preset; today it picks the raster tier.
+            case "quality": {
+                int q = Nome.Settings.SkQualityOf(System.Text.Encoding.UTF8.GetBytes(value));
+                if (q < 0) throw Refused(value, "quality preset", "thumbnail, draft, preview, review, master");
+                outp[Nome.Settings.SkQuality()] = q;
+                return outp;
+            }
             case "font-sources": {
                 int mode=Nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
                 if(mode<0)throw Refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -341,7 +348,7 @@ public sealed partial class Engine {
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
                 "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, " +
-                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, " +
+                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, quality, " +
                 "time, strict-timeline, frame-size, output-scale.");
         }
 
@@ -610,8 +617,9 @@ public sealed partial class Engine {
         /// The raster backend this config's renders hand their raster units to
         /// (B27 RQ8; docs/raster-backend.md): a unit -- a PNG page, or a raster
         /// island of a PDF or SVG page -- the backend declares every capability
-        /// for is lowered to tape v1 and drawn by it, any other by the built-in,
-        /// and `IRasterBackend.Notice` hears which. Null, the default, is the
+        /// and format for is drawn by one of its sessions from tape v3 (under the
+        /// thumbnail, draft and preview quality presets), any other by the
+        /// built-in, and `IRasterSession.Notice` hears which. Null, the default, is the
         /// built-in for every unit, the byte reference. A backend failure is a
         /// `NomeException` named `raster-backend-failed`.
         public Config RasterBackend(Nome.IRasterBackend b) {
@@ -752,7 +760,43 @@ public sealed partial class Engine {
             int k = w == null ? -1 : Nome.Rastertape.RtCapOf(System.Text.Encoding.UTF8.GetBytes(w));
             if (k >= 0) caps |= 1L << k;
         }
-        return new Nome.Port.RasterInstall(b.Name, b.Render, b.Notice, caps);
+        return new Nome.Port.RasterInstall(b.Name, () => {
+            var s = b.Open();
+            return s == null ? null : new PortSession(s);
+        }, b.Concurrency == Nome.RasterConcurrency.Serial, caps);
+    }
+
+    private static string RasterWord(int field, int code) {
+        var o = Nome.Port.NewBytes();
+        if (field < 0) Nome.Rasterroute.RrUnitWord(code, o); else Nome.Frameformat.FfWord(field, code, o);
+        return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(o));
+    }
+
+    // The SDK's session behind the port's: header words become a `RasterUnit`, as Go's `rasterUnitOf`.
+    private sealed class PortSession : Nome.Port.IRasterPortSession {
+        private readonly Nome.IRasterSession session;
+        internal PortSession(Nome.IRasterSession session) { this.session = session; }
+
+        public void Define(ulong id, string kind, int w, int h, int flags, byte[] data) =>
+            session.Define(new Nome.RasterResource(id, kind, w, h, flags, data));
+
+        public void Render(int[] c, byte[] tape, byte[] dst) {
+            var format = new Nome.RasterFrameFormat(RasterWord(0, c[5]), RasterWord(1, c[6]), RasterWord(2, c[7]),
+                RasterWord(3, c[8]), c[9], RasterWord(5, c[10]));
+            Nome.RasterDamage damage = null;
+            if (c[17] >= 0) {
+                var regions = new System.Collections.Generic.List<Nome.RasterRect>();
+                for (int i = 0; i < c[17]; i++)
+                    regions.Add(new Nome.RasterRect(c[18 + 4 * i], c[19 + 4 * i], c[20 + 4 * i], c[21 + 4 * i]));
+                damage = new Nome.RasterDamage(Nome.Port.RasterId(c[15], c[16]), regions);
+            }
+            session.Render(new Nome.RasterUnit(RasterWord(-1, c[0]), c[1], c[2], c[3], c[4], format,
+                Nome.Port.RasterId(c[11], c[12]), Nome.Port.RasterId(c[13], c[14]), damage, tape), dst);
+        }
+
+        public void Notice(string note) => session.Notice(note);
+
+        public void Close() => session.Dispose();
     }
 
     // Opens each emission's spill (BG1a); null is `Nome.Spill.Memory()`.
@@ -1893,7 +1937,21 @@ public sealed partial class Engine {
         return b.ToArray();
     }
 
-    private int EmitTimed(Nome.Projection p, Nome.Document d, System.IO.Stream output, bool strict) { var was=Nome.Port.InstallExecutor(Executor); var wasRaster=Nome.Port.InstallRaster(raster); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=EmitFaces(p,d,output,strict);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); Nome.Port.InstallRaster(wasRaster); } }
+    private int EmitTimed(Nome.Projection p, Nome.Document d, System.IO.Stream output, bool strict) {
+        var was = Nome.Port.InstallExecutor(Executor);
+        var run = Nome.Port.NewRasterRun(raster);
+        var wasRaster = Nome.Port.InstallRaster(run);
+        try {
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            int result = EmitFaces(p, d, output, strict);
+            Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks * 100);
+            return result;
+        } finally {
+            Nome.Port.InstallExecutor(was);
+            Nome.Port.InstallRaster(wasRaster);
+            run?.Close();
+        }
+    }
 
     // What an emission writes to (BG1a): the writer while no face has been
     // wanted in this attempt, a held buffer after. A document still waiting on

@@ -6,13 +6,13 @@ package com._3sln.nome;
 
 final class Rastertape {
     public static int rtMagic() {
-        return 827609678;
+        return 861164110;
     }
     public static int rtVersion() {
-        return 1;
+        return 3;
     }
     public static int rtHeader() {
-        return 16;
+        return 18;
     }
     public static int rtOutlineOp() {
         return 64;
@@ -20,25 +20,41 @@ final class Rastertape {
     public static int rtRowStride() {
         return 13;
     }
+    public static int rtNone() {
+        return 0;
+    }
+    public static int rtFont() {
+        return 1;
+    }
+    public static int rtImage() {
+        return 2;
+    }
+    public static int rtPicture() {
+        return 3;
+    }
+    public static int rtGradient() {
+        return 4;
+    }
     public static final int[] RT_PHRASES = {
-        37, 75, 4, 79, 12, 91, 6, 97, 4, 101, 9, 110, 5, 115, 7, 122,
-        5, 127, 15, 142, 15, 157, 13, 170, 5, 175, 10, 185, 7, 192, 7, 199,
-        4, 203, 10, 213, 13, 226, 9, 235, 9, 244, 17, 261, 17, 278, 12, 290,
-        13, 303, 11, 314, 16, 330, 12, 342, 19, 361, 12, 373, 18, 391, 25, 416,
-        17, 433, 11, 444, 17, 461, 19, 480, 15, 495, 15, 102, 105, 108, 108, 102,
-        105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107,
-        101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114,
-        111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103,
-        114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114,
-        97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97,
-        100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105,
-        109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101,
-        112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104,
-        45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105,
-        110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108, 111, 114,
-        45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105, 99, 101,
-        45, 99, 109, 121, 107, 99, 111, 108, 111, 114, 45, 108, 105, 110, 101, 97,
-        114, 45, 115, 114, 103, 98, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
+        46, 93, 4, 97, 12, 109, 6, 115, 4, 119, 9, 128, 5, 133, 7, 140,
+        5, 145, 15, 160, 15, 175, 13, 188, 5, 193, 10, 203, 7, 210, 7, 217,
+        4, 221, 10, 231, 13, 244, 9, 253, 9, 262, 17, 279, 15, 294, 12, 306,
+        13, 319, 11, 330, 16, 346, 12, 358, 19, 377, 12, 389, 18, 407, 25, 432,
+        17, 449, 11, 460, 17, 477, 19, 496, 15, 511, 15, 526, 10, 536, 10, 546,
+        14, 560, 20, 580, 17, 597, 14, 611, 11, 622, 12, 634, 18, 102, 105, 108,
+        108, 102, 105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114,
+        111, 107, 101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109,
+        103, 114, 111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110,
+        100, 103, 114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114,
+        103, 114, 97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103,
+        114, 97, 100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103,
+        101, 105, 109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117,
+        114, 101, 112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121,
+        112, 104, 45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116,
+        108, 105, 110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108,
+        111, 114, 45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105,
+        99, 101, 45, 99, 109, 121, 107, 116, 114, 97, 110, 115, 102, 101, 114, 45,
+        108, 105, 110, 101, 97, 114, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
         111, 100, 102, 105, 108, 116, 101, 114, 45, 111, 102, 102, 115, 101, 116, 102,
         105, 108, 116, 101, 114, 45, 98, 108, 117, 114, 102, 105, 108, 116, 101, 114,
         45, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 105, 108, 116, 101, 114,
@@ -52,10 +68,18 @@ final class Rastertape {
         101, 114, 45, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102, 105, 108,
         116, 101, 114, 45, 100, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
         102, 105, 108, 116, 101, 114, 45, 99, 111, 110, 118, 111, 108, 118, 101, 102,
-        105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103
+        105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103, 115, 97,
+        109, 112, 108, 101, 45, 117, 49, 54, 115, 97, 109, 112, 108, 101, 45, 102,
+        49, 54, 97, 108, 112, 104, 97, 45, 115, 116, 114, 97, 105, 103, 104, 116,
+        112, 114, 105, 109, 97, 114, 105, 101, 115, 45, 100, 105, 115, 112, 108, 97,
+        121, 45, 112, 51, 112, 114, 105, 109, 97, 114, 105, 101, 115, 45, 114, 101,
+        99, 50, 48, 50, 48, 116, 114, 97, 110, 115, 102, 101, 114, 45, 98, 116,
+        55, 48, 57, 116, 114, 97, 110, 115, 102, 101, 114, 45, 112, 113, 116, 114,
+        97, 110, 115, 102, 101, 114, 45, 104, 108, 103, 99, 111, 109, 112, 111, 115,
+        105, 116, 105, 110, 103, 45, 108, 105, 110, 101, 97, 114
     };
     public static int rtCaps() {
-        return 37;
+        return 46;
     }
     public static int rtNomeOnly() {
         return 18;
@@ -92,6 +116,12 @@ final class Rastertape {
     }
     public static int rtHas(int bits, int k) {
         if ((bits & rtBit(k)) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rtHas64(long bits, int k) {
+        if ((bits & rtCapBit(k)) == ((long) 0)) {
             return 0;
         }
         return 1;
@@ -135,12 +165,12 @@ final class Rastertape {
         }
         return -1;
     }
-    public static int rtCapNames(int bits, Port.Bytes out) {
+    public static int rtCapNames(long bits, Port.Bytes out) {
         // The words of `bits`, comma and space between; answers how many.
         int k = 0;
         int n = 0;
-        while (k <= 20) {
-            if (rtHas(bits, k) == 1) {
+        while (k < rtCaps()) {
+            if (rtHas64(bits, k) == 1) {
                 if (n > 0) {
                     Port.bytesPush(out, 44);
                     Port.bytesPush(out, 32);
@@ -151,6 +181,45 @@ final class Rastertape {
             k += 1;
         }
         return n;
+    }
+    public static long rtFormatNeeds(Port.Cells format) {
+        // The capability words a unit asked for in `format` needs: one for
+        // each field that is not the display pipeline's value.
+        long bits = (long) 0;
+        int sample = Port.cellsAt(format, 0);
+        int primaries = Port.cellsAt(format, 2);
+        int transfer = Port.cellsAt(format, 3);
+        if (sample == 1) {
+            bits |= rtCapBit(37);
+        }
+        if (sample == 2) {
+            bits |= rtCapBit(38);
+        }
+        if (Port.cellsAt(format, 1) == 1) {
+            bits |= rtCapBit(39);
+        }
+        if (primaries == 1) {
+            bits |= rtCapBit(40);
+        }
+        if (primaries == 2) {
+            bits |= rtCapBit(41);
+        }
+        if (transfer == 1) {
+            bits |= rtCapBit(42);
+        }
+        if (transfer == 2) {
+            bits |= rtCapBit(43);
+        }
+        if (transfer == 3) {
+            bits |= rtCapBit(44);
+        }
+        if (transfer == 4) {
+            bits |= rtCapBit(21);
+        }
+        if (Port.cellsAt(format, 5) == 1) {
+            bits |= rtCapBit(45);
+        }
+        return bits;
     }
     public static int rtProfileMarker() {
         return -827609678;
@@ -467,19 +536,207 @@ final class Rastertape {
         }
         return 0;
     }
-    public static int rtCommands(Port.Cells tape, int from, int end, byte[][] faces, int outline, Port.Cells profiles, Port.Cells out) {
-        // Commands from..end, verbatim -- or with every glyph run lowered to
-        // 64 (a picture's too: its edges are in its own user space).
-        if (outline == 0) {
-            Port.cellsAppend(out, tape, from, end - from);
+    public static int rtMixRange(Port.Cells h, Port.Cells data, int from, int n) {
+        // Folds data[from, from+n) into the hash, with its length; a range
+        // that lies outside `data` folds in only a marker.
+        if ((from < 0) || (n < 0) || ((((long) from) + ((long) n)) > ((long) Port.cellsLen(data)))) {
+            Rasterid.riWord(h, -1);
             return 0;
         }
+        Rasterid.riWords(h, data, from, n);
+        Rasterid.riWord(h, n);
+        return 0;
+    }
+    public static int rtSourceId(int id, Port.Cells data, Port.Cells rows, Port.Cells out) {
+        // A pixel image's id: a hash of what decides its samples -- the
+        // row's size, channels, depth, kind and smooth hint, its data, its
+        // palette, its alpha plane and its tint program -- and not where in
+        // `data` they sit. Two rows that decode alike by these have one id.
+        Port.Cells h = Port.newCells();
+        int base = id * rtRowStride();
+        int flags = Port.cellsAt(rows, base + 5);
+        Rasterid.riBegin(h, rtImage());
+        Rasterid.riWord(h, Port.cellsAt(rows, base + 2));
+        Rasterid.riWord(h, Port.cellsAt(rows, base + 3));
+        Rasterid.riWord(h, Port.cellsAt(rows, base + 4));
+        Rasterid.riWord(h, flags % 8);
+        Rasterid.riWord(h, Port.cellsAt(rows, base + 6));
+        Rasterid.riWord(h, Port.cellsAt(rows, base + 7));
+        Rasterid.riWord(h, Port.cellsAt(rows, base + 12));
+        rtMixRange(h, data, Port.cellsAt(rows, base), Port.cellsAt(rows, base + 1));
+        if (Port.cellsAt(rows, base + 9) > 0) {
+            rtMixRange(h, data, Port.cellsAt(rows, base + 8), Port.cellsAt(rows, base + 9) * 3);
+        } else {
+            Rasterid.riWord(h, 0);
+        }
+        if (Port.cellsAt(rows, base + 11) > 0) {
+            rtMixRange(h, data, Port.cellsAt(rows, base + 10), Port.cellsAt(rows, base + 11));
+        } else {
+            Rasterid.riWord(h, 0);
+        }
+        if (flags >= 8) {
+            int program = (flags / 8) - 1;
+            if ((program >= 0) && ((program + 1) < Port.cellsLen(data))) {
+                rtMixRange(h, data, program + 1, 1 + (2 * Port.cellsAt(data, program + 1)));
+            } else {
+                Rasterid.riWord(h, -1);
+            }
+        } else {
+            Rasterid.riWord(h, 0);
+        }
+        Port.cellsDrop(out, 0);
+        Port.cellsPush(out, Rasterid.riHi(h));
+        Port.cellsPush(out, Rasterid.riLo(h));
+        return 0;
+    }
+    public static int rtRegStride() {
+        return 9;
+    }
+    public static int rtRegFind(Port.Cells reg, int kind, int hi, int lo) {
+        int i = 0;
+        while (i < Port.cellsLen(reg)) {
+            if ((Port.cellsAt(reg, i) == kind) && (Port.cellsAt(reg, i + 1) == hi) && (Port.cellsAt(reg, i + 2) == lo)) {
+                return i;
+            }
+            i += rtRegStride();
+        }
+        return -1;
+    }
+    public static int rtRegPut(Port.Cells reg, int kind, int hi, int lo, int slot, int at, int n, int w, int h, int flags) {
+        if (rtRegFind(reg, kind, hi, lo) >= 0) {
+            return 0;
+        }
+        Port.cellsPush(reg, kind);
+        Port.cellsPush(reg, hi);
+        Port.cellsPush(reg, lo);
+        Port.cellsPush(reg, slot);
+        Port.cellsPush(reg, at);
+        Port.cellsPush(reg, n);
+        Port.cellsPush(reg, w);
+        Port.cellsPush(reg, h);
+        Port.cellsPush(reg, flags);
+        return 0;
+    }
+    public static int rtRef(Port.Cells refs, int kind, int hi, int lo) {
+        // The list's table index of (kind, id), appended when new.
+        int i = 0;
+        while (i < Port.cellsLen(refs)) {
+            if ((Port.cellsAt(refs, i) == kind) && (Port.cellsAt(refs, i + 1) == hi) && (Port.cellsAt(refs, i + 2) == lo)) {
+                return i / 3;
+            }
+            i += 3;
+        }
+        Port.cellsPush(refs, kind);
+        Port.cellsPush(refs, hi);
+        Port.cellsPush(refs, lo);
+        return (Port.cellsLen(refs) / 3) - 1;
+    }
+    public static int rtFaceRef(int face, byte[][] faces, int nimages, Port.Cells memo, Port.Cells reg, Port.Cells refs) {
+        if ((face < 0) || (face >= (faces).length)) {
+            return -1;
+        }
+        int at = (nimages * 4) + (face * 3);
+        if (Port.cellsAt(memo, at) == 0) {
+            Port.Cells id = Port.newCells();
+            Rasterid.riOfBlob(rtFont(), (faces)[face], id);
+            Port.cellsSet(memo, at, 1);
+            Port.cellsSet(memo, at + 1, Port.cellsAt(id, 0));
+            Port.cellsSet(memo, at + 2, Port.cellsAt(id, 1));
+            rtRegPut(reg, rtFont(), Port.cellsAt(id, 0), Port.cellsAt(id, 1), face, -1, 0, 0, 0, 0);
+        }
+        return rtRef(refs, rtFont(), Port.cellsAt(memo, at + 1), Port.cellsAt(memo, at + 2));
+    }
+    public static int rtRowRef(int slot, byte[][] faces, Port.Cells data, Port.Cells rows, int outline, int depth, Port.Cells memo, Port.Cells reg, Port.Cells arena, Port.Cells refs) {
+        // The list's table index of image row `slot` (a none, pixel image
+        // or picture resource), lowering a picture the first time; -1 for a
+        // row that does not exist, a raster the built-in alone draws, or a
+        // picture that contains itself.
+        int kind = rtImageKind(rows, slot);
+        int at = slot * 4;
+        if ((kind < 0) || (kind == 3)) {
+            return -1;
+        }
+        if (Port.cellsAt(memo, at) < 0) {
+            return -1;
+        }
+        if (Port.cellsAt(memo, at) == 0) {
+            int base = slot * rtRowStride();
+            int w = Port.cellsAt(rows, base + 2);
+            int h = Port.cellsAt(rows, base + 3);
+            Port.Cells id = Port.newCells();
+            if (kind == 0) {
+                Port.Cells size = Port.newCells();
+                Port.cellsPush(size, w);
+                Port.cellsPush(size, h);
+                Rasterid.riOfWords(rtNone(), size, 0, 2, id);
+                rtRegPut(reg, rtNone(), Port.cellsAt(id, 0), Port.cellsAt(id, 1), slot, -1, 0, w, h, 0);
+                Port.cellsSet(memo, at + 1, rtNone());
+            }
+            if (kind == 1) {
+                int smooth = 0;
+                if (((Port.cellsAt(rows, base + 5) / 2) % 4) == 2) {
+                    smooth = 1;
+                }
+                rtSourceId(slot, data, rows, id);
+                rtRegPut(reg, rtImage(), Port.cellsAt(id, 0), Port.cellsAt(id, 1), slot, -1, 0, w, h, smooth);
+                Port.cellsSet(memo, at + 1, rtImage());
+            }
+            if (kind == 2) {
+                int from = Port.cellsAt(rows, base);
+                int n = Port.cellsAt(rows, base + 1);
+                int variant = Port.cellsAt(rows, base + 6);
+                Port.Cells sub = Port.newCells();
+                Port.Cells prefs = Port.newCells();
+                Port.Cells pout = Port.newCells();
+                Port.Cells h2 = Port.newCells();
+                if (depth > 16) {
+                    return -1;
+                }
+                Port.cellsSet(memo, at, -1);
+                Port.cellsAppend(sub, data, from, n);
+                if (rtLower(sub, 0, n, faces, data, rows, 0, outline, depth + 1, memo, reg, arena, prefs, pout) < 0) {
+                    return -1;
+                }
+                int start = Port.cellsLen(arena);
+                Port.cellsPush(arena, Port.cellsLen(prefs) / 3);
+                Port.cellsAppend(arena, prefs, 0, Port.cellsLen(prefs));
+                Port.cellsAppend(arena, pout, 0, Port.cellsLen(pout));
+                Rasterid.riBegin(h2, rtPicture());
+                Rasterid.riWord(h2, w);
+                Rasterid.riWord(h2, h);
+                Rasterid.riWord(h2, variant);
+                Rasterid.riWords(h2, arena, start, Port.cellsLen(arena) - start);
+                Rasterid.riWord(h2, Port.cellsLen(arena) - start);
+                Port.cellsPush(id, Rasterid.riHi(h2));
+                Port.cellsPush(id, Rasterid.riLo(h2));
+                if (rtRegFind(reg, rtPicture(), Port.cellsAt(id, 0), Port.cellsAt(id, 1)) >= 0) {
+                    Port.cellsDrop(arena, start);
+                } else {
+                    rtRegPut(reg, rtPicture(), Port.cellsAt(id, 0), Port.cellsAt(id, 1), slot, start, Port.cellsLen(arena) - start, w, h, variant);
+                }
+                Port.cellsSet(memo, at + 1, rtPicture());
+            }
+            Port.cellsSet(memo, at, 1);
+            Port.cellsSet(memo, at + 2, Port.cellsAt(id, 0));
+            Port.cellsSet(memo, at + 3, Port.cellsAt(id, 1));
+        }
+        return rtRef(refs, Port.cellsAt(memo, at + 1), Port.cellsAt(memo, at + 2), Port.cellsAt(memo, at + 3));
+    }
+    public static int rtSwapArg(Port.Cells out, int at, int i, int v) {
+        Port.cellsSet(out, at + 2 + i, v);
+        return 0;
+    }
+    public static int rtLower(Port.Cells tape, int from, int end, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int outline, int depth, Port.Cells memo, Port.Cells reg, Port.Cells arena, Port.Cells refs, Port.Cells out) {
+        // Commands from..end of `tape` as v3 into `out`, their references
+        // indices of `refs`; glyph runs as 64 when `outline` is 1. -1 when a
+        // command cannot be lowered (the built-in then draws the unit).
         Port.Cells modes = Port.newCells();
         int mode = 0;
         int at = from;
         while (at < end) {
             int op = Displaylist.dlOp(tape, at);
             int next = Displaylist.dlNext(tape, at);
+            int here = Port.cellsLen(out);
             if ((Displaylist.dlLen(tape, at) < 0) || (next > end)) {
                 return -1;
             }
@@ -494,215 +751,175 @@ final class Rastertape {
                     Port.cellsDrop(modes, last);
                 }
             }
-            if ((op == 2) || (op == 29)) {
+            if (((op == 2) || (op == 29)) && (outline == 1)) {
                 int visible = 1;
                 int colourSpace = 0;
                 int ink = Displaylist.dlGlyphSpace(tape, at);
                 if (mode == 3) {
                     visible = 0;
-                } else if (rtSpaceBits(profiles, ink, Displaylist.dlGlyphColour(tape, at)) != 0) {
+                } else if (rtSpaceBits(data, ink, Displaylist.dlGlyphColour(tape, at)) != 0) {
                     colourSpace = ink;
                 }
                 if (rtOutline(tape, at, faces, visible, colourSpace, out) < 0) {
                     return -1;
                 }
-            } else {
+            }
+            if (op == 17) {
+                int rule = Displaylist.dlArg(tape, at, 0);
+                int n = Displaylist.dlArg(tape, at, 1);
+                int record = at + 4 + n;
+                int stop = next;
+                Port.Cells id = Port.newCells();
+                if ((n < 0) || ((record + 15) > next)) {
+                    return -1;
+                }
+                if (rule == 2) {
+                    stop = record + 17 + (Port.cellsAt(tape, record + 14) * 3);
+                }
+                if ((stop < (record + 15)) || (stop > next)) {
+                    return -1;
+                }
+                Rasterid.riOfWords(rtGradient(), tape, record, stop - record, id);
+                if (rtRegFind(reg, rtGradient(), Port.cellsAt(id, 0), Port.cellsAt(id, 1)) < 0) {
+                    int start = Port.cellsLen(arena);
+                    Port.cellsAppend(arena, tape, record, stop - record);
+                    rtRegPut(reg, rtGradient(), Port.cellsAt(id, 0), Port.cellsAt(id, 1), -1, start, stop - record, 0, 0, 0);
+                }
+                Port.cellsPush(out, 17);
+                Port.cellsPush(out, 3 + n + (next - stop));
+                Port.cellsPush(out, rule);
+                Port.cellsPush(out, n);
+                Port.cellsAppend(out, tape, at + 4, n);
+                Port.cellsPush(out, rtRef(refs, rtGradient(), Port.cellsAt(id, 0), Port.cellsAt(id, 1)));
+                Port.cellsAppend(out, tape, stop, next - stop);
+            }
+            if ((op != 17) && ((outline == 0) || ((op != 2) && (op != 29)))) {
                 Port.cellsAppend(out, tape, at, next - at);
+                if ((op == 2) || (op == 29)) {
+                    int rf = rtFaceRef(Displaylist.dlArg(tape, at, 0), faces, Port.cellsLen(rows) / rtRowStride(), memo, reg, refs);
+                    if (rf < 0) {
+                        return -1;
+                    }
+                    rtSwapArg(out, here, 0, rf);
+                }
+                if ((op == 3) || (op == 41) || (op == 6) || (op == 32)) {
+                    int slot = Displaylist.dlArg(tape, at, 0);
+                    if ((op == 6) || (op == 32)) {
+                        slot += bgbase;
+                    }
+                    int rs = rtRowRef(slot, faces, data, rows, outline, depth, memo, reg, arena, refs);
+                    if (rs < 0) {
+                        return -1;
+                    }
+                    rtSwapArg(out, here, 0, rs);
+                }
+                if (op == 21) {
+                    int r0 = rtRowRef(Displaylist.dlArg(tape, at, 0), faces, data, rows, outline, depth, memo, reg, arena, refs);
+                    int r1 = rtRowRef(Displaylist.dlArg(tape, at, 1), faces, data, rows, outline, depth, memo, reg, arena, refs);
+                    if ((r0 < 0) || (r1 < 0)) {
+                        return -1;
+                    }
+                    rtSwapArg(out, here, 0, r0);
+                    rtSwapArg(out, here, 1, r1);
+                }
+                if (op == 31) {
+                    int formAt = at + 4 + Displaylist.dlArg(tape, at, 1);
+                    if ((formAt + 11) > next) {
+                        return -1;
+                    }
+                    int rp = rtRowRef(Port.cellsAt(tape, formAt + 10), faces, data, rows, outline, depth, memo, reg, arena, refs);
+                    if (rp < 0) {
+                        return -1;
+                    }
+                    Port.cellsSet(out, here + ((formAt + 10) - at), rp);
+                }
             }
             at = next;
         }
         return 0;
     }
-    public static int rtPackBytes(byte[] b, Port.Cells out) {
-        // A face's bytes, four to a word, the first in the low byte.
-        int n = Port.blobLen(b);
-        int i = 0;
-        while (i < n) {
-            int word = 0;
-            int k = 3;
-            while (k >= 0) {
-                word *= 256;
-                if ((i + k) < n) {
-                    if (k == 3) {
-                        int hi = Port.blobU8(b, i + 3);
-                        if (hi >= 128) {
-                            hi -= 256;
-                        }
-                        word += hi;
-                    } else {
-                        word += Port.blobU8(b, i + k);
-                    }
-                }
-                k -= 1;
-            }
-            Port.cellsPush(out, word);
-            i += 4;
-        }
+    public static int rtLowerMemo(byte[][] faces, Port.Cells rows, Port.Cells memo) {
+        Port.cellsDrop(memo, 0);
+        Port.cellsFill(memo, ((Port.cellsLen(rows) / rtRowStride()) * 4) + ((faces).length * 3), 0);
         return 0;
     }
-    public static int rtImageEntry(int id, Port.Cells data, Port.Cells rows, byte[][] faces, int outline, Port.Cells dir, Port.Cells body, int baseAt) {
-        // Image `id`'s directory entry and data. A pixel image is every
-        // sample's `fr-pixel` word, row by row; -1 when it does not decode.
-        int kind = rtImageKind(rows, id);
-        int base = id * rtRowStride();
-        int w = Port.cellsAt(rows, base + 2);
-        int h = Port.cellsAt(rows, base + 3);
-        int at = baseAt + Port.cellsLen(body);
-        if (kind == 2) {
-            int from = Port.cellsAt(rows, base);
-            int n = Port.cellsAt(rows, base + 1);
-            Port.Cells lowered = Port.newCells();
-            if (outline == 0) {
-                Port.cellsAppend(lowered, data, from, n);
-            } else {
-                Port.Cells picture = Port.newCells();
-                Port.cellsAppend(picture, data, from, n);
-                if (rtCommands(picture, 0, n, faces, outline, data, lowered) < 0) {
-                    return -1;
-                }
-            }
-            Port.cellsPush(dir, 2);
-            Port.cellsPush(dir, w);
-            Port.cellsPush(dir, h);
-            Port.cellsPush(dir, Port.cellsAt(rows, base + 6));
-            Port.cellsPush(dir, at);
-            Port.cellsPush(dir, Port.cellsLen(lowered));
-            Port.cellsAppend(body, lowered, 0, Port.cellsLen(lowered));
-            return 0;
-        }
-        if (kind == 1) {
-            Port.Cells raw = Port.newCells();
-            Port.Cells opacity = Port.newCells();
-            Port.Cells info = Port.newCells();
-            int smooth = 0;
-            int py = 0;
-            if (Filterraster.frDecode(id, data, rows, raw, opacity, info) < 0) {
-                return -1;
-            }
-            if (((Port.cellsAt(rows, base + 5) / 2) % 4) == 2) {
-                smooth = 1;
-            }
-            Port.cellsPush(dir, 1);
-            Port.cellsPush(dir, w);
-            Port.cellsPush(dir, h);
-            Port.cellsPush(dir, smooth);
-            Port.cellsPush(dir, at);
-            Port.cellsPush(dir, w * h);
-            while (py < h) {
-                int px = 0;
-                while (px < w) {
-                    Port.cellsPush(body, Filterraster.frPixel(id, data, rows, raw, opacity, info, px, py, 0));
-                    px += 1;
-                }
-                py += 1;
-            }
-            return 0;
-        }
-        Port.cellsPush(dir, kind);
-        Port.cellsPush(dir, w);
-        Port.cellsPush(dir, h);
-        Port.cellsPush(dir, 0);
-        Port.cellsPush(dir, at);
-        Port.cellsPush(dir, 0);
-        return 0;
-    }
-    public static int rtEncode(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, int outline, Port.Cells out) {
-        // The unit as a v1 stream in `out`; answers its capability bits, or
-        // -1 when it cannot be lowered (the built-in then draws it).
+    public static int rtEncode(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, int outline, long needs, int space, Port.Cells out, Port.Cells reg, Port.Cells arena) {
+        // The unit as a v3 stream in `out`, the resources it names in `reg`
+        // and `arena` (`rt-lower`'s); -1 when it cannot be lowered.
         Port.cellsDrop(out, 0);
+        Port.cellsDrop(reg, 0);
+        Port.cellsDrop(arena, 0);
         if (Displaylist.dlWalkable(tape) == 0) {
             return -1;
         }
-        Port.Cells marks = Port.newCells();
-        Port.Cells fonts = Port.newCells();
-        int nimages = Port.cellsLen(rows) / rtRowStride();
-        int nfaces = (faces).length;
-        int bits = 0;
-        Port.cellsFill(marks, nimages, 0);
-        Port.cellsFill(fonts, nfaces, 0);
-        bits = rtScan(tape, 0, Port.cellsLen(tape), data, rows, bgbase, nfaces, outline, 0, marks, fonts);
-        if (bits < 0) {
+        Port.Cells memo = Port.newCells();
+        Port.Cells refs = Port.newCells();
+        Port.Cells commands = Port.newCells();
+        rtLowerMemo(faces, rows, memo);
+        if (rtLower(tape, 0, Port.cellsLen(tape), faces, data, rows, bgbase, outline, 0, memo, reg, arena, refs, commands) < 0) {
             return -1;
         }
-        int spaces = bits & (rtBit(19) + rtBit(20));
         Port.cellsPush(out, rtMagic());
-        if (spaces == 0) {
-            Port.cellsPush(out, rtVersion());
-            Port.cellsPush(out, rtHeader());
-        } else {
-            Port.cellsPush(out, 2);
-            Port.cellsPush(out, 18);
-        }
+        Port.cellsPush(out, rtVersion());
+        Port.cellsPush(out, rtHeader());
         Port.cellsPush(out, w);
         Port.cellsPush(out, h);
         Port.cellsPush(out, dpi);
-        Port.cellsPush(out, 0);
+        Port.cellsPush(out, space);
         Port.cellsPush(out, x);
         Port.cellsPush(out, y);
-        Port.cellsPush(out, bgbase);
         Port.cellsPush(out, outline);
-        Port.cellsPush(out, bits);
+        Port.cellsPush(out, (int) (needs & ((long) 4294967295L)));
+        Port.cellsPush(out, (int) ((needs / rtCapBit(32)) & ((long) 4294967295L)));
+        Port.cellsPush(out, rtHeader());
+        Port.cellsPush(out, Port.cellsLen(commands));
+        Port.cellsPush(out, rtHeader() + Port.cellsLen(commands));
         Port.cellsPush(out, 0);
         Port.cellsPush(out, 0);
         Port.cellsPush(out, 0);
-        Port.cellsPush(out, 0);
-        if (Port.cellsAt(out, 1) == 2) {
-            Port.cellsPush(out, 0);
-            Port.cellsPush(out, 0);
-        }
-        Port.cellsSet(out, 12, Port.cellsLen(out));
-        if (rtCommands(tape, 0, Port.cellsLen(tape), faces, outline, data, out) < 0) {
-            return -1;
-        }
-        Port.cellsSet(out, 13, Port.cellsLen(out) - Port.cellsAt(out, 12));
-        Port.cellsSet(out, 14, Port.cellsLen(out));
-        Port.Cells fdir = Port.newCells();
-        Port.Cells fbody = Port.newCells();
-        int fbase = Port.cellsLen(out) + 1 + (nfaces * 2);
-        int f = 0;
-        while (f < nfaces) {
-            if (Port.cellsAt(fonts, f) == 0) {
-                Port.cellsPush(fdir, 0);
-                Port.cellsPush(fdir, 0);
-            } else {
-                byte[] face = (faces)[f];
-                Port.cellsPush(fdir, Port.blobLen(face));
-                Port.cellsPush(fdir, fbase + Port.cellsLen(fbody));
-                rtPackBytes(face, fbody);
-            }
-            f += 1;
-        }
-        Port.cellsPush(out, nfaces);
-        Port.cellsAppend(out, fdir, 0, Port.cellsLen(fdir));
-        Port.cellsAppend(out, fbody, 0, Port.cellsLen(fbody));
-        Port.cellsSet(out, 15, Port.cellsLen(out));
-        Port.Cells idir = Port.newCells();
-        Port.Cells ibody = Port.newCells();
-        int ibase = Port.cellsLen(out) + 1 + (nimages * 6);
-        int i = 0;
-        while (i < nimages) {
-            if (Port.cellsAt(marks, i) == 0) {
-                Port.cellsPush(idir, 0);
-                Port.cellsPush(idir, 0);
-                Port.cellsPush(idir, 0);
-                Port.cellsPush(idir, 0);
-                Port.cellsPush(idir, 0);
-                Port.cellsPush(idir, 0);
-            } else if (rtImageEntry(i, data, rows, faces, outline, idir, ibody, ibase) < 0) {
-                return -1;
-            }
-            i += 1;
-        }
-        Port.cellsPush(out, nimages);
-        Port.cellsAppend(out, idir, 0, Port.cellsLen(idir));
-        Port.cellsAppend(out, ibody, 0, Port.cellsLen(ibody));
-        if (rtHas(bits, 19) == 1) {
-            Port.cellsSet(out, 16, Port.cellsLen(out));
+        Port.cellsAppend(out, commands, 0, Port.cellsLen(commands));
+        Port.cellsPush(out, Port.cellsLen(refs) / 3);
+        Port.cellsAppend(out, refs, 0, Port.cellsLen(refs));
+        if (rtHas64(needs, 19) == 1) {
+            Port.cellsSet(out, 15, Port.cellsLen(out));
             Port.cellsAppend(out, data, 2, Port.cellsAt(data, 1));
         }
-        return bits;
+        return 0;
+    }
+    public static int rtSwapRb(int word) {
+        // 0xAARRGGBB <-> 0xAABBGGRR: swaps the low and the third byte.
+        int low = word & 255;
+        int third = ((word & 16711680) / 65536) & 255;
+        return (word - low - (third * 65536)) + third + (low * 65536);
+    }
+    public static int rtImageWords(int slot, Port.Cells data, Port.Cells rows, Port.Cells out) {
+        // A pixel image resource's definition: every sample's `fr-pixel`
+        // word, row by row, straight alpha, red in the low byte (so the
+        // little-endian bytes are R G B A). -1 when it does not decode.
+        Port.cellsDrop(out, 0);
+        int base = slot * rtRowStride();
+        int w = Port.cellsAt(rows, base + 2);
+        int h = Port.cellsAt(rows, base + 3);
+        Port.Cells raw = Port.newCells();
+        Port.Cells opacity = Port.newCells();
+        Port.Cells info = Port.newCells();
+        int py = 0;
+        if (Filterraster.frDecode(slot, data, rows, raw, opacity, info) < 0) {
+            return -1;
+        }
+        while (py < h) {
+            int px = 0;
+            while (px < w) {
+                int word = Filterraster.frPixel(slot, data, rows, raw, opacity, info, px, py, 0);
+                Port.cellsPush(out, rtSwapRb(word));
+                px += 1;
+            }
+            py += 1;
+        }
+        return 0;
     }
     public static int rtFilterEncode(int kind, int w, int h, int dpi, int space, int left, int top, int x0, int y0, int x1, int y1, Port.Cells params, Port.Cells samples, Port.Cells out) {
+        // A filter primitive unit: one command 65 and an empty table.
         int np = Port.cellsLen(params);
         int ns = Port.cellsLen(samples) / 4;
         int capability = rtFilterCap(kind);
@@ -718,9 +935,12 @@ final class Rastertape {
         } else {
             high = rtBit(capability - 32);
         }
+        if (space == 1) {
+            high += rtBit(45 - 32);
+        }
         Port.cellsPush(out, rtMagic());
-        Port.cellsPush(out, 2);
-        Port.cellsPush(out, 18);
+        Port.cellsPush(out, rtVersion());
+        Port.cellsPush(out, rtHeader());
         Port.cellsPush(out, w);
         Port.cellsPush(out, h);
         Port.cellsPush(out, dpi);
@@ -728,14 +948,14 @@ final class Rastertape {
         Port.cellsPush(out, left);
         Port.cellsPush(out, top);
         Port.cellsPush(out, 0);
-        Port.cellsPush(out, 0);
         Port.cellsPush(out, low);
+        Port.cellsPush(out, high);
         Port.cellsPush(out, 18);
         Port.cellsPush(out, 9 + np + ns);
         Port.cellsPush(out, 27 + np + ns);
-        Port.cellsPush(out, 28 + np + ns);
         Port.cellsPush(out, 0);
-        Port.cellsPush(out, high);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
         Port.cellsPush(out, 65);
         Port.cellsPush(out, 7 + np + ns);
         Port.cellsPush(out, kind);
@@ -757,11 +977,10 @@ final class Rastertape {
             i += 4;
         }
         Port.cellsPush(out, 0);
-        Port.cellsPush(out, 0);
         return 0;
     }
     public static int rtFilterUnit(Port.Cells s) {
-        if ((Port.cellsLen(s) >= 27) && (Port.cellsAt(s, 1) == 2) && (Port.cellsAt(s, 12) == 18) && (Port.cellsAt(s, 18) == 65)) {
+        if ((Port.cellsLen(s) >= 27) && (Port.cellsAt(s, 1) == rtVersion()) && (Port.cellsAt(s, 12) == 18) && (Port.cellsAt(s, 18) == 65)) {
             return 1;
         }
         return 0;
@@ -806,149 +1025,310 @@ final class Rastertape {
         return 1;
     }
     public static int rtValid(Port.Cells s) {
-        // 1 when `s` is a v1 stream whose sections lie inside it.
+        // 1 when `s` is a v3 stream whose sections lie inside it.
         int n = Port.cellsLen(s);
         if (n < rtHeader()) {
             return 0;
         }
-        if (Port.cellsAt(s, 0) != rtMagic()) {
+        if ((Port.cellsAt(s, 0) != rtMagic()) || (Port.cellsAt(s, 1) != rtVersion()) || (Port.cellsAt(s, 2) != rtHeader())) {
             return 0;
         }
-        int version = Port.cellsAt(s, 1);
-        int head = Port.cellsAt(s, 2);
-        if ((version == 1) && (head != rtHeader())) {
+        if ((Port.cellsAt(s, 12) < rtHeader()) || (Port.cellsAt(s, 13) < 0) || ((((long) Port.cellsAt(s, 12)) + ((long) Port.cellsAt(s, 13))) > ((long) n))) {
             return 0;
         }
-        if ((version == 2) && ((head != 18) || (n < 18))) {
+        int table = Port.cellsAt(s, 14);
+        if ((table < 0) || (table >= n) || (Port.cellsAt(s, table) < 0) || ((((long) table) + ((long) 1) + (((long) Port.cellsAt(s, table)) * ((long) 3))) > ((long) n))) {
             return 0;
         }
-        if (version == 2) {
-            int directory = Port.cellsAt(s, 16);
-            if (rtValidColours(s, directory, n) == 0) {
-                return 0;
-            }
-        }
-        if ((version < 1) || (version > 2) || (Port.cellsAt(s, 12) < head) || (Port.cellsAt(s, 13) < 0) || ((((long) Port.cellsAt(s, 12)) + ((long) Port.cellsAt(s, 13))) > ((long) n))) {
+        if (rtValidColours(s, Port.cellsAt(s, 15), n) == 0) {
             return 0;
-        }
-        if ((Port.cellsAt(s, 14) < 0) || (Port.cellsAt(s, 14) >= n) || (Port.cellsAt(s, 15) < 0) || (Port.cellsAt(s, 15) >= n)) {
-            return 0;
-        }
-        int fonts = Port.cellsAt(s, 14);
-        int images = Port.cellsAt(s, 15);
-        if ((Port.cellsAt(s, fonts) < 0) || ((((long) fonts) + ((long) 1) + (((long) Port.cellsAt(s, fonts)) * ((long) 2))) > ((long) n))) {
-            return 0;
-        }
-        if ((Port.cellsAt(s, images) < 0) || ((((long) images) + ((long) 1) + (((long) Port.cellsAt(s, images)) * ((long) 6))) > ((long) n))) {
-            return 0;
-        }
-        int f = 0;
-        while (f < Port.cellsAt(s, fonts)) {
-            int e = fonts + 1 + (f * 2);
-            int length = Port.cellsAt(s, fonts + 1 + (f * 2));
-            if ((length < 0) || (Port.cellsAt(s, e + 1) < 0) || ((((long) length) + (((long) Port.cellsAt(s, e + 1)) * ((long) 4))) > (((long) n) * ((long) 4)))) {
-                return 0;
-            }
-            f += 1;
-        }
-        int i = 0;
-        while (i < Port.cellsAt(s, images)) {
-            int e = images + 1 + (i * 6);
-            if ((Port.cellsAt(s, e + 4) < 0) || (Port.cellsAt(s, e + 5) < 0) || ((((long) Port.cellsAt(s, e + 4)) + ((long) Port.cellsAt(s, e + 5))) > ((long) n))) {
-                return 0;
-            }
-            if ((Port.cellsAt(s, e) == 1) && ((((long) Port.cellsAt(s, e + 1)) * ((long) Port.cellsAt(s, e + 2))) != ((long) Port.cellsAt(s, e + 5)))) {
-                return 0;
-            }
-            i += 1;
         }
         return 1;
     }
-    public static int rtField(Port.Cells s, int i) {
-        return Port.cellsAt(s, i);
+    public static int rtStorePut(Port.Cells store, int kind, int hi, int lo, int w, int h, int flags, Port.Cells words) {
+        Port.cellsPush(store, kind);
+        Port.cellsPush(store, hi);
+        Port.cellsPush(store, lo);
+        Port.cellsPush(store, w);
+        Port.cellsPush(store, h);
+        Port.cellsPush(store, flags);
+        Port.cellsPush(store, Port.cellsLen(words));
+        Port.cellsAppend(store, words, 0, Port.cellsLen(words));
+        return 0;
     }
-    public static int rtFontCount(Port.Cells s) {
-        return Port.cellsAt(s, Port.cellsAt(s, 14));
-    }
-    public static int rtFontAt(Port.Cells s, int f, int field) {
-        // Face `f`'s byte length (field 0) or its byte offset in the
-        // stream (field 1), for a host to slice the stream's bytes.
-        int e = Port.cellsAt(s, 14) + 1 + (f * 2);
-        if (field == 0) {
-            return Port.cellsAt(s, e);
+    public static int rtStoreFind(Port.Cells store, int kind, int hi, int lo) {
+        int at = 0;
+        while ((at + 7) <= Port.cellsLen(store)) {
+            if ((Port.cellsAt(store, at) == kind) && (Port.cellsAt(store, at + 1) == hi) && (Port.cellsAt(store, at + 2) == lo)) {
+                return at;
+            }
+            at = at + 7 + Port.cellsAt(store, at + 6);
         }
-        return Port.cellsAt(s, e + 1) * 4;
+        return -1;
     }
-    public static int rtDecode(Port.Cells s, Port.Cells tape, Port.Cells data, Port.Cells rows) {
-        // The walk's inputs from a v1 stream: the commands, and the image
-        // rows and data (a pixel image is row kind 6, its decoded words).
+    public static int rtResolve(Port.Cells src, int table, int index, Port.Cells store, int depth, Port.Cells done, Port.Cells data, Port.Cells rows) {
+        // Table entry `index` of the list whose table is at src[table], as
+        // the walk names it: a face index, a gradient's store offset, or an
+        // image row, made the first time. -1 when it is not in the store.
+        if ((index < 0) || (index >= Port.cellsAt(src, table))) {
+            return -1;
+        }
+        int e = table + 1 + (index * 3);
+        int kind = Port.cellsAt(src, e);
+        int at = rtStoreFind(store, kind, Port.cellsAt(src, e + 1), Port.cellsAt(src, e + 2));
+        if (at < 0) {
+            return -1;
+        }
+        if (kind == rtFont()) {
+            return Port.cellsAt(store, at + 3);
+        }
+        if (kind == rtGradient()) {
+            return at;
+        }
+        int i = 0;
+        while (i < Port.cellsLen(done)) {
+            if (Port.cellsAt(done, i) == at) {
+                return Port.cellsAt(done, i + 1);
+            }
+            i += 2;
+        }
+        int w = Port.cellsAt(store, at + 3);
+        int h = Port.cellsAt(store, at + 4);
+        int flags = Port.cellsAt(store, at + 5);
+        int n = Port.cellsAt(store, at + 6);
+        int words = at + 7;
+        int rowN = 0;
+        int rowC = 0;
+        int rowFlags = 0;
+        int rowKind = 0;
+        int rowDepth = 0;
+        int from = Port.cellsLen(data);
+        if (kind == rtImage()) {
+            int k = 0;
+            if (n != (w * h)) {
+                return -1;
+            }
+            while (k < n) {
+                Port.cellsPush(data, rtSwapRb(Port.cellsAt(store, words + k)));
+                k += 1;
+            }
+            rowN = n;
+            rowC = 3;
+            rowKind = 6;
+            rowDepth = 8;
+            if ((flags & 1) == 1) {
+                rowFlags = 4;
+            }
+        }
+        if (kind == rtPicture()) {
+            Port.Cells body = Port.newCells();
+            Port.Cells picture = Port.newCells();
+            int refs = Port.cellsAt(store, words);
+            if ((depth > 16) || (refs < 0) || ((1 + (refs * 3)) > n)) {
+                return -1;
+            }
+            Port.cellsAppend(picture, store, words, n);
+            if (rtUnlower(picture, 1 + (refs * 3), n, 0, store, depth + 1, done, body, data, rows) < 0) {
+                return -1;
+            }
+            from = Port.cellsLen(data);
+            Port.cellsAppend(data, body, 0, Port.cellsLen(body));
+            rowN = Port.cellsLen(body);
+            rowKind = flags;
+        }
+        if ((kind != rtNone()) && (kind != rtImage()) && (kind != rtPicture())) {
+            return -1;
+        }
+        int slot = Port.cellsLen(rows) / rtRowStride();
+        Port.cellsPush(rows, from);
+        Port.cellsPush(rows, rowN);
+        Port.cellsPush(rows, w);
+        Port.cellsPush(rows, h);
+        Port.cellsPush(rows, rowC);
+        Port.cellsPush(rows, rowFlags);
+        Port.cellsPush(rows, rowKind);
+        Port.cellsPush(rows, rowDepth);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(done, at);
+        Port.cellsPush(done, slot);
+        return slot;
+    }
+    public static int rtUnlower(Port.Cells src, int from, int end, int table, Port.Cells store, int depth, Port.Cells done, Port.Cells out, Port.Cells data, Port.Cells rows) {
+        // `rt-lower` undone: src's commands from..end with every table
+        // index replaced by what the walk names, a gradient's record put
+        // back inline. -1 for a malformed list or a missing resource.
+        int at = from;
+        while (at < end) {
+            int op = Displaylist.dlOp(src, at);
+            int next = Displaylist.dlNext(src, at);
+            int here = Port.cellsLen(out);
+            if ((Displaylist.dlLen(src, at) < 0) || (next > end)) {
+                return -1;
+            }
+            if (op == 17) {
+                int n = Displaylist.dlArg(src, at, 1);
+                int gref = at + 4 + n;
+                if ((n < 0) || (gref >= next)) {
+                    return -1;
+                }
+                int gi = Port.cellsAt(src, gref);
+                int g = rtResolve(src, table, gi, store, depth, done, data, rows);
+                if (g < 0) {
+                    return -1;
+                }
+                int count = Port.cellsAt(store, g + 6);
+                Port.cellsPush(out, 17);
+                Port.cellsPush(out, 2 + n + count + (next - gref - 1));
+                Port.cellsPush(out, Displaylist.dlArg(src, at, 0));
+                Port.cellsPush(out, n);
+                Port.cellsAppend(out, src, at + 4, n);
+                Port.cellsAppend(out, store, g + 7, count);
+                Port.cellsAppend(out, src, gref + 1, next - gref - 1);
+            }
+            if (op != 17) {
+                Port.cellsAppend(out, src, at, next - at);
+                if ((op == 2) || (op == 29) || (op == 3) || (op == 41) || (op == 6) || (op == 32)) {
+                    int a0 = Displaylist.dlArg(src, at, 0);
+                    int v = rtResolve(src, table, a0, store, depth, done, data, rows);
+                    if (v < 0) {
+                        return -1;
+                    }
+                    rtSwapArg(out, here, 0, v);
+                }
+                if (op == 21) {
+                    int m0 = Displaylist.dlArg(src, at, 0);
+                    int m1 = Displaylist.dlArg(src, at, 1);
+                    int v0 = rtResolve(src, table, m0, store, depth, done, data, rows);
+                    int v1 = rtResolve(src, table, m1, store, depth, done, data, rows);
+                    if ((v0 < 0) || (v1 < 0)) {
+                        return -1;
+                    }
+                    rtSwapArg(out, here, 0, v0);
+                    rtSwapArg(out, here, 1, v1);
+                }
+                if (op == 31) {
+                    int formRef = at + 4 + Displaylist.dlArg(src, at, 1) + 10;
+                    if (formRef >= next) {
+                        return -1;
+                    }
+                    int fr = Port.cellsAt(src, formRef);
+                    int vf = rtResolve(src, table, fr, store, depth, done, data, rows);
+                    if (vf < 0) {
+                        return -1;
+                    }
+                    Port.cellsSet(out, here + (formRef - at), vf);
+                }
+            }
+            at = next;
+        }
+        return 0;
+    }
+    public static int rtDecode(Port.Cells s, Port.Cells store, Port.Cells tape, Port.Cells data, Port.Cells rows) {
+        // The walk's inputs from a v3 stream and a session's store.
         Port.cellsDrop(tape, 0);
         Port.cellsDrop(data, 0);
         Port.cellsDrop(rows, 0);
         if (rtValid(s) == 0) {
             return -1;
         }
-        Port.cellsAppend(tape, s, Port.cellsAt(s, 12), Port.cellsAt(s, 13));
-        int images = Port.cellsAt(s, 15);
-        int i = 0;
-        while (i < Port.cellsAt(s, images)) {
-            int e = images + 1 + (i * 6);
-            int kind = Port.cellsAt(s, e);
-            int iw = Port.cellsAt(s, e + 1);
-            int ih = Port.cellsAt(s, e + 2);
-            int flags = Port.cellsAt(s, e + 3);
-            int n = Port.cellsAt(s, e + 5);
-            int from = Port.cellsLen(data);
-            int rowN = 0;
-            int rowKind = 0;
-            int rowFlags = 0;
-            int rowC = 0;
-            int rowDepth = 0;
-            if ((kind == 1) || (kind == 2)) {
-                Port.cellsAppend(data, s, Port.cellsAt(s, e + 4), n);
-                rowN = n;
-            }
-            if (kind == 1) {
-                rowKind = 6;
-                rowC = 3;
-                rowDepth = 8;
-                if ((flags & 1) == 1) {
-                    rowFlags = 4;
-                }
-            }
-            if (kind == 2) {
-                rowKind = flags;
-            }
-            if (kind == 3) {
-                rowN = 1;
-            }
-            Port.cellsPush(rows, from);
-            Port.cellsPush(rows, rowN);
-            Port.cellsPush(rows, iw);
-            Port.cellsPush(rows, ih);
-            Port.cellsPush(rows, rowC);
-            Port.cellsPush(rows, rowFlags);
-            Port.cellsPush(rows, rowKind);
-            Port.cellsPush(rows, rowDepth);
-            Port.cellsPush(rows, 0);
-            Port.cellsPush(rows, 0);
-            Port.cellsPush(rows, 0);
-            Port.cellsPush(rows, 0);
-            Port.cellsPush(rows, 0);
-            i += 1;
-        }
-        return 0;
+        Port.Cells done = Port.newCells();
+        int from = Port.cellsAt(s, 12);
+        return rtUnlower(s, from, from + Port.cellsAt(s, 13), Port.cellsAt(s, 14), store, 0, done, tape, data, rows);
     }
-    public static int rtRender(Port.Cells s, byte[][] faces, Port.Cells pixels, Port.Cells budget) {
-        // THE BUILT-IN AS A V1 BACKEND (`builtin-tape`): the stream drawn
-        // by `rdl-render`, `faces` the stream's own faces as the host sliced
-        // them (`rt-font-at`). Today's bytes; -1 as `rdl-render`.
+    public static int rtRender(Port.Cells s, Port.Cells store, byte[][] faces, Port.Cells pixels, Port.Cells budget) {
+        // THE BUILT-IN AS A V3 BACKEND (`builtin-tape`): the stream drawn
+        // by `rdl-render` against the session's store and faces. Today's
+        // bytes; -1 as `rdl-render`.
         Port.Cells tape = Port.newCells();
         Port.Cells data = Port.newCells();
         Port.Cells rows = Port.newCells();
-        if (rtDecode(s, tape, data, rows) < 0) {
+        if (rtDecode(s, store, tape, data, rows) < 0) {
             return -1;
         }
-        return Rasterdl.rdlRender(tape, faces, data, rows, Port.cellsAt(s, 9), Port.cellsAt(s, 5), Port.cellsAt(s, 3), Port.cellsAt(s, 4), Port.cellsAt(s, 7), Port.cellsAt(s, 8), pixels, budget);
+        return Rasterdl.rdlRender(tape, faces, data, rows, 0, Port.cellsAt(s, 5), Port.cellsAt(s, 3), Port.cellsAt(s, 4), Port.cellsAt(s, 7), Port.cellsAt(s, 8), pixels, budget);
+    }
+    public static int rtRenderRegions(Port.Cells s, Port.Cells store, byte[][] faces, Port.Cells regions, Port.Cells pixels, Port.Cells budget) {
+        // `rt-render` of a frame with a changed-region hint: `pixels`, the
+        // previous frame's surface, drawn again inside `regions` only
+        // (`rdl-render-regions`) -- inside them, `rt-render`'s bytes.
+        Port.Cells tape = Port.newCells();
+        Port.Cells data = Port.newCells();
+        Port.Cells rows = Port.newCells();
+        Port.Cells items = Port.newCells();
+        if (rtDecode(s, store, tape, data, rows) < 0) {
+            return -1;
+        }
+        if (Rasterdl.rdlMeasure(tape, faces, data, rows, 0, Port.cellsAt(s, 5), Port.cellsAt(s, 3), Port.cellsAt(s, 4), Port.cellsAt(s, 7), Port.cellsAt(s, 8), items) < 0) {
+            return -1;
+        }
+        return Rasterdl.rdlRenderRegions(tape, faces, data, rows, 0, Port.cellsAt(s, 5), Port.cellsAt(s, 3), Port.cellsAt(s, 4), Port.cellsAt(s, 7), Port.cellsAt(s, 8), regions, items, pixels, budget);
+    }
+    public static int rtDefineAll(Port.Cells reg, Port.Cells arena, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells store) {
+        // Every resource of `reg` put in `store` as a session would be given
+        // it, skipping those already there: what `builtin-tape`'s session
+        // holds, for laws and probes. A font keeps its index in `faces`.
+        int i = 0;
+        while (i < Port.cellsLen(reg)) {
+            int kind = Port.cellsAt(reg, i);
+            int hi = Port.cellsAt(reg, i + 1);
+            int lo = Port.cellsAt(reg, i + 2);
+            Port.Cells words = Port.newCells();
+            if (rtStoreFind(store, kind, hi, lo) < 0) {
+                if (kind == rtFont()) {
+                    rtStorePut(store, kind, hi, lo, Port.cellsAt(reg, i + 3), 0, 0, words);
+                }
+                if (kind == rtImage()) {
+                    if (rtImageWords(Port.cellsAt(reg, i + 3), data, rows, words) < 0) {
+                        return -1;
+                    }
+                    rtStorePut(store, kind, hi, lo, Port.cellsAt(reg, i + 6), Port.cellsAt(reg, i + 7), Port.cellsAt(reg, i + 8), words);
+                }
+                if ((kind == rtPicture()) || (kind == rtGradient()) || (kind == rtNone())) {
+                    if (Port.cellsAt(reg, i + 4) >= 0) {
+                        Port.cellsAppend(words, arena, Port.cellsAt(reg, i + 4), Port.cellsAt(reg, i + 5));
+                    }
+                    rtStorePut(store, kind, hi, lo, Port.cellsAt(reg, i + 6), Port.cellsAt(reg, i + 7), Port.cellsAt(reg, i + 8), words);
+                }
+            }
+            i += rtRegStride();
+        }
+        return 0;
+    }
+    public static int rtItemKeys(Port.Cells tape, Port.Cells items, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells keys) {
+        // Each item of `rdl-measure` as a changed-region key, 6 words: an
+        // id over its context and its v3 words with every reference
+        // replaced by the referenced resource's id (so a key is the same
+        // wherever its fonts and images sit), then its box. Two frames'
+        // items with one key draw the same pixels. -1 for an item that
+        // cannot be lowered: the caller then redraws everything.
+        Port.cellsDrop(keys, 0);
+        Port.Cells memo = Port.newCells();
+        Port.Cells reg = Port.newCells();
+        Port.Cells arena = Port.newCells();
+        int i = 0;
+        rtLowerMemo(faces, rows, memo);
+        while ((i + 8) <= Port.cellsLen(items)) {
+            Port.Cells refs = Port.newCells();
+            Port.Cells out = Port.newCells();
+            Port.Cells h = Port.newCells();
+            if (rtLower(tape, Port.cellsAt(items, i + 2), Port.cellsAt(items, i + 3), faces, data, rows, bgbase, 0, 0, memo, reg, arena, refs, out) < 0) {
+                return -1;
+            }
+            Rasterid.riBegin(h, 5);
+            Rasterid.riWord(h, Port.cellsAt(items, i));
+            Rasterid.riWord(h, Port.cellsAt(items, i + 1));
+            Rasterid.riWords(h, out, 0, Port.cellsLen(out));
+            Rasterid.riWord(h, Port.cellsLen(out));
+            Rasterid.riWords(h, refs, 0, Port.cellsLen(refs));
+            Port.cellsPush(keys, Rasterid.riHi(h));
+            Port.cellsPush(keys, Rasterid.riLo(h));
+            Port.cellsAppend(keys, items, i + 4, 4);
+            i += 8;
+        }
+        return 0;
     }
 }

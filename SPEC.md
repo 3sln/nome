@@ -5940,16 +5940,24 @@ of its own, and the PNG streams are appended in page order. A host with no
 raster job, and the serial executor, draw the same pages one after another
 with the same bytes; any thread count gives the serial bytes.
 
-**The raster port (D1727–D1729, D1781–D1782).** PNG pages and raster
-islands of PDF or SVG pages go through `rr-render`. A backend gets a unit
-when it declares every capability the unit uses. Tape v1 carries the
-command list, font bytes or glyph outlines, decoded images, and device
-geometry. Tape v2 adds source colours and individual filter primitive
-units. ICC colour references name a channel tuple and a profile whose bytes
-are shared across the unit. Device CMYK travels with its sRGB fallback.
-A primitive carries resolved, premultiplied RGBA inputs in the authored
-filter space. nome handles the graph dependencies, subregions and island
-DPI. See [raster tape](docs/raster-backend.md) for exact operand layouts.
+**The raster port (D1727–D1729, D1781–D1782; seam v3, VT-100–VT-108).**
+PNG pages and raster islands of PDF or SVG pages go through `rr-render`.
+A backend opens one session a render; nome defines each font, image,
+picture and gradient once a session, named by a content hash, and a unit's
+tape (v3) refers to them through its resource table. A unit carries its
+frame format (sample type, alpha, primaries, transfer, reference white,
+compositing space). A backend gets a unit when the `quality` setting is
+`thumbnail`, `draft` or `preview` and it declares every capability and
+format word the unit uses; under `review` and `master` the built-in draws
+every unit. ICC colour references name a channel tuple and a profile whose
+bytes are shared across the unit. Device CMYK travels with its sRGB
+fallback. A primitive carries resolved, premultiplied RGBA inputs in the
+authored filter space. nome handles the graph dependencies, subregions and
+island DPI. A frame of a sequence may carry the regions changed since the
+previous frame of its surface; the built-in redraws only those regions,
+with the full redraw's bytes. A backend declares itself `concurrent` or
+`serial`, and nome honours it. See [raster tape](docs/raster-backend.md)
+for exact operand layouts.
 
 The backend receives its routing notices per unit. A unit with a missing
 capability goes to the built-in and the notice names the capability.

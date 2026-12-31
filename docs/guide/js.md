@@ -74,14 +74,22 @@ The default is serial and is the byte reference; **any thread count gives the sa
 
 ## Raster backends
 
-Use `config.rasterBackend({name, capabilities, render, notice})` before
-`build()` to register a [raster backend](../raster-backend.md).
-`render(tape, width, height, dpi, colorSpace)` returns a `Uint8Array` of
-premultiplied RGBA bytes synchronously during emission. Keep the callback
-outside the engine's own API. An installed backend runs on the JavaScript
-thread that instantiated the module. A thrown error or invalid return
-rejects the render with `code: "raster-backend-failed"`. The engine remains
-available for subsequent renders. Pass `null` to restore the built-in.
+Use `config.rasterBackend({name, capabilities, concurrency?, open})` before
+`build()` to register a [raster backend](../raster-backend.md). `open()`
+returns the session `{define(resource), render(unit, dst), notice?(sentence), close?()}`,
+opened at a render's first raster unit and closed when it ends. `define`
+gets each resource a unit names once (`{id: bigint, kind, width, height, flags,
+data: Uint8Array}`); `render` draws `unit` (`{kind, index, width, height, dpi,
+format, surface, frame, damage, tape: Uint8Array}`; `surface`, `frame` and
+`damage.previous` are `bigint`s) into `dst`, a `Uint8Array` of width x height x 4
+samples in `unit.format` (zeroed, or holding the previous frame when
+`unit.damage` is not null). Every call is synchronous and runs during emission
+on the JavaScript thread that instantiated the module, so `concurrency`
+(`"concurrent"` or `"serial"`) changes nothing; a returned promise is an
+error. A thrown error rejects the render with `code: "raster-backend-failed"`;
+the engine remains available for subsequent renders. Pass `null` to restore
+the built-in. The wire format of the imports is in
+[raster backends](../raster-backend.md#hosts).
 
 ## In a browser: the playground
 

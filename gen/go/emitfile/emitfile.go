@@ -1682,6 +1682,53 @@ func EfRasterJob(tapes *port.Cells, spans *port.Cells, faces [][]byte, data *por
 	return port.CellsLen(out)
 }
 
+func EfRasterChainJob(tapes *port.Cells, spans *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, page int32, out *port.Cells) int32 {
+	// VT-105's IDENTITY CHECK, a gate's job and never a render's: page
+	// `page` drawn as the next frame of page `page - 1`'s surface (when
+	// they are the same size) -- the previous page drawn first as frame
+	// one, this one redrawn from its pixels only where their items
+	// differ -- and encoded as `ef-raster-job` encodes it. The gate
+	// requires every tracked input's PNG bytes to be the ordinary job's.
+	var at int32 = page * EfRasterStride()
+	var prior int32 = (page - 1) * EfRasterStride()
+	if (page == 0) || (port.CellsAt(spans, at+2) != port.CellsAt(spans, prior+2)) || (port.CellsAt(spans, at+3) != port.CellsAt(spans, prior+3)) {
+		return EfRasterJob(tapes, spans, faces, data, rows, bgbase, dpi, page, out)
+	}
+	var tape *port.Cells = port.NewCells()
+	var first *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var budget *port.Cells = port.NewCells()
+	var early *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
+	var two *port.Cells = port.NewCells()
+	var history *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	port.CellsAppend(first, tapes, port.CellsAt(spans, prior), port.CellsAt(spans, prior+1))
+	port.CellsAppend(tape, tapes, port.CellsAt(spans, at), port.CellsAt(spans, at+1))
+	port.CellsAppend(early, spans, prior+4, 3)
+	port.CellsAppend(budget, spans, at+4, 3)
+	port.CellsPush(one, 0)
+	port.CellsPush(one, 1)
+	port.CellsPush(one, 0)
+	port.CellsPush(one, page)
+	port.CellsPush(two, 0)
+	port.CellsPush(two, 1)
+	port.CellsPush(two, 0)
+	port.CellsPush(two, page+1)
+	port.CellsDrop(out, 0)
+	if rasterroute.RrRenderFrame(first, faces, data, rows, bgbase, dpi, port.CellsAt(spans, prior+2), port.CellsAt(spans, prior+3), 0, 0, scratch, early, rasterroute.RrPngPage(), port.CellsAt(spans, prior+7), one, port.NewCells(), history) < 0 {
+		panic("kin rasterisation failed for this page")
+	}
+	if rasterroute.RrRenderFrame(tape, faces, data, rows, bgbase, dpi, port.CellsAt(spans, at+2), port.CellsAt(spans, at+3), 0, 0, pixels, budget, rasterroute.RrPngPage(), port.CellsAt(spans, at+7), two, history, next) < 0 {
+		panic("kin rasterisation failed for this page")
+	}
+	if png.PnEncode(pixels, dpi, out, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) != 0 {
+		panic("PNG encoding failed for this page")
+	}
+	return port.CellsLen(out)
+}
+
 func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells) int32 {
 	// D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
 	// INDEPENDENT UNIT through the host's executor (`raster-each`). The

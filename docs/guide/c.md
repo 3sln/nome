@@ -104,14 +104,25 @@ The default is serial and is the byte reference; **any thread count gives the sa
 
 ## Raster backends
 
+A [raster backend](../raster-backend.md) (seam v3) is a table of callbacks that makes **sessions**: one is opened at a render's first raster unit and closed when the render ends. nome gives it each resource a unit names once (`define`), then the units to draw (`render`).
+
 ```c unverified: a fragment of a config; bb capi's raster check runs this shape
-static int32_t draw(void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
-                    const char *cs, uint8_t *pixels, char *error, int32_t cap) { /* raster tape -> pixels */ return 0; }
-nome_config_raster_backend(cfg, "mine", 4, "fill clip glyph-outline", 23, draw, NULL, NULL);
-/* render NULL with name "builtin-tape" is the built-in behind the port */
+static int32_t my_open(void *user, void **session, char *error, int32_t cap) { *session = calloc(1, 64); return 0; }
+static int32_t my_define(void *s, const nome_raster_resource *r, char *error, int32_t cap) { /* font, image, ... by r->id */ return 0; }
+static int32_t my_render(void *s, const nome_raster_unit *u, uint8_t *dst, size_t len, char *error, int32_t cap) {
+    /* u->tape (raster tape v3) -> dst: width * height * 4 samples in u->format; a failure writes its reason to error */
+    return 0;
+}
+static void my_close(void *s) { free(s); }
+
+nome_raster_backend b = { .user = NULL, .name = "mine", .capabilities = "fill clip glyph-outline", .serial = 0,
+                          .open = my_open, .define = my_define, .render = my_render, .notice = NULL, .close = my_close };
+nome_config_raster_backend(cfg, &b);   /* the table is copied */
+nome_config_raster_builtin_tape(cfg);  /* the built-in behind the port */
+nome_config_raster_backend(cfg, NULL); /* restores the built-in rasteriser */
 ```
 
-A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)). A nonzero return writes its reason to `error`.
+A unit the backend declares every capability for (and the frame format of) -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it at a fast `quality` preset; any other is drawn by the built-in rasteriser, and the session's `notice` (may be `NULL`) hears one sentence a unit saying which and why. `nome_raster_unit` carries the kind, page index, size, dpi, `nome_raster_frame_format`, the surface and frame ids, the changed-region hint (`damage_count` of `-1` is no hint; otherwise `damage` points at that many `nome_raster_rect`s and `dst` already holds the previous frame, which `previous` names) and the `tape`; `nome_raster_resource` carries an id, its kind (`font`, `image`, `picture`, `gradient`, `empty`) and its bytes. Strings are NUL-terminated and every pointer is valid for the call only. With `serial` zero, `render` and `notice` may run on several threads at once; `open`, `define` and `close` never overlap. With it nonzero, one session call runs at a time. Each callback returns 0, or nonzero with a reason in `error`: the render then fails with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them.
 
 ## Writing to a stream
 

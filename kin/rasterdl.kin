@@ -18,6 +18,7 @@
             [nome.surface :refer [su-new-budget su-width su-height su-get su-mul su-head su-channels
                                   su-group-within su-through-within su-mask-at su-unpremul su-over su-blend]]
             [nome.limits :refer [lk-charge-pixels]]
+            [nome.rasterid :refer [ri-of-words]]
             [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem bit-and
                               < > <= >= == != and or]]))
 
@@ -121,7 +122,17 @@
 
 (defn ^I32 rdl-clip-head [] (return 13))
 
-(defn ^I32 rdl-cut [^Cells box ^Cells clips ^I32 clip ^:mut ^Cells out]
+(defn ^I32 rdl-scope-reach [^:mut ^Cells scope ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (if (>= (cells-at scope 4) (cells-at scope 6))
+    (do (cells-set scope 4 x0) (cells-set scope 5 y0) (cells-set scope 6 x1) (cells-set scope 7 y1)
+        (return 0)))
+  (if (< x0 (cells-at scope 4)) (cells-set scope 4 x0))
+  (if (< y0 (cells-at scope 5)) (cells-set scope 5 y0))
+  (if (> x1 (cells-at scope 6)) (cells-set scope 6 x1))
+  (if (> y1 (cells-at scope 7)) (cells-set scope 7 y1))
+  (return 0))
+
+(defn ^I32 rdl-cut [^Cells box ^Cells clips ^I32 clip ^:mut ^Cells scope ^:mut ^Cells out]
   (comment "`box` (x0 y0 x1 y1) cut to the clip's box: where an op may")
   (comment "touch anything. Empty is 0 0 0 0.")
   (cells-drop out 0)
@@ -134,6 +145,17 @@
           (if (< (cells-at clips (+ clip 5)) y1) (set y1 (cells-at clips (+ clip 5))))))
     (if (or (>= x0 x1) (>= y0 y1))
       (do (set x0 0) (set y0 0) (set x1 0) (set y1 0)))
+    (comment "VT-105: under a region walk's scope the cut also grows the")
+    (comment "scope's reach (what the op could touch anywhere) and is then cut")
+    (comment "to the region, outside which nothing is drawn.")
+    (if (and (>= (cells-len scope) 8) (< x0 x1))
+      (do (rdl-scope-reach scope x0 y0 x1 y1)
+          (if (> (cells-at scope 0) x0) (set x0 (cells-at scope 0)))
+          (if (> (cells-at scope 1) y0) (set y0 (cells-at scope 1)))
+          (if (< (cells-at scope 2) x1) (set x1 (cells-at scope 2)))
+          (if (< (cells-at scope 3) y1) (set y1 (cells-at scope 3)))
+          (if (or (>= x0 x1) (>= y0 y1))
+            (do (set x0 0) (set y0 0) (set x1 0) (set y1 0)))))
     (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1))
   (return 0))
 
@@ -301,11 +323,16 @@
       (do (set n (+ n 1)) (set at (cells-at clips at))))
     (return n)))
 
-(defn ^I32 rdl-surface [^:mut ^Cells pixels ^I32 w ^I32 h ^:mut ^Cells budget ^:mut ^Cells dirty]
+(defn ^I32 rdl-surface [^:mut ^Cells pixels ^I32 w ^I32 h ^:mut ^Cells budget ^:mut ^Cells dirty ^Cells scope]
   (comment "A transparent w x h surface, charged as `su-new-budget` charges")
   (comment "one. A surface this frame already holds at that size is cleared")
   (comment "over its dirty box only: everything outside it is still zero; and")
   (comment "only that box is charged again (D1714): it is the work redone.")
+  (comment "A measuring walk (VT-105) draws nothing, so its surfaces are their")
+  (comment "size alone, allocated and charged nothing.")
+  (if (and (>= (cells-len scope) 9) (== (cells-at scope 8) 1))
+    (do (cells-drop pixels 0) (cells-push pixels w) (cells-push pixels h) (rdl-empty dirty)
+        (return 0)))
   (if (and (== (cells-len dirty) 4) (== (su-width pixels) w) (== (su-height pixels) h)
            (== (cells-len pixels) (+ (su-head) (* (* w h) (su-channels)))))
     (do (lk-charge-pixels budget (- (cells-at dirty 2) (cells-at dirty 0)) (- (cells-at dirty 3) (cells-at dirty 1)))
@@ -349,11 +376,11 @@
   (return 0))
 
 (defn ^I32 rdl-join [^:mut ^Cells dst ^Cells src ^Cells sdirty ^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip
-                     ^I32 alpha ^I32 blend ^:mut ^Cells ddirty]
+                     ^I32 alpha ^I32 blend ^:mut ^Cells ddirty ^:mut ^Cells scope]
   (comment "D1713: `src` joined over its dirty box cut to the clip's.")
   (if (== (rdl-is-empty sdirty) 1) (return 0))
   (let [^Cells window (new-cells)]
-    (rdl-cut sdirty clips clip window)
+    (rdl-cut sdirty clips clip scope window)
     (let [^I32 x0 (cells-at window 0) ^I32 y0 (cells-at window 1)
           ^I32 x1 (cells-at window 2) ^I32 y1 (cells-at window 3)]
       (rdl-grow ddirty x0 y0 x1 y1)
@@ -386,7 +413,7 @@
 (defn ^I32 rdl-shape [^Cells edges ^I32 rule ^I32 word ^I32 blend ^I32 alpha
                       ^Cells tape ^I32 gradient ^Cells matrix ^I64 determinant
                       ^:mut ^Cells clips ^:mut ^Cells crows ^I32 prior ^I32 store
-                      ^:mut ^Cells pixels ^:mut ^Cells dirty ^:mut ^Cells sweep ^:mut ^Cells hits]
+                      ^:mut ^Cells pixels ^:mut ^Cells dirty ^:mut ^Cells sweep ^:mut ^Cells hits ^:mut ^Cells scope]
   (comment "Draws the path, or with `store` >= 0 (the arena's end) pushes it as")
   (comment "a clip record inside `prior`. Only the path's box cut to the clip's")
   (comment "is visited; outside it the clip is 0 and nothing was ever drawn.")
@@ -394,14 +421,19 @@
         ^Cells rect (new-cells) ^Cells coverage (new-cells)
         ^Cells crow (new-cells)]
     (rdl-bounds edges w h bounds)
-    (rdl-cut bounds clips prior window)
+    (rdl-cut bounds clips prior scope window)
     (let [^I32 isrect (rdl-rect-of edges rect)
           ^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2)
           ^I32 x0 (cells-at window 0) ^I32 y0 (cells-at window 1)
           ^I32 x1 (cells-at window 2) ^I32 y1 (cells-at window 3)
           ^:mut ^I32 y y0]
       (if (>= store 0)
-        (do (if (== isrect 1)
+        (do (comment "VT-105: a measuring walk's clip is its whole box, not the")
+            (comment "region's empty cut, so the items under it measure where")
+            (comment "they could touch; no rows are made, since nothing is drawn.")
+            (if (and (>= (cells-len scope) 9) (== (cells-at scope 8) 1))
+              (do (rdl-cut bounds clips prior (new-cells) window) (set y y1)))
+            (if (== isrect 1)
               (rdl-clip-open clips crows prior 1 window rect rule edges)
               (rdl-clip-open clips crows prior 0 window bounds rule edges))
             (comment "A path of many edges (a text clip) is converted whole now,")
@@ -538,7 +570,7 @@
 (defn ^I32 rdl-vector [^Cells tape ^I32 at ^I32 next ^I32 op ^Blobs faces ^Cells matrix
                        ^I32 blend ^I32 alpha ^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip ^I32 store
                        ^:mut ^Cells pixels ^:mut ^Cells dirty ^:mut ^Cells slots ^:mut ^Cells outlines
-                       ^:mut ^Cells edges ^:mut ^Cells sweep ^:mut ^Cells hits]
+                       ^:mut ^Cells edges ^:mut ^Cells sweep ^:mut ^Cells hits ^:mut ^Cells scope]
   (cells-drop edges 0)
   (cells-drop sweep 0)
   (let [^Cells transform (new-cells) ^:mut ^I64 determinant 0
@@ -582,7 +614,7 @@
             (if (< rule 0) (return -1))
             (if (or (== op 1) (== op 10)) (set word (dl-fill-colour tape at)))
             (if (or (== op 2) (== op 29)) (set word (dl-glyph-colour tape at))))))
-    (return (rdl-shape edges rule word blend alpha tape gradient transform determinant clips crows clip store pixels dirty sweep hits))))
+    (return (rdl-shape edges rule word blend alpha tape gradient transform determinant clips crows clip store pixels dirty sweep hits scope))))
 
 (defn ^I32 rdl-tile-position [^I32 x ^I32 origin ^I32 step]
   (if (<= step 0) (return (- x origin)))
@@ -639,7 +671,7 @@
 (defn ^I32 rdl-picture [^Cells source ^I32 at ^I32 id ^I32 op ^Blobs faces ^Cells data ^Cells rows
                         ^I32 bgbase ^Cells matrix ^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip ^I32 alpha ^I32 blend
                         ^I32 depth ^I32 sampling ^:mut ^Cells pixels ^:mut ^Cells dirty
-                        ^:mut ^Cells group ^:mut ^Cells gdirty ^:mut ^Cells budget]
+                        ^:mut ^Cells group ^:mut ^Cells gdirty ^:mut ^Cells budget ^:mut ^Cells scope]
   (if (or (< id 0) (>= id (quot (cells-len rows) 13))) (return 0))
   (let [^I32 base (* id 13) ^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1))
         ^I32 iw (cells-at rows (+ base 2)) ^I32 ih (cells-at rows (+ base 3))
@@ -681,16 +713,16 @@
         (dl-put-unclip paint)
         (let [^I32 end (cells-len paint) ^Cells border-edges (new-cells) ^Cells border-box (new-cells)
               ^Cells window (new-cells)]
-          (if (< (rdl-walk paint 0 end faces data rows bgbase matrix w h (+ depth 1) group gdirty budget) 0) (return -1))
+          (if (< (rdl-walk paint 0 end faces data rows bgbase matrix w h (+ depth 1) group gdirty budget scope) 0) (return -1))
           ;; B21 (D1403): everything in `paint` is under the border clip, whose
           ;; coverage `rdl-shape` writes only inside `rdl-bounds` of the same
           ;; edges (the walk's first op, under `matrix`), so the group is
           ;; transparent outside them and only they are joined.
           (if (< (fr-device-path border 0 (cells-len border) matrix 0 0 64 1 border-edges) 0)
-            (return (rdl-join pixels group gdirty clips crows clip alpha blend dirty)))
+            (return (rdl-join pixels group gdirty clips crows clip alpha blend dirty scope)))
           (rdl-bounds border-edges w h border-box)
           (comment "D1713: only where the group drew, inside the border box and the clip's.")
-          (rdl-cut gdirty clips clip window)
+          (rdl-cut gdirty clips clip scope window)
           (let [^:mut ^I32 jx0 (cells-at window 0) ^:mut ^I32 jy0 (cells-at window 1)
                 ^:mut ^I32 jx1 (cells-at window 2) ^:mut ^I32 jy1 (cells-at window 3)]
             (if (< jx0 (cells-at border-box 0)) (set jx0 (cells-at border-box 0)))
@@ -719,7 +751,7 @@
       (rdl-rect path dx dy dw dh)
       (let [^I32 length (cells-len path)] (fr-device-path path 0 length matrix 0 0 64 1 edges))
       (rdl-bounds edges w h bounds)
-      (rdl-cut bounds clips clip cut)
+      (rdl-cut bounds clips clip scope cut)
       (let [^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2) ^I32 isrect (rdl-rect-of edges rect)
             ^I32 x0 (cells-at cut 0) ^I32 x1 (cells-at cut 2)
             ^I32 bottom (cells-at cut 3) ^:mut ^I32 y (cells-at cut 1)]
@@ -748,7 +780,7 @@
 (defn ^I32 rdl-pattern-form [^Cells tape ^I32 at ^I32 next ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                              ^Cells matrix ^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip ^I32 alpha ^I32 blend
                              ^I32 depth ^:mut ^Cells pixels ^:mut ^Cells dirty ^:mut ^Cells group ^:mut ^Cells gdirty
-                             ^:mut ^Cells budget]
+                             ^:mut ^Cells budget ^:mut ^Cells scope]
   ;; D1401: `dl-pattern-form` on the raster island. The path (or its stroke
   ;; outline) becomes a clip, and every cell of the tiling the clip's device
   ;; box reaches draws the pattern's Form at its origin -- `pp-object`'s cell
@@ -799,32 +831,32 @@
                       (set i (+ i 1))))
                 (set j (+ j 1)))))
           (cells-push paint 14) (cells-push paint 0)
-          (rdl-shape edges fill-rule 0 0 255 tape -1 matrix (i64 0) clips crows clip store pixels dirty (new-cells) (new-cells))
-          (if (< (rdl-walk paint 0 (cells-len paint) faces data rows bgbase matrix w h (+ depth 1) group gdirty budget) 0)
+          (rdl-shape edges fill-rule 0 0 255 tape -1 matrix (i64 0) clips crows clip store pixels dirty (new-cells) (new-cells) scope)
+          (if (< (rdl-walk paint 0 (cells-len paint) faces data rows bgbase matrix w h (+ depth 1) group gdirty budget scope) 0)
             (do (rdl-clip-pop clips crows store budget (* w h)) (return -1)))
-          (rdl-join pixels group gdirty clips crows store alpha blend dirty)
+          (rdl-join pixels group gdirty clips crows store alpha blend dirty scope)
           (rdl-clip-pop clips crows store budget (* w h))))))
   (return 0))
 
 (defn ^I32 rdl-mask-image [^I32 id ^I32 width ^I32 height ^Blobs faces ^Cells data
                            ^Cells rows ^I32 bgbase ^Cells matrix ^I32 w ^I32 h ^I32 depth
                            ^:mut ^Cells image ^:mut ^Cells idirty ^:mut ^Cells group ^:mut ^Cells gdirty
-                           ^:mut ^Cells budget]
+                           ^:mut ^Cells budget ^:mut ^Cells scope]
   (let [^Cells command (new-cells) ^Cells none (new-cells) ^Cells norows (new-cells)]
     (dl-put-image command id 0 0 width height)
-    (rdl-surface image w h budget idirty)
+    (rdl-surface image w h budget idirty scope)
     (return (rdl-picture command 0 id 3 faces data rows bgbase matrix none norows
-                         -1 255 0 depth 0 image idirty group gdirty budget))))
+                         -1 255 0 depth 0 image idirty group gdirty budget scope))))
 
 (defn ^I32 rdl-join-masked [^:mut ^Cells dst ^Cells src ^Cells sdirty ^Cells mask ^I32 kind
                             ^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip ^I32 alpha ^I32 blend
-                            ^:mut ^Cells ddirty]
+                            ^:mut ^Cells ddirty ^:mut ^Cells scope]
   (comment "D1713: over the source's dirty box cut to the clip's; a pixel")
   (comment "the source never drew is transparent and source-over keeps the")
   (comment "backdrop there, whatever the mask says.")
   (if (== (rdl-is-empty sdirty) 1) (return 0))
   (let [^Cells window (new-cells) ^Cells crow (new-cells)]
-    (rdl-cut sdirty clips clip window)
+    (rdl-cut sdirty clips clip scope window)
     (let [^I32 x0 (cells-at window 0) ^I32 y0 (cells-at window 1)
           ^I32 x1 (cells-at window 2) ^I32 y1 (cells-at window 3) ^:mut ^I32 y y0]
       (rdl-grow ddirty x0 y0 x1 y1)
@@ -880,30 +912,99 @@
                              ^Cells rows ^I32 bgbase ^Cells matrix ^I32 w ^I32 h
                              ^I32 depth ^I32 alpha ^I32 blend ^:mut ^Cells clips ^:mut ^Cells crows
                              ^I32 clip ^:mut ^Cells pixels ^:mut ^Cells dirty
-                             ^:mut ^Cells child ^:mut ^Cells cdirty ^:mut ^Cells budget]
+                             ^:mut ^Cells child ^:mut ^Cells cdirty ^:mut ^Cells budget ^:mut ^Cells scope]
   (let [^Cells core (new-cells)
         ^I32 common (rdl-shared-clip tape from end core)]
     (if (< common 0)
-      (do (if (< (rdl-walk tape from end faces data rows bgbase matrix w h depth child cdirty budget) 0)
+      (do (if (< (rdl-walk tape from end faces data rows bgbase matrix w h depth child cdirty budget scope) 0)
             (return -1))
-          (return (rdl-join pixels child cdirty clips crows clip alpha blend dirty))))
+          (return (rdl-join pixels child cdirty clips crows clip alpha blend dirty scope))))
     (let [^I32 n (cells-len core)]
-      (if (< (rdl-walk core 0 n faces data rows bgbase matrix w h depth child cdirty budget) 0)
+      (if (< (rdl-walk core 0 n faces data rows bgbase matrix w h depth child cdirty budget scope) 0)
         (return -1)))
     (let [^I32 mask-at (cells-len clips) ^I32 next (dl-next tape common)
           ^I32 op (dl-op tape common)]
-      (if (< (rdl-vector tape common next op faces matrix 0 255 clips crows clip mask-at pixels dirty (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) 0)
+      (if (< (rdl-vector tape common next op faces matrix 0 255 clips crows clip mask-at pixels dirty (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) scope) 0)
         (return -1))
       (if (== (cells-len clips) mask-at) (rdl-clip-none clips crows clip))
-      (rdl-join pixels child cdirty clips crows mask-at alpha blend dirty)
+      (rdl-join pixels child cdirty clips crows mask-at alpha blend dirty scope)
       (rdl-clip-pop clips crows mask-at budget (* w h))))
   (return 0))
 
+;; VT-105: CHANGED-REGION REDRAW. A region walk is the page walk with a
+;; SCOPE (`rdl-cut`'s last say): [0..3] the region x0 y0 x1 y1, [4..7] the
+;; reach of the op being drawn, [8] the mode, then the items. Every window an
+;; op composites is cut to the region, and nothing else changes -- coverage
+;; is still converted across each op's own box, so a pixel inside the region
+;; is the full walk's byte for byte (the region law below). A page is drawn
+;; again from the previous frame's pixels by clearing each region and
+;; walking it (`rdl-render-regions`), and the regions are where two frames'
+;; items differ (`rdl-damage`).
+
+(defn ^I32 rdl-item-op [^I32 op ^I32 text-mode]
+  (comment "1 for the ops that draw: what a changed-region diff compares.")
+  (if (or (== op 1) (== op 10) (== op 11) (== op 17) (== op 64) (== op 3) (== op 6) (== op 32)
+          (== op 21) (== op 41) (== op 31) (== op 7))
+    (return 1))
+  (if (and (!= text-mode 3) (or (== op 2) (== op 29))) (return 1))
+  (return 0))
+
+(defn ^I32 rdl-context-class [^I32 op]
+  (comment "Which state an op opens (its class) or closes (class + 8); -1")
+  (comment "for an op that is neither.")
+  (if (== op 13) (return 0)) (if (== op 14) (return 8))
+  (if (== op 18) (return 1)) (if (== op 19) (return 9))
+  (if (== op 25) (return 2)) (if (== op 26) (return 10))
+  (if (== op 43) (return 3)) (if (== op 44) (return 11))
+  (if (== op 45) (return 4)) (if (== op 46) (return 12))
+  (if (or (== op 4) (== op 12)) (return 5)) (if (== op 5) (return 13))
+  (return -1))
+
+(defn ^I32 rdl-context-change [^:mut ^Cells opens ^Cells tape ^I32 at ^I32 next ^I32 op]
+  (comment "An open pushes (class, its words' id); a close drops the last")
+  (comment "entry of its grade.")
+  (let [^I32 grade (rdl-context-class op)]
+    (if (< grade 8)
+      (let [^Cells id (new-cells)]
+        (ri-of-words (+ grade 16) tape at (- next at) id)
+        (cells-push opens grade) (cells-push opens (cells-at id 0)) (cells-push opens (cells-at id 1))
+        (return 0)))
+    (let [^:mut ^I32 i (- (cells-len opens) 3)]
+      (while (>= i 0)
+        (do (if (== (cells-at opens i) (- grade 8))
+              (let [^Cells rest (new-cells)]
+                (cells-append rest opens (+ i 3) (- (cells-len opens) (+ i 3)))
+                (cells-drop opens i)
+                (cells-append opens rest 0 (cells-len rest))
+                (return 0)))
+            (set i (- i 3))))))
+  (return 0))
+
+(defn ^I32 rdl-context [^Cells opens ^:mut ^Cells ctx]
+  (ri-of-words 0 opens 0 (cells-len opens) ctx)
+  (return 0))
+
+(defn ^:pub ^I32 rdl-meets [^Cells a ^I32 i ^Cells b ^I32 j]
+  (comment "1 when box a[i..i+3] and box b[j..j+3] share a pixel.")
+  (if (or (>= (cells-at a i) (cells-at a (+ i 2))) (>= (cells-at a (+ i 1)) (cells-at a (+ i 3)))) (return 0))
+  (if (or (>= (cells-at b j) (cells-at b (+ j 2))) (>= (cells-at b (+ j 1)) (cells-at b (+ j 3)))) (return 0))
+  (if (or (>= (cells-at a i) (cells-at b (+ j 2))) (>= (cells-at b j) (cells-at a (+ i 2)))) (return 0))
+  (if (or (>= (cells-at a (+ i 1)) (cells-at b (+ j 3))) (>= (cells-at b (+ j 1)) (cells-at a (+ i 3)))) (return 0))
+  (return 1))
+
+(defn ^I32 rdl-meets-within [^Cells a ^I32 i ^I32 j]
+  (comment "`rdl-meets` of two boxes of one arena (Rust takes it once).")
+  (if (or (>= (cells-at a i) (cells-at a (+ i 2))) (>= (cells-at a (+ i 1)) (cells-at a (+ i 3)))) (return 0))
+  (if (or (>= (cells-at a j) (cells-at a (+ j 2))) (>= (cells-at a (+ j 1)) (cells-at a (+ j 3)))) (return 0))
+  (if (or (>= (cells-at a i) (cells-at a (+ j 2))) (>= (cells-at a j) (cells-at a (+ i 2)))) (return 0))
+  (if (or (>= (cells-at a (+ i 1)) (cells-at a (+ j 3))) (>= (cells-at a (+ j 1)) (cells-at a (+ i 3)))) (return 0))
+  (return 1))
+
 (defn ^I32 rdl-walk [^Cells tape ^I32 start ^I32 end ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                      ^Cells parent ^I32 w ^I32 h ^I32 depth ^:mut ^Cells pixels ^:mut ^Cells dirty
-                     ^:mut ^Cells budget]
+                     ^:mut ^Cells budget ^:mut ^Cells scope]
   (if (> depth 16) (return -1))
-  (rdl-surface pixels w h budget dirty)
+  (rdl-surface pixels w h budget dirty scope)
   (comment "D1713: this frame's group and mask surfaces, made on first use and")
   (comment "then reused op after op with only their dirty boxes cleared.")
   (let [^Cells slots (new-cells) ^Cells outlines (new-cells) ^Cells vector-edges (new-cells)
@@ -913,13 +1014,30 @@
         ^Cells child (new-cells) ^Cells cdirty (new-cells) ^Cells image (new-cells) ^Cells idirty (new-cells)
         ^Cells mask (new-cells) ^Cells mdirty (new-cells)
         ^:mut ^I32 at start ^:mut ^I32 blend 0 ^:mut ^I32 alpha 255 ^:mut ^I32 sampling 0
-        ^:mut ^I32 text-mode 0 ^:mut ^I32 top -1 ^:mut ^I32 levels 0]
+        ^:mut ^I32 text-mode 0 ^:mut ^I32 top -1 ^:mut ^I32 levels 0
+        ^Cells opens (new-cells) ^Cells ctx (new-cells) ^:mut ^I32 mode 0 ^:mut ^I32 cursor 9]
     (cells-append matrices parent 0 6)
+    (comment "VT-105: the page frame of a region walk. Mode 1 measures: each")
+    (comment "item (a paint op, an image, a group or mask scope, a pattern)")
+    (comment "is recorded with its context's hash and the box it could touch.")
+    (comment "Mode 2 draws the region, skipping the items mode 1 found outside it.")
+    (if (and (== depth 0) (>= (cells-len scope) 9)) (set mode (cells-at scope 8)))
+    (if (== mode 1) (rdl-context opens ctx))
     (while (< at end)
       (let [^I32 op (dl-op tape at) ^:mut ^I32 next (dl-next tape at)
             ^I32 clip top ^Cells matrix (new-cells)
-            ^I32 transform-at (- (cells-len matrices) 6)]
+            ^I32 transform-at (- (cells-len matrices) 6) ^:mut ^I32 skip 0
+            ^I32 item (rdl-item-op op text-mode)]
         (cells-append matrix matrices transform-at 6)
+        (if (and (== mode 2) (== item 1))
+          (do (while (and (< cursor (cells-len scope)) (< (cells-at scope (+ cursor 2)) at))
+                (set cursor (+ cursor 8)))
+              (if (and (< cursor (cells-len scope)) (== (cells-at scope (+ cursor 2)) at)
+                       (== (rdl-meets-within scope 0 (+ cursor 4)) 0))
+                (do (set skip 1) (set next (cells-at scope (+ cursor 3)))))))
+        (if (and (== mode 1) (== item 1))
+          (do (cells-set scope 4 0) (cells-set scope 5 0) (cells-set scope 6 0) (cells-set scope 7 0)))
+        (if (== skip 0) (do
         (if (== op 13)
           (let [^Cells local (new-cells) ^Cells total (new-cells)]
             (cells-append local tape (+ at 2) 6)
@@ -956,13 +1074,13 @@
             (if (< stop 0) (return -1))
             (if (< (rdl-render-group tape next stop faces data rows bgbase matrix w h (+ depth 1)
                                      (rem arg 256) (rem (quot arg 256) 16) clips crows clip pixels dirty
-                                     child cdirty budget) 0)
+                                     child cdirty budget scope) 0)
               (return -1))
             (set next (dl-next tape stop))))
         (if (or (== op 4) (== op 12))
           (let [^I32 store (cells-len clips)]
             (if (>= levels 16) (return -1))
-            (if (< (rdl-vector tape at next op faces matrix 0 255 clips crows clip store pixels dirty slots outlines vector-edges vector-sweep vector-hits) 0) (return -1))
+            (if (< (rdl-vector tape at next op faces matrix 0 255 clips crows clip store pixels dirty slots outlines vector-edges vector-sweep vector-hits scope) 0) (return -1))
             (if (== (cells-len clips) store) (rdl-clip-none clips crows clip))
             (set top store) (set levels (+ levels 1))))
         (if (== op 5)
@@ -971,12 +1089,12 @@
               (rdl-clip-pop clips crows clip budget (* w h))))
         (if (or (== op 1) (== op 10) (== op 11) (== op 17) (== op 64)
                 (and (!= text-mode 3) (or (== op 2) (== op 29))))
-          (if (< (rdl-vector tape at next op faces matrix blend alpha clips crows clip -1 pixels dirty slots outlines vector-edges vector-sweep vector-hits) 0) (return -1)))
+          (if (< (rdl-vector tape at next op faces matrix blend alpha clips crows clip -1 pixels dirty slots outlines vector-edges vector-sweep vector-hits scope) 0) (return -1)))
         (if (or (== op 3) (== op 6) (== op 32))
           (let [^:mut ^I32 id (dl-arg tape at 0)]
             (if (!= op 3) (set id (+ id bgbase)))
             (if (< (rdl-picture tape at id op faces data rows bgbase matrix clips crows clip alpha blend depth sampling
-                                pixels dirty child cdirty budget) 0)
+                                pixels dirty child cdirty budget scope) 0)
               (return -1))))
         (if (== op 21)
           (let [^I32 image-id (dl-arg tape at 0) ^I32 mask-id (dl-arg tape at 1)
@@ -985,12 +1103,12 @@
             (if (== (dl-len tape at) 5)
               (if (== (dl-arg tape at 4) 0) (set kind 1)))
             (if (< (rdl-mask-image image-id iw ih faces data rows bgbase matrix w h (+ depth 1) image idirty
-                                   child cdirty budget) 0)
+                                   child cdirty budget scope) 0)
               (return -1))
             (if (< (rdl-mask-image mask-id iw ih faces data rows bgbase matrix w h (+ depth 1) mask mdirty
-                                   child cdirty budget) 0)
+                                   child cdirty budget scope) 0)
               (return -1))
-            (rdl-join-masked pixels image idirty mask kind clips crows clip alpha blend dirty)))
+            (rdl-join-masked pixels image idirty mask kind clips crows clip alpha blend dirty scope)))
         (if (== op 41)
           (let [^I32 stop (fr-match tape next end 41 42) ^I32 mask-id (dl-arg tape at 0)
                 ^I32 mask-kind (- 1 (dl-arg tape at 1))]
@@ -998,17 +1116,26 @@
             (let [^I32 iw (cells-at rows (+ (* mask-id 13) 2))
                   ^I32 ih (cells-at rows (+ (* mask-id 13) 3))]
               (if (< (rdl-mask-image mask-id iw ih faces data rows bgbase matrix w h (+ depth 1) mask mdirty
-                                     child cdirty budget) 0)
+                                     child cdirty budget scope) 0)
                 (return -1)))
-            (if (< (rdl-walk tape next stop faces data rows bgbase matrix w h (+ depth 1) image idirty budget) 0)
+            (if (< (rdl-walk tape next stop faces data rows bgbase matrix w h (+ depth 1) image idirty budget scope) 0)
               (return -1))
-            (rdl-join-masked pixels image idirty mask mask-kind clips crows clip alpha blend dirty)
+            (rdl-join-masked pixels image idirty mask mask-kind clips crows clip alpha blend dirty scope)
             (set next (dl-next tape stop))))
         (if (== op 31)
           (if (< (rdl-pattern-form tape at next faces data rows bgbase matrix clips crows clip alpha blend depth
-                                   pixels dirty child cdirty budget) 0)
+                                   pixels dirty child cdirty budget scope) 0)
             (return -1)))
-        (if (== op 37) (return -1))
+        (if (== op 37) (return -1))))
+        (if (== mode 1)
+          (do (if (== item 1)
+                (do (cells-push scope (cells-at ctx 0)) (cells-push scope (cells-at ctx 1))
+                    (cells-push scope at) (cells-push scope next)
+                    (cells-push scope (cells-at scope 4)) (cells-push scope (cells-at scope 5))
+                    (cells-push scope (cells-at scope 6)) (cells-push scope (cells-at scope 7))))
+              (if (>= (rdl-context-class op) 0)
+                (do (rdl-context-change opens tape at next op)
+                    (rdl-context opens ctx)))))
         (set at next)))
     (if (or (!= (cells-len matrices) 6) (!= (cells-len clips) 0)
             (!= (cells-len blends) 0) (!= (cells-len alphas) 0) (!= (cells-len text-modes) 0))
@@ -1031,7 +1158,178 @@
         ^I32 scale (vp-div (* (i64 dpi) (i64 65536)) (i64 96))
         ^I32 n (cells-len tape)]
     (rdl-matrix matrix scale scale (* x -1024) (* y -1024))
-    (return (rdl-walk tape 0 n faces data rows bgbase matrix w h 0 pixels (new-cells) budget))))
+    (return (rdl-walk tape 0 n faces data rows bgbase matrix w h 0 pixels (new-cells) budget (new-cells)))))
+
+;; ------------------------------------------- VT-105: changed-region redraw
+
+(defn ^I32 rdl-checked [^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y ^Cells tape]
+  (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
+          (< x -131072) (> x 131072) (< y -131072) (> y 131072)
+          (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels)))) (return 0))
+  (if (== (dl-walkable tape) 0) (return 0))
+  (return 1))
+
+(defn ^I32 rdl-device [^I32 dpi ^I32 x ^I32 y ^:mut ^Cells matrix]
+  (let [^I32 scale (vp-div (* (i64 dpi) (i64 65536)) (i64 96))]
+    (return (rdl-matrix matrix scale scale (* x -1024) (* y -1024)))))
+
+(defn ^:pub ^I32 rdl-measure [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                             ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y ^:mut ^Cells items]
+  (comment "The page's ITEMS, in tape order, 8 words each: the context's id")
+  (comment "(hi lo: the transforms, clips, opacity, blend, sampling and text")
+  (comment "mode in force), the op's span (at, next) and the device box it")
+  (comment "could touch (x0 y0 x1 y1; 0 0 0 0 nothing). A walk that draws")
+  (comment "nothing and allocates nothing. -1 as `rdl-render`.")
+  (cells-drop items 0)
+  (if (== (rdl-checked dpi w h x y tape) 0) (return -1))
+  (let [^Cells matrix (new-cells) ^Cells scope (new-cells) ^Cells pixels (new-cells)]
+    (rdl-device dpi x y matrix)
+    (cells-fill scope 8 0) (cells-push scope 1)
+    (if (< (rdl-walk tape 0 (cells-len tape) faces data rows bgbase matrix w h 0 pixels (new-cells) (new-cells) scope) 0)
+      (return -1))
+    (cells-append items scope 9 (- (cells-len scope) 9)))
+  (return 0))
+
+(defn ^:pub ^I32 rdl-render-regions [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                                    ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                                    ^Cells regions ^Cells items ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (comment "`pixels`, the previous frame's w x h surface, drawn again inside")
+  (comment "each region (x0 y0 x1 y1 a region): the region cleared, then the")
+  (comment "page walked with every window cut to it, skipping the items")
+  (comment "(`rdl-measure`'s) whose box misses it. Inside a region the bytes")
+  (comment "are `rdl-render`'s; outside every region, untouched.")
+  (if (== (rdl-checked dpi w h x y tape) 0) (return -1))
+  (if (or (!= (su-width pixels) w) (!= (su-height pixels) h)
+          (!= (cells-len pixels) (+ (su-head) (* (* w h) (su-channels))))) (return -1))
+  (let [^Cells matrix (new-cells) ^:mut ^I32 r 0]
+    (rdl-device dpi x y matrix)
+    (while (< (+ r 3) (cells-len regions))
+      (let [^Cells scope (new-cells) ^Cells dirty (new-cells)
+            ^I32 x0 (rdl-before (cells-at regions r) w) ^I32 y0 (rdl-before (cells-at regions (+ r 1)) h)
+            ^I32 x1 (rdl-before (cells-at regions (+ r 2)) w) ^I32 y1 (rdl-before (cells-at regions (+ r 3)) h)]
+        (if (and (< x0 x1) (< y0 y1))
+          (do (cells-push scope x0) (cells-push scope y0) (cells-push scope x1) (cells-push scope y1)
+              (cells-fill scope 4 0) (cells-push scope 2)
+              (cells-append scope items 0 (cells-len items))
+              (cells-push dirty x0) (cells-push dirty y0) (cells-push dirty x1) (cells-push dirty y1)
+              (if (< (rdl-walk tape 0 (cells-len tape) faces data rows bgbase matrix w h 0 pixels dirty budget scope) 0)
+                (return -1))))
+        (set r (+ r 4)))))
+  (return 0))
+
+(defn ^I32 rdl-key-same [^Cells a ^I32 i ^Cells b ^I32 j]
+  (let [^:mut ^I32 k 0]
+    (while (< k 6)
+      (do (if (!= (cells-at a (+ i k)) (cells-at b (+ j k))) (return 0))
+          (set k (+ k 1)))))
+  (return 1))
+
+(defn ^I32 rdl-damage-add [^:mut ^Cells boxes ^Cells keys ^I32 at ^I32 w ^I32 h]
+  (comment "Item `at`'s box, cut to the surface, unless that leaves nothing.")
+  (let [^I32 x0 (rdl-before (cells-at keys (+ at 2)) w) ^I32 y0 (rdl-before (cells-at keys (+ at 3)) h)
+        ^I32 x1 (rdl-before (cells-at keys (+ at 4)) w) ^I32 y1 (rdl-before (cells-at keys (+ at 5)) h)]
+    (if (or (>= x0 x1) (>= y0 y1)) (return 0))
+    (cells-push boxes x0) (cells-push boxes y0) (cells-push boxes x1) (cells-push boxes y1))
+  (return 0))
+
+(defn ^I64 rdl-area [^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (if (or (>= x0 x1) (>= y0 y1)) (return (i64 0)))
+  (return (* (i64 (- x1 x0)) (i64 (- y1 y0)))))
+
+(defn ^I64 rdl-union-cost [^Cells boxes ^I32 i ^I32 j]
+  (comment "The pixels a union of boxes i and j adds beyond both.")
+  (let [^I32 x0 (cells-at boxes i) ^I32 y0 (cells-at boxes (+ i 1)) ^I32 x1 (cells-at boxes (+ i 2))
+        ^I32 y1 (cells-at boxes (+ i 3)) ^I32 u0 (cells-at boxes j) ^I32 v0 (cells-at boxes (+ j 1))
+        ^I32 u1 (cells-at boxes (+ j 2)) ^I32 v1 (cells-at boxes (+ j 3))
+        ^:mut ^I32 a0 x0 ^:mut ^I32 b0 y0 ^:mut ^I32 a1 x1 ^:mut ^I32 b1 y1]
+    (if (< u0 a0) (set a0 u0)) (if (< v0 b0) (set b0 v0))
+    (if (> u1 a1) (set a1 u1)) (if (> v1 b1) (set b1 v1))
+    (return (- (rdl-area a0 b0 a1 b1) (+ (rdl-area x0 y0 x1 y1) (rdl-area u0 v0 u1 v1))))))
+
+(defn ^I32 rdl-merge-at [^:mut ^Cells boxes ^I32 i ^I32 j]
+  (comment "Box i becomes the union of i and j; box j is removed.")
+  (if (< (cells-at boxes j) (cells-at boxes i)) (cells-set boxes i (cells-at boxes j)))
+  (if (< (cells-at boxes (+ j 1)) (cells-at boxes (+ i 1))) (cells-set boxes (+ i 1) (cells-at boxes (+ j 1))))
+  (if (> (cells-at boxes (+ j 2)) (cells-at boxes (+ i 2))) (cells-set boxes (+ i 2) (cells-at boxes (+ j 2))))
+  (if (> (cells-at boxes (+ j 3)) (cells-at boxes (+ i 3))) (cells-set boxes (+ i 3) (cells-at boxes (+ j 3))))
+  (let [^Cells rest (new-cells)]
+    (cells-append rest boxes (+ j 4) (- (cells-len boxes) (+ j 4)))
+    (cells-drop boxes j)
+    (cells-append boxes rest 0 (cells-len rest)))
+  (return 0))
+
+(defn ^:pub ^I32 rdl-damage-most [] (return 8))
+(defn ^:pub ^I32 rdl-damage-lookahead [] (return 32))
+
+(defn ^:pub ^I32 rdl-damage [^Cells before ^Cells after ^I32 w ^I32 h ^:mut ^Cells regions]
+  (comment "Where two frames of one surface may differ, from their items' keys")
+  (comment "(6 words an item: id hi lo, box x0 y0 x1 y1; `rt-item-keys`).")
+  (comment "Items are matched in order (a common prefix and suffix, then a")
+  (comment "greedy walk with a bounded look-ahead): a pixel outside every")
+  (comment "unmatched item's box is drawn by the same matched items in the same")
+  (comment "order in both frames, so it is unchanged. Answers the region count")
+  (comment "(boxes merged until at most `rdl-damage-most`), 0 when nothing")
+  (comment "differs, or -1 when a full redraw is the cheaper answer.")
+  (cells-drop regions 0)
+  (let [^I32 n (quot (cells-len before) 6) ^I32 m (quot (cells-len after) 6)
+        ^:mut ^I32 p 0 ^:mut ^I32 q 0 ^Cells boxes (new-cells)]
+    (while (and (< p n) (< p m) (== (rdl-key-same before (* p 6) after (* p 6)) 1)) (set p (+ p 1)))
+    (while (and (< q (- n p)) (< q (- m p))
+                (== (rdl-key-same before (* (- n q 1) 6) after (* (- m q 1) 6)) 1))
+      (set q (+ q 1)))
+    (let [^:mut ^I32 gi p ^:mut ^I32 gj p ^I32 ie (- n q) ^I32 je (- m q)]
+      (while (and (< gi ie) (< gj je))
+        (if (== (rdl-key-same before (* gi 6) after (* gj 6)) 1)
+          (do (set gi (+ gi 1)) (set gj (+ gj 1)))
+          (let [^:mut ^I32 da -1 ^:mut ^I32 db -1 ^:mut ^I32 gk 1]
+            (while (and (< gk (rdl-damage-lookahead)) (< da 0) (< (+ gj gk) je))
+              (do (if (== (rdl-key-same before (* gi 6) after (* (+ gj gk) 6)) 1) (set da gk))
+                  (set gk (+ gk 1))))
+            (set gk 1)
+            (while (and (< gk (rdl-damage-lookahead)) (< db 0) (< (+ gi gk) ie))
+              (do (if (== (rdl-key-same before (* (+ gi gk) 6) after (* gj 6)) 1) (set db gk))
+                  (set gk (+ gk 1))))
+            (if (and (>= da 0) (or (< db 0) (<= da db)))
+              (while (> da 0) (do (rdl-damage-add boxes after (* gj 6) w h) (set gj (+ gj 1)) (set da (- da 1))))
+              (if (>= db 0)
+                (while (> db 0) (do (rdl-damage-add boxes before (* gi 6) w h) (set gi (+ gi 1)) (set db (- db 1))))
+                (do (rdl-damage-add boxes before (* gi 6) w h) (rdl-damage-add boxes after (* gj 6) w h)
+                    (set gi (+ gi 1)) (set gj (+ gj 1))))))))
+      (while (< gi ie) (do (rdl-damage-add boxes before (* gi 6) w h) (set gi (+ gi 1))))
+      (while (< gj je) (do (rdl-damage-add boxes after (* gj 6) w h) (set gj (+ gj 1)))))
+    (comment "Too many boxes to merge cheaply is a full redraw.")
+    (if (> (cells-len boxes) (* 256 4)) (return -1))
+    (comment "Merge boxes that overlap or touch, then the cheapest pairs.")
+    (let [^:mut ^I32 changed 1]
+      (while (== changed 1)
+        (do (set changed 0)
+            (let [^:mut ^I32 mi 0]
+              (while (and (== changed 0) (< mi (cells-len boxes)))
+                (let [^:mut ^I32 mj (+ mi 4)]
+                  (while (and (== changed 0) (< mj (cells-len boxes)))
+                    (do (if (and (<= (cells-at boxes mi) (cells-at boxes (+ mj 2))) (<= (cells-at boxes mj) (cells-at boxes (+ mi 2)))
+                                 (<= (cells-at boxes (+ mi 1)) (cells-at boxes (+ mj 3))) (<= (cells-at boxes (+ mj 1)) (cells-at boxes (+ mi 3))))
+                          (do (rdl-merge-at boxes mi mj) (set changed 1)))
+                        (set mj (+ mj 4))))
+                  (set mi (+ mi 4))))))))
+    (while (> (cells-len boxes) (* (rdl-damage-most) 4))
+      (let [^:mut ^I32 bi 0 ^:mut ^I32 bj 4 ^:mut ^I64 best (i64 -1) ^:mut ^I32 ci 0]
+        (while (< ci (cells-len boxes))
+          (let [^:mut ^I32 cj (+ ci 4)]
+            (while (< cj (cells-len boxes))
+              (let [^I64 cost (rdl-union-cost boxes ci cj)]
+                (if (or (< best (i64 0)) (< cost best)) (do (set best cost) (set bi ci) (set bj cj)))
+                (set cj (+ cj 4))))
+            (set ci (+ ci 4))))
+        (rdl-merge-at boxes bi bj)))
+    (let [^:mut ^I64 total (i64 0) ^:mut ^I32 tb 0]
+      (while (< tb (cells-len boxes))
+        (do (set total (+ total (rdl-area (cells-at boxes tb) (cells-at boxes (+ tb 1))
+                                         (cells-at boxes (+ tb 2)) (cells-at boxes (+ tb 3)))))
+            (set tb (+ tb 4))))
+      (if (> (* total (i64 4)) (* (* (i64 w) (i64 h)) (i64 3))) (return -1)))
+    (cells-append regions boxes 0 (cells-len boxes))
+    (return (quot (cells-len boxes) 4))))
 
 ;; The overlap and the fractional edge both contribute to the pinned probe.
 (defn ^:pub ^I32 rdl-probe []

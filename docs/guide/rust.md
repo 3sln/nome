@@ -103,14 +103,22 @@ The default is serial and is the byte reference; **any thread count gives the sa
 struct Mine;
 impl nome::RasterBackend for Mine {
     fn name(&self) -> &str { "mine" }
-    fn capabilities(&self) -> Vec<String> { vec!["fill".into(), "clip".into(), "glyph-outline".into()] }
-    fn render(&self, stream: &[u8], w: u32, h: u32, dpi: u32, cs: &str) -> Result<Vec<u8>, String> { todo!() }
+    fn capabilities(&self) -> Vec<String> { vec!["fill".into(), "clip".into(), "image".into(), "glyph-outline".into()] }
+    fn concurrency(&self) -> nome::RasterConcurrency { nome::RasterConcurrency::Concurrent } // the default; Serial for one thread
+    fn open(&self) -> Result<Box<dyn nome::RasterSession>, String> { Ok(Box::new(MySession::default())) }
+}
+#[derive(Default)]
+struct MySession { /* the resources defined on it, by id */ }
+impl nome::RasterSession for MySession {
+    fn define(&self, r: &nome::RasterResource) -> Result<(), String> { todo!() } // once per id
+    fn render(&self, u: &nome::RasterUnit, dst: &mut [u8]) -> Result<(), String> { todo!() }
     fn notice(&self, note: &str) { eprintln!("{note}") } // optional
+    fn close(&self) {}                                     // optional
 }
 cfg.raster_backend(Some(std::sync::Arc::new(Mine))); // nome::TapeBackend is the built-in behind the port
 ```
 
-A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)). The CLI's optional `tiny-skia` feature is a complete example (`host/cli/src/skia.rs`).
+A backend makes a **session** per render: `open` is called at the render's first raster unit and `close` when the render ends. A unit the backend declares every capability and frame-format word for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- at a fast `quality` preset (`thumbnail`, `draft`, `preview`, the default) is lowered to a raster tape v3 stream and drawn by it; any other, and every unit at `review` and `master`, is drawn by the built-in rasteriser, and the session hears one sentence a unit saying which and why. Before a unit, nome `define`s each resource it names (`nome::RasterResource`: a 64-bit content `id`, `kind` `font`, `image`, `picture`, `gradient` or `empty`, `width`, `height`, `flags`, `data`) that the session does not hold yet; the stream's references are indices into its resource table of those ids. `render` gets a `nome::RasterUnit` (`kind`, `index`, `width`, `height`, `dpi`, `format: nome::RasterFrameFormat`, `surface`, `frame`, `damage: Option<nome::RasterDamage>`, `tape`) and fills `dst` with `width * height * 4` samples in the unit's format, premultiplied RGBA8 for the display format; with a damage hint `dst` holds the previous frame's pixels and only the regions need drawing. A `Concurrent` session's `render` and `notice` may run on several threads at once; a `Serial` one is called once at a time. A session call that errs or panics, or an `open` that errs, fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`nome::TapeBackend`, `builtin-tape`) gives exactly them; `nome::raster_capabilities()` lists every word ([raster backends](../raster-backend.md)). The CLI's optional `tiny-skia` feature is a complete example (`host/cli/src/skia.rs`).
 
 ## Writing to a stream
 

@@ -40,16 +40,16 @@
 ;; to, because a port that carried strings would be four parsers of one
 ;; grammar.
 (ns nome.settings
-  (:require [nome.lang :refer [I32]]
-            [nome.port :refer [setting-of setting-refused]]
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [setting-of setting-refused blob-len blob-u8]]
             [nome.conform :refer [cn-no-part cn-pdfa-3 cn-level-b cn-level-a
                                   cn-claim]]
             [nome.impose :refer [im-cut im-fold]]
             [nome.extension :refer [xn-off xn-on xn-duplex-simplex
                                     xn-duplex-long]]
             [nome.acroform :refer [af-static af-interactive]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == !=]]))
+            [kin.lang :refer [defdata defn return let set while if comment do
+                              + - * < > <= >= == != and]]))
 
 ;; Whether `-nome-` names resolve at all (SPEC §12.2).
 (defn ^:pub ^I32 sk-extensions [] (return 0))
@@ -102,8 +102,35 @@
 ;; medium a query is asked against is a video frame's (`md-fill`): `screen`,
 ;; `update: fast`, `(-nome-video)` true. 0 is a document, today's print.
 (defn ^:pub ^I32 sk-scene [] (return 15))
+;; VT-101 (seam v3): the quality preset a render is made at (`nome.vtpresets`'
+;; names; VT-72). Today it picks the raster tier (`nome.rasterroute`): 0
+;; `preview` (the default), 1 `thumbnail` and 2 `draft` are the FAST tier,
+;; drawn by an installed raster backend where it can; 3 `review` and 4
+;; `master` the REFERENCE tier, always the built-in kin rasteriser.
+(defn ^:pub ^I32 sk-quality [] (return 16))
+(defn ^:pub ^I32 sk-quality-review [] (return 3))
 
-(defn ^:pub ^I32 sk-kinds [] (return 16))
+(defdata sk-quality-names
+  :emitter nome.lang/phrases
+  :data ["preview" "thumbnail" "draft" "review" "master"]
+  :accessors {^I32 sk-quality-phrase [^I32 ignored ^I32 i]})
+
+(defn ^:pub ^I32 sk-quality-of [^Blob name]
+  (comment "The preset `name` names, or -1: what each host's `quality`")
+  (comment "setting parses through, so the names are written once.")
+  (let [^:mut ^I32 k 0]
+    (while (< k 5)
+      (let [^I32 start (sk-quality-phrase 0 (+ 1 (* k 2))) ^I32 n (sk-quality-phrase 0 (+ 2 (* k 2)))
+            ^:mut ^I32 same 1 ^:mut ^I32 i 0]
+        (if (!= n (blob-len name)) (set same 0))
+        (while (and (== same 1) (< i n))
+          (do (if (!= (blob-u8 name i) (sk-quality-phrase 0 (+ start i))) (set same 0))
+              (set i (+ i 1))))
+        (if (== same 1) (return k))
+        (set k (+ k 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 sk-kinds [] (return 17))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -145,6 +172,7 @@
   (if (== kind (sk-prince-compat)) (return 1))
   (if (== kind (sk-eager-window-pages)) (return 1000000))
   (if (== kind (sk-scene)) (return 1))
+  (if (== kind (sk-quality)) (return 4))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]

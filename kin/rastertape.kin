@@ -1,51 +1,52 @@
-;; D1727 (B27 RQ8): RASTER TAPE V1 -- the lowered drawing a raster backend
-;; consumes, versioned and documented (docs/raster-backend.md).
+;; D1727, VT-100..VT-103 (seam v3): RASTER TAPE V3 -- the lowered drawing a
+;; raster backend consumes, versioned and documented (docs/raster-backend.md).
 ;;
 ;; A RASTER UNIT is what one call of the kin rasteriser draws: a PNG page or
 ;; one raster island of a PDF or SVG page (a filter, backdrop, SVG filter
-;; graph or conic mesh). Tape v1 is that unit made SELF-CONTAINED, so that a
-;; backend outside nome can draw it with nothing else in hand:
+;; graph or conic mesh), or one filter primitive. Tape v3 is that unit's
+;; drawing with every RESOURCE NAMED BY ITS ID (`nome.rasterid`):
 ;;
 ;;   * the prepared command tape (`nome.displaylist`'s commands as the kin
-;;     rasteriser walks them, opcodes frozen as v1's, every operand layout
-;;     written down in docs/raster-backend.md);
-;;   * every font face a glyph command names, as its bytes -- OR, for a
-;;     backend that cannot read fonts, each glyph run LOWERED to command 64, its
-;;     outline as edges in user space (1/1024 px, under the transform stack),
-;;     the edges the kin rasteriser reads from the font before it maps them to
-;;     the device, so the coverage is the built-in's by construction
-;;     (`rdl-walk` draws 64 itself, and a law holds the two equal);
-;;   * every image a command names, DECODED: straight-alpha 0xAARRGGBB words
-;;     a pixel, palette, alpha plane and tint already applied (what
-;;     `fr-pixel` answers for each sample), with the sampling hint; a vector
-;;     picture as its own nested command list;
-;;   * the unit's geometry: device size, dpi, the viewport origin, the
-;;     colour space (v1: sRGB only, the one space the display list carries).
+;;     rasteriser walks them, opcodes as v1's, every operand layout written
+;;     down in docs/raster-backend.md), where each operand that named a font,
+;;     an image or a gradient now names an entry of the command list's own
+;;     RESOURCE TABLE (kind, id hi, id lo), and a gradient command carries
+;;     its record as a resource instead of inline;
+;;   * OR, for a backend that cannot read fonts, each glyph run LOWERED to
+;;     command 64, its outline as edges in user space (1/1024 px, under the
+;;     transform stack), the edges the kin rasteriser reads from the font, so
+;;     the coverage is the built-in's by construction;
+;;   * the unit's geometry (device size, dpi, the viewport origin).
+;;
+;; THE RESOURCES THEMSELVES CROSS ONCE A SESSION (`raster-backend-define`),
+;; not in every unit: a font is its file's bytes; an image its decoded
+;; straight-alpha RGBA samples (fr-pixel's words, red in the low byte); a
+;; picture (an SVG image, a pattern's form) its own resource table and
+;; command list; a gradient its record. An id is a content hash of what
+;; decides the resource's pixels, a picture's taken over its commands with
+;; each reference replaced by the referenced id, so a picture's words and id
+;; are the same in every unit, frame and document that draws it.
 ;;
 ;; A STREAM IS WORDS, little-endian 32-bit on the wire:
 ;;
-;;   header (16 words)
-;;     0 magic 0x3154524E ("NRT1")   1 version (1)       2 header words (16)
+;;   header (18 words)
+;;     0 magic 0x3354524E ("NRT3")   1 version (3)       2 header words (18)
 ;;     3 width                       4 height            5 dpi
-;;     6 colour space (0 sRGB)       7 origin x          8 origin y (device px)
-;;     9 tile base (image ids of 6/32 are relative to it)
-;;     10 glyph form (0 font bytes, 1 outlines)
-;;     11 the capability bits the unit uses
-;;     12 commands offset   13 commands length   14 fonts offset   15 images offset
-;;   commands
-;;   fonts: count, then per face (byte length, word offset); then the bytes,
-;;     four to a word, the first in the low byte; an unused face is 0 0
-;;   images: count, then per image (kind, width, height, flags, word offset,
-;;     word length); kind 0 none, 1 pixels, 2 picture (flags: its variant,
-;;     4 or 5), 3 a raster nome does not draw; flags bit 0 of a pixel image is
-;;     the smooth (bilinear) hint
+;;     6 working space (0 encoded, 1 linear: the format's compositing)
+;;     7 origin x                    8 origin y (device px)
+;;     9 glyph form (0 font bytes, 1 outlines)
+;;     10, 11 the capability bits the unit uses (0-31, 32-63)
+;;     12 commands offset   13 commands length
+;;     14 resource table offset (count, then kind, id hi, id lo an entry)
+;;     15 colour directory offset (0 none)   16, 17 zero
+;;   commands, then the resource table, then the colour directory
 ;;
-;; THE BUILT-IN DRAWS V1 TOO: `rt-render` rebuilds the walk's inputs from a
-;; stream (a pixel image as row kind 6, `fr-decode`'s decoded words) and runs
-;; `rdl-render`, which gives today's bytes; `builtin-tape`, the reference
-;; backend every host carries, is exactly that, so the whole route -- lower,
-;; serialise, hand to a backend, copy back -- is proven byte-identical on
-;; every tracked input (D1727).
+;; THE BUILT-IN DRAWS V3 TOO: `rt-render` resolves a stream's ids against a
+;; session's definitions (`rt-store-put`), rebuilds the walk's inputs (a
+;; pixel image as row kind 6) and runs `rdl-render`, which gives today's
+;; bytes; `builtin-tape`, the reference backend every host carries, is
+;; exactly that, so the whole route -- lower, define, serialise, hand to a
+;; backend, copy back -- is proven byte-identical on every tracked input.
 (ns nome.rastertape
   (:require [nome.lang :refer [I32 I64 Cells Blob Blobs Bytes i32 i64 new-cells blobs-len blobs-at bytes-push]]
             [nome.colorprofile :refer [cp-space-base cp-profiles cp-profile-at cp-colour-at cp-status cp-ok cp-channels cp-intent cp-src-at]]
@@ -54,16 +55,23 @@
             [nome.displaylist :refer [dl-op dl-arg dl-len dl-next dl-glyph-colour dl-glyph-space dl-walkable]]
             [nome.filterraster :refer [fr-decode fr-pixel]]
             [nome.shadowraster :refer [sr-edges]]
-
-            [nome.rasterdl :refer [rdl-render]]
+            [nome.rasterid :refer [ri-begin ri-word ri-words ri-hi ri-lo ri-of-words ri-of-blob]]
+            [nome.rasterdl :refer [rdl-render rdl-measure rdl-render-regions]]
             [kin.lang :refer [defdata defn declarefn return let set while if do comment + - * quot rem
-                              < > <= >= == != and or bit-and bit-or]]))
+                              < > <= >= == != and or bit-and bit-or bit-xor]]))
 
-(defn ^:pub ^I32 rt-magic [] (return 827609678))
-(defn ^:pub ^I32 rt-version [] (return 1))
-(defn ^:pub ^I32 rt-header [] (return 16))
+(defn ^:pub ^I32 rt-magic [] (return 861164110))
+(defn ^:pub ^I32 rt-version [] (return 3))
+(defn ^:pub ^I32 rt-header [] (return 18))
 (defn ^:pub ^I32 rt-outline-op [] (return 64))
 (defn ^I32 rt-row-stride [] (return 13))
+
+;; The resource kinds (a table entry's first word, `raster-backend-define`'s).
+(defn ^:pub ^I32 rt-none [] (return 0))
+(defn ^:pub ^I32 rt-font [] (return 1))
+(defn ^:pub ^I32 rt-image [] (return 2))
+(defn ^:pub ^I32 rt-picture [] (return 3))
+(defn ^:pub ^I32 rt-gradient [] (return 4))
 
 ;; ------------------------------------------------------- the capabilities
 ;;
@@ -71,21 +79,25 @@
 ;; and a word nome does not know is ignored (a newer backend, an older nome).
 ;; `nome-only` is never declarable: a command the kin rasteriser itself
 ;; refuses (a blur scope, 37) or a raster it does not draw, so such a unit
-;; stays the built-in's, which fails it the same way.
+;; stays the built-in's, which fails it the same way. Bits 21 and 37-45 are
+;; FRAME FORMAT words (`nome.frameformat`): a unit asked for in a format
+;; needs the word of each of its non-default values.
 
 (defdata rt-phrases
   :emitter nome.lang/phrases
   :data ["fill" "fill-evenodd" "stroke" "clip" "transform" "group" "opacity" "blend"
          "gradient-linear" "gradient-radial" "gradient-mesh" "image" "image-tile" "picture"
          "pattern" "mask" "glyph-font" "glyph-outline" "nome-only"
-         "color-icc" "color-device-cmyk" "color-linear-srgb"
+         "color-icc" "color-device-cmyk" "transfer-linear"
          "filter-flood" "filter-offset" "filter-blur" "filter-composite" "filter-merge"
          "filter-color-matrix" "filter-blend" "filter-drop-shadow" "filter-component-transfer"
          "filter-morphology" "filter-tile" "filter-turbulence" "filter-displacement"
-         "filter-convolve" "filter-lighting"]
+         "filter-convolve" "filter-lighting"
+         "sample-u16" "sample-f16" "alpha-straight" "primaries-display-p3" "primaries-rec2020"
+         "transfer-bt709" "transfer-pq" "transfer-hlg" "compositing-linear"]
   :accessors {^I32 rt-phrase-at [^I32 ignored ^I32 i]})
 
-(defn ^:pub ^I32 rt-caps [] (return 37))
+(defn ^:pub ^I32 rt-caps [] (return 46))
 (defn ^I32 rt-nome-only [] (return 18))
 
 (defn ^:pub ^I32 rt-bit [^I32 k]
@@ -106,6 +118,10 @@
 
 (defn ^:pub ^I32 rt-has [^I32 bits ^I32 k]
   (if (== (bit-and bits (rt-bit k)) 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rt-has64 [^I64 bits ^I32 k]
+  (if (== (bit-and bits (rt-cap-bit k)) (i64 0)) (return 0))
   (return 1))
 
 (defn ^:pub ^I32 rt-cap-name [^I32 k ^:mut ^Bytes out]
@@ -130,16 +146,33 @@
         (set k (+ k 1)))))
   (return -1))
 
-(defn ^:pub ^I32 rt-cap-names [^I32 bits ^:mut ^Bytes out]
+(defn ^:pub ^I32 rt-cap-names [^I64 bits ^:mut ^Bytes out]
   (comment "The words of `bits`, comma and space between; answers how many.")
   (let [^:mut ^I32 k 0 ^:mut ^I32 n 0]
-    (while (<= k 20)
-      (do (if (== (rt-has bits k) 1)
+    (while (< k (rt-caps))
+      (do (if (== (rt-has64 bits k) 1)
             (do (if (> n 0) (do (bytes-push out 44) (bytes-push out 32)))
                 (rt-cap-name k out)
                 (set n (+ n 1))))
           (set k (+ k 1))))
     (return n)))
+
+(defn ^:pub ^I64 rt-format-needs [^Cells format]
+  (comment "The capability words a unit asked for in `format` needs: one for")
+  (comment "each field that is not the display pipeline's value.")
+  (let [^:mut ^I64 bits (i64 0) ^I32 sample (cells-at format 0) ^I32 primaries (cells-at format 2)
+        ^I32 transfer (cells-at format 3)]
+    (if (== sample 1) (set bits (bit-or bits (rt-cap-bit 37))))
+    (if (== sample 2) (set bits (bit-or bits (rt-cap-bit 38))))
+    (if (== (cells-at format 1) 1) (set bits (bit-or bits (rt-cap-bit 39))))
+    (if (== primaries 1) (set bits (bit-or bits (rt-cap-bit 40))))
+    (if (== primaries 2) (set bits (bit-or bits (rt-cap-bit 41))))
+    (if (== transfer 1) (set bits (bit-or bits (rt-cap-bit 42))))
+    (if (== transfer 2) (set bits (bit-or bits (rt-cap-bit 43))))
+    (if (== transfer 3) (set bits (bit-or bits (rt-cap-bit 44))))
+    (if (== transfer 4) (set bits (bit-or bits (rt-cap-bit 21))))
+    (if (== (cells-at format 5) 1) (set bits (bit-or bits (rt-cap-bit 45))))
+    (return bits)))
 
 (defn ^I32 rt-profile-marker [] (return -827609678))
 
@@ -304,7 +337,6 @@
     (cells-fill fonts (blobs-len faces) 0)
     (return (rt-scan tape 0 (cells-len tape) data rows bgbase (blobs-len faces) outline 0 marks fonts))))
 
-;; ------------------------------------------------------- lowering to v1
 
 (defn ^I32 rt-outline [^Cells tape ^I32 at ^Blobs faces ^I32 visible ^I32 colour-space ^:mut ^Cells out]
   (comment "Glyph command `at` as command 64: rule, colour, edge count, then")
@@ -325,146 +357,276 @@
     (if (!= colour-space 0) (cells-push out colour-space))
     (return 0)))
 
-(defn ^I32 rt-commands [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 outline ^Cells profiles ^:mut ^Cells out]
-  (comment "Commands from..end, verbatim -- or with every glyph run lowered to")
-  (comment "64 (a picture's too: its edges are in its own user space).")
-  (if (== outline 0)
-    (do (cells-append out tape from (- end from)) (return 0)))
+
+
+;; ------------------------------------------------------- resource ids
+
+(defn ^I32 rt-mix-range [^:mut ^Cells h ^Cells data ^I32 from ^I32 n]
+  (comment "Folds data[from, from+n) into the hash, with its length; a range")
+  (comment "that lies outside `data` folds in only a marker.")
+  (if (or (< from 0) (< n 0) (> (+ (i64 from) (i64 n)) (i64 (cells-len data))))
+    (do (ri-word h -1) (return 0)))
+  (ri-words h data from n) (ri-word h n)
+  (return 0))
+
+(defn ^I32 rt-source-id [^I32 id ^Cells data ^Cells rows ^:mut ^Cells out]
+  (comment "A pixel image's id: a hash of what decides its samples -- the")
+  (comment "row's size, channels, depth, kind and smooth hint, its data, its")
+  (comment "palette, its alpha plane and its tint program -- and not where in")
+  (comment "`data` they sit. Two rows that decode alike by these have one id.")
+  (let [^Cells h (new-cells) ^I32 base (* id (rt-row-stride)) ^I32 flags (cells-at rows (+ base 5))]
+    (ri-begin h (rt-image))
+    (ri-word h (cells-at rows (+ base 2))) (ri-word h (cells-at rows (+ base 3)))
+    (ri-word h (cells-at rows (+ base 4))) (ri-word h (rem flags 8))
+    (ri-word h (cells-at rows (+ base 6))) (ri-word h (cells-at rows (+ base 7)))
+    (ri-word h (cells-at rows (+ base 12)))
+    (rt-mix-range h data (cells-at rows base) (cells-at rows (+ base 1)))
+    (if (> (cells-at rows (+ base 9)) 0)
+      (rt-mix-range h data (cells-at rows (+ base 8)) (* (cells-at rows (+ base 9)) 3))
+      (ri-word h 0))
+    (if (> (cells-at rows (+ base 11)) 0)
+      (rt-mix-range h data (cells-at rows (+ base 10)) (cells-at rows (+ base 11)))
+      (ri-word h 0))
+    (if (>= flags 8)
+      (let [^I32 program (- (quot flags 8) 1)]
+        (if (and (>= program 0) (< (+ program 1) (cells-len data)))
+          (rt-mix-range h data (+ program 1) (+ 1 (* 2 (cells-at data (+ program 1)))))
+          (ri-word h -1)))
+      (ri-word h 0))
+    (cells-drop out 0) (cells-push out (ri-hi h)) (cells-push out (ri-lo h)))
+  (return 0))
+
+;; ------------------------------------------------------- lowering to v3
+;;
+;; `rt-lower` writes one command list (the unit's, or a picture's) with its
+;; references made table indices. Shared across the lists of one unit:
+;;   reg    the unit's resources, distinct by id, stride 9:
+;;          kind, id hi, id lo, slot (face index or image row), payload start
+;;          and length in `arena` (pictures, gradients; -1 0 otherwise),
+;;          width, height, flags
+;;   arena  pictures' and gradients' payload words
+;;   memo   per image row: state (0 not yet, 1 done, -1 being lowered), kind,
+;;          id hi, id lo; then per face: state, id hi, id lo
+
+(defn ^:pub ^I32 rt-reg-stride [] (return 9))
+
+(defn ^I32 rt-reg-find [^Cells reg ^I32 kind ^I32 hi ^I32 lo]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len reg))
+      (do (if (and (== (cells-at reg i) kind) (== (cells-at reg (+ i 1)) hi) (== (cells-at reg (+ i 2)) lo))
+            (return i))
+          (set i (+ i (rt-reg-stride)))))
+    (return -1)))
+
+(defn ^I32 rt-reg-put [^:mut ^Cells reg ^I32 kind ^I32 hi ^I32 lo ^I32 slot ^I32 at ^I32 n ^I32 w ^I32 h ^I32 flags]
+  (if (>= (rt-reg-find reg kind hi lo) 0) (return 0))
+  (cells-push reg kind) (cells-push reg hi) (cells-push reg lo) (cells-push reg slot)
+  (cells-push reg at) (cells-push reg n) (cells-push reg w) (cells-push reg h) (cells-push reg flags)
+  (return 0))
+
+(defn ^I32 rt-ref [^:mut ^Cells refs ^I32 kind ^I32 hi ^I32 lo]
+  (comment "The list's table index of (kind, id), appended when new.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len refs))
+      (do (if (and (== (cells-at refs i) kind) (== (cells-at refs (+ i 1)) hi) (== (cells-at refs (+ i 2)) lo))
+            (return (quot i 3)))
+          (set i (+ i 3)))))
+  (cells-push refs kind) (cells-push refs hi) (cells-push refs lo)
+  (return (- (quot (cells-len refs) 3) 1)))
+
+(defn ^I32 rt-face-ref [^I32 face ^Blobs faces ^I32 nimages ^:mut ^Cells memo ^:mut ^Cells reg ^:mut ^Cells refs]
+  (if (or (< face 0) (>= face (blobs-len faces))) (return -1))
+  (let [^I32 at (+ (* nimages 4) (* face 3))]
+    (if (== (cells-at memo at) 0)
+      (let [^Cells id (new-cells)]
+        (ri-of-blob (rt-font) (blobs-at faces face) id)
+        (cells-set memo at 1) (cells-set memo (+ at 1) (cells-at id 0)) (cells-set memo (+ at 2) (cells-at id 1))
+        (rt-reg-put reg (rt-font) (cells-at id 0) (cells-at id 1) face -1 0 0 0 0)))
+    (return (rt-ref refs (rt-font) (cells-at memo (+ at 1)) (cells-at memo (+ at 2))))))
+
+(declarefn rt-lower)
+
+(defn ^I32 rt-row-ref [^I32 slot ^Blobs faces ^Cells data ^Cells rows ^I32 outline ^I32 depth
+                       ^:mut ^Cells memo ^:mut ^Cells reg ^:mut ^Cells arena ^:mut ^Cells refs]
+  (comment "The list's table index of image row `slot` (a none, pixel image")
+  (comment "or picture resource), lowering a picture the first time; -1 for a")
+  (comment "row that does not exist, a raster the built-in alone draws, or a")
+  (comment "picture that contains itself.")
+  (let [^I32 kind (rt-image-kind rows slot) ^I32 at (* slot 4)]
+    (if (or (< kind 0) (== kind 3)) (return -1))
+    (if (< (cells-at memo at) 0) (return -1))
+    (if (== (cells-at memo at) 0)
+      (let [^I32 base (* slot (rt-row-stride)) ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3))
+            ^Cells id (new-cells)]
+        (if (== kind 0)
+          (let [^Cells size (new-cells)]
+            (cells-push size w) (cells-push size h)
+            (ri-of-words (rt-none) size 0 2 id)
+            (rt-reg-put reg (rt-none) (cells-at id 0) (cells-at id 1) slot -1 0 w h 0)
+            (cells-set memo (+ at 1) (rt-none))))
+        (if (== kind 1)
+          (let [^:mut ^I32 smooth 0]
+            (if (== (rem (quot (cells-at rows (+ base 5)) 2) 4) 2) (set smooth 1))
+            (rt-source-id slot data rows id)
+            (rt-reg-put reg (rt-image) (cells-at id 0) (cells-at id 1) slot -1 0 w h smooth)
+            (cells-set memo (+ at 1) (rt-image))))
+        (if (== kind 2)
+          (let [^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1)) ^I32 variant (cells-at rows (+ base 6))
+                ^Cells sub (new-cells) ^Cells prefs (new-cells) ^Cells pout (new-cells) ^Cells h2 (new-cells)]
+            (if (> depth 16) (return -1))
+            (cells-set memo at -1)
+            (cells-append sub data from n)
+            (if (< (rt-lower sub 0 n faces data rows 0 outline (+ depth 1) memo reg arena prefs pout) 0) (return -1))
+            (let [^I32 start (cells-len arena)]
+              (cells-push arena (quot (cells-len prefs) 3))
+              (cells-append arena prefs 0 (cells-len prefs))
+              (cells-append arena pout 0 (cells-len pout))
+              (ri-begin h2 (rt-picture)) (ri-word h2 w) (ri-word h2 h) (ri-word h2 variant)
+              (ri-words h2 arena start (- (cells-len arena) start)) (ri-word h2 (- (cells-len arena) start))
+              (cells-push id (ri-hi h2)) (cells-push id (ri-lo h2))
+              (if (>= (rt-reg-find reg (rt-picture) (cells-at id 0) (cells-at id 1)) 0)
+                (cells-drop arena start)
+                (rt-reg-put reg (rt-picture) (cells-at id 0) (cells-at id 1) slot start (- (cells-len arena) start)
+                            w h variant)))
+            (cells-set memo (+ at 1) (rt-picture))))
+        (cells-set memo at 1) (cells-set memo (+ at 2) (cells-at id 0)) (cells-set memo (+ at 3) (cells-at id 1))))
+    (return (rt-ref refs (cells-at memo (+ at 1)) (cells-at memo (+ at 2)) (cells-at memo (+ at 3))))))
+
+(defn ^I32 rt-swap-arg [^:mut ^Cells out ^I32 at ^I32 i ^I32 v]
+  (cells-set out (+ at 2 i) v)
+  (return 0))
+
+(defn ^I32 rt-lower [^Cells tape ^I32 from ^I32 end ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                     ^I32 outline ^I32 depth ^:mut ^Cells memo ^:mut ^Cells reg ^:mut ^Cells arena
+                     ^:mut ^Cells refs ^:mut ^Cells out]
+  (comment "Commands from..end of `tape` as v3 into `out`, their references")
+  (comment "indices of `refs`; glyph runs as 64 when `outline` is 1. -1 when a")
+  (comment "command cannot be lowered (the built-in then draws the unit).")
   (let [^Cells modes (new-cells) ^:mut ^I32 mode 0 ^:mut ^I32 at from]
     (while (< at end)
-      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at) ^I32 here (cells-len out)]
         (if (or (< (dl-len tape at) 0) (> next end)) (return -1))
         (if (== op 25) (do (cells-push modes mode) (set mode (dl-arg tape at 0))))
         (if (== op 26)
           (let [^I32 last (- (cells-len modes) 1)]
             (if (>= last 0) (do (set mode (cells-at modes last)) (cells-drop modes last)))))
-        (if (or (== op 2) (== op 29))
-          (let [^:mut ^I32 visible 1 ^:mut ^I32 colour-space 0
-                ^I32 ink (dl-glyph-space tape at)]
+        (if (and (or (== op 2) (== op 29)) (== outline 1))
+          (let [^:mut ^I32 visible 1 ^:mut ^I32 colour-space 0 ^I32 ink (dl-glyph-space tape at)]
             (if (== mode 3) (set visible 0)
-              (if (!= (rt-space-bits profiles ink (dl-glyph-colour tape at)) 0) (set colour-space ink)))
-            (if (< (rt-outline tape at faces visible colour-space out) 0) (return -1)))
-          (cells-append out tape at (- next at)))
+              (if (!= (rt-space-bits data ink (dl-glyph-colour tape at)) 0) (set colour-space ink)))
+            (if (< (rt-outline tape at faces visible colour-space out) 0) (return -1))))
+        (if (== op 17)
+          (let [^I32 rule (dl-arg tape at 0) ^I32 n (dl-arg tape at 1) ^I32 record (+ at 4 n)
+                ^:mut ^I32 stop next ^Cells id (new-cells)]
+            (if (or (< n 0) (> (+ record 15) next)) (return -1))
+            (if (== rule 2) (set stop (+ record 17 (* (cells-at tape (+ record 14)) 3))))
+            (if (or (< stop (+ record 15)) (> stop next)) (return -1))
+            (ri-of-words (rt-gradient) tape record (- stop record) id)
+            (if (< (rt-reg-find reg (rt-gradient) (cells-at id 0) (cells-at id 1)) 0)
+              (let [^I32 start (cells-len arena)]
+                (cells-append arena tape record (- stop record))
+                (rt-reg-put reg (rt-gradient) (cells-at id 0) (cells-at id 1) -1 start (- stop record) 0 0 0)))
+            (cells-push out 17) (cells-push out (+ 3 n (- next stop)))
+            (cells-push out rule) (cells-push out n)
+            (cells-append out tape (+ at 4) n)
+            (cells-push out (rt-ref refs (rt-gradient) (cells-at id 0) (cells-at id 1)))
+            (cells-append out tape stop (- next stop))))
+        (if (and (!= op 17) (or (== outline 0) (and (!= op 2) (!= op 29))))
+          (do (cells-append out tape at (- next at))
+              (if (or (== op 2) (== op 29))
+                (let [^I32 rf (rt-face-ref (dl-arg tape at 0) faces (quot (cells-len rows) (rt-row-stride)) memo reg refs)]
+                  (if (< rf 0) (return -1))
+                  (rt-swap-arg out here 0 rf)))
+              (if (or (== op 3) (== op 41) (== op 6) (== op 32))
+                (let [^:mut ^I32 slot (dl-arg tape at 0)]
+                  (if (or (== op 6) (== op 32)) (set slot (+ slot bgbase)))
+                  (let [^I32 rs (rt-row-ref slot faces data rows outline depth memo reg arena refs)]
+                    (if (< rs 0) (return -1))
+                    (rt-swap-arg out here 0 rs))))
+              (if (== op 21)
+                (let [^I32 r0 (rt-row-ref (dl-arg tape at 0) faces data rows outline depth memo reg arena refs)
+                      ^I32 r1 (rt-row-ref (dl-arg tape at 1) faces data rows outline depth memo reg arena refs)]
+                  (if (or (< r0 0) (< r1 0)) (return -1))
+                  (rt-swap-arg out here 0 r0) (rt-swap-arg out here 1 r1)))
+              (if (== op 31)
+                (let [^I32 form-at (+ at 4 (dl-arg tape at 1))]
+                  (if (> (+ form-at 11) next) (return -1))
+                  (let [^I32 rp (rt-row-ref (cells-at tape (+ form-at 10)) faces data rows outline depth memo reg arena refs)]
+                    (if (< rp 0) (return -1))
+                    (cells-set out (+ here (- (+ form-at 10) at)) rp))))))
         (set at next))))
   (return 0))
 
-(defn ^I32 rt-pack-bytes [^Blob b ^:mut ^Cells out]
-  (comment "A face's bytes, four to a word, the first in the low byte.")
-  (let [^I32 n (blob-len b) ^:mut ^I32 i 0]
-    (while (< i n)
-      (let [^:mut ^I32 word 0 ^:mut ^I32 k 3]
-        (while (>= k 0)
-          (do (set word (* word 256))
-              (if (< (+ i k) n)
-                (if (== k 3)
-                  (let [^:mut ^I32 hi (blob-u8 b (+ i 3))]
-                    (if (>= hi 128) (set hi (- hi 256)))
-                    (set word (+ word hi)))
-                  (set word (+ word (blob-u8 b (+ i k))))))
-              (set k (- k 1))))
-        (cells-push out word)
-        (set i (+ i 4)))))
+(defn ^:pub ^I32 rt-lower-memo [^Blobs faces ^Cells rows ^:mut ^Cells memo]
+  (cells-drop memo 0)
+  (cells-fill memo (+ (* (quot (cells-len rows) (rt-row-stride)) 4) (* (blobs-len faces) 3)) 0)
   (return 0))
 
-(defn ^I32 rt-image-entry [^I32 id ^Cells data ^Cells rows ^Blobs faces ^I32 outline ^:mut ^Cells dir ^:mut ^Cells body ^I32 base-at]
-  (comment "Image `id`'s directory entry and data. A pixel image is every")
-  (comment "sample's `fr-pixel` word, row by row; -1 when it does not decode.")
-  (let [^I32 kind (rt-image-kind rows id) ^I32 base (* id (rt-row-stride))
-        ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3)) ^I32 at (+ base-at (cells-len body))]
-    (if (== kind 2)
-      (let [^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1)) ^Cells lowered (new-cells)]
-        (if (== outline 0)
-          (cells-append lowered data from n)
-          (let [^Cells picture (new-cells)]
-            (cells-append picture data from n)
-            (if (< (rt-commands picture 0 n faces outline data lowered) 0) (return -1))))
-        (cells-push dir 2) (cells-push dir w) (cells-push dir h) (cells-push dir (cells-at rows (+ base 6)))
-        (cells-push dir at) (cells-push dir (cells-len lowered))
-        (cells-append body lowered 0 (cells-len lowered))
-        (return 0)))
-    (if (== kind 1)
-      (let [^Cells raw (new-cells) ^Cells opacity (new-cells) ^Cells info (new-cells) ^:mut ^I32 smooth 0
-            ^:mut ^I32 py 0]
-        (if (< (fr-decode id data rows raw opacity info) 0) (return -1))
-        (if (== (rem (quot (cells-at rows (+ base 5)) 2) 4) 2) (set smooth 1))
-        (cells-push dir 1) (cells-push dir w) (cells-push dir h) (cells-push dir smooth)
-        (cells-push dir at) (cells-push dir (* w h))
-        (while (< py h)
-          (let [^:mut ^I32 px 0]
-            (while (< px w)
-              (do (cells-push body (fr-pixel id data rows raw opacity info px py 0))
-                  (set px (+ px 1))))
-            (set py (+ py 1))))
-        (return 0)))
-    (cells-push dir kind) (cells-push dir w) (cells-push dir h) (cells-push dir 0)
-    (cells-push dir at) (cells-push dir 0)
-    (return 0)))
-
 (defn ^:pub ^I32 rt-encode [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
-                            ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y ^I32 outline ^:mut ^Cells out]
-  (comment "The unit as a v1 stream in `out`; answers its capability bits, or")
-  (comment "-1 when it cannot be lowered (the built-in then draws it).")
-  (cells-drop out 0)
+                            ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y ^I32 outline ^I64 needs ^I32 space
+                            ^:mut ^Cells out ^:mut ^Cells reg ^:mut ^Cells arena]
+  (comment "The unit as a v3 stream in `out`, the resources it names in `reg`")
+  (comment "and `arena` (`rt-lower`'s); -1 when it cannot be lowered.")
+  (cells-drop out 0) (cells-drop reg 0) (cells-drop arena 0)
   (if (== (dl-walkable tape) 0) (return -1))
-  (let [^Cells marks (new-cells) ^Cells fonts (new-cells) ^I32 nimages (quot (cells-len rows) (rt-row-stride))
-        ^I32 nfaces (blobs-len faces) ^:mut ^I32 bits 0]
-    (cells-fill marks nimages 0)
-    (cells-fill fonts nfaces 0)
-    (set bits (rt-scan tape 0 (cells-len tape) data rows bgbase nfaces outline 0 marks fonts))
-    (if (< bits 0) (return -1))
-    (let [^I32 spaces (bit-and bits (+ (rt-bit 19) (rt-bit 20)))]
-      (cells-push out (rt-magic))
-      (if (== spaces 0)
-        (do (cells-push out (rt-version)) (cells-push out (rt-header)))
-        (do (cells-push out 2) (cells-push out 18))))
-    (cells-push out w) (cells-push out h) (cells-push out dpi) (cells-push out 0)
-    (cells-push out x) (cells-push out y) (cells-push out bgbase) (cells-push out outline) (cells-push out bits)
-    (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0)
-    (if (== (cells-at out 1) 2) (do (cells-push out 0) (cells-push out 0)))
-    (cells-set out 12 (cells-len out))
-    (if (< (rt-commands tape 0 (cells-len tape) faces outline data out) 0) (return -1))
-    (cells-set out 13 (- (cells-len out) (cells-at out 12)))
-    (cells-set out 14 (cells-len out))
-    (let [^Cells fdir (new-cells) ^Cells fbody (new-cells) ^I32 fbase (+ (cells-len out) 1 (* nfaces 2))
-          ^:mut ^I32 f 0]
-      (while (< f nfaces)
-        (do (if (== (cells-at fonts f) 0)
-              (do (cells-push fdir 0) (cells-push fdir 0))
-              (let [^Blob face (blobs-at faces f)]
-                (cells-push fdir (blob-len face)) (cells-push fdir (+ fbase (cells-len fbody)))
-                (rt-pack-bytes face fbody)))
-            (set f (+ f 1))))
-      (cells-push out nfaces) (cells-append out fdir 0 (cells-len fdir)) (cells-append out fbody 0 (cells-len fbody)))
-    (cells-set out 15 (cells-len out))
-    (let [^Cells idir (new-cells) ^Cells ibody (new-cells) ^I32 ibase (+ (cells-len out) 1 (* nimages 6))
-          ^:mut ^I32 i 0]
-      (while (< i nimages)
-        (do (if (== (cells-at marks i) 0)
-              (do (cells-push idir 0) (cells-push idir 0) (cells-push idir 0)
-                  (cells-push idir 0) (cells-push idir 0) (cells-push idir 0))
-              (if (< (rt-image-entry i data rows faces outline idir ibody ibase) 0) (return -1)))
-            (set i (+ i 1))))
-      (cells-push out nimages) (cells-append out idir 0 (cells-len idir)) (cells-append out ibody 0 (cells-len ibody)))
-    (if (== (rt-has bits 19) 1)
-      (do (cells-set out 16 (cells-len out))
-          (cells-append out data 2 (cells-at data 1))))
-    (return bits)))
+  (let [^Cells memo (new-cells) ^Cells refs (new-cells) ^Cells commands (new-cells)]
+    (rt-lower-memo faces rows memo)
+    (if (< (rt-lower tape 0 (cells-len tape) faces data rows bgbase outline 0 memo reg arena refs commands) 0)
+      (return -1))
+    (cells-push out (rt-magic)) (cells-push out (rt-version)) (cells-push out (rt-header))
+    (cells-push out w) (cells-push out h) (cells-push out dpi) (cells-push out space)
+    (cells-push out x) (cells-push out y) (cells-push out outline)
+    (cells-push out (i32 (bit-and needs (i64 4294967295))))
+    (cells-push out (i32 (bit-and (quot needs (rt-cap-bit 32)) (i64 4294967295))))
+    (cells-push out (rt-header)) (cells-push out (cells-len commands))
+    (cells-push out (+ (rt-header) (cells-len commands))) (cells-push out 0)
+    (cells-push out 0) (cells-push out 0)
+    (cells-append out commands 0 (cells-len commands))
+    (cells-push out (quot (cells-len refs) 3)) (cells-append out refs 0 (cells-len refs))
+    (if (== (rt-has64 needs 19) 1)
+      (do (cells-set out 15 (cells-len out))
+          (cells-append out data 2 (cells-at data 1)))))
+  (return 0))
+
+(defn ^I32 rt-swap-rb [^I32 word]
+  (comment "0xAARRGGBB <-> 0xAABBGGRR: swaps the low and the third byte.")
+  (let [^I32 low (bit-and word 255) ^I32 third (bit-and (quot (bit-and word 16711680) 65536) 255)]
+    (return (+ (- word low (* third 65536)) third (* low 65536)))))
+
+(defn ^:pub ^I32 rt-image-words [^I32 slot ^Cells data ^Cells rows ^:mut ^Cells out]
+  (comment "A pixel image resource's definition: every sample's `fr-pixel`")
+  (comment "word, row by row, straight alpha, red in the low byte (so the")
+  (comment "little-endian bytes are R G B A). -1 when it does not decode.")
+  (cells-drop out 0)
+  (let [^I32 base (* slot (rt-row-stride)) ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3))
+        ^Cells raw (new-cells) ^Cells opacity (new-cells) ^Cells info (new-cells) ^:mut ^I32 py 0]
+    (if (< (fr-decode slot data rows raw opacity info) 0) (return -1))
+    (while (< py h)
+      (let [^:mut ^I32 px 0]
+        (while (< px w)
+          (let [^I32 word (fr-pixel slot data rows raw opacity info px py 0)]
+            (cells-push out (rt-swap-rb word))
+            (set px (+ px 1))))
+        (set py (+ py 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 rt-filter-encode [^I32 kind ^I32 w ^I32 h ^I32 dpi ^I32 space
                                   ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
                                   ^Cells params ^Cells samples ^:mut ^Cells out]
+  (comment "A filter primitive unit: one command 65 and an empty table.")
   (let [^I32 np (cells-len params) ^I32 ns (quot (cells-len samples) 4)
         ^I32 capability (rt-filter-cap kind) ^:mut ^I32 low 0 ^:mut ^I32 high 0]
     (if (== space 1) (set low (rt-bit 21)))
     (if (< capability 31) (set low (+ low (rt-bit capability)))
       (if (== capability 31) (set low (+ low -2147483648))
         (set high (rt-bit (- capability 32)))))
-    (cells-push out (rt-magic)) (cells-push out 2) (cells-push out 18)
+    (if (== space 1) (set high (+ high (rt-bit (- 45 32)))))
+    (cells-push out (rt-magic)) (cells-push out (rt-version)) (cells-push out (rt-header))
     (cells-push out w) (cells-push out h) (cells-push out dpi) (cells-push out space)
-    (cells-push out left) (cells-push out top) (cells-push out 0) (cells-push out 0) (cells-push out low)
+    (cells-push out left) (cells-push out top) (cells-push out 0) (cells-push out low) (cells-push out high)
     (cells-push out 18) (cells-push out (+ 9 np ns))
-    (cells-push out (+ 27 np ns)) (cells-push out (+ 28 np ns))
-    (cells-push out 0) (cells-push out high)
+    (cells-push out (+ 27 np ns)) (cells-push out 0)
+    (cells-push out 0) (cells-push out 0)
     (cells-push out 65) (cells-push out (+ 7 np ns))
     (cells-push out kind)
     (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)
@@ -477,15 +639,15 @@
           (cells-push out (+ (* hi 16777216) (* (cells-at samples (+ i 2)) 65536)
                              (* (cells-at samples (+ i 1)) 256) (cells-at samples i)))
           (set i (+ i 4)))))
-    (cells-push out 0) (cells-push out 0))
+    (cells-push out 0))
   (return 0))
 
 (defn ^:pub ^I32 rt-filter-unit [^Cells s]
-  (if (and (>= (cells-len s) 27) (== (cells-at s 1) 2)
+  (if (and (>= (cells-len s) 27) (== (cells-at s 1) (rt-version))
            (== (cells-at s 12) 18) (== (cells-at s 18) 65)) (return 1))
   (return 0))
 
-;; ------------------------------------------------------- reading v1 back
+;; ------------------------------------------------------- reading v3 back
 
 (defn ^I32 rt-valid-colours [^Cells s ^I32 at ^I32 n]
   (if (== at 0) (return 1))
@@ -512,82 +674,194 @@
   (return 1))
 
 (defn ^:pub ^I32 rt-valid [^Cells s]
-  (comment "1 when `s` is a v1 stream whose sections lie inside it.")
+  (comment "1 when `s` is a v3 stream whose sections lie inside it.")
   (let [^I32 n (cells-len s)]
     (if (< n (rt-header)) (return 0))
-    (if (!= (cells-at s 0) (rt-magic)) (return 0))
-    (let [^I32 version (cells-at s 1) ^I32 head (cells-at s 2)]
-      (if (and (== version 1) (!= head (rt-header))) (return 0))
-      (if (and (== version 2) (or (!= head 18) (< n 18))) (return 0))
-      (if (== version 2)
-        (let [^I32 directory (cells-at s 16)]
-          (if (== (rt-valid-colours s directory n) 0) (return 0))))
-      (if (or (< version 1) (> version 2) (< (cells-at s 12) head)
-              (< (cells-at s 13) 0) (> (+ (i64 (cells-at s 12)) (i64 (cells-at s 13))) (i64 n))) (return 0)))
-    (if (or (< (cells-at s 14) 0) (>= (cells-at s 14) n) (< (cells-at s 15) 0) (>= (cells-at s 15) n)) (return 0))
-    (let [^I32 fonts (cells-at s 14) ^I32 images (cells-at s 15)]
-      (if (or (< (cells-at s fonts) 0) (> (+ (i64 fonts) (i64 1) (* (i64 (cells-at s fonts)) (i64 2))) (i64 n))) (return 0))
-      (if (or (< (cells-at s images) 0) (> (+ (i64 images) (i64 1) (* (i64 (cells-at s images)) (i64 6))) (i64 n))) (return 0))
-      (let [^:mut ^I32 f 0]
-        (while (< f (cells-at s fonts))
-          (let [^I32 e (+ fonts 1 (* f 2)) ^I32 length (cells-at s (+ fonts 1 (* f 2)))]
-            (if (or (< length 0) (< (cells-at s (+ e 1)) 0)
-                    (> (+ (i64 length) (* (i64 (cells-at s (+ e 1))) (i64 4))) (* (i64 n) (i64 4))))
-              (return 0))
-            (set f (+ f 1)))))
-      (let [^:mut ^I32 i 0]
-        (while (< i (cells-at s images))
-          (let [^I32 e (+ images 1 (* i 6))]
-            (if (or (< (cells-at s (+ e 4)) 0) (< (cells-at s (+ e 5)) 0)
-                    (> (+ (i64 (cells-at s (+ e 4))) (i64 (cells-at s (+ e 5)))) (i64 n)))
-              (return 0))
-            (if (and (== (cells-at s e) 1)
-                     (!= (* (i64 (cells-at s (+ e 1))) (i64 (cells-at s (+ e 2)))) (i64 (cells-at s (+ e 5)))))
-              (return 0))
-            (set i (+ i 1)))))))
+    (if (or (!= (cells-at s 0) (rt-magic)) (!= (cells-at s 1) (rt-version)) (!= (cells-at s 2) (rt-header))) (return 0))
+    (if (or (< (cells-at s 12) (rt-header)) (< (cells-at s 13) 0)
+            (> (+ (i64 (cells-at s 12)) (i64 (cells-at s 13))) (i64 n))) (return 0))
+    (let [^I32 table (cells-at s 14)]
+      (if (or (< table 0) (>= table n) (< (cells-at s table) 0)
+              (> (+ (i64 table) (i64 1) (* (i64 (cells-at s table)) (i64 3))) (i64 n))) (return 0)))
+    (if (== (rt-valid-colours s (cells-at s 15) n) 0) (return 0)))
   (return 1))
 
-(defn ^:pub ^I32 rt-field [^Cells s ^I32 i] (return (cells-at s i)))
+;; THE BUILT-IN'S SESSION STORE. `builtin-tape` keeps every resource it is
+;; given, in the order given, as [kind, id hi, id lo, width, height, flags,
+;; n, then n words]; a font's width is its face's index in the faces the
+;; host keeps beside the store, and it has no words.
 
-(defn ^:pub ^I32 rt-font-count [^Cells s] (return (cells-at s (cells-at s 14))))
-
-(defn ^:pub ^I32 rt-font-at [^Cells s ^I32 f ^I32 field]
-  (comment "Face `f`'s byte length (field 0) or its byte offset in the")
-  (comment "stream (field 1), for a host to slice the stream's bytes.")
-  (let [^I32 e (+ (cells-at s 14) 1 (* f 2))]
-    (if (== field 0) (return (cells-at s e)))
-    (return (* (cells-at s (+ e 1)) 4))))
-
-(defn ^:pub ^I32 rt-decode [^Cells s ^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows]
-  (comment "The walk's inputs from a v1 stream: the commands, and the image")
-  (comment "rows and data (a pixel image is row kind 6, its decoded words).")
-  (cells-drop tape 0) (cells-drop data 0) (cells-drop rows 0)
-  (if (== (rt-valid s) 0) (return -1))
-  (cells-append tape s (cells-at s 12) (cells-at s 13))
-  (let [^I32 images (cells-at s 15) ^:mut ^I32 i 0]
-    (while (< i (cells-at s images))
-      (let [^I32 e (+ images 1 (* i 6)) ^I32 kind (cells-at s e) ^I32 iw (cells-at s (+ e 1))
-            ^I32 ih (cells-at s (+ e 2)) ^I32 flags (cells-at s (+ e 3)) ^I32 n (cells-at s (+ e 5))
-            ^I32 from (cells-len data) ^:mut ^I32 row-n 0 ^:mut ^I32 row-kind 0 ^:mut ^I32 row-flags 0
-            ^:mut ^I32 row-c 0 ^:mut ^I32 row-depth 0]
-        (if (or (== kind 1) (== kind 2))
-          (do (cells-append data s (cells-at s (+ e 4)) n) (set row-n n)))
-        (if (== kind 1)
-          (do (set row-kind 6) (set row-c 3) (set row-depth 8)
-              (if (== (bit-and flags 1) 1) (set row-flags 4))))
-        (if (== kind 2) (set row-kind flags))
-        (if (== kind 3) (set row-n 1))
-        (cells-push rows from) (cells-push rows row-n) (cells-push rows iw) (cells-push rows ih)
-        (cells-push rows row-c) (cells-push rows row-flags) (cells-push rows row-kind) (cells-push rows row-depth)
-        (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
-        (set i (+ i 1)))))
+(defn ^:pub ^I32 rt-store-put [^:mut ^Cells store ^I32 kind ^I32 hi ^I32 lo ^I32 w ^I32 h ^I32 flags ^Cells words]
+  (cells-push store kind) (cells-push store hi) (cells-push store lo)
+  (cells-push store w) (cells-push store h) (cells-push store flags)
+  (cells-push store (cells-len words)) (cells-append store words 0 (cells-len words))
   (return 0))
 
-(defn ^:pub ^I32 rt-render [^Cells s ^Blobs faces ^:mut ^Cells pixels ^:mut ^Cells budget]
-  (comment "THE BUILT-IN AS A V1 BACKEND (`builtin-tape`): the stream drawn")
-  (comment "by `rdl-render`, `faces` the stream's own faces as the host sliced")
-  (comment "them (`rt-font-at`). Today's bytes; -1 as `rdl-render`.")
+(defn ^I32 rt-store-find [^Cells store ^I32 kind ^I32 hi ^I32 lo]
+  (let [^:mut ^I32 at 0]
+    (while (<= (+ at 7) (cells-len store))
+      (do (if (and (== (cells-at store at) kind) (== (cells-at store (+ at 1)) hi) (== (cells-at store (+ at 2)) lo))
+            (return at))
+          (set at (+ at 7 (cells-at store (+ at 6))))))
+    (return -1)))
+
+(declarefn rt-unlower)
+
+(defn ^I32 rt-resolve [^Cells src ^I32 table ^I32 index ^Cells store ^I32 depth ^:mut ^Cells done
+                       ^:mut ^Cells data ^:mut ^Cells rows]
+  (comment "Table entry `index` of the list whose table is at src[table], as")
+  (comment "the walk names it: a face index, a gradient's store offset, or an")
+  (comment "image row, made the first time. -1 when it is not in the store.")
+  (if (or (< index 0) (>= index (cells-at src table))) (return -1))
+  (let [^I32 e (+ table 1 (* index 3)) ^I32 kind (cells-at src e)
+        ^I32 at (rt-store-find store kind (cells-at src (+ e 1)) (cells-at src (+ e 2)))]
+    (if (< at 0) (return -1))
+    (if (== kind (rt-font)) (return (cells-at store (+ at 3))))
+    (if (== kind (rt-gradient)) (return at))
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len done))
+        (do (if (== (cells-at done i) at) (return (cells-at done (+ i 1))))
+            (set i (+ i 2)))))
+    (let [^I32 w (cells-at store (+ at 3)) ^I32 h (cells-at store (+ at 4)) ^I32 flags (cells-at store (+ at 5))
+          ^I32 n (cells-at store (+ at 6)) ^I32 words (+ at 7) ^:mut ^I32 row-n 0 ^:mut ^I32 row-c 0
+          ^:mut ^I32 row-flags 0 ^:mut ^I32 row-kind 0 ^:mut ^I32 row-depth 0 ^:mut ^I32 from (cells-len data)]
+      (if (== kind (rt-image))
+        (let [^:mut ^I32 k 0]
+          (if (!= n (* w h)) (return -1))
+          (while (< k n) (do (cells-push data (rt-swap-rb (cells-at store (+ words k)))) (set k (+ k 1))))
+          (set row-n n) (set row-c 3) (set row-kind 6) (set row-depth 8)
+          (if (== (bit-and flags 1) 1) (set row-flags 4))))
+      (if (== kind (rt-picture))
+        (let [^Cells body (new-cells) ^Cells picture (new-cells) ^I32 refs (cells-at store words)]
+          (if (or (> depth 16) (< refs 0) (> (+ 1 (* refs 3)) n)) (return -1))
+          (cells-append picture store words n)
+          (if (< (rt-unlower picture (+ 1 (* refs 3)) n 0 store (+ depth 1) done body data rows) 0)
+            (return -1))
+          (set from (cells-len data))
+          (cells-append data body 0 (cells-len body))
+          (set row-n (cells-len body)) (set row-kind flags)))
+      (if (and (!= kind (rt-none)) (!= kind (rt-image)) (!= kind (rt-picture))) (return -1))
+      (let [^I32 slot (quot (cells-len rows) (rt-row-stride))]
+        (cells-push rows from) (cells-push rows row-n) (cells-push rows w) (cells-push rows h)
+        (cells-push rows row-c) (cells-push rows row-flags) (cells-push rows row-kind) (cells-push rows row-depth)
+        (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+        (cells-push done at) (cells-push done slot)
+        (return slot)))))
+
+(defn ^I32 rt-unlower [^Cells src ^I32 from ^I32 end ^I32 table ^Cells store ^I32 depth ^:mut ^Cells done
+                       ^:mut ^Cells out ^:mut ^Cells data ^:mut ^Cells rows]
+  (comment "`rt-lower` undone: src's commands from..end with every table")
+  (comment "index replaced by what the walk names, a gradient's record put")
+  (comment "back inline. -1 for a malformed list or a missing resource.")
+  (let [^:mut ^I32 at from]
+    (while (< at end)
+      (let [^I32 op (dl-op src at) ^I32 next (dl-next src at) ^I32 here (cells-len out)]
+        (if (or (< (dl-len src at) 0) (> next end)) (return -1))
+        (if (== op 17)
+          (let [^I32 n (dl-arg src at 1) ^I32 gref (+ at 4 n)]
+            (if (or (< n 0) (>= gref next)) (return -1))
+            (let [^I32 gi (cells-at src gref) ^I32 g (rt-resolve src table gi store depth done data rows)]
+              (if (< g 0) (return -1))
+              (let [^I32 count (cells-at store (+ g 6))]
+                (cells-push out 17) (cells-push out (+ 2 n count (- next gref 1)))
+                (cells-push out (dl-arg src at 0)) (cells-push out n)
+                (cells-append out src (+ at 4) n)
+                (cells-append out store (+ g 7) count)
+                (cells-append out src (+ gref 1) (- next gref 1))))))
+        (if (!= op 17)
+          (do (cells-append out src at (- next at))
+              (if (or (== op 2) (== op 29) (== op 3) (== op 41) (== op 6) (== op 32))
+                (let [^I32 a0 (dl-arg src at 0) ^I32 v (rt-resolve src table a0 store depth done data rows)]
+                  (if (< v 0) (return -1))
+                  (rt-swap-arg out here 0 v)))
+              (if (== op 21)
+                (let [^I32 m0 (dl-arg src at 0) ^I32 m1 (dl-arg src at 1)
+                      ^I32 v0 (rt-resolve src table m0 store depth done data rows)
+                      ^I32 v1 (rt-resolve src table m1 store depth done data rows)]
+                  (if (or (< v0 0) (< v1 0)) (return -1))
+                  (rt-swap-arg out here 0 v0) (rt-swap-arg out here 1 v1)))
+              (if (== op 31)
+                (let [^I32 form-ref (+ at 4 (dl-arg src at 1) 10)]
+                  (if (>= form-ref next) (return -1))
+                  (let [^I32 fr (cells-at src form-ref) ^I32 vf (rt-resolve src table fr store depth done data rows)]
+                    (if (< vf 0) (return -1))
+                    (cells-set out (+ here (- form-ref at)) vf))))))
+        (set at next))))
+  (return 0))
+
+(defn ^:pub ^I32 rt-decode [^Cells s ^Cells store ^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows]
+  (comment "The walk's inputs from a v3 stream and a session's store.")
+  (cells-drop tape 0) (cells-drop data 0) (cells-drop rows 0)
+  (if (== (rt-valid s) 0) (return -1))
+  (let [^Cells done (new-cells) ^I32 from (cells-at s 12)]
+    (return (rt-unlower s from (+ from (cells-at s 13)) (cells-at s 14) store 0 done tape data rows))))
+
+(defn ^:pub ^I32 rt-render [^Cells s ^Cells store ^Blobs faces ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (comment "THE BUILT-IN AS A V3 BACKEND (`builtin-tape`): the stream drawn")
+  (comment "by `rdl-render` against the session's store and faces. Today's")
+  (comment "bytes; -1 as `rdl-render`.")
   (let [^Cells tape (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
-    (if (< (rt-decode s tape data rows) 0) (return -1))
-    (return (rdl-render tape faces data rows (cells-at s 9) (cells-at s 5) (cells-at s 3) (cells-at s 4)
+    (if (< (rt-decode s store tape data rows) 0) (return -1))
+    (return (rdl-render tape faces data rows 0 (cells-at s 5) (cells-at s 3) (cells-at s 4)
                         (cells-at s 7) (cells-at s 8) pixels budget))))
+
+(defn ^:pub ^I32 rt-render-regions [^Cells s ^Cells store ^Blobs faces ^Cells regions ^:mut ^Cells pixels
+                                   ^:mut ^Cells budget]
+  (comment "`rt-render` of a frame with a changed-region hint: `pixels`, the")
+  (comment "previous frame's surface, drawn again inside `regions` only")
+  (comment "(`rdl-render-regions`) -- inside them, `rt-render`'s bytes.")
+  (let [^Cells tape (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells) ^Cells items (new-cells)]
+    (if (< (rt-decode s store tape data rows) 0) (return -1))
+    (if (< (rdl-measure tape faces data rows 0 (cells-at s 5) (cells-at s 3) (cells-at s 4)
+                        (cells-at s 7) (cells-at s 8) items) 0)
+      (return -1))
+    (return (rdl-render-regions tape faces data rows 0 (cells-at s 5) (cells-at s 3) (cells-at s 4)
+                                (cells-at s 7) (cells-at s 8) regions items pixels budget))))
+
+(defn ^:pub ^I32 rt-define-all [^Cells reg ^Cells arena ^Blobs faces ^Cells data ^Cells rows
+                               ^:mut ^Cells store]
+  (comment "Every resource of `reg` put in `store` as a session would be given")
+  (comment "it, skipping those already there: what `builtin-tape`'s session")
+  (comment "holds, for laws and probes. A font keeps its index in `faces`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len reg))
+      (let [^I32 kind (cells-at reg i) ^I32 hi (cells-at reg (+ i 1)) ^I32 lo (cells-at reg (+ i 2))
+            ^Cells words (new-cells)]
+        (if (< (rt-store-find store kind hi lo) 0)
+          (do (if (== kind (rt-font))
+                (rt-store-put store kind hi lo (cells-at reg (+ i 3)) 0 0 words))
+              (if (== kind (rt-image))
+                (do (if (< (rt-image-words (cells-at reg (+ i 3)) data rows words) 0) (return -1))
+                    (rt-store-put store kind hi lo (cells-at reg (+ i 6)) (cells-at reg (+ i 7)) (cells-at reg (+ i 8)) words)))
+              (if (or (== kind (rt-picture)) (== kind (rt-gradient)) (== kind (rt-none)))
+                (do (if (>= (cells-at reg (+ i 4)) 0) (cells-append words arena (cells-at reg (+ i 4)) (cells-at reg (+ i 5))))
+                    (rt-store-put store kind hi lo (cells-at reg (+ i 6)) (cells-at reg (+ i 7)) (cells-at reg (+ i 8)) words)))))
+        (set i (+ i (rt-reg-stride))))))
+  (return 0))
+
+;; ------------------------------------------------------- VT-105: item keys
+
+(defn ^:pub ^I32 rt-item-keys [^Cells tape ^Cells items ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                               ^:mut ^Cells keys]
+  (comment "Each item of `rdl-measure` as a changed-region key, 6 words: an")
+  (comment "id over its context and its v3 words with every reference")
+  (comment "replaced by the referenced resource's id (so a key is the same")
+  (comment "wherever its fonts and images sit), then its box. Two frames'")
+  (comment "items with one key draw the same pixels. -1 for an item that")
+  (comment "cannot be lowered: the caller then redraws everything.")
+  (cells-drop keys 0)
+  (let [^Cells memo (new-cells) ^Cells reg (new-cells) ^Cells arena (new-cells) ^:mut ^I32 i 0]
+    (rt-lower-memo faces rows memo)
+    (while (<= (+ i 8) (cells-len items))
+      (let [^Cells refs (new-cells) ^Cells out (new-cells) ^Cells h (new-cells)]
+        (if (< (rt-lower tape (cells-at items (+ i 2)) (cells-at items (+ i 3)) faces data rows bgbase 0 0
+                         memo reg arena refs out) 0)
+          (return -1))
+        (ri-begin h 5)
+        (ri-word h (cells-at items i)) (ri-word h (cells-at items (+ i 1)))
+        (ri-words h out 0 (cells-len out)) (ri-word h (cells-len out))
+        (ri-words h refs 0 (cells-len refs))
+        (cells-push keys (ri-hi h)) (cells-push keys (ri-lo h))
+        (cells-append keys items (+ i 4) 4)
+        (set i (+ i 8)))))
+  (return 0))

@@ -75,8 +75,48 @@ func SkScene() int32 {
 	return 15
 }
 
-func SkKinds() int32 {
+func SkQuality() int32 {
 	return 16
+}
+
+func SkQualityReview() int32 {
+	return 3
+}
+
+var skQualityNames [44]int32 = [44]int32{
+	5, 11, 7, 18, 9, 27, 5, 32, 6, 38, 6, 112, 114, 101, 118, 105,
+	101, 119, 116, 104, 117, 109, 98, 110, 97, 105, 108, 100, 114, 97, 102, 116,
+	114, 101, 118, 105, 101, 119, 109, 97, 115, 116, 101, 114,
+}
+
+func SkQualityOf(name []byte) int32 {
+	// The preset `name` names, or -1: what each host's `quality`
+	// setting parses through, so the names are written once.
+	var k int32 = 0
+	for k < 5 {
+		var start int32 = skQualityNames[1+(k*2)]
+		var n int32 = skQualityNames[2+(k*2)]
+		var same int32 = 1
+		var i int32 = 0
+		if n != port.BlobLen(name) {
+			same = 0
+		}
+		for (same == 1) && (i < n) {
+			if port.BlobU8(name, i) != skQualityNames[start+i] {
+				same = 0
+			}
+			i += 1
+		}
+		if same == 1 {
+			return k
+		}
+		k += 1
+	}
+	return -1
+}
+
+func SkKinds() int32 {
+	return 17
 }
 
 func SkMostUp() int32 {
@@ -172,6 +212,9 @@ func SkMost(kind int32) int32 {
 	}
 	if kind == SkScene() {
 		return 1
+	}
+	if kind == SkQuality() {
+		return 4
 	}
 	return -1
 }

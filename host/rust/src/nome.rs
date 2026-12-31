@@ -52,6 +52,7 @@ fn install_hyphenation_hooks() {
     port::set_raster_job(crate::nome::emitfile::ef_raster_job);
     // D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke.
     port::set_env_raster(env_raster);
+    port::set_raster_word(raster_word);
     // PP4 (D1496): the text pass's paragraph jobs' unit.
     port::set_text_job(crate::nome::textpass::tp_lift_job);
     #[cfg(not(feature = "slim"))]
@@ -648,16 +649,23 @@ impl Spill for MemorySpill {
 
 pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
 
-// ------------------------------------------------------- the raster port (D1728)
+// ------------------------------------------- the raster port (seam v3, VT-100..VT-106)
 //
-// B27 RQ8 (docs/raster-backend.md): an embedder's raster backend draws the
-// raster units -- PNG pages, and the raster islands of PDF and SVG pages -- it
-// declares every capability for, from their raster tape streams; the built-in
-// draws the rest, and the backend's `notice` hears which, a sentence a unit.
-// A backend's `Err`, panic or wrong byte count is the error
-// `raster-backend-failed`; there is no retry on the built-in. OUTPUT IDENTITY
-// IS PER BACKEND: the built-in's bytes are the reference.
-pub use crate::port::RasterBackend;
+// B27 RQ8 (docs/raster-backend.md): an embedder's raster backend makes the
+// sessions that draw raster units -- PNG pages, the raster islands of PDF and
+// SVG pages, filter primitives -- from their raster tape v3 streams. nome
+// hands a unit to it when the `quality` setting is a fast preset
+// (`thumbnail`, `draft`, `preview`, the default) and the backend declares
+// every capability the unit uses and every word of its frame format; the
+// built-in draws it otherwise, and always at `review` and `master`. A session
+// opens at a render's first unit and closes when the render ends; the
+// resources a unit names are defined on it once, by content id. The
+// session's `notice` hears which rasteriser drew each unit. An `Err`, a panic
+// or a wrong answer is the error `raster-backend-failed`; there is no retry
+// on the built-in. OUTPUT IDENTITY IS PER BACKEND: the built-in's bytes are
+// the reference.
+pub use crate::port::{RasterFrameFormat, RasterBackend, RasterConcurrency, RasterDamage, RasterRect, RasterResource,
+                      RasterSession, RasterUnit};
 
 /// Every capability word raster tape defines, in bit order.
 pub fn raster_capabilities() -> Vec<String> {
@@ -677,49 +685,88 @@ fn raster_install(b: std::sync::Arc<dyn RasterBackend>) -> port::RasterInstall {
     port::RasterInstall { backend: b, caps }
 }
 
-/// `builtin-tape`: the built-in rasteriser behind the port, drawing the tape
-/// v1 stream it is handed. Every capability; the built-in's bytes -- the
-/// reference a conformance kit compares another backend against.
+fn raster_word(field: i32, code: i32) -> String {
+    let mut b = Vec::new();
+    if field < 0 { crate::nome::rasterroute::rr_unit_word(code, &mut b); }
+    else { crate::nome::frameformat::ff_word(field, code, &mut b); }
+    String::from_utf8_lossy(&b).into_owned()
+}
+
+/// `builtin-tape`: the built-in rasteriser behind the port, drawing the units
+/// it is handed from the resources its session was given. Every drawing
+/// capability and the display format; the built-in's bytes -- the reference
+/// a conformance kit compares another backend against. It honours a
+/// changed-region hint, redrawing only the regions.
 pub struct TapeBackend;
 
 impl RasterBackend for TapeBackend {
     fn name(&self) -> &str { "builtin-tape" }
-    fn capabilities(&self) -> Vec<String> { raster_capabilities() }
-    fn render(&self, stream: &[u8], width: u32, height: u32, _dpi: u32, _cs: &str)
-              -> std::result::Result<Vec<u8>, String> {
+    fn capabilities(&self) -> Vec<String> {
+        (0..crate::nome::rastertape::rt_caps()).filter(|&k| k != 18 && (k < 37 || k == 45)).map(|k| {
+            let mut b = Vec::new();
+            crate::nome::rastertape::rt_cap_name(k, &mut b);
+            String::from_utf8_lossy(&b).into_owned()
+        }).collect()
+    }
+    fn open(&self) -> std::result::Result<Box<dyn RasterSession>, String> {
+        Ok(Box::new(TapeSession(std::sync::RwLock::new((port::Cells::new(), Vec::new())))))
+    }
+}
+
+/// `builtin-tape`'s session: the resources' store and the fonts' bytes.
+struct TapeSession(std::sync::RwLock<(port::Cells, Vec<Vec<u8>>)>);
+
+fn tape_words(b: &[u8]) -> port::Cells {
+    let mut c = port::Cells::new();
+    for w in b.chunks_exact(4) { port::cells_push(&mut c, i32::from_le_bytes([w[0], w[1], w[2], w[3]])); }
+    c
+}
+
+impl RasterSession for TapeSession {
+    fn define(&self, r: &RasterResource) -> std::result::Result<(), String> {
+        let kind = match r.kind.as_str() { "empty" => 0, "font" => 1, "image" => 2, "picture" => 3, "gradient" => 4,
+                                           _ => return Err("not a raster resource".into()) };
+        let mut st = self.0.write().unwrap_or_else(|p| p.into_inner());
+        let (hi, lo) = ((r.id >> 32) as u32 as i32, r.id as u32 as i32);
+        if kind == 1 {
+            st.1.push(r.data.clone());
+            let face = st.1.len() as i32 - 1;
+            crate::nome::rastertape::rt_store_put(&mut st.0, 1, hi, lo, face, 0, 0, &mut port::Cells::new());
+            return Ok(());
+        }
+        if r.data.len() % 4 != 0 { return Err("not a raster resource".into()); }
+        crate::nome::rastertape::rt_store_put(&mut st.0, kind, hi, lo, r.width as i32, r.height as i32, r.flags as i32,
+                                              &mut tape_words(&r.data));
+        Ok(())
+    }
+    fn render(&self, u: &RasterUnit, dst: &mut [u8]) -> std::result::Result<(), String> {
         use crate::nome::rastertape as rt;
-        let mut s = port::Cells::new();
-        for w in stream.chunks_exact(4) {
-            port::cells_push(&mut s, i32::from_le_bytes([w[0], w[1], w[2], w[3]]));
-        }
-        if stream.len() % 4 != 0 || rt::rt_valid(&mut s) == 0 ||
-            rt::rt_field(&mut s, 3) as u32 != width || rt::rt_field(&mut s, 4) as u32 != height
+        let mut s = tape_words(&u.tape);
+        if u.tape.len() % 4 != 0 || rt::rt_valid(&mut s) == 0 || port::cells_at(&s, 3) as u32 != u.width || port::cells_at(&s, 4) as u32 != u.height
+            || dst.len() != u.width as usize * u.height as usize * 4
         {
-            return Err("invalid raster tape or mismatched surface dimensions".into());
+            return Err("not a raster tape stream in a format builtin-tape answers".into());
         }
-        let n = rt::rt_font_count(&mut s);
-        let mut spans = Vec::new();
-        for f in 0..n {
-            let len = rt::rt_font_at(&mut s, f, 0).max(0) as usize;
-            let at = rt::rt_font_at(&mut s, f, 1).max(0) as usize;
-            spans.push((at, len));
-        }
-        let mut faces: Vec<&[u8]> = Vec::new();
-        for (at, len) in spans {
-            faces.push(stream.get(at..at + len).ok_or("a face runs past the stream")?);
-        }
+        let st = self.0.read().unwrap_or_else(|p| p.into_inner());
+        let faces: Vec<&[u8]> = st.1.iter().map(|f| f.as_slice()).collect();
+        let mut store = st.0.clone();
         let mut pixels = port::Cells::new();
         let mut budget = port::Cells::new();
         let status = if rt::rt_filter_unit(&mut s) != 0 {
             crate::nome::filtergraph::fq_tape_render(&mut s, &mut pixels, &mut budget)
+        } else if let Some(d) = &u.damage {
+            port::cells_push(&mut pixels, u.width as i32);
+            port::cells_push(&mut pixels, u.height as i32);
+            for &b in dst.iter() { port::cells_push(&mut pixels, b as i32); }
+            let mut regions = port::Cells::new();
+            for r in &d.regions { for v in [r.x0, r.y0, r.x1, r.y1] { port::cells_push(&mut regions, v); } }
+            rt::rt_render_regions(&mut s, &mut store, &faces, &mut regions, &mut pixels, &mut budget)
         } else {
-            rt::rt_render(&mut s, &faces, &mut pixels, &mut budget)
+            rt::rt_render(&mut s, &mut store, &faces, &mut pixels, &mut budget)
         };
-        if status < 0 {
-            return Err("the built-in did not draw the unit".into());
-        }
-        let n = width as usize * height as usize * 4;
-        Ok((0..n).map(|i| port::cells_at(&pixels, i as i32 + 2) as u8).collect())
+        if status < 0 || port::cells_len(&pixels) as usize != dst.len() + 2 { return Err("the built-in did not draw the unit".into()); }
+        for (i, b) in dst.iter_mut().enumerate() { *b = port::cells_at(&pixels, i as i32 + 2) as u8; }
+        Ok(())
     }
 }
 
@@ -1018,6 +1065,12 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             "outline" => vec![(sk::sk_svg_text(), 1)],
             _ => bad("SVG text", "text, outline"),
         },
+        // VT-101: the quality preset; today it picks the raster tier.
+        "quality" => {
+            let q = sk::sk_quality_of(value.as_bytes());
+            if q < 0 { return bad("quality preset", "thumbnail, draft, preview, review, master"); }
+            vec![(sk::sk_quality(), q)]
+        }
         "raster-dpi" => {
             let dpi: i32 = value.parse().unwrap_or(0);
             if sk::sk_holds(sk::sk_raster_dpi(), dpi) != 1 {
@@ -1082,7 +1135,7 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
                      duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
-                     object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, \
+                     object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, quality, \
                      time, strict-timeline, frame-size, output-scale.", name),
     }
 }

@@ -141,6 +141,11 @@ static string Raster() {
     string word(System.Action a) {
         try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
     }
+    const string images = "<style>@page{size:40px 40px;margin:0}body{margin:0}img{display:block;width:40px;height:40px;break-after:page}</style>"
+        + "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">"
+        + "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">"
+        + "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">"
+        + "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">";
     Nome.Engine png(Nome.IRasterBackend b) => new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("output-format", "png").RasterBackend(b));
     Nome.Engine pdf(Nome.IRasterBackend b) => new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").RasterBackend(b));
     bool eq(byte[] a, byte[] b) => System.Linq.Enumerable.SequenceEqual(a, b);
@@ -172,6 +177,21 @@ static string Raster() {
         output.Add(wp.Count == 2 && gp.Count == 2 && !eq(wp[0], gp[0]) && eq(wp[1], gp[1]) ? "fake:page1-drawn,page2-builtin" : "fake:wrong(" + wp.Count + " " + gp.Count + ")");
     } catch (Nome.NomeException x) { output.Add("fake:wrong(" + x.Message + ")"); }
     output.Add(fake.Words());
+    output.Add("sessions:" + fake.opened + "/" + fake.closed);
+    // VT-101: at a reference preset the backend draws nothing.
+    var master = new FakeRaster("", "");
+    try {
+        byte[] got = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("output-format", "png").Setting("quality", "master").RasterBackend(master)).Render(doc, m);
+        output.Add(eq(got, want) && master.Drawn == 0 ? "master:" + master.Words() : "master:wrong(" + master.Drawn + ")");
+    } catch (Nome.NomeException x) { output.Add("master:wrong(" + x.Message + ")"); }
+    // VT-103: one image on four pages is defined once; VT-106: a serial backend is never called twice at once, even from four workers.
+    var serialImages = new FakeRaster("", "", true);
+    try {
+        new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("output-format", "png").Threads(4).RasterBackend(serialImages)).Render(images, m);
+        int most = 0;
+        foreach (var n in serialImages.defined.Values) most = System.Math.Max(most, n);
+        output.Add("defined:" + serialImages.defined.Count + "-at-most-" + most + " serial:" + serialImages.most + " drawn:" + serialImages.Drawn);
+    } catch (Nome.NomeException x) { output.Add("images:wrong(" + x.Message + ")"); }
     byte[] pwant = pdf(null).Render(isle, m);
     var island = new FakeRaster("filter-blur", "");
     try {
@@ -186,7 +206,7 @@ static string Raster() {
             ? "primitive:drawn" : "primitive:wrong");
     } catch (Nome.NomeException x) { output.Add("primitive:wrong(" + x.Message + ")"); }
     output.Add(word(() => png(new FakeRaster("", "error")).Render(doc, m)));
-    output.Add(word(() => png(new FakeRaster("", "short")).Render(doc, m)));
+    output.Add(word(() => png(new FakeRaster("", "panic")).Render(doc, m)));
     output.Add(eq(baseEngine.Render(doc, m), want) ? "reused" : "not-reused");
     return string.Join(" ", output);
 }
@@ -650,11 +670,15 @@ sealed class ReplayLedger : Nome.IGenerator {
     public void Dispose() { log.Closes++; }
 }
 
+// Draws every unit as opaque magenta; declares every capability but `lacks`; records its sessions,
+// definitions, sentences and the most calls it saw at once.
 sealed class FakeRaster : Nome.IRasterBackend {
     readonly string lacks, fail;
+    readonly bool serial;
     readonly System.Collections.Generic.List<string> notes = new();
-    int drawn;
-    public FakeRaster(string lacks, string fail) { this.lacks = lacks; this.fail = fail; }
+    internal int drawn, opened, closed, inside, most;
+    internal readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, int> defined = new();
+    public FakeRaster(string lacks, string fail, bool serial = false) { this.lacks = lacks; this.fail = fail; this.serial = serial; }
     public int Drawn => System.Threading.Volatile.Read(ref drawn);
     public string Name => "fake";
     public System.Collections.Generic.IReadOnlyList<string> Capabilities {
@@ -665,30 +689,55 @@ sealed class FakeRaster : Nome.IRasterBackend {
             return outs;
         }
     }
-    public byte[] Render(byte[] stream, int w, int h, int dpi, string cs) {
-        if (fail == "error") throw new System.Exception("the fake backend refuses");
-        if (fail == "short") return new byte[7];
-        if (stream.Length < 64 || stream[0] != 'N' || stream[1] != 'R' || stream[2] != 'T' || stream[3] != '1' || cs != "srgb")
-            throw new System.Exception("not a tape v1 stream");
-        System.Threading.Interlocked.Increment(ref drawn);
-        var outs = new byte[w * h * 4];
-        for (int i = 0; i < outs.Length; i += 4) { outs[i] = 255; outs[i + 1] = 0; outs[i + 2] = 255; outs[i + 3] = 255; }
-        return outs;
+    public Nome.RasterConcurrency Concurrency => serial ? Nome.RasterConcurrency.Serial : Nome.RasterConcurrency.Concurrent;
+    public Nome.IRasterSession Open() {
+        System.Threading.Interlocked.Increment(ref opened);
+        return new Session(this);
     }
-    public void Notice(string note) { lock (notes) notes.Add(note); }
+    sealed class Session : Nome.IRasterSession {
+        readonly FakeRaster f;
+        public Session(FakeRaster f) { this.f = f; }
+        void Enter() {
+            int now = System.Threading.Interlocked.Increment(ref f.inside);
+            int seen;
+            while (now > (seen = System.Threading.Volatile.Read(ref f.most)) && System.Threading.Interlocked.CompareExchange(ref f.most, now, seen) != seen) { }
+            System.Threading.Thread.Sleep(2);
+        }
+        void Leave() { System.Threading.Interlocked.Decrement(ref f.inside); }
+        public void Define(Nome.RasterResource r) {
+            try { Enter(); f.defined.AddOrUpdate(r.Id, 1, (_, n) => n + 1); } finally { Leave(); }
+        }
+        public void Render(Nome.RasterUnit u, byte[] dst) {
+            try {
+                Enter();
+                if (f.fail == "error") throw new System.Exception("the fake backend refuses");
+                if (f.fail == "panic") throw new System.InvalidOperationException("the fake backend panics");
+                if (u.Tape.Length < 72 || u.Tape[0] != 'N' || u.Tape[1] != 'R' || u.Tape[2] != 'T' || u.Tape[3] != '3'
+                    || u.Format.Sample != "u8" || u.Format.Alpha != "premultiplied" || dst.Length != u.Width * u.Height * 4)
+                    throw new System.Exception("not a tape v3 unit in the display format");
+                System.Threading.Interlocked.Increment(ref f.drawn);
+                for (int i = 0; i < dst.Length; i += 4) { dst[i] = 255; dst[i + 1] = 0; dst[i + 2] = 255; dst[i + 3] = 255; }
+            } finally { Leave(); }
+        }
+        public void Notice(string note) { lock (f.notes) f.notes.Add(note); }
+        public void Dispose() { System.Threading.Interlocked.Increment(ref f.closed); }
+    }
     public int Count(System.Func<string, bool> f) { lock (notes) return System.Linq.Enumerable.Count(notes, f); }
     public string Words() {
-        int backend = 0, builtin = 0;
+        int backend = 0, builtin = 0, reference = 0;
         var lacked = new System.Collections.Generic.SortedSet<string>(System.StringComparer.Ordinal);
         const string key = "the raster backend lacks ";
         lock (notes) foreach (var n in notes) {
             if (n.EndsWith(": drawn by the raster backend")) backend++;
             else if (n.Contains(key)) { builtin++; lacked.Add(n.Substring(n.IndexOf(key) + key.Length)); }
+            else if (n.EndsWith("the quality preset uses the reference")) reference++;
         }
+        if (reference > 0) return "backend=" + backend + " builtin=" + builtin + " reference=" + reference + ":" + string.Join(",", lacked);
         return "backend=" + backend + " builtin=" + builtin + ":" + string.Join(",", lacked);
     }
 }
 
+// The built-in behind the port declaring every capability but `glyph-font`, so glyph runs reach it as outlines.
 sealed class OutlineTape : Nome.IRasterBackend {
     int renders;
     public int Renders => System.Threading.Volatile.Read(ref renders);
@@ -696,12 +745,17 @@ sealed class OutlineTape : Nome.IRasterBackend {
     public System.Collections.Generic.IReadOnlyList<string> Capabilities {
         get {
             var outs = new System.Collections.Generic.List<string>();
-            foreach (var w in Nome.RasterBackends.AllCapabilities()) if (w != "glyph-font") outs.Add(w);
+            foreach (var w in Nome.RasterBackends.BuiltinTape().Capabilities) if (w != "glyph-font") outs.Add(w);
             return outs;
         }
     }
-    public byte[] Render(byte[] stream, int w, int h, int dpi, string cs) {
-        System.Threading.Interlocked.Increment(ref renders);
-        return Nome.RasterBackends.BuiltinTape().Render(stream, w, h, dpi, cs);
+    public Nome.RasterConcurrency Concurrency => Nome.RasterConcurrency.Serial;
+    public Nome.IRasterSession Open() => new Session(this, Nome.RasterBackends.BuiltinTape().Open());
+    sealed class Session : Nome.IRasterSession {
+        readonly OutlineTape o; readonly Nome.IRasterSession inner;
+        public Session(OutlineTape o, Nome.IRasterSession inner) { this.o = o; this.inner = inner; }
+        public void Define(Nome.RasterResource r) => inner.Define(r);
+        public void Render(Nome.RasterUnit u, byte[] dst) { System.Threading.Interlocked.Increment(ref o.renders); inner.Render(u, dst); }
+        public void Dispose() => inner.Dispose();
     }
 }

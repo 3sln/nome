@@ -354,31 +354,101 @@ final class Port {
         return was;
     }
 
-    // ------------------------------------------------- the raster port (D1728)
-    // B27 RQ8: an embedder's raster backend draws the raster units it declares
-    // every capability for, from tape v1 (`nome.rastertape`); `nome.rasterroute`
-    // decides per unit. Thin plumbing: words out as little-endian bytes,
-    // premultiplied RGBA back, a failure raised by name.
+    // ------------------------------------------------- the raster port (seam v3)
+    // B27 RQ8, VT-100..VT-106: an embedder's raster backend draws the raster
+    // units `nome.rasterroute` routes to it (by the `quality` tier, its
+    // capabilities and frame formats) from tape v3 (`nome.rastertape`), on a
+    // session that holds the resources units name, defined once by id. Thin
+    // plumbing: words out as little-endian bytes, samples back, a failure
+    // raised by name. The SDK's types are the engine layer's; Port compiles
+    // without them.
+
+    /** A session as the port drives it; the engine layer adapts the SDK's. */
+    public interface RasterPortSession {
+        void define(long id, String kind, int w, int h, int flags, byte[] data) throws Exception;
+        /** `unit` is `nome.rasterroute`'s header words (0..17 and the regions), `dst` w x h x 4 samples. */
+        void render(int[] unit, byte[] tape, byte[] dst) throws Exception;
+        void notice(String note);
+        void close() throws Exception;
+    }
 
     /** A backend with its capability bits (kin's `rt-cap-of` of each word). */
     public static final class RasterInstall {
-        /** The backend's draw, by the port's own type: Port compiles without the SDK's interfaces. */
-        public interface Draw { byte[] draw(byte[] stream, int w, int h, int dpi, String cs) throws Exception; }
+        public interface Open { RasterPortSession open() throws Exception; }
         final String name;
-        final Draw draw;
-        final java.util.function.Consumer<String> notice;
+        final Open open;
+        final boolean serial;
         final long caps;
-        public RasterInstall(String name, Draw draw, java.util.function.Consumer<String> notice, long caps) {
-            this.name = name; this.draw = draw; this.notice = notice; this.caps = caps;
+        public RasterInstall(String name, Open open, boolean serial, long caps) {
+            this.name = name; this.open = open; this.serial = serial; this.caps = caps;
         }
     }
 
-    /** The running engine's raster backend, installed by its stages; null is the built-in. */
-    private static final ThreadLocal<RasterInstall> installedRaster = new ThreadLocal<>();
+    /** A render's use of a backend (VT-104): its session, opened at the first unit, and the ids it holds. */
+    public static final class RasterRun {
+        final RasterInstall install;
+        private RasterPortSession session;
+        private boolean opened;
+        private String failed;
+        private final java.util.HashSet<Long> defined = new java.util.HashSet<>();
+        private final Object serial = new Object();
+        RasterRun(RasterInstall install) { this.install = install; }
 
-    /** Puts an engine's raster backend in force on this thread and answers the one it replaced. */
-    public static RasterInstall installRaster(RasterInstall r) {
-        RasterInstall was = installedRaster.get();
+        RasterPortSession open(int w, int h) {
+            synchronized (install.serial ? serial : this) {
+                synchronized (this) {
+                    if (!opened) {
+                        opened = true;
+                        try {
+                            session = install.open.open();
+                            if (session == null) failed = "it opened no session";
+                        } catch (Throwable err) {
+                            failed = String.valueOf(err.getMessage() != null ? err.getMessage() : err);
+                        }
+                    }
+                    if (failed != null) throw rasterBackendFailed(install.name, w, h, failed);
+                    return session;
+                }
+            }
+        }
+
+        synchronized boolean has(long id) { return defined.contains(id); }
+
+        void define(long id, String kind, int w, int h, int flags, byte[] data) {
+            RasterPortSession s = open(w, h);
+            synchronized (install.serial ? serial : this) {
+                synchronized (this) {
+                    if (defined.contains(id)) return;
+                    try {
+                        s.define(id, kind, w, h, flags, data);
+                    } catch (Throwable err) {
+                        throw rasterBackendFailed(install.name, w, h, "defining a " + kind + ": "
+                            + (err.getMessage() != null ? err.getMessage() : err));
+                    }
+                    defined.add(id);
+                }
+            }
+        }
+
+        /** Ends the session, when one was opened. */
+        public void close() {
+            synchronized (install.serial ? serial : this) {
+                synchronized (this) {
+                    if (session != null) {
+                        try { session.close(); } catch (Throwable ignored) {}
+                        session = null;
+                    }
+                }
+            }
+        }
+    }
+
+    /** The running render's raster run, installed by its stages; null is the built-in. */
+    private static final ThreadLocal<RasterRun> installedRaster = new ThreadLocal<>();
+
+    /** Puts a render's raster run in force on this thread and answers the one it replaced. */
+    public static RasterRun installRaster(RasterRun r) {
+        RasterRun was = installedRaster.get();
         if (r == null) installedRaster.remove(); else installedRaster.set(r);
         return was;
     }
@@ -388,26 +458,31 @@ final class Port {
     private static volatile RasterInstall envRasterValue;
     private static volatile boolean envRasterRead;
 
-    static RasterInstall currentRaster() {
-        RasterInstall r = installedRaster.get();
-        if (r != null) return r;
-        if (!envRasterRead) {
-            synchronized (Port.class) {
-                if (!envRasterRead) {
-                    String name = System.getenv("NOME_RASTER_BACKEND");
-                    if (name != null && !name.isEmpty() && envRaster != null) envRasterValue = envRaster.apply(name);
-                    envRasterRead = true;
+    /** A render's run: the config's backend, or the gates' poke; null for the built-in. */
+    public static RasterRun rasterRun(RasterInstall configured) {
+        RasterInstall r = configured;
+        if (r == null) {
+            if (!envRasterRead) {
+                synchronized (Port.class) {
+                    if (!envRasterRead) {
+                        String name = System.getenv("NOME_RASTER_BACKEND");
+                        if (name != null && !name.isEmpty() && envRaster != null) envRasterValue = envRaster.apply(name);
+                        envRasterRead = true;
+                    }
                 }
             }
+            r = envRasterValue;
         }
-        return envRasterValue;
+        return r == null ? null : new RasterRun(r);
     }
+
+    static RasterRun currentRaster() { return installedRaster.get(); }
 
     // @kin:link:form:raster-backend-caps: {:template "Port.rasterBackendCaps()" :arity 0}
     /** The installed backend's capability bits, or -1 when none is installed. */
     public static long rasterBackendCaps() {
-        RasterInstall r = currentRaster();
-        return r == null ? -1 : r.caps;
+        RasterRun r = currentRaster();
+        return r == null ? -1 : r.install.caps;
     }
 
     static RuntimeException rasterBackendFailed(String name, int w, int h, String why) {
@@ -415,36 +490,92 @@ final class Port {
             + w + "x" + h + " unit: " + why);
     }
 
-    // @kin:link:form:raster-backend-draw: {:template "Port.rasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
-    /** Hands the backend a raster tape stream; appends its w x h x 4 premultiplied channels to `out`. */
-    public static int rasterBackendDraw(Cells stream, int w, int h, int dpi, int space, Cells out) {
-        RasterInstall r = currentRaster();
+    static long rasterId(int hi, int lo) { return ((long) hi << 32) | (lo & 0xffffffffL); }
+
+    // @kin:link:form:raster-backend-has: {:template "Port.rasterBackendHas({0}, {1})" :arity 2}
+    /** 1 when the session holds resource (hi, lo). */
+    public static int rasterBackendHas(int hi, int lo) {
+        RasterRun r = currentRaster();
+        return r != null && r.has(rasterId(hi, lo)) ? 1 : 0;
+    }
+
+    private static final String[] RASTER_KINDS = {"empty", "font", "image", "picture", "gradient"};
+
+    static byte[] leBytes(int[] v, int from, int n) {
+        byte[] out = new byte[n * 4];
+        for (int i = 0; i < n; i++) {
+            int x = v[from + i];
+            out[4 * i] = (byte) x; out[4 * i + 1] = (byte) (x >>> 8);
+            out[4 * i + 2] = (byte) (x >>> 16); out[4 * i + 3] = (byte) (x >>> 24);
+        }
+        return out;
+    }
+
+    // @kin:link:form:raster-backend-define: {:template "Port.rasterBackendDefine({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+    /** Defines an image (straight RGBA words, red low), picture, gradient or empty resource. */
+    public static int rasterBackendDefine(int kind, int hi, int lo, int w, int h, int flags, Cells words) {
+        RasterRun r = currentRaster();
         if (r == null) throw rasterBackendFailed("", w, h, "no raster backend is installed");
-        byte[] bytes = new byte[stream.n * 4];
-        for (int i = 0; i < stream.n; i++) {
-            int v = stream.v[i];
-            bytes[4 * i] = (byte) v; bytes[4 * i + 1] = (byte) (v >>> 8);
-            bytes[4 * i + 2] = (byte) (v >>> 16); bytes[4 * i + 3] = (byte) (v >>> 24);
-        }
-        byte[] px;
+        if (kind < 0 || kind >= RASTER_KINDS.length) throw rasterBackendFailed(r.install.name, w, h, "an unknown resource kind");
+        r.define(rasterId(hi, lo), RASTER_KINDS[kind], w, h, flags, leBytes(words.v, 0, words.n));
+        return 0;
+    }
+
+    // @kin:link:form:raster-backend-define-font: {:template "Port.rasterBackendDefineFont({0}, {1}, {2})" :arity 3}
+    /** Defines a font resource: the face's file bytes. */
+    public static int rasterBackendDefineFont(int hi, int lo, byte[] face) {
+        RasterRun r = currentRaster();
+        if (r == null) throw rasterBackendFailed("", 0, 0, "no raster backend is installed");
+        r.define(rasterId(hi, lo), "font", 0, 0, 0, face);
+        return 0;
+    }
+
+    // @kin:link:form:raster-backend-draw: {:template "Port.rasterBackendDraw({0}, {1})" :arity 2}
+    /**
+     * Hands the session a unit (`nome.rasterroute`'s words) and leaves its w x h x 4 samples in `out`,
+     * one cell each (a u16 or f16 sample its 16 bits); `out` arrives holding the previous frame's
+     * samples when the unit carries regions.
+     */
+    public static int rasterBackendDraw(Cells unit, Cells out) {
+        RasterRun r = currentRaster();
+        int w = unit.n >= 4 ? unit.v[2] : 0, h = unit.n >= 4 ? unit.v[3] : 0;
+        if (r == null) throw rasterBackendFailed("", w, h, "no raster backend is installed");
+        if (unit.n < 18 || w < 0 || h < 0 || (unit.v[17] >= 0 && 18L + 4L * unit.v[17] > unit.n))
+            throw rasterBackendFailed(r.install.name, w, h, "the unit is malformed");
+        int at = unit.v[17] < 0 ? 18 : 18 + 4 * unit.v[17];
+        int[] head = java.util.Arrays.copyOf(unit.v, at);
+        byte[] tape = leBytes(unit.v, at, unit.n - at);
+        int sample = unit.v[5] == 0 ? 1 : 2;
+        int n = w * h * 4;
+        byte[] dst = new byte[n * sample];
+        if (unit.v[17] >= 0 && out.n == n)
+            for (int i = 0; i < n; i++) {
+                int v = out.v[i];
+                if (sample == 1) dst[i] = (byte) v; else { dst[2 * i] = (byte) v; dst[2 * i + 1] = (byte) (v >>> 8); }
+            }
+        RasterPortSession s = r.open(w, h);
         try {
-            px = r.draw.draw(bytes, w, h, dpi, space == 1 ? "linear-srgb" : "srgb");
+            if (r.install.serial) synchronized (r.serial) { s.render(head, tape, dst); }
+            else s.render(head, tape, dst);
         } catch (Throwable err) {
-            throw rasterBackendFailed(r.name, w, h, String.valueOf(err.getMessage() != null ? err.getMessage() : err));
+            throw rasterBackendFailed(r.install.name, w, h, String.valueOf(err.getMessage() != null ? err.getMessage() : err));
         }
-        long want = (long) w * h * 4;
-        if (px == null || px.length != want)
-            throw rasterBackendFailed(r.name, w, h, "it answered " + (px == null ? 0 : px.length) + " bytes, not "
-                + want + " (width x height x 4 premultiplied RGBA)");
-        for (byte b : px) cellsPush(out, b & 255);
+        out.n = 0;
+        if (sample == 1) for (byte b : dst) cellsPush(out, b & 255);
+        else for (int i = 0; i + 1 < dst.length; i += 2) cellsPush(out, (dst[i] & 255) | (dst[i + 1] & 255) << 8);
         return 0;
     }
 
     // @kin:link:form:raster-backend-note: {:template "Port.rasterBackendNote({0})" :arity 1}
-    /** Gives the installed backend a unit's sentence. */
+    /** Gives the session a unit's sentence. */
     public static int rasterBackendNote(byte[] line) {
-        RasterInstall r = currentRaster();
-        if (r != null && r.notice != null) r.notice.accept(new String(line, java.nio.charset.StandardCharsets.UTF_8));
+        RasterRun r = currentRaster();
+        if (r == null) return 0;
+        RasterPortSession s = r.open(0, 0);
+        String text = new String(line, java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            if (r.install.serial) synchronized (r.serial) { s.notice(text); } else s.notice(text);
+        } catch (Throwable ignored) {}
         return 0;
     }
 
@@ -474,7 +605,7 @@ final class Port {
         java.util.Map<Integer, Integer> settings = new java.util.HashMap<>(installed.get());
         java.util.Map<Integer, Integer> limits = new java.util.HashMap<>(installedLimits.get());
         byte[] hyphenation = installedHyphenation.get();
-        RasterInstall raster = installedRaster.get();
+        RasterRun raster = installedRaster.get();
         Throwable[] failures = new Throwable[n];
         java.util.concurrent.atomic.AtomicIntegerArray ran = new java.util.concurrent.atomic.AtomicIntegerArray(n);
         Executor outer = installExecutor(null);
@@ -484,7 +615,7 @@ final class Port {
                 java.util.Map<Integer, Integer> was = installed.get(), wasLimits = installedLimits.get();
                 byte[] wasHyphenation = installedHyphenation.get();
                 Executor wasExecutor = installExecutor(null);
-                RasterInstall wasRaster = installRaster(raster);
+                RasterRun wasRaster = installRaster(raster);
                 installed.set(new java.util.HashMap<>(settings));
                 installedLimits.set(new java.util.HashMap<>(limits));
                 installedHyphenation.set(hyphenation);
@@ -1036,6 +1167,7 @@ final class Port {
             case 13: return "FILTER_DPI";
             case 14: return "EAGER_WINDOW_PAGES";
             case 15: return "SCENE";
+            case 16: return "QUALITY";
             default: return "UNKNOWN";
         }
     }

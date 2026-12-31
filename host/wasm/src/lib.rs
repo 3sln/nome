@@ -306,11 +306,26 @@ pub extern "C" fn nome_config() -> i32 {
     })
 }
 
+// The raster port (seam v3, docs/raster-backend.md#hosts): the JavaScript SDK's
+// backend is reached through five imports of module `nome_raster`, by a session
+// id the SDK allocates (`open` writes it). Headers cross as JSON text (the unit
+// and the resource; 64-bit ids as decimal strings), bytes as pointer + length.
+// Each call answers 0, or nonzero for a failure: a length > 0 is the reason's
+// bytes written to `error`, -1 a failure with no reason.
 #[link(wasm_import_module = "nome_raster")]
 extern "C" {
-    fn draw(id: i32, tape: *const u8, len: usize, width: u32, height: u32, dpi: u32, space: i32,
-        pixels: *mut u8, error: *mut u8, error_cap: usize) -> i32;
-    fn notice(id: i32, text: *const u8, len: usize);
+    #[link_name = "open"]
+    fn raster_open(session: *mut i32, error: *mut u8, error_cap: usize) -> i32;
+    #[link_name = "define"]
+    fn raster_define(session: i32, resource: *const u8, resource_len: usize, data: *const u8, data_len: usize,
+        error: *mut u8, error_cap: usize) -> i32;
+    #[link_name = "draw"]
+    fn raster_draw(session: i32, unit: *const u8, unit_len: usize, tape: *const u8, tape_len: usize,
+        dst: *mut u8, dst_len: usize, error: *mut u8, error_cap: usize) -> i32;
+    #[link_name = "notice"]
+    fn raster_notice(session: i32, text: *const u8, len: usize);
+    #[link_name = "close"]
+    fn raster_close(session: i32);
 }
 
 thread_local! {
@@ -318,45 +333,106 @@ thread_local! {
 }
 
 struct WasmRaster {
-    id: i32,
     name: String,
     caps: Vec<String>,
 }
 
+struct WasmRasterSession {
+    id: i32,
+    name: String,
+}
+
+fn raster_json(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn raster_latch(name: &str, w: u32, h: u32, n: i32, error: &[u8]) {
+    let why = if n > 0 {
+        String::from_utf8_lossy(&error[..(n as usize).min(error.len())]).into_owned()
+    } else {
+        "the callback failed".into()
+    };
+    RASTER_ERROR.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(format!("raster-backend-failed: the raster backend {:?} failed on a {}x{} unit: {}", name, w, h, why));
+        }
+    });
+}
+
+fn raster_latched() -> bool {
+    RASTER_ERROR.with(|slot| slot.borrow().is_some())
+}
+
+// The serial Wasm target cannot unwind: a failing call latches its message
+// and every later call answers a placeholder; the export boundary
+// (`raster_result`) turns the latch into the error.
 impl nome_api::RasterBackend for WasmRaster {
     fn name(&self) -> &str { &self.name }
     fn capabilities(&self) -> Vec<String> { self.caps.clone() }
 
-    fn render(&self, stream: &[u8], w: u32, h: u32, dpi: u32, space: &str) -> Result<Vec<u8>, String> {
-        let mut pixels = vec![0; w as usize * h as usize * 4];
-        RASTER_ERROR.with(|slot| {
-            let mut slot = slot.borrow_mut();
-            if slot.is_none() {
-                let mut error = [0u8; 1024];
-                let n = unsafe {
-                    draw(self.id, stream.as_ptr(), stream.len(), w, h, dpi, i32::from(space == "linear-srgb"),
-                         pixels.as_mut_ptr(), error.as_mut_ptr(), error.len())
-                };
-                if n != 0 {
-                    let why = if n > 0 {
-                        String::from_utf8_lossy(&error[..(n as usize).min(error.len())])
-                    } else {
-                        "the callback failed".into()
-                    };
-                    *slot = Some(format!("raster-backend-failed: the raster backend {:?} failed on a {}x{} unit: {}",
-                                         self.name, w, h, why));
-                }
-            }
-        });
-        // The serial Wasm target cannot unwind. Finish this call with a
-        // placeholder surface and discard its output at the export boundary.
-        Ok(pixels)
+    fn open(&self) -> Result<Box<dyn nome_api::RasterSession>, String> {
+        let mut id = 0i32;
+        let mut error = [0u8; 1024];
+        let n = unsafe { raster_open(&mut id, error.as_mut_ptr(), error.len()) };
+        if n != 0 {
+            raster_latch(&self.name, 0, 0, n, &error);
+            id = -1;
+        }
+        Ok(Box::new(WasmRasterSession { id, name: self.name.clone() }))
+    }
+}
+
+impl nome_api::RasterSession for WasmRasterSession {
+    fn define(&self, r: &nome_api::RasterResource) -> Result<(), String> {
+        if self.id < 0 || raster_latched() { return Ok(()); }
+        let head = format!("{{\"id\":\"{}\",\"kind\":{},\"width\":{},\"height\":{},\"flags\":{}}}",
+                           r.id, raster_json(&r.kind), r.width, r.height, r.flags);
+        let mut error = [0u8; 1024];
+        let n = unsafe { raster_define(self.id, head.as_ptr(), head.len(), r.data.as_ptr(), r.data.len(),
+                                error.as_mut_ptr(), error.len()) };
+        if n != 0 { raster_latch(&self.name, r.width, r.height, n, &error); }
+        Ok(())
+    }
+
+    fn render(&self, u: &nome_api::RasterUnit, dst: &mut [u8]) -> Result<(), String> {
+        if self.id < 0 || raster_latched() { return Ok(()); }
+        let damage = match &u.damage {
+            None => "null".to_string(),
+            Some(d) => format!("{{\"previous\":\"{}\",\"regions\":[{}]}}", d.previous,
+                d.regions.iter().map(|r| format!("[{},{},{},{}]", r.x0, r.y0, r.x1, r.y1)).collect::<Vec<_>>().join(",")),
+        };
+        let f = &u.format;
+        let head = format!(
+            "{{\"kind\":{},\"index\":{},\"width\":{},\"height\":{},\"dpi\":{},\"format\":{{\"sample\":{},\"alpha\":{},\"primaries\":{},\"transfer\":{},\"referenceWhite\":{},\"compositing\":{}}},\"surface\":\"{}\",\"frame\":\"{}\",\"damage\":{}}}",
+            raster_json(&u.kind), u.index, u.width, u.height, u.dpi, raster_json(&f.sample), raster_json(&f.alpha),
+            raster_json(&f.primaries), raster_json(&f.transfer), f.reference_white, raster_json(&f.compositing),
+            u.surface, u.frame, damage);
+        let mut error = [0u8; 1024];
+        let n = unsafe { raster_draw(self.id, head.as_ptr(), head.len(), u.tape.as_ptr(), u.tape.len(),
+                              dst.as_mut_ptr(), dst.len(), error.as_mut_ptr(), error.len()) };
+        if n != 0 { raster_latch(&self.name, u.width, u.height, n, &error); }
+        Ok(())
     }
 
     fn notice(&self, line: &str) {
-        if RASTER_ERROR.with(|slot| slot.borrow().is_none()) {
-            unsafe { notice(self.id, line.as_ptr(), line.len()) }
+        if self.id >= 0 && !raster_latched() {
+            unsafe { raster_notice(self.id, line.as_ptr(), line.len()) }
         }
+    }
+
+    fn close(&self) {
+        if self.id >= 0 { unsafe { raster_close(self.id) } }
     }
 }
 
@@ -372,7 +448,7 @@ pub unsafe extern "C" fn nome_config_raster_backend(cfg: i32, id: i32,
         } else {
             let name = text(name, name_len);
             let caps = text(caps, caps_len).split_whitespace().map(str::to_owned).collect();
-            config.raster_backend(Some(std::sync::Arc::new(WasmRaster { id, name, caps })));
+            config.raster_backend(Some(std::sync::Arc::new(WasmRaster { name, caps })));
             // The functions belong to the leader's JavaScript realm.
             config.executor(None);
         }

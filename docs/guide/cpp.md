@@ -74,15 +74,25 @@ The default is serial and is the byte reference; **any thread count gives the sa
 
 ## Raster backends
 
+Subclass `nome::RasterBackend` (`name`, `capabilities`, optional `serial`, `open`) and `nome::RasterSession` (`define`, `render`, optional `notice`; the destructor closes it) and hand the config a `std::shared_ptr`:
+
 ```cpp unverified: a fragment of a config; bb capi's raster check runs this shape
-cfg.raster_backend("mine", "fill clip glyph-outline",
-    [](const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi, const char *cs, uint8_t *pixels) {
-        /* raster tape -> w*h*4 premultiplied RGBA; throw to fail */ },
-    [](std::string_view note) { /* optional */ });
+struct Mine : nome::RasterSession {
+    void define(const nome::RasterResource &r) override { /* r.kind, r.id, r.data, r.size */ }
+    void render(const nome::RasterUnit &u, uint8_t *dst, size_t len) override {
+        /* u.tape (raster tape v3) -> dst: u.width * u.height * 4 samples in u.format; throw to fail */ }
+};
+struct MyBackend : nome::RasterBackend {
+    std::string name() const override { return "mine"; }
+    std::string capabilities() const override { return "fill clip glyph-outline"; }
+    std::unique_ptr<nome::RasterSession> open() override { return std::make_unique<Mine>(); }
+};
+cfg.raster_backend(std::make_shared<MyBackend>());
 cfg.raster_builtin_tape(); // the built-in behind the port
+cfg.raster_backend(nullptr); // restores the built-in rasteriser
 ```
 
-A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+A session is opened at a render's first raster unit and destroyed when the render ends. A unit the backend declares every capability for (and the frame format of) is lowered to a raster tape stream and drawn by it at a fast `quality` preset; any other is drawn by the built-in rasteriser, and `notice` hears one sentence a unit saying which and why. `u.damage` is the changed-region hint (`dst` then holds the previous frame). `render` and `notice` may run on several threads at once unless `serial()` is true. A throwing call fails the render with the named error `raster-backend-failed`, with no retry on the built-in. The config keeps the backend alive, so it must outlive every engine built from it. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
 
 ## Writing to a stream
 

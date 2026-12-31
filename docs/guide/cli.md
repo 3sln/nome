@@ -161,7 +161,7 @@ with exactly that hash is an error, not a different PDF. Commit the lockfile;
 
 ## Raster backends
 
-`--raster-backend builtin-tape` draws PNG pages and raster islands through the raster port with the built-in behind it, and gives the default bytes. A `nome` built with `--features tiny-skia` also takes `--raster-backend tiny-skia`, the reference plugin, with sRGB flood support for filter units. `--raster-report` prints one line per raster unit on standard error, saying which rasteriser drew it and why ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend.
+`--raster-backend NAME` picks who draws the raster units (PNG pages, the raster islands of PDF and SVG pages, filter primitives): `builtin`, the default, is the built-in rasteriser with no backend installed; `builtin-tape` is the built-in behind the raster port, one session a render, and gives the default bytes; a `nome` built with `--features tiny-skia` also takes `tiny-skia`, the reference plugin (fills, strokes, clips, groups and blends, linear and radial gradients, images, tiles, pictures, glyph outlines and the sRGB flood primitive; the rest it leaves to the built-in). A backend draws only at a fast `quality` preset; at `--setting quality=review` or `master` the built-in draws every unit. `--raster-report` prints one line per raster unit on standard error, `raster: NAME: SENTENCE`, saying which rasteriser drew it and why ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend.
 
 ## Large documents
 

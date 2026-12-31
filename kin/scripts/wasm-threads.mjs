@@ -35,7 +35,7 @@ const fail = s => { console.log(`  FAIL ${s}`); bad = true; };
 const digest = b => createHash("sha256").update(b).digest("hex").slice(0, 16);
 
 // --- 1. the imports ---------------------------------------------------------
-const RASTER_IMPORTS = ["nome_raster.draw:function", "nome_raster.notice:function"];
+const RASTER_IMPORTS = ["close", "define", "draw", "notice", "open"].map(n => `nome_raster.${n}:function`).sort();
 const AUDITED = [
   ...RASTER_IMPORTS,
   "env.memory:memory",

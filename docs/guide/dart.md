@@ -143,14 +143,19 @@ out.closeSync();
 
 ## Raster backends
 
-Pass `rasterBackend: RasterBackend(name, capabilities, render, notice: ...)`
-to `NomeConfig` to register a [raster backend](../raster-backend.md).
-`render(tape, width, height, dpi, colorSpace)` returns premultiplied RGBA
-bytes as a `Uint8List` synchronously on the calling isolate. Units with
-missing capabilities go to the built-in and `notice` receives the reason.
-A callback exception becomes a `NomeException` with
-`raster-backend-failed` in its message and the original error as its
-`cause`. Call `close()` to release the callbacks.
+Pass `rasterBackend:` an implementation of `RasterBackend` (`name`,
+`capabilities`, `open()`) to `NomeConfig` to register a
+[raster backend](../raster-backend.md). `open()` returns a `RasterSession`
+(`define(RasterResource)`, `render(RasterUnit unit, Uint8List dst)`, optional
+`notice(String)` and `close()`), opened at a render's first raster unit and
+closed when it ends. `render` fills `dst` (width x height x 4 samples in
+`unit.format`; zeroed, or holding the previous frame when `unit.damage` is
+not null) synchronously on the calling isolate; `unit.tape`, `dst` and a
+resource's `data` are views valid for the call. Units with missing
+capabilities go to the built-in and `notice` receives the reason. A callback
+exception becomes a `NomeException` with `raster-backend-failed` in its
+message and the original error as its `cause`. Call `close()` to release the
+callbacks.
 
 ## Distribution
 

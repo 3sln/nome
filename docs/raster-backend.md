@@ -4,67 +4,171 @@ nome draws PNG pages, and the raster islands inside PDF and SVG pages (CSS
 `filter` and `backdrop-filter`, SVG filter graphs, SVG output's conic
 gradients), with its own rasteriser by default. That rasteriser is
 deterministic, written in kin, and gives the same bytes on every host. Every
-gate checks it, and it is the reference.
+gate checks it, and it is **the reference**.
 
-An embedder can also supply a **raster backend**: a function that draws a
-*raster unit* from a documented, versioned command stream, **raster tape**, into
-pixels. nome hands a unit to the backend when the backend declares every
-capability the unit uses. Any other unit goes to the built-in rasteriser, and
-the backend is told which way each unit went and why. This page specifies
-the stream, the capabilities, the port on each host and the routing rules
-(B27 RQ8, D1727–D1729 and D1781–D1782).
+An embedder can also supply a **raster backend**: a fast rasteriser that
+draws a *raster unit* from a documented, versioned command stream, **raster
+tape v3**, into pixels. This page specifies seam v3 (VT-100 to VT-108,
+[the decision record](research/vt-raster-seam-2026-12.md)): the quality
+routing, the session and its resources, the frame format, the changed-region
+hint, the concurrency declaration, the stream, and the port on each host.
+Seam v3 replaced v1/v2 outright; nothing of the old interface remains.
 
 **Output identity is per backend.** The built-in's bytes are fixed and
 identical on every host. A backend's bytes are its own: nome promises only
-that the same stream reaches it.
+that the same units, resources and hints reach it.
+
+## Quality routing
+
+The `quality` setting names the preset a render is made at:
+`thumbnail`, `draft`, `preview` (the default), `review` or `master`
+(`NOME_SETTING_QUALITY` 1, 2, 0, 3, 4). Today it picks the raster tier:
+
+| preset | tier | who draws a unit |
+| --- | --- | --- |
+| `thumbnail`, `draft`, `preview` | fast | the installed backend, when it declares everything the unit uses; else the built-in |
+| `review`, `master` | reference | always the built-in; the backend's session hears why |
+
+With no backend installed every preset is the built-in, byte for byte.
 
 ## The port
 
-A backend has three parts:
+A backend makes **sessions**. A session is opened at a render's first raster
+unit and closed when the render ends (a scene keeps one across its frames).
+It holds the backend's state and every resource defined on it.
 
 | part | meaning |
 | --- | --- |
 | `name` | the backend's own name, used in diagnostics |
-| `capabilities` | the raster tape capability words it draws (below). A word nome does not know is ignored, so a newer backend runs on an older nome |
-| `render(stream, width, height, dpi, colorSpace)` | draws one unit and answers `width * height * 4` bytes of **premultiplied RGBA8**, rows top to bottom. Size and DPI repeat the header. The output colour space is `"srgb"` for drawing units and either `"srgb"` or `"linear-srgb"` for filter primitives. |
-| `notice(sentence)` (optional) | hears one sentence per unit |
+| `capabilities` | the raster tape words it supports: drawing (`fill`, `gradient-mesh`, ...) and frame format (`sample-u16`, `transfer-pq`, ...). A word nome does not know is ignored, so a newer backend runs on an older nome |
+| `concurrency` | `concurrent` (the default) or `serial`, below |
+| `open()` | starts a session |
+| session `define(resource)` | gives the session a resource. Each id is defined once a session, before the first unit that names it |
+| session `render(unit, dst)` | draws one unit into `dst`: `width * height * 4` samples in the unit's frame format, rows top to bottom |
+| session `notice(sentence)` (optional) | hears one sentence per unit |
+| session `close()` | releases the session |
 
-`render` may be called from several threads at once, because PNG pages are
-executor units (D1714). With the serial executor, the default, all calls run
-on the rendering thread. Notices can come in any order.
+**The unit** carries: `kind` (`png-page`, `filter-island`,
+`backdrop-island`, `svg-filter-island`, `conic-island`,
+`filter-primitive`), `index` (the page, or -1), `width`, `height`,
+`dpi`, the frame `format`, `surface` and `frame` (64-bit ids of a frame
+of a sequence; 0 outside one), the optional `damage` hint, and `tape`, the
+raster tape v3 stream.
+
+**A resource** carries a 64-bit content `id`, a `kind` and its data:
+
+| kind | data |
+| --- | --- |
+| `font` | the face's file bytes (TrueType, CFF or OpenType, as embedded) |
+| `image` | `width * height` straight-alpha RGBA8 pixels, red first, rows top to bottom, with palette, alpha plane and tint already applied. `flags` bit 0 is the smooth (bilinear) sampling hint |
+| `picture` | a nested command list (an SVG image, a pattern's form), as words: its own resource table (count, then kind, id hi, id lo per entry; kinds below) then its commands. `width`, `height` its size; `flags` its variant, 4 or 5 |
+| `gradient` | the gradient record of command 17, as words |
+| `empty` | an image of nothing, `width` x `height` |
+
+Words cross as little-endian 32-bit values. **An id is a content hash** of
+what decides the resource's pixels (`nome.rasterid`); a picture's is taken
+over its commands with every reference replaced by the referenced id, so a
+resource has the same id in every unit, frame and document that draws it.
+
+### Frame format
+
+Every unit names the pixel format it is drawn and answered in
+(`nome.frameformat`, VT-102):
+
+| field | values (the first is the display pipeline's) | capability word for each other value |
+| --- | --- | --- |
+| `sample` | `u8`, `u16`, `f16` (16-bit samples little-endian) | `sample-u16`, `sample-f16` |
+| `alpha` | `premultiplied`, `straight` | `alpha-straight` |
+| `primaries` | `srgb`, `display-p3`, `rec2020` | `primaries-display-p3`, `primaries-rec2020` |
+| `transfer` | `srgb`, `bt709`, `pq`, `hlg`, `linear` | `transfer-bt709`, `transfer-pq`, `transfer-hlg`, `transfer-linear` |
+| `reference white` | nits where CSS white sits for `pq`, `hlg` and `linear` (203) | |
+| `compositing` | `srgb`, `linear`: the space blends and filters work in | `compositing-linear` |
+
+A unit in a format the backend does not declare goes to the built-in. Every
+PNG page and island is in the display format (`u8 premultiplied srgb srgb
+203 srgb`); a `linearRGB` filter primitive has transfer and compositing
+`linear`. Deep formats arrive with the video pipeline's frame formats
+(SPEC-VT.md §8).
+
+### Changed regions
+
+A frame of a sequence may carry a **damage hint** (VT-105): the previous
+frame's id on the same surface, and up to eight rectangles outside which
+every pixel is the previous frame's. With a hint, `dst` arrives holding the
+previous frame's pixels, and the backend need redraw only the regions; a
+backend may ignore the hint and redraw everything. Without one `dst` is
+zeroed. A unit outside a sequence (every PDF, PNG and SVG render today)
+carries no hint.
+
+nome works the regions out itself. It measures each top-level item of the
+unit (a draw, or a group, mask or text scope as a whole) with the device box
+it can touch and an id over its words, its references' ids and the
+transforms, clips and scopes open around it. The items of the two frames are
+matched in order; the boxes of the unmatched items, cut to the surface and
+merged to at most eight, are the regions. A frame whose regions would cover
+more than three quarters of the surface is redrawn whole.
+
+The built-in does the same for itself: it redraws only the regions, clearing
+each and walking the frame with every window cut to it, and the result is
+byte-identical to a full redraw. `builtin-tape` honours a hint the same way.
+
+### Concurrency
+
+`concurrent`: a session's `render` and `notice` may run on several threads
+at once (PNG pages are executor units, D1714); `open`, `define` and `close`
+never overlap each other. `serial`: one session call at a time, in the
+order made. A backend bound to one thread (a GPU context) declares
+`serial` and forwards its calls to its own thread.
+
+### Hosts
 
 | host | install | interface | reference backend |
 | --- | --- | --- | --- |
-| Go | `Config.RasterBackend(b)` | `nome.RasterBackend` (`Name`, `Capabilities`, `Render`); optional `RasterNotice(string)` (`nome.RasterNoticer`) | `nome.TapeBackend()`; `nome.RasterCapabilities()` lists the words |
-| Rust | `Config::raster_backend(Some(Arc<dyn RasterBackend>))` | `nome::RasterBackend` (`name`, `capabilities`, `render`, `notice`) | `nome::TapeBackend`; `nome::raster_capabilities()` |
-| Java | `Engine.Config.rasterBackend(b)` | `RasterBackend` (`name`, `capabilities`, `render`, default `notice`) | `RasterBackend.builtinTape()`; `RasterBackend.allCapabilities()` |
-| C# | `Engine.Config.RasterBackend(b)` | `Nome.IRasterBackend` (`Name`, `Capabilities`, `Render`, default `Notice`) | `Nome.RasterBackends.BuiltinTape()`; `RasterBackends.AllCapabilities()` |
-| C | `nome_config_raster_backend(cfg, name, n, capabilities, n, render, notice, user)` | `nome_raster_render`: returns 0, or nonzero with a reason written to `error`; `nome_raster_notice` | `render` NULL with `name` `"builtin-tape"` |
-| C++ | `Config::raster_backend(name, capabilities, render, notice)`; a throwing `render` fails the render | | `Config::raster_builtin_tape()` |
+| Go | `Config.RasterBackend(b)` | `nome.RasterBackend` (`Name`, `Capabilities`, `Concurrency`, `Open`) making a `nome.RasterSession` (`Define`, `Render`, `Close`; optional `RasterNotice`, `nome.RasterNoticer`); `RasterUnit`, `RasterResource`, `RasterFrameFormat`, `RasterDamage`, `RasterRect` | `nome.TapeBackend()`; `nome.RasterCapabilities()` lists the words |
+| Rust | `Config::raster_backend(Some(Arc<dyn RasterBackend>))` | `nome::RasterBackend` (`name`, `capabilities`, `concurrency`, `open`) making a `Box<dyn nome::RasterSession>` (`define`, `render`, `notice`, `close`) | `nome::TapeBackend`; `nome::raster_capabilities()` |
+| Java | `Engine.Config.rasterBackend(b)` | `RasterBackend` (`name`, `capabilities`, `concurrency`, `open`) making a `RasterSession` (`define`, `render`, default `notice`, `close`) | `RasterBackend.builtinTape()`; `RasterBackend.allCapabilities()` |
+| C# | `Engine.Config.RasterBackend(b)` | `Nome.IRasterBackend` (`Name`, `Capabilities`, `Concurrency`, `Open`) making a `Nome.IRasterSession` (`Define`, `Render`, default `Notice`, `Dispose`) | `Nome.RasterBackends.BuiltinTape()`; `RasterBackends.AllCapabilities()` |
+| C | `nome_config_raster_backend(cfg, &backend)` with a `nome_raster_backend` table of callbacks (`open`, `define`, `render`, `notice`, `close`) | each returns 0, or nonzero with a reason written to `error` | `nome_config_raster_builtin_tape(cfg)` |
+| C++ | `Config::raster_backend(std::shared_ptr<nome::RasterBackend>)`; a throwing call fails the render | `nome::RasterBackend`, `nome::RasterSession` | `Config::raster_builtin_tape()` |
 | CLI | `--raster-backend builtin\|builtin-tape\|tiny-skia`, `--raster-report` (one stderr line per unit) | | `builtin-tape`; `tiny-skia` with the `tiny-skia` build feature |
-| JavaScript/Wasm | `config.rasterBackend(backend)` | `{name, capabilities, render, notice?}`. `render` returns a `Uint8Array` synchronously. Engines with a callback use the instantiating JS thread. | |
-| Dart | `NomeConfig(rasterBackend: RasterBackend(name, capabilities, render, notice: ...))` | `render` returns a `Uint8List` synchronously on the calling isolate. | |
-| pod | `(config-raster-backend cfg name capabilities)` | Start with `raster-start` and answer units with `raster-answer`. See the [pod guide](guide/pod.md#raster-backends). | |
+| JavaScript/Wasm | `config.rasterBackend(backend)` | `{name, capabilities, concurrency?, open()}`; the session `{define(resource), render(unit, dst), notice?, close?}` runs synchronously on the instantiating JS thread (so `concurrency` changes nothing); the module imports `nome_raster.open`, `define`, `draw`, `notice` and `close` ([below](#wasm-imports)) | |
+| Dart | `NomeConfig(rasterBackend: ...)` | `RasterBackend` making a `RasterSession`, synchronous on the calling isolate | |
+| pod | `(config-raster-backend cfg name capabilities)` | the raster messages of the [pod guide](guide/pod.md#raster-backends) | |
 
-`builtin-tape` is the built-in rasteriser behind the port. It decodes the
-stream it receives and draws it with the kin rasteriser, so it gives exactly
-the built-in's bytes. Running every tracked input through it is how D1727
-shows that lowering to raster tape preserves the output. It is also the baseline a
-conformance run compares a backend against. The gates' environment poke
-`NOME_RASTER_BACKEND=builtin-tape` installs it in all four hosts when no
-config named a backend.
+<a id="wasm-imports"></a>**The Wasm imports.** The module imports five functions of module `nome_raster`;
+the JavaScript SDK implements them and numbers the sessions. Pointers are
+offsets into the module's memory; the unit and resource headers are UTF-8
+JSON text, with 64-bit ids as decimal strings (the SDK hands them on as
+`bigint`s). `open`, `define` and `draw` answer `0`, or nonzero for a failure:
+a length greater than 0 is the reason's byte count written to `error`, `-1` a
+failure with no reason; a failure fails the render with `raster-backend-failed`.
 
-The Wasm module imports `nome_raster.draw(id, tape, length, width, height,
-dpi, space, pixels, error, capacity)` and `nome_raster.notice(id, text,
-length)`. Lengths are bytes. The draw import writes pixels and returns
-zero on success, or writes a UTF-8 reason into the error buffer and returns
-its length. A negative result supplies the default reason. The JavaScript
-SDK binds these imports when loading the module.
+| import | signature | meaning |
+| --- | --- | --- |
+| `open` | `(session: *i32, error: *u8, error_cap: usize) -> i32` | starts a session; writes its id (1 or more) to `*session` |
+| `define` | `(session: i32, resource: *u8, resource_len: usize, data: *u8, data_len: usize, error: *u8, error_cap: usize) -> i32` | `resource` is `{"id","kind","width","height","flags"}`; `data` the resource's bytes |
+| `draw` | `(session: i32, unit: *u8, unit_len: usize, tape: *u8, tape_len: usize, dst: *u8, dst_len: usize, error: *u8, error_cap: usize) -> i32` | `unit` is `{"kind","index","width","height","dpi","format":{"sample","alpha","primaries","transfer","referenceWhite","compositing"},"surface","frame","damage":null or {"previous","regions":[[x0,y0,x1,y1],...]}}`; the backend writes `dst_len` bytes (width x height x 4 samples; `dst` holds the previous frame with a damage hint, else zeros) |
+| `notice` | `(session: i32, text: *u8, len: usize)` | one sentence a unit |
+| `close` | `(session: i32)` | ends the session |
+
+The serial module cannot unwind, so a failing call's reason is kept and the
+render carries on with placeholder pixels; the export boundary then fails the
+render with the reason. The threaded module imports the same five functions
+and runs raster renders on the leader.
+
+`builtin-tape` is the built-in rasteriser behind the port. Its session
+stores the resources it is given; it decodes each unit against them and draws
+it with the kin rasteriser, so it gives exactly the built-in's bytes. Running
+every tracked input through it is how D1727 shows that lowering to raster
+tape preserves the output. It declares every drawing capability and the
+display format (and `compositing-linear` and `transfer-linear` for
+filter primitives). The gates' poke `NOME_RASTER_BACKEND=builtin-tape`
+installs it in all four hosts when no config named a backend.
 
 ### Failure
 
-When `render` fails (it returns an error, throws or panics) or answers the
-wrong number of bytes, the render fails with the named error
+When a session call fails (it returns an error, throws or panics), or
+`open` gives no session, the render fails with the named error
 **`raster-backend-failed`**. This is the SDK's ordinary error value: Go
 `*nome.Error`, Rust `nome::Error`, Java/C# `NomeException`, C
 `nome_last_error`, JavaScript `Error` with `code`, Dart `NomeException`,
@@ -72,26 +176,31 @@ and pod `ex-data`, all of kind `refused`. The message names the backend, the
 unit's size and the backend's own reason. nome never panics at its caller.
 
 **nome does not retry on the built-in.** If it did, a document's pixels would
-depend on whether a backend happened to fail, and the document would have no
-fixed output. A backend that wants the built-in to draw some units declares
-fewer capabilities instead.
+depend on whether a backend happened to fail. A backend that wants the
+built-in to draw some units declares fewer capabilities instead.
 
-### Routing (D1728)
+### Routing
 
 1. With no backend installed, the built-in draws every unit. This costs one
    port call per unit, and the bytes are unchanged.
-2. Otherwise nome works out which capabilities the unit uses (`rt-needs`).
-   That includes commands inside the pictures and pattern forms it reaches.
-   Glyph runs, a picture's included, count as `glyph-font` when the backend
-   declares that word, as `glyph-outline` when it declares only
-   `glyph-outline`, and as `glyph-font` otherwise.
-3. If the backend lacks any of them, the built-in draws the unit and the
+2. At a reference preset (`review`, `master`) the built-in draws every unit;
+   the session hears `...: drawn by the built-in rasteriser; the quality
+   preset uses the reference`.
+3. Otherwise nome works out which capabilities the unit uses (`rt-needs`),
+   including commands inside the pictures and pattern forms it reaches, and
+   adds the words of its frame format. Glyph runs, a picture's included,
+   count as `glyph-font` when the backend declares that word, as
+   `glyph-outline` when it declares only `glyph-outline`, and as
+   `glyph-font` otherwise.
+4. If the backend lacks any of them, the built-in draws the unit and the
    notice names the missing words.
-4. If the unit cannot be lowered (an image that does not decode, a malformed
-   tape), the built-in draws it and the notice says so.
-5. Otherwise the unit goes to `render`. nome charges `pixels-total` for the
-   output surface, as it would for the built-in; memory the backend allocates
-   for itself is its own.
+5. If the unit cannot be lowered (an image that does not decode, a malformed
+   tape, a picture that contains itself), the built-in draws it and the
+   notice says so.
+6. Otherwise nome defines the resources the session does not hold yet and
+   hands the unit to `render`. nome charges `pixels-total` for the output
+   surface, as it would for the built-in; memory the backend allocates for
+   itself is its own.
 
 The **units** are:
 
@@ -106,57 +215,40 @@ The **units** are:
 
 nome resolves filter inputs and places each result on the existing island
 grid. A backend can draw a primitive that it supports even if nome drew its
-source or an earlier step. A `linearRGB` primitive additionally needs
-`color-linear-srgb`. nome applies the primitive subregion and runs the
+source or an earlier step. nome applies the primitive subregion and runs the
 trial draws that choose the island DPI. A fallback notice reads, for example,
 `filter primitive (96x32 px): drawn by the built-in rasteriser; the raster
-backend lacks filter-blur, color-linear-srgb`.
+backend lacks filter-blur, transfer-linear, compositing-linear`. A frame's
+sentence ends `, redrawn in N regions` or `, unchanged since the previous
+frame`.
 
-## Stream versions
+## Tape v3
 
-A stream is a sequence of 32-bit little-endian signed **words**. Header word
-1 identifies its version. The v1 command and header layouts are frozen.
-A unit that uses v2-only capabilities carries a v2 header. The routing
-check keeps such a unit away from a v1 backend that does not advertise
-those capabilities.
+A stream is a sequence of 32-bit little-endian signed **words**.
 
-## Tape v1
-
-### Header (16 words)
+### Header (18 words)
 
 | word | field |
 | --- | --- |
-| 0 | magic `0x3154524E` (the bytes `N R T 1`) |
-| 1 | version, `1` |
-| 2 | header length in words, `16` |
+| 0 | magic `0x3354524E` (the bytes `N R T 3`) |
+| 1 | version, `3` |
+| 2 | header length in words, `18` |
 | 3, 4 | device width and height in pixels |
 | 5 | dpi (device pixels per inch; a CSS pixel is 1/96 in) |
-| 6 | colour space: `0` sRGB (the only one in v1) |
+| 6 | working space: `0` sRGB-encoded, `1` linear (the format's compositing) |
 | 7, 8 | the viewport origin in device pixels: device `(0,0)` is user `(x,y)` at this dpi |
-| 9 | tile base: commands 6 and 32 name image `id + tile base` |
-| 10 | glyph form: `0` font bytes, `1` outlines (command 64) |
-| 11 | the capability bits the unit uses |
+| 9 | glyph form: `0` font references, `1` outlines (command 64) |
+| 10, 11 | the capability bits the unit uses: bits 0–31, then 32–63 |
 | 12, 13 | the commands: word offset and length |
-| 14 | word offset of the font directory |
-| 15 | word offset of the image directory |
+| 14 | word offset of the **resource table** |
+| 15 | word offset of the colour directory, or 0 |
+| 16, 17 | zero |
 
-**Fonts.** The directory starts with a count, then has two words per face: its
-byte length and its word offset. The face's bytes are packed four to a word,
-the first byte in the low byte, so on the wire they are the font file
-verbatim. The format is TrueType, CFF or OpenType, as embedded in the
-document. A face no glyph command names has length 0. A glyph command's font
-operand indexes this directory.
-
-**Images.** The directory starts with a count, then has six words per image:
-kind, width, height, flags, word offset, word length. A command names an
-image by its index.
-
-| kind | data |
-| --- | --- |
-| 0 | none. Nothing is drawn, but the width and height still apply where a command reads them |
-| 1 | pixels: `width * height` words, rows top to bottom, each **straight-alpha** `0xAARRGGBB`, with the palette, alpha plane and any tint already applied. Flags bit 0 is the smooth (bilinear) sampling hint; nearest-neighbour otherwise |
-| 2 | picture: a nested command list (an SVG image, a pattern's form). Flags holds its variant, 4 or 5 |
-| 3 | a raster the built-in does not draw. A unit that uses one needs `nome-only` |
+**The resource table** is a count, then three words per entry: kind (0
+empty, 1 font, 2 image, 3 picture, 4 gradient), id high word, id low word.
+A command's reference operand is an index into it; a picture's commands
+index the picture's own table. Every id in a unit's tables (a picture's
+included) has been defined on the session before the unit is drawn.
 
 ### Coordinates
 
@@ -168,7 +260,7 @@ multiplied by 16 to reach user space. A matrix is `a b c d e f` as in PDF:
 space to device pixels: scale `round(dpi * 65536 / 96) / 65536 / 1024`, then
 subtract the origin.
 
-A colour word is straight-alpha sRGB `0xAARRGGBB`. Tape v2 can also carry the source colour alongside it.
+A colour word is straight-alpha sRGB `0xAARRGGBB`. A paint may also carry its source colour (below).
 
 A **path** (`vp`) is `op, count, operands` repeated: 1 move (x, y), 2 line
 (x, y), 3 cubic (x1 y1 x2 y2 x y), 4 close. **Rings** are a ring count, then
@@ -177,15 +269,17 @@ for each ring a point count followed by x y pairs. Each ring closes itself.
 ### Commands
 
 A command is an opcode, a length, then *length* operands. A reader skips any
-command it does not draw by its length. The opcodes are frozen for v1. A
-change to nome's internal tape is mapped by the lowering or becomes v2.
+command it does not draw by its length. The opcodes are frozen for v3. A change to nome's internal tape is mapped by
+the lowering or becomes a new version. **A reference operand** (a font, an
+image, a gradient) **is an index into the command list's own resource
+table** (below).
 
 | op | operands | capability |
 | --- | --- | --- |
 | 1 | fill polygon: rule (0 nonzero, 1 evenodd), space, colour, rings | `fill` (`fill-evenodd` for rule 1) |
 | 10 | fill path: rule, space, colour, vp | `fill` (`fill-evenodd`) |
 | 11 | stroke: space, colour, width, cap (0 butt 1 round 2 square), join (0 miter 1 round 2 bevel), Q16 miter limit, dash offset, dash count, dashes, vp | `stroke` |
-| 17 | gradient: rule (0, 1, or 2 stroke), path length, vp, then the record: kind (2 axial, 3 radial, 4 mesh), spread (0 pad 1 repeat 2 reflect), six coordinates (axial x0 y0 x1 y1; radial x0 y0 r0 x1 y1 r1), a matrix from gradient to user space, stop count, then for each stop a Q16 offset, an opaque `0xRRGGBB` and a Q16 alpha, then two domain words. A mesh appends its triangles. A stroke appends the stroke operands of command 11 | `gradient-linear`, `gradient-radial` or `gradient-mesh`, plus `fill`/`stroke` |
+| 17 | gradient: rule (0, 1, or 2 stroke), path length, vp, the **gradient reference**, then (a stroke) the stroke operands of command 11. The gradient resource is the record: kind (2 axial, 3 radial, 4 mesh), spread (0 pad 1 repeat 2 reflect), six coordinates (axial x0 y0 x1 y1; radial x0 y0 r0 x1 y1 r1), a matrix from gradient to user space, stop count, then for each stop a Q16 offset, an opaque `0xRRGGBB` and a Q16 alpha, then two domain words; a mesh appends its triangles | `gradient-linear`, `gradient-radial` or `gradient-mesh`, plus `fill`/`stroke` |
 | 4 | clip by polygon: rule, rings. Applies until its 5 | `clip` |
 | 12 | clip by path: rule, vp | `clip` |
 | 5 | pop clip | `clip` |
@@ -199,17 +293,18 @@ change to nome's internal tape is mapped by the lowering or becomes v2.
 | 44 | end blend scope | |
 | 45 | image sampling scope: 1 nearest, 2 smooth, which overrides an image's hint | `image` |
 | 46 | end sampling scope | |
-| 3 | image: id, x, y, w, h (LU). A pixel image fills the rectangle, sampled at device pixel centres. A picture draws its commands into it | `image`, or `picture` |
-| 6 | tile lattice: id, the painting area x y w h, tile w h, step x y, origin x y (LU). A step of 0 is one tile | `image-tile` |
+| 3 | image: reference, x, y, w, h (LU). A pixel image fills the rectangle, sampled at device pixel centres. A picture draws its commands into it; an empty image draws nothing | `image`, or `picture` |
+| 6 | tile lattice: reference, the painting area x y w h, tile w h, step x y, origin x y (LU). A step of 0 is one tile | `image-tile` |
 | 32 | cropped tile: command 6's operands, then the source size and crop rectangle | `image-tile` |
-| 31 | pattern: rule, path length, vp, then the cell width and height, a cell-to-user matrix, the form's size and the form's image id | `pattern` |
-| 21 | masked image: colour image id, mask image id, w, h (and a luminance/alpha flag) | `mask` |
-| 41 | mask scope: mask image id, kind (1 luminance, 0 alpha); content until 42 | `mask` |
-| 2, 29 | glyph run: font, size, space or count, colour, then glyph id, x, y (LU) per glyph (29 adds its ActualText). Fill the outline | `glyph-font` |
+| 31 | pattern: rule, path length, vp, then the cell width and height, a cell-to-user matrix, the form's size and the form's reference | `pattern` |
+| 21 | masked image: colour image reference, mask image reference, w, h (and a luminance/alpha flag) | `mask` |
+| 41 | mask scope: mask image reference, kind (1 luminance, 0 alpha); content until 42 | `mask` |
+| 2, 29 | glyph run: font reference, size, space or count, colour, then glyph id, x, y (LU) per glyph (29 adds its ActualText). Fill the outline | `glyph-font` |
 | 25 | text mode scope: inside mode 3, glyph runs are not painted | |
 | 26 | end text mode | |
 | 64 | glyph outline (glyph form 1): rule, colour, edge count, then x0 y0 x1 y1 per edge in user space (1/1024 px, under the transform stack, like a path). Edges come contour by contour and chain end to start, and each contour closes. These are exactly the font edges the built-in maps and fills for the run it replaces, so a picture's glyphs are lowered too | `glyph-outline` |
 | 37 | blur scope | `nome-only` |
+| 65 | filter primitive (a filter primitive unit's one command, below) | its `filter-*` word |
 | other | inert to a rasteriser (an owner mark, an isolation marker, PDF-only data): skip by length | |
 
 Coverage is anti-aliased area coverage. Paint composites source-over (or by
@@ -232,24 +327,26 @@ the blend scope) onto a transparent canvas.
 | 10 | `gradient-mesh` | 17 kind 4 (CSS conic gradients) |
 | 11 | `image` | a pixel image drawn by 3, 6, 32, 21 or 41 |
 | 12 | `image-tile` | 6, 32 |
-| 13 | `picture` | a picture image (nested commands) |
+| 13 | `picture` | a picture (nested commands) |
 | 14 | `pattern` | 31 |
 | 15 | `mask` | 21, 41 |
-| 16 | `glyph-font` | 2, 29 drawn from font bytes |
+| 16 | `glyph-font` | 2, 29 drawn from font resources |
 | 17 | `glyph-outline` | 64 |
-| 18 | `nome-only` | never declarable: 37, or a raster kind 3 |
-
-## Tape v2
-
-The header has 18 words. Word 0 retains the raster tape magic, word 1 is
-`2`, word 2 is `18`. Word 16 is the colour directory's word offset,
-or zero. Word 11 carries capability bits 0–31 and word 17 bits 32–63.
-A paint unit has output space 0 (sRGB). A filter primitive can use
-space 0 or 1 (linear sRGB). All other header fields retain their meaning.
+| 18 | `nome-only` | never declarable: 37, or a raster the built-in alone draws |
+| 19, 20 | `color-icc`, `color-device-cmyk` | a paint's source colour (below) |
+| 21 | `transfer-linear` | a format with linear transfer (a `linearRGB` primitive) |
+| 22–29 | `filter-flood`, `filter-offset`, `filter-blur`, `filter-composite`, `filter-merge`, `filter-color-matrix`, `filter-blend`, `filter-drop-shadow` | filter primitive kinds 1–8 |
+| 30–36 | `filter-component-transfer`, `filter-morphology`, `filter-tile`, `filter-turbulence`, `filter-displacement`, `filter-convolve`, `filter-lighting` | kinds 9–16 (17 is `filter-blur`, 18 `filter-color-matrix`) |
+| 37, 38 | `sample-u16`, `sample-f16` | frame format |
+| 39 | `alpha-straight` | frame format |
+| 40, 41 | `primaries-display-p3`, `primaries-rec2020` | frame format |
+| 42–44 | `transfer-bt709`, `transfer-pq`, `transfer-hlg` | frame format |
+| 45 | `compositing-linear` | frame format |
 
 ### Source colours
 
-Paint commands keep their v1 operands. For v2 outline commands (64), one
+
+Paint commands keep their operands above. For outline commands (64), one
 optional space word follows the last edge. Space 0 means sRGB.
 
 - An ICC space is `134217728 + color index`. The colour directory starts with
@@ -270,14 +367,15 @@ CSS predefined spaces whose values have already been converted by computed
 style, gradient stops and decoded raster images carry their resolved sRGB
 samples. The drawing callback always returns pixels in sRGB.
 
+
 ### Filter primitive units
 
-A primitive unit has empty image and font directories and exactly one
-command, opcode 65. Its operands are `kind x0 y0 x1 y1 parameter-count
+A primitive unit has an empty resource table and exactly one command,
+opcode 65. Its operands are `kind x0 y0 x1 y1 parameter-count
 input-count`, then the parameters, then `input-count` full surfaces
 each containing `width * height` words. Surface words are premultiplied
 RGBA8, with red in the low byte and alpha in the high byte. Inputs already
-use header word 6's colour space. Rectangles are half-open device pixel
+use header word 6's working space. Rectangles are half-open device pixel
 rectangles in the surface. The output covers the whole surface. nome
 clips it to the primitive subregion. Parameters below use Q16 for unitless
 fractions and coefficients and 1/1024 CSS px for resolved user lengths,
@@ -309,21 +407,22 @@ fractional box passes per axis. Colour matrix, component transfer and
 filter space conversion work on unpremultiplied samples. Geometry and the
 Filter Effects algorithms follow [the specification](../SPEC.md).
 
-### New capability bits
-
-| Bits | Capability |
-| --- | --- |
-| 19–21 | `color-icc`, `color-device-cmyk`, `color-linear-srgb` |
-| 22–29 | `filter-flood`, `filter-offset`, `filter-blur`, `filter-composite`, `filter-merge`, `filter-color-matrix`, `filter-blend`, `filter-drop-shadow` |
-| 30–36 | `filter-component-transfer`, `filter-morphology`, `filter-tile`, `filter-turbulence`, `filter-displacement`, `filter-convolve`, `filter-lighting` |
-
 ## The reference plugin and the conformance kit (D1729)
 
-`host/cli/src/skia.rs` draws tape v1 with tiny-skia 0.11.4 (BSD-3-Clause; see
+`host/cli/src/skia.rs` draws tape v3 with tiny-skia 0.11.4 (BSD-3-Clause; see
 THIRD_PARTY_NOTICES.md). It is built only with the CLI's optional `tiny-skia`
-feature and is never a default dependency. It declares `fill`,
-`fill-evenodd`, `stroke`, `clip`, `transform`, `group`, `opacity`, `blend`,
-`gradient-linear`, `gradient-radial`, `image`, `image-tile`, `picture` and `glyph-outline`. It also draws `filter-flood` in sRGB with tiny-skia's solid-fill pipeline. It declines `filter-blur` because tiny-skia provides no Gaussian filter.
+feature and is never a default dependency. Its session keeps the images,
+pictures and gradients it is given. It declares `fill`, `fill-evenodd`,
+`stroke`, `clip`, `transform`, `group`, `opacity`, `blend`,
+`gradient-linear`, `gradient-radial`, `image`, `image-tile`, `picture`
+and `glyph-outline`, and draws `filter-flood` in sRGB. It declines
+`filter-blur` because tiny-skia provides no Gaussian filter.
+
+**Skia** (`skia-safe`) is the planned production fast backend, CPU raster
+first and GPU later (VT-107). It is not in the tree: building it needs
+prebuilt Skia binaries downloaded at build time, which the offline builds
+here cannot take. The CLI's backend list is where it would slot in, as
+`tiny-skia` does.
 
 `bb raster-plugin --backend X` is the conformance kit, where `X` is
 `builtin-tape`, `tiny-skia` or `external:PATH`, a nome CLI built with its own
@@ -339,5 +438,8 @@ share of units the backend drew, and which capabilities sent the rest to the
 built-in. `builtin-tape` must equal the built-in exactly, and the kit checks
 that.
 
-Run `bb raster-plugin --identity` to compare the default and builtin-tape
-on every tracked HTML input as PNG and PDF.
+Run `bb raster-plugin --identity` to compare the default and `builtin-tape`
+on every tracked HTML input as PNG and PDF, and `bb raster-plugin --identity
+--chain` to require that every PNG page drawn as the next frame of the page
+before (`NOME_RASTER_CHAIN=1`, the built-in and `builtin-tape` redrawing
+only the changed regions) gives the ordinary render's bytes.

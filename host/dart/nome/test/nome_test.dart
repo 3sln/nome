@@ -22,47 +22,41 @@ void main() {
     const settings = {'output-format': 'png'};
     final reference = Nome(const NomeConfig(settings: settings));
     addTearDown(reference.close);
-    final notices = <String>[];
-    final failure = StateError('the fake rasterizer stopped');
-    var calls = 0;
-    var failDraw = false;
-    var shortDraw = false;
-    final backend = RasterBackend('partial', ['fill', 'transform'], (tape, width, height, dpi, space) {
-      calls++;
-      if (failDraw) throw failure;
-      if (shortDraw) return Uint8List(1);
-      final header = ByteData.sublistView(tape);
-      expect(header.getInt32(12, Endian.little), width);
-      expect(header.getInt32(16, Endian.little), height);
-      expect(header.getInt32(20, Endian.little), dpi);
-      expect(space, 'srgb');
-      final rgba = Uint8List(width * height * 4);
-      for (var i = 0; i < rgba.length; i += 4) {
-        rgba[i + 1] = 255;
-        rgba[i + 3] = 255;
-      }
-      return rgba;
-    }, notice: notices.add);
+    final backend = _Partial();
     final nome = Nome(NomeConfig(settings: settings, rasterBackend: backend));
     addTearDown(nome.close);
     expect(nome.render(flat), isNot(reference.render(flat)));
     expect(nome.render(gradient), reference.render(gradient));
-    expect(calls, 1);
-    expect(notices, hasLength(2));
-    expect(notices.first, contains('drawn by the raster backend'));
-    expect(notices.last, contains('lacks gradient-linear'));
-    failDraw = true;
+    expect(backend.calls, 1);
+    expect(backend.opened, 2);
+    expect(backend.closed, 2, reason: 'a session is opened and closed once a render');
+    expect(backend.notices, hasLength(2));
+    expect(backend.notices.first, contains('drawn by the raster backend'));
+    expect(backend.notices.last, contains('lacks gradient-linear'));
+    backend.failDraw = true;
     expect(() => nome.render(flat), throwsA(isA<NomeException>()
         .having((e) => e.kind, 'kind', 'refused')
         .having((e) => e.message, 'message', startsWith('raster-backend-failed:'))
-        .having((e) => e.cause, 'cause', same(failure))));
-    failDraw = false;
-    shortDraw = true;
+        .having((e) => e.cause, 'cause', same(backend.failure))));
+    expect(backend.closed, backend.opened, reason: 'a session whose render failed is closed');
+    backend.failDraw = false;
+    backend.failOpen = true;
     expect(() => nome.render(flat), throwsA(isA<NomeException>()
-        .having((e) => e.kind, 'kind', 'refused')
-        .having((e) => e.message, 'message', contains('pixel bytes'))));
-    shortDraw = false;
+        .having((e) => e.message, 'message', startsWith('raster-backend-failed:'))
+        .having((e) => e.message, 'message', contains('cannot open'))));
+    backend.failOpen = false;
     expect(nome.render(flat), isNot(reference.render(flat)));
+  });
+
+  test('a raster backend is given an image before the unit that draws it', () {
+    const image = '<style>@page{size:40px 40px;margin:0}body{margin:0}img{display:block;width:40px;height:40px}</style>'
+        '<img src="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'4\' height=\'4\'%3E%3Crect width=\'4\' height=\'2\' fill=\'%2300f\'/%3E%3C/svg%3E">';
+    final backend = _Partial(['fill', 'transform', 'clip', 'image', 'picture']);
+    final nome = Nome(NomeConfig(settings: const {'output-format': 'png'}, rasterBackend: backend));
+    addTearDown(nome.close);
+    nome.render(image);
+    expect(backend.defined, isNotEmpty);
+    expect(backend.definedBeforeRender, isTrue);
   });
 
   test('a breached limit is a NomeException naming the limit', () {
@@ -331,4 +325,61 @@ class _Source implements PackSource {
     buffer.setRange(0, n, bytes, offset);
     return n;
   }
+}
+
+class _Partial extends RasterBackend {
+  _Partial([this.capabilities = const ['fill', 'transform']]);
+
+  @override
+  final List<String> capabilities;
+  @override
+  String get name => 'partial';
+  final failure = StateError('the fake rasterizer stopped');
+  final notices = <String>[];
+  final defined = <int>[];
+  var calls = 0, opened = 0, closed = 0;
+  var failDraw = false, failOpen = false;
+  var definedBeforeRender = true;
+
+  @override
+  RasterSession open() {
+    if (failOpen) throw StateError('the fake backend cannot open');
+    opened++;
+    return _PartialSession(this);
+  }
+}
+
+class _PartialSession extends RasterSession {
+  _PartialSession(this.b);
+
+  final _Partial b;
+  @override
+  void define(RasterResource resource) {
+    b.defined.add(resource.id);
+  }
+
+  @override
+  void render(RasterUnit unit, Uint8List dst) {
+    b.calls++;
+    if (b.failDraw) throw b.failure;
+    final header = ByteData.sublistView(unit.tape);
+    expect(header.getInt32(4, Endian.little), 3);
+    expect(header.getInt32(12, Endian.little), unit.width);
+    expect(header.getInt32(16, Endian.little), unit.height);
+    expect(header.getInt32(20, Endian.little), unit.dpi);
+    expect(unit.format.sample, 'u8');
+    expect(unit.damage, isNull);
+    expect(dst.length, unit.width * unit.height * 4);
+    for (var i = 0; i < dst.length; i += 4) {
+      dst[i + 1] = 255;
+      dst[i + 3] = 255;
+    }
+    if (b.defined.isEmpty && b.capabilities.contains('image')) b.definedBeforeRender = false;
+  }
+
+  @override
+  void notice(String sentence) => b.notices.add(sentence);
+
+  @override
+  void close() => b.closed++;
 }

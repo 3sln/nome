@@ -1,20 +1,33 @@
 (ns nome.rastertapetest
-  (:require [nome.lang :refer [I32 Cells Blob Bytes new-blobs new-bytes bytes-blob bytes-len bytes-at]]
+  (:require [nome.lang :refer [I32 I64 Cells Blob Blobs Bytes i64 new-blobs new-bytes bytes-blob bytes-len bytes-at]]
             [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
             [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop cells-append blob-len blob-u8]]
-            [nome.rasterdl :refer [rdl-render]]
-            [nome.rastertape :refer [rt-caps rt-cap-of rt-cap-name rt-bit rt-needs rt-encode rt-render rt-valid
-                                     rt-decode rt-magic rt-filter-encode]]
+            [nome.rasterdl :refer [rdl-render rdl-measure rdl-render-regions rdl-damage]]
+            [nome.rastertape :refer [rt-caps rt-cap-of rt-cap-name rt-cap-bit rt-bit rt-needs rt-encode rt-render rt-valid
+                                     rt-decode rt-magic rt-filter-encode rt-define-all rt-render-regions rt-item-keys
+                                     rt-reg-stride rt-format-needs]]
+            [nome.frameformat :refer [ff-display ff-filter]]
             [nome.filtergraph :refer [fq-tape-render]]
             [nome.cmyk :refer [cy-space]]
-            [nome.rasterroute :refer [rr-route rr-outline rr-describe]]
+            [nome.rasterroute :refer [rr-route rr-outline rr-describe rr-render-frame]]
             [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-stroke dl-put-image
                                       dl-put-tile dl-put-transform dl-put-untransform]]
             [nome.vectorpath :refer [vp-move vp-line vp-cubic vp-close]]
             [nome.shadowraster :refer [sr-zlib]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or bit-or]]))
 
-;; D1727/D1728 (B27 RQ8): tape v1 and the raster port's routing.
+;; D1727/D1728 (B27 RQ8), VT-100..VT-105: tape v3, the raster port's
+;; routing, and the changed-region redraw.
+
+(defn ^I32 rtt-through [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                        ^I32 outline ^:mut ^Cells stream ^:mut ^Cells store ^:mut ^Cells got]
+  (comment "The tape lowered to v3, its resources defined on a fresh session")
+  (comment "store, and drawn by the reference backend: -1 if any step fails.")
+  (let [^Cells reg (new-cells) ^Cells arena (new-cells) ^I32 used (rt-needs tape faces data rows 0 outline)]
+    (if (< (rt-encode tape faces data rows 0 dpi w h x y outline (i64 used) 0 stream reg arena) 0)
+      (return -1))
+    (if (< (rt-define-all reg arena faces data rows store) 0) (return -2))
+    (return (rt-render stream store faces got (new-cells)))))
 
 (defn ^I32 rtt-square [^:mut ^Cells path ^I32 x ^I32 y ^I32 s]
   (vp-move path x y) (vp-line path (+ x s) y) (vp-line path (+ x s) (+ y s)) (vp-line path x (+ y s)) (vp-close path)
@@ -109,7 +122,7 @@
           (set i (+ i 4))))
     (return n)))
 
-(deftest test-tape-v1-capability-words-name-their-bits
+(deftest test-tape-v3-capability-words-name-their-bits
   (let [^:mut ^I32 k 0 ^:mut ^I32 ok 0]
     (while (< k (rt-caps))
       (let [^Bytes b (new-bytes)]
@@ -121,7 +134,7 @@
     (assert-eq (rt-cap-of (text-blob "fil")) -1 "a prefix is not a word")
     (assert-eq (rt-cap-of (text-blob "fills")) -1 "nor is a longer word")))
 
-(deftest test-tape-v1-needs-are-what-the-commands-draw
+(deftest test-tape-v3-needs-are-what-the-commands-draw
   (let [^Cells tape (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
     (rtt-scene 2 tape)
     (assert-eq (rt-needs tape (new-blobs) data rows 0 0)
@@ -145,40 +158,39 @@
     (cells-drop tape 0) (cells-push tape 3) (cells-push tape 9)
     (assert-eq (rt-needs tape (new-blobs) data rows 0 0) -1 "a command running past the tape")))
 
-(deftest test-tape-v1-round-trip-draws-the-built-ins-pixels
+(deftest test-tape-v3-round-trip-draws-the-built-ins-pixels
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^:mut ^I32 which 0 ^:mut ^I32 same 0 ^:mut ^I32 inked 0]
     (rtt-image data rows 0) (rtt-image data rows 1)
     (while (< which 7)
       (let [^Cells tape (new-cells) ^Cells stream (new-cells) ^Cells want (new-cells) ^Cells got (new-cells)]
         (rtt-scene which tape)
         (rdl-render tape (new-blobs) data rows 0 144 21 19 1 -1 want (new-cells))
-        (if (>= (rt-encode tape (new-blobs) data rows 0 144 21 19 1 -1 0 stream) 0)
-          (if (== (rt-render stream (new-blobs) got (new-cells)) 0)
-            (if (== (rtt-differ want got) 0) (set same (+ same 1)))))
+        (if (== (rtt-through tape (new-blobs) data rows 144 21 19 1 -1 0 stream (new-cells) got) 0)
+          (if (== (rtt-differ want got) 0) (set same (+ same 1))))
         (if (> (rtt-inked want) 20) (set inked (+ inked 1)))
         (set which (+ which 1))))
-    (assert-eq same 7 "every scene through tape v1 is the built-in's bytes")
+    (assert-eq same 7 "every scene through tape v3 is the built-in's bytes")
     (assert-eq inked 7 "and every scene draws something")))
 
-(deftest test-tape-v1-decodes-a-pixel-image-to-its-samples
+(deftest test-tape-v3-decodes-a-pixel-image-to-its-samples
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells tape (new-cells) ^Cells stream (new-cells)
-        ^Cells t2 (new-cells) ^Cells d2 (new-cells) ^Cells r2 (new-cells)]
+        ^Cells t2 (new-cells) ^Cells d2 (new-cells) ^Cells r2 (new-cells) ^Cells store (new-cells)]
     (rtt-image data rows 1)
     (rtt-scene 4 tape)
-    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 stream)
-    (assert-eq (rt-decode stream t2 d2 r2) 0 "decodes")
+    (rtt-through tape (new-blobs) data rows 96 8 8 0 0 0 stream store (new-cells))
+    (assert-eq (rt-decode stream store t2 d2 r2) 0 "decodes against the session's store")
     (assert-eq (cells-len d2) 4 "a 2x2 image is four words")
     (assert-eq (cells-at d2 0) -65536 "red, opaque")
     (assert-eq (cells-at d2 3) -1 "white, opaque")
     (assert-eq (cells-at r2 5) 4 "the smooth hint survives")
     (assert-eq (cells-at r2 6) 6 "as a decoded row")))
 
-(deftest test-tape-v1-refuses-a-damaged-stream
+(deftest test-tape-v3-refuses-a-damaged-stream
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells tape (new-cells) ^Cells stream (new-cells)
         ^:mut ^I32 n 0 ^:mut ^I32 refused 0 ^:mut ^I32 cuts 0]
     (rtt-image data rows 0)
     (rtt-scene 4 tape)
-    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 stream)
+    (rtt-through tape (new-blobs) data rows 96 8 8 0 0 0 stream (new-cells) (new-cells))
     (assert-eq (rt-valid stream) 1 "the whole stream is valid")
     (set n (cells-len stream))
     (while (> n 0)
@@ -193,14 +205,14 @@
     (assert-eq (rt-valid stream) 0 "and so is another magic")))
 
 (deftest test-raster-route-names-what-a-backend-lacks
-  (let [^I32 needs (bit-or (rt-bit 0) (bit-or (rt-bit 10) (rt-bit 15)))
-        ^I32 caps (bit-or (rt-bit 0) (rt-bit 16))
+  (let [^I64 needs (bit-or (rt-cap-bit 0) (bit-or (rt-cap-bit 10) (rt-cap-bit 15)))
+        ^I64 caps (bit-or (rt-cap-bit 0) (rt-cap-bit 16))
         ^Bytes line (new-bytes)]
-    (assert-eq (rr-route caps needs) (bit-or (rt-bit 10) (rt-bit 15)) "lacks the mesh and the mask")
-    (assert-eq (rr-route (bit-or caps needs) needs) 0 "a backend with every capability draws it")
-    (assert-that (!= (rr-route -1 -1) 0) "a tape the scan could not read goes to the built-in")
-    (assert-eq (rr-outline (bit-or (rt-bit 16) (rt-bit 17))) 0 "font bytes when a backend reads fonts")
-    (assert-eq (rr-outline (rt-bit 17)) 1 "outlines when it only fills them")
+    (assert-that (== (rr-route caps needs) (bit-or (rt-cap-bit 10) (rt-cap-bit 15))) "lacks the mesh and the mask")
+    (assert-that (== (rr-route (bit-or caps needs) needs) (i64 0)) "a backend with every capability draws it")
+    (assert-that (!= (rr-route (i64 -1) (i64 -1)) (i64 0)) "a tape the scan could not read goes to the built-in")
+    (assert-eq (rr-outline (bit-or (rt-cap-bit 16) (rt-cap-bit 17))) 0 "font bytes when a backend reads fonts")
+    (assert-eq (rr-outline (rt-cap-bit 17)) 1 "outlines when it only fills them")
     (rr-describe 1 3 10 20 0 (rr-route caps needs) line)
     (let [^Blob expect (text-blob "PNG page 3 (10x20 px): drawn by the built-in rasteriser; the raster backend lacks gradient-mesh, mask")
           ^:mut ^I32 i 0 ^:mut ^I32 same 1]
@@ -236,8 +248,8 @@
   (let [^Cells path (new-cells) ^Cells commands (new-cells) ^Cells tape (new-cells) ^Cells pixels (new-cells)]
     (rtt-square path 0 0 1024)
     (dl-put-curve commands 0 (cy-space 0 200 200 0) -65536 path)
-    (rt-encode commands (new-blobs) (new-cells) (new-cells) 0 96 1 1 0 0 0 tape)
-    (assert-eq (rt-render tape (new-blobs) pixels (new-cells)) 0 "v2 device ink draws through the reference backend")
+    (assert-eq (rtt-through commands (new-blobs) (new-cells) (new-cells) 96 1 1 0 0 0 tape (new-cells) pixels) 0
+               "device ink draws through the reference backend")
     (assert-eq (cells-at pixels 2) 255 "cyan-free maximum magenta and yellow make red")
     (assert-eq (cells-at pixels 3) 0 "the resolved green channel is zero")
     (assert-eq (cells-at pixels 5) 255 "the filled pixel is opaque")))
@@ -253,3 +265,196 @@
     (assert-eq (fq-tape-render tape surface (new-cells)) 0 "the actual SVG blur parameter layout renders")
     (assert-that (and (> (cells-at surface 9) 0) (< (cells-at surface 9) 255)) "the impulse's centre loses alpha to its neighbours")
     (assert-that (> (cells-at surface 5) 0) "some alpha reaches the left neighbour")))
+
+;; ------------------------------------------------------- VT-102, VT-103
+
+(deftest test-frame-formats-are-capabilities
+  (let [^Cells display (new-cells) ^Cells linear (new-cells)]
+    (ff-display display) (ff-filter 1 linear)
+    (assert-that (== (rt-format-needs display) (i64 0)) "the display format needs no word")
+    (assert-that (== (rt-format-needs linear) (bit-or (rt-cap-bit 21) (rt-cap-bit 45)))
+                 "a linearRGB primitive needs linear transfer and linear compositing")
+    (cells-set display 0 1)
+    (assert-that (== (rt-format-needs display) (rt-cap-bit 37)) "a u16 sample needs sample-u16")))
+
+(deftest test-resource-ids-follow-content-not-slots
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells tape (new-cells)
+        ^Cells one (new-cells) ^Cells two (new-cells) ^Cells reg1 (new-cells) ^Cells reg2 (new-cells)
+        ^Cells arena (new-cells)]
+    (rtt-image data rows 0) (rtt-image data rows 0)
+    (dl-put-image tape 0 64 32 768 704)
+    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 (i64 0) 0 one reg1 arena)
+    (cells-drop tape 0)
+    (dl-put-image tape 1 64 32 768 704)
+    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 (i64 0) 0 two reg2 arena)
+    (assert-eq (cells-len reg1) (rt-reg-stride) "one image named")
+    (assert-eq (cells-at reg1 1) (cells-at reg2 1) "the same pixels in another slot have the same id (hi)")
+    (assert-eq (cells-at reg1 2) (cells-at reg2 2) "and (lo)")
+    (assert-eq (rtt-differ one two) 0 "and the same stream")
+    (cells-drop data 0) (cells-drop rows 0)
+    (rtt-image data rows 0) (rtt-image data rows 1)
+    (cells-drop reg2 0)
+    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 (i64 0) 0 two reg2 arena)
+    (assert-that (or (!= (cells-at reg1 1) (cells-at reg2 1)) (!= (cells-at reg1 2) (cells-at reg2 2)))
+                 "a different sampling hint is a different resource")))
+
+;; ------------------------------------------------------- VT-105
+
+(defn ^I32 rtt-box [^:mut ^Cells tape ^I32 x ^I32 y ^I32 s ^I32 colour]
+  (let [^Cells path (new-cells)]
+    (rtt-square path (* x 1024) (* y 1024) (* s 1024))
+    (dl-put-curve tape 0 0 colour path))
+  (return 0))
+
+(defn ^I32 rtt-frame [^I32 which ^:mut ^Cells tape]
+  (comment "Frames of one 48x32 surface: four boxes, a curve and a translucent")
+  (comment "group over them; frame 1 moves the third box, frame 2 recolours")
+  (comment "the curve, frame 3 adds a box, frame 4 is frame 0; frames 5")
+  (comment "and 6 draw the second box under a transform that differs, so")
+  (comment "only the context around it changes; frames 7 and 8 draw the")
+  (comment "third box under a clip, at frame 0's place and frame 1's.")
+  (let [^Cells path (new-cells) ^Cells matrix (new-cells) ^Cells clip (new-cells)
+        ^:mut ^I32 x3 20 ^:mut ^I32 colour -16744320]
+    (if (or (== which 1) (== which 8)) (set x3 27))
+    (if (== which 2) (set colour -2147418112))
+    (rtt-box tape 1 1 8 -65536)
+    (if (>= which 5)
+      (do (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0) (cells-push matrix 65536)
+          (cells-push matrix (* (- which 2) 1024)) (cells-push matrix 0)
+          (dl-put-transform tape matrix)))
+    (rtt-box tape 12 2 6 -16711936)
+    (if (>= which 5) (dl-put-untransform tape))
+    (if (>= which 7)
+      (do (rtt-square clip (* 18 1024) (* 16 1024) (* 20 1024)) (dl-put-curve-clip tape 0 clip)))
+    (rtt-box tape x3 18 7 -16776961)
+    (if (>= which 7) (dl-put-unclip tape))
+    (cells-push tape 7) (cells-push tape 1) (cells-push tape (+ 180 (* 256 1)))
+    (rtt-box tape 30 4 10 -256)
+    (cells-push tape 8) (cells-push tape 0)
+    (rtt-blob path) (dl-put-curve tape 1 0 colour path)
+    (if (== which 3) (rtt-box tape 40 24 5 -16777216)))
+  (return 0))
+
+(defn ^I32 rtt-pattern [^:mut ^Cells pixels ^I32 w ^I32 h]
+  (comment "A surface no render makes: what `outside the regions` must keep.")
+  (cells-drop pixels 0) (cells-push pixels w) (cells-push pixels h)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* (* w h) 4))
+      (do (cells-push pixels (rem (+ (* i 37) 11) 251)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rtt-region-law [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 dpi ^I32 w ^I32 h
+                           ^Cells regions]
+  (comment "Draws `tape` over a pattern inside `regions`: answers the pixels")
+  (comment "that break the law -- inside a region not the full render's,")
+  (comment "outside every region not the pattern's -- or -1 if a step fails.")
+  (let [^Cells full (new-cells) ^Cells items (new-cells) ^Cells pixels (new-cells) ^Cells start (new-cells)
+        ^:mut ^I32 bad 0 ^:mut ^I32 py 0]
+    (if (< (rdl-render tape faces data rows 0 dpi w h 0 0 full (new-cells)) 0) (return -1))
+    (if (< (rdl-measure tape faces data rows 0 dpi w h 0 0 items) 0) (return -1))
+    (rtt-pattern pixels w h) (rtt-pattern start w h)
+    (if (< (rdl-render-regions tape faces data rows 0 dpi w h 0 0 regions items pixels (new-cells)) 0) (return -1))
+    (while (< py h)
+      (let [^:mut ^I32 px 0]
+        (while (< px w)
+          (let [^:mut ^I32 inside 0 ^:mut ^I32 r 0 ^I32 at (+ 2 (* (+ (* py w) px) 4)) ^:mut ^I32 c 0]
+            (while (< r (cells-len regions))
+              (do (if (and (>= px (cells-at regions r)) (>= py (cells-at regions (+ r 1)))
+                           (< px (cells-at regions (+ r 2))) (< py (cells-at regions (+ r 3))))
+                    (set inside 1))
+                  (set r (+ r 4))))
+            (while (< c 4)
+              (do (if (and (== inside 1) (!= (cells-at pixels (+ at c)) (cells-at full (+ at c)))) (set bad (+ bad 1)))
+                  (if (and (== inside 0) (!= (cells-at pixels (+ at c)) (cells-at start (+ at c)))) (set bad (+ bad 1)))
+                  (set c (+ c 1))))
+            (set px (+ px 1))))
+        (set py (+ py 1))))
+    (return bad)))
+
+(deftest test-a-region-redraw-is-the-full-redraw-inside-and-untouched-outside
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^:mut ^I32 which 0 ^:mut ^I32 good 0]
+    (rtt-image data rows 0) (rtt-image data rows 1)
+    (comment "Every round-trip scene and every frame, under regions that cut")
+    (comment "through items, miss them, and touch the edges.")
+    (while (< which 16)
+      (let [^Cells tape (new-cells) ^Cells regions (new-cells)]
+        (if (< which 7) (rtt-scene which tape) (rtt-frame (- which 7) tape))
+        (cells-push regions 3) (cells-push regions 2) (cells-push regions 11) (cells-push regions 9)
+        (cells-push regions 14) (cells-push regions 0) (cells-push regions 21) (cells-push regions 19)
+        (cells-push regions 0) (cells-push regions 15) (cells-push regions 2) (cells-push regions 19)
+        (if (== (rtt-region-law tape (new-blobs) data rows 144 21 19 regions) 0) (set good (+ good 1)))
+        (set which (+ which 1))))
+    (assert-eq good 16 "inside every region the full render's bytes, outside them the old pixels")))
+
+(defn ^I32 rtt-keys [^Cells tape ^:mut ^Cells keys]
+  (let [^Cells items (new-cells)]
+    (rdl-measure tape (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 items)
+    (return (rt-item-keys tape items (new-blobs) (new-cells) (new-cells) 0 keys))))
+
+(defn ^I32 rtt-incremental [^I32 a ^I32 b]
+  (comment "Frame b drawn from frame a's pixels inside `rdl-damage`'s regions:")
+  (comment "the pixels that differ from frame b drawn in full (-1 a failure,")
+  (comment "-2 a full redraw asked for).")
+  (let [^Cells ta (new-cells) ^Cells tb (new-cells) ^Cells ka (new-cells) ^Cells kb (new-cells)
+        ^Cells regions (new-cells) ^Cells items (new-cells) ^Cells pixels (new-cells) ^Cells want (new-cells)]
+    (rtt-frame a ta) (rtt-frame b tb)
+    (if (or (< (rtt-keys ta ka) 0) (< (rtt-keys tb kb) 0)) (return -1))
+    (let [^I32 n (rdl-damage ka kb 48 32 regions)]
+      (if (< n 0) (return -2))
+      (rdl-render ta (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 pixels (new-cells))
+      (rdl-render tb (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 want (new-cells))
+      (rdl-measure tb (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 items)
+      (if (> n 0)
+        (if (< (rdl-render-regions tb (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 regions items pixels (new-cells)) 0)
+          (return -1)))
+      (return (rtt-differ pixels want)))))
+
+(deftest test-a-changed-frame-redrawn-in-its-damage-is-the-full-frame
+  (let [^Cells k0 (new-cells) ^Cells k4 (new-cells) ^Cells k1 (new-cells) ^Cells regions (new-cells)
+        ^Cells t0 (new-cells) ^Cells t1 (new-cells) ^Cells t4 (new-cells)]
+    (assert-eq (rtt-incremental 0 1) 0 "a moved box")
+    (assert-eq (rtt-incremental 1 0) 0 "moved back")
+    (assert-eq (rtt-incremental 0 2) 0 "a recoloured curve under a group")
+    (assert-eq (rtt-incremental 0 3) 0 "an added box")
+    (assert-eq (rtt-incremental 3 0) 0 "a removed box")
+    (assert-eq (rtt-incremental 1 3) 0 "two changes at once")
+    (assert-eq (rtt-incremental 5 6) 0 "a box whose transform alone changed")
+    (assert-eq (rtt-incremental 0 5) 0 "a box put under a transform")
+    (assert-eq (rtt-incremental 7 8) 0 "a box moved under a clip")
+    (assert-eq (rtt-incremental 0 7) 0 "a box put under a clip")
+    (assert-eq (rtt-incremental 8 1) 0 "a box taken out of a clip")
+    (rtt-frame 0 t0) (rtt-frame 4 t4) (rtt-frame 1 t1)
+    (rtt-keys t0 k0) (rtt-keys t4 k4) (rtt-keys t1 k1)
+    (assert-eq (rdl-damage k0 k4 48 32 regions) 0 "an unchanged frame has no damage")
+    (assert-eq (rdl-damage k0 k1 48 32 regions) 1 "a moved box is one region")
+    (assert-eq (cells-at regions 0) 20 "from the box's old left edge")
+    (assert-eq (cells-at regions 2) 34 "to its new right edge")
+    (assert-that (< (* (- (cells-at regions 2) (cells-at regions 0)) (- (cells-at regions 3) (cells-at regions 1)))
+                    (quot (* 48 32) 4))
+                 "and much less than the surface")))
+
+(deftest test-a-sequence-of-frames-redraws-through-its-history
+  (let [^Cells t0 (new-cells) ^Cells t1 (new-cells) ^Cells p0 (new-cells) ^Cells p1 (new-cells) ^Cells want (new-cells)
+        ^Cells f0 (new-cells) ^Cells f1 (new-cells) ^Cells h0 (new-cells) ^Cells h1 (new-cells)]
+    (rtt-frame 0 t0) (rtt-frame 1 t1)
+    (cells-push f0 0) (cells-push f0 9) (cells-push f0 0) (cells-push f0 1)
+    (cells-push f1 0) (cells-push f1 9) (cells-push f1 0) (cells-push f1 2)
+    (assert-eq (rr-render-frame t0 (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 p0 (new-cells) 1 0 f0 (new-cells) h0) 0
+               "the first frame draws")
+    (assert-that (> (cells-len h0) 0) "and leaves a history")
+    (assert-eq (rr-render-frame t1 (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 p1 (new-cells) 1 1 f1 h0 h1) 0
+               "the second draws from it")
+    (rdl-render t1 (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 want (new-cells))
+    (assert-eq (rtt-differ p1 want) 0 "with the full redraw's bytes")))
+
+(deftest test-the-reference-backend-honours-a-region-hint
+  (let [^Cells t0 (new-cells) ^Cells t1 (new-cells) ^Cells stream (new-cells) ^Cells store (new-cells)
+        ^Cells pixels (new-cells) ^Cells want (new-cells) ^Cells regions (new-cells) ^Cells k0 (new-cells)
+        ^Cells k1 (new-cells)]
+    (rtt-frame 0 t0) (rtt-frame 1 t1)
+    (rtt-keys t0 k0) (rtt-keys t1 k1)
+    (rdl-damage k0 k1 48 32 regions)
+    (rdl-render t0 (new-blobs) (new-cells) (new-cells) 0 96 48 32 0 0 pixels (new-cells))
+    (rtt-through t1 (new-blobs) (new-cells) (new-cells) 96 48 32 0 0 0 stream store want)
+    (assert-eq (rt-render-regions stream store (new-blobs) regions pixels (new-cells)) 0 "draws the regions")
+    (assert-eq (rtt-differ pixels want) 0 "and the frame is the full render's")))

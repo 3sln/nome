@@ -131,27 +131,88 @@ typedef void (*nome_job)(void *job_ctx, int32_t i);
 typedef void (*nome_executor)(void *user, int32_t n, nome_job job, void *job_ctx);
 int32_t nome_config_executor(nome_config *cfg, nome_executor fn, void *user);
 int32_t nome_config_threads(nome_config *cfg, int32_t threads);
-/* A RASTER BACKEND (B27 RQ8, D1728; docs/raster-backend.md). Each raster unit
- * -- a PNG page, or a raster island of a PDF or SVG page -- whose capabilities
- * the backend declares (the raster tape words, separated by spaces or commas) is
- * lowered to a raster tape stream and drawn by render; any other by the built-in.
- * render writes width * height * 4 bytes of premultiplied RGBA8 to pixels,
- * rows top to bottom, in color_space ("srgb" or "linear-srgb"). It returns
- * 0, or nonzero with a NUL-terminated
- * reason in error (error_cap bytes): the render then fails with
- * `raster-backend-failed`, no retry. notice (may be NULL) hears one sentence a
- * unit: which rasteriser drew it, and why. Both may be called from any thread
- * that renders, at once. render NULL with name "builtin-tape" installs the
- * built-in behind the port (the reference: the built-in's bytes); NULL with
- * an empty name restores the built-in. Returns 0, or -1 with nome_last_error. */
-typedef int32_t (*nome_raster_render)(void *user, const uint8_t *stream, size_t stream_len,
-                                      int32_t width, int32_t height, int32_t dpi,
-                                      const char *color_space, uint8_t *pixels,
+/* A RASTER BACKEND (docs/raster-backend.md, seam v3). A backend makes SESSIONS;
+ * a session is opened at a render's first raster unit and closed when the
+ * render ends (a scene keeps one across its frames). nome gives the session each
+ * resource a unit names once (define), then hands it units to draw (render).
+ * A unit is drawn by the backend only at a fast quality preset (thumbnail,
+ * draft, preview) when `capabilities` (raster tape words, separated by spaces
+ * or commas; an unknown word is ignored) covers everything it uses, its frame
+ * format included; any other unit is drawn by the built-in.
+ *
+ * Every callback but notice and close returns 0, or nonzero with a
+ * NUL-terminated reason in `error` (error_cap bytes): the render then fails with
+ * `raster-backend-failed`, no retry. open stores the new session's handle (any
+ * pointer; it is passed back) in *session. define gives the session one
+ * resource. render draws a unit into dst: width * height * 4 samples in the
+ * unit's frame format (one byte each for u8, two little-endian bytes for u16
+ * and f16; dst_len is the byte count), rows top to bottom; dst is zeroed, or, when unit->damage_count >= 0, already holds the
+ * previous frame (only the damage rectangles need drawing; ignoring the hint
+ * and redrawing everything is fine). notice (may be NULL) hears one sentence a
+ * unit: which rasteriser drew it, and why. close (may be NULL) releases the
+ * session; nothing is called on it afterwards. Strings are NUL-terminated and
+ * every pointer is valid only during the call. Words in tape, and in the data of a
+ * picture or gradient resource, are little-endian 32-bit.
+ *
+ * serial = 0: render and notice may be called on several threads at once;
+ * open, define and close never overlap each other. serial != 0: one session
+ * call at a time, in the order made. name and capabilities are copied by
+ * nome_config_raster_backend; the backend struct need not outlive the call, but
+ * user and the callbacks must outlive every engine built from the config.
+ * nome_config_raster_backend(cfg, NULL) restores the built-in rasteriser;
+ * nome_config_raster_builtin_tape installs the built-in behind the port (the
+ * reference: the built-in's bytes). Each returns 0, or -1 with nome_last_error. */
+typedef struct nome_raster_frame_format {
+    const char *sample;        /* "u8" | "u16" | "f16" */
+    const char *alpha;         /* "premultiplied" | "straight" */
+    const char *primaries;     /* "srgb" | "display-p3" | "rec2020" */
+    const char *transfer;      /* "srgb" | "bt709" | "pq" | "hlg" | "linear" */
+    const char *compositing;   /* "srgb" | "linear" */
+    uint32_t reference_white;  /* nits where CSS white sits (203) */
+} nome_raster_frame_format;
+typedef struct nome_raster_rect {
+    int32_t x0, y0, x1, y1;    /* x0, y0 inside; x1, y1 past */
+} nome_raster_rect;
+typedef struct nome_raster_unit {
+    const char *kind;          /* "png-page" | "filter-island" | "backdrop-island" |
+                                  "svg-filter-island" | "conic-island" | "filter-primitive" */
+    int32_t index;             /* the page, or -1 */
+    uint32_t width, height, dpi;
+    nome_raster_frame_format format;
+    uint64_t surface, frame;   /* ids of a frame of a sequence; 0 outside one */
+    uint64_t previous;         /* with a hint: the previous frame's id on the surface */
+    const nome_raster_rect *damage; /* with a hint: the changed regions */
+    int32_t damage_count;      /* -1: no hint (damage is NULL); else 0..8 regions */
+    const uint8_t *tape;       /* the raster tape v3 stream */
+    size_t tape_len;
+} nome_raster_unit;
+typedef struct nome_raster_resource {
+    uint64_t id;               /* a content hash */
+    const char *kind;          /* "font" | "image" | "picture" | "gradient" | "empty" */
+    uint32_t width, height, flags;
+    const uint8_t *data;
+    size_t data_len;
+} nome_raster_resource;
+typedef int32_t (*nome_raster_open)(void *user, void **session, char *error, int32_t error_cap);
+typedef int32_t (*nome_raster_define)(void *session, const nome_raster_resource *resource,
                                       char *error, int32_t error_cap);
-typedef void (*nome_raster_notice)(void *user, const char *note, int32_t note_len);
-int32_t nome_config_raster_backend(nome_config *cfg, const char *name, int32_t name_len,
-                                   const char *capabilities, int32_t capabilities_len,
-                                   nome_raster_render render, nome_raster_notice notice, void *user);
+typedef int32_t (*nome_raster_render)(void *session, const nome_raster_unit *unit,
+                                      uint8_t *dst, size_t dst_len, char *error, int32_t error_cap);
+typedef void (*nome_raster_notice)(void *session, const char *text, int32_t text_len);
+typedef void (*nome_raster_close)(void *session);
+typedef struct nome_raster_backend {
+    void *user;
+    const char *name;
+    const char *capabilities;
+    int32_t serial;
+    nome_raster_open open;
+    nome_raster_define define;
+    nome_raster_render render;
+    nome_raster_notice notice; /* may be NULL */
+    nome_raster_close close;   /* may be NULL */
+} nome_raster_backend;
+int32_t nome_config_raster_backend(nome_config *cfg, const nome_raster_backend *backend);
+int32_t nome_config_raster_builtin_tape(nome_config *cfg);
 /* A file the PDF embeds (D1300). mime "" is application/octet-stream;
  * relationship "" is Unspecified (else Source, Data, Alternative, Supplement,
  * EncryptedPayload, FormData, Schema); modified is "" or YYYY-MM-DDTHH:MM:SSZ.

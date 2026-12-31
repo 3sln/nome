@@ -168,7 +168,8 @@ for row in "extensions EXTENSIONS 1 0 7 -1" \
            "svg-text SVG_TEXT 1 0 2 -1" \
            "prince-compat PRINCE_COMPAT 1 0 2 -1" \
            "eager-window-pages EAGER_WINDOW_PAGES 0 128 1000001 -1" \
-           "scene SCENE 1 0 2 -1"; do
+           "scene SCENE 1 0 2 -1" \
+           "quality QUALITY 4 0 5 -1"; do
   set -- $row
   scenario=$1; name=$2; set_to=$3; default=$4; bad=$5; low=$6
   # 1 and 2 -- the variable moves THIS setting, so the kind and the name agree
@@ -206,10 +207,10 @@ done
 # whose part and level DIFFER was in the list -- and 1a is part 1, level 2.
 run_all "spellings"
 agree "an embedder's spelling is the owning module's number" \
-  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0,300,128,0 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0,300,128,0 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0,300,128,0"
+  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0,300,128,0,0 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0,300,128,0,0 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0,300,128,0,0"
 # VT1: `time` is a scene's frame, and the one setting that turns the scene
 # medium on (`sk-scene`, VT-23) -- through no spelling of its own.
-agree "the time setting is the scene medium" "2.5s=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128,1"
+agree "the time setting is the scene medium" "2.5s=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128,1,0"
 
 # AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
 # P7.7's second leaf. `sk-claim` goes through the port, so an engine's call must
@@ -231,10 +232,13 @@ agree "an unknown duplex value is refused" "is not a duplex setting nome knows"
 run_all "bad-spelling-forms=fillable"
 agree "an unknown forms value is refused" "is not a forms setting nome knows"
 run_all "spellings"
-agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128,0 interactive=0,0,0,0,0,1,0,0,1,0,96,0,0,300,128,0"
-agree "PNG and SVG output, raster and filter DPI (D1681) and SVG text are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96,0,0,300,128,0 svg=0,0,0,0,0,1,0,0,0,2,96,0,0,300,128,0 192=0,0,0,0,0,1,0,0,0,0,192,0,0,300,128,0 150=0,0,0,0,0,1,0,0,0,0,96,0,0,150,128,0 outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300,128,0"
-agree "eager-window-pages (D1876) is its own kind, installed independently" "on=0,0,0,0,0,1,0,0,0,0,96,0,1,300,128,0 0=0,0,0,0,0,1,0,0,0,0,96,0,0,300,0,0"
-agree "prince-compat is its own kind and does not write extensions (B26)" "outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300,128,0 on=0,0,0,0,0,1,0,0,0,0,96,0,1,300,128,0"
+agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128,0,0 interactive=0,0,0,0,0,1,0,0,1,0,96,0,0,300,128,0,0"
+agree "PNG and SVG output, raster and filter DPI (D1681) and SVG text are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96,0,0,300,128,0,0 svg=0,0,0,0,0,1,0,0,0,2,96,0,0,300,128,0,0 192=0,0,0,0,0,1,0,0,0,0,192,0,0,300,128,0,0 150=0,0,0,0,0,1,0,0,0,0,96,0,0,150,128,0,0 outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300,128,0,0"
+agree "eager-window-pages (D1876) is its own kind, installed independently" "on=0,0,0,0,0,1,0,0,0,0,96,0,1,300,128,0,0 0=0,0,0,0,0,1,0,0,0,0,96,0,0,300,0,0,0"
+agree "quality (VT-101) is its own kind, its presets the setting's values" "master=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128,0,4 thumbnail=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128,0,1"
+agree "prince-compat is its own kind and does not write extensions (B26)" "outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300,128,0,0 on=0,0,0,0,0,1,0,0,0,0,96,0,1,300,128,0,0"
+run_all "bad-spelling-quality=best"
+agree "an unknown quality preset is refused" "thumbnail, draft, preview, review, master"
 run_all "bad-spelling-prince-compat=yes"
 agree "an unknown prince-compat value is refused" "is not a prince-compat setting nome knows"
 run_all "bad-spelling-output-format=jpeg"
@@ -340,4 +344,4 @@ agree "an unknown AFRelationship is refused" "attachment-relationship"
 [ "$fails" -eq 0 ] || exit 1
 python3 kin/scripts/settings-proof
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
-echo "    15 setting kinds, including D1876's eager-window-pages, D1681's filter-dpi, B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"
+echo "    17 setting kinds, including VT-101's quality, D1876's eager-window-pages, D1681's filter-dpi, B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"

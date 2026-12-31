@@ -71,16 +71,93 @@ external int nome_config_files(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uin
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
 external int nome_config_pack(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> data, int len);
 
-typedef NomeRasterRender = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Size,
-    ffi.Int32, ffi.Int32, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
-typedef NomeRasterNotice = ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+// The raster port (seam v3): nome.h's structs and callbacks, field for field.
+final class nome_raster_frame_format extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> sample;
+  external ffi.Pointer<ffi.Uint8> alpha;
+  external ffi.Pointer<ffi.Uint8> primaries;
+  external ffi.Pointer<ffi.Uint8> transfer;
+  external ffi.Pointer<ffi.Uint8> compositing;
+  @ffi.Uint32()
+  external int referenceWhite;
+}
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32,
-    ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.NativeFunction<NomeRasterRender>>,
-    ffi.Pointer<ffi.NativeFunction<NomeRasterNotice>>, ffi.Pointer<ffi.Void>)>()
-external int nome_config_raster_backend(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> name, int nameLen,
-    ffi.Pointer<ffi.Uint8> capabilities, int capabilitiesLen, ffi.Pointer<ffi.NativeFunction<NomeRasterRender>> render,
-    ffi.Pointer<ffi.NativeFunction<NomeRasterNotice>> notice, ffi.Pointer<ffi.Void> user);
+final class nome_raster_rect extends ffi.Struct {
+  @ffi.Int32()
+  external int x0;
+  @ffi.Int32()
+  external int y0;
+  @ffi.Int32()
+  external int x1;
+  @ffi.Int32()
+  external int y1;
+}
+
+final class nome_raster_unit extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> kind;
+  @ffi.Int32()
+  external int index;
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  @ffi.Uint32()
+  external int dpi;
+  external nome_raster_frame_format format;
+  @ffi.Uint64()
+  external int surface;
+  @ffi.Uint64()
+  external int frame;
+  @ffi.Uint64()
+  external int previous;
+  external ffi.Pointer<nome_raster_rect> damage;
+  @ffi.Int32()
+  external int damageCount;
+  external ffi.Pointer<ffi.Uint8> tape;
+  @ffi.Size()
+  external int tapeLen;
+}
+
+final class nome_raster_resource extends ffi.Struct {
+  @ffi.Uint64()
+  external int id;
+  external ffi.Pointer<ffi.Uint8> kind;
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  @ffi.Uint32()
+  external int flags;
+  external ffi.Pointer<ffi.Uint8> data;
+  @ffi.Size()
+  external int dataLen;
+}
+
+typedef NomeRasterOpen = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Pointer<ffi.Void>>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeRasterDefine = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<nome_raster_resource>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeRasterRender = ffi.Int32 Function(
+    ffi.Pointer<ffi.Void>, ffi.Pointer<nome_raster_unit>, ffi.Pointer<ffi.Uint8>, ffi.Size, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeRasterNotice = ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeRasterClose = ffi.Void Function(ffi.Pointer<ffi.Void>);
+
+final class nome_raster_backend extends ffi.Struct {
+  external ffi.Pointer<ffi.Void> user;
+  external ffi.Pointer<ffi.Uint8> name;
+  external ffi.Pointer<ffi.Uint8> capabilities;
+  @ffi.Int32()
+  external int serial;
+  external ffi.Pointer<ffi.NativeFunction<NomeRasterOpen>> open;
+  external ffi.Pointer<ffi.NativeFunction<NomeRasterDefine>> define;
+  external ffi.Pointer<ffi.NativeFunction<NomeRasterRender>> render;
+  external ffi.Pointer<ffi.NativeFunction<NomeRasterNotice>> notice;
+  external ffi.Pointer<ffi.NativeFunction<NomeRasterClose>> close;
+}
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<nome_raster_backend>)>()
+external int nome_config_raster_backend(ffi.Pointer<nome_config> cfg, ffi.Pointer<nome_raster_backend> backend);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>)>()
+external int nome_config_raster_builtin_tape(ffi.Pointer<nome_config> cfg);
 
 @ffi.Native<ffi.Pointer<nome_engine> Function(ffi.Pointer<nome_config>)>()
 external ffi.Pointer<nome_engine> nome_engine_new(ffi.Pointer<nome_config> cfg);

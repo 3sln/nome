@@ -682,32 +682,96 @@ func RasterEach(tapes, spans *Cells, faces [][]byte, data, rows *Cells, bgbase, 
 	return 1
 }
 
-// ------------------------------------------------- the raster port (D1728)
+// ------------------------------------------------- the raster port (seam v3)
 //
-// B27 RQ8: an embedder-supplied raster backend draws the raster units (PNG
-// pages; PDF/SVG raster islands) it declares every capability for, from the
-// unit lowered to raster tape (`nome.rastertape`, docs/raster-backend.md);
-// `nome.rasterroute` decides, per unit, and says which drew it. Thin
-// plumbing: the stream's words as little-endian bytes out, the backend's
-// premultiplied RGBA bytes back in, a failure raised by name.
+// B27 RQ8, VT-100..VT-106: an embedder-supplied raster backend draws the
+// raster units (PNG pages; PDF/SVG raster islands; filter primitives) that
+// `nome.rasterroute` routes to it -- by the `quality` setting's tier, the
+// capabilities and frame formats it declares -- from the unit lowered to
+// raster tape v3 (`nome.rastertape`, docs/raster-backend.md). The resources
+// a unit names (fonts, images, pictures, gradients) are defined on the
+// backend's session once, by content id, before the first unit that names
+// them. Thin plumbing: words out as little-endian bytes, the backend's
+// samples back in, a failure raised by name.
 
-// RasterBackend draws raster tape streams. Render answers width x height x 4
-// bytes of premultiplied RGBA8 in the requested colour space, rows top to bottom; it may be called
-// from several goroutines at once (PNG pages are executor units).
+// RasterFrameFormat is the pixel format a unit is drawn and answered in (VT-102,
+// `nome.frameformat`): Sample "u8" | "u16" | "f16"; Alpha "premultiplied" |
+// "straight"; Primaries "srgb" | "display-p3" | "rec2020"; Transfer "srgb" |
+// "bt709" | "pq" | "hlg" | "linear"; ReferenceWhite in nits; Compositing
+// "srgb" | "linear", the space blends and filters work in.
+type RasterFrameFormat struct {
+	Sample, Alpha, Primaries, Transfer string
+	ReferenceWhite                     int
+	Compositing                        string
+}
+
+// RasterRect is a device-pixel rectangle, x0 and y0 inside, x1 and y1 past.
+type RasterRect struct{ X0, Y0, X1, Y1 int }
+
+// RasterDamage is a frame's changed-region hint (VT-105): the frame
+// identified by Previous was the last one drawn on this unit's surface, and
+// every pixel outside Regions is the same in this frame.
+type RasterDamage struct {
+	Previous uint64
+	Regions  []RasterRect
+}
+
+// RasterUnit is one unit to draw. Kind is "png-page", "filter-island",
+// "backdrop-island", "svg-filter-island", "conic-island" or
+// "filter-primitive"; Index the page (or -1). Surface and Frame identify a
+// frame of a sequence (0 outside one). Tape is the raster tape v3 stream.
+type RasterUnit struct {
+	Kind                       string
+	Index, Width, Height, DPI  int
+	Format                     RasterFrameFormat
+	Surface, Frame             uint64
+	Damage                     *RasterDamage
+	Tape                       []byte
+}
+
+// RasterResource is a resource a unit names by id (VT-103). Kind "font"
+// (Data the font file), "image" (Data straight RGBA8, Width x Height, red
+// first; Flags 1 smooth sampling), "picture" or "gradient" (Data the
+// resource's raster tape words, little-endian), or "empty" (an image of
+// nothing, Width x Height).
+type RasterResource struct {
+	ID                   uint64
+	Kind                 string
+	Width, Height, Flags int
+	Data                 []byte
+}
+
+// RasterBackend makes sessions that draw raster units.
 type RasterBackend interface {
 	// Name is the backend's own name, for diagnostics.
 	Name() string
-	// Capabilities are tape v1's capability words the backend draws
-	// (`fill`, `gradient-mesh`, ...); a word nome does not know is ignored.
+	// Capabilities are the raster tape words (drawing and frame format)
+	// the backend supports; a word nome does not know is ignored.
 	Capabilities() []string
-	// Render draws one unit: `stream` is a raster tape stream, the device size
-	// and dpi its header's, colorSpace "srgb" or "linear-srgb".
-	Render(stream []byte, width, height, dpi int, colorSpace string) ([]byte, error)
+	// Concurrency is "concurrent" (a session's Render and notices may run
+	// on several goroutines at once; Open, Define and Close never overlap
+	// each other) or "serial" (one session call at a time, in the order
+	// made). A backend bound to one thread (a GPU context) owns that thread
+	// and forwards its calls to it.
+	Concurrency() string
+	// Open starts a session: one top-level render, or one scene.
+	Open() (RasterSession, error)
 }
 
-// RasterNoticer is an optional RasterBackend method: one sentence a unit,
-// saying whether the backend drew it or why the built-in did (D1728). It may
-// be called concurrently and in any order.
+// RasterSession holds a backend's state for one render or scene.
+type RasterSession interface {
+	// Define gives the session a resource; each id is defined once.
+	Define(r RasterResource) error
+	// Render draws the unit into dst, Width x Height x 4 samples in the
+	// unit's format. With a Damage hint dst holds the previous frame's
+	// pixels and only the regions need drawing; otherwise it is zeroed.
+	Render(u RasterUnit, dst []byte) error
+	// Close releases the session; nothing is called on it after.
+	Close() error
+}
+
+// RasterNoticer is an optional RasterSession method: one sentence a unit,
+// saying which rasteriser drew it and why. It may be called concurrently.
 type RasterNoticer interface {
 	RasterNotice(note string)
 }
@@ -717,6 +781,87 @@ type RasterNoticer interface {
 type RasterInstall struct {
 	Backend RasterBackend
 	Caps    int64
+	Serial  bool
+}
+
+// rasterRun is a top-level execution's use of a backend: the session,
+// opened at its first unit and closed when the execution ends, and the ids
+// it holds.
+type rasterRun struct {
+	install *RasterInstall
+	mu      sync.Mutex
+	session RasterSession
+	opened  bool
+	failed  error
+	defined map[uint64]bool
+	// serial is a serial backend's one-call-at-a-time lock.
+	serial sync.Mutex
+}
+
+func newRasterRun(r *RasterInstall) *rasterRun {
+	if r == nil {
+		return nil
+	}
+	return &rasterRun{install: r, defined: map[uint64]bool{}}
+}
+
+// call runs f as the backend's concurrency allows: one call at a time for
+// a serial backend, and for a concurrent one's opening, defining and
+// closing (`exclusive`); a concurrent backend's Render and notices run as
+// they come.
+func (run *rasterRun) call(exclusive bool, f func()) {
+	if run.install.Serial {
+		run.serial.Lock()
+		defer run.serial.Unlock()
+	}
+	if exclusive {
+		run.mu.Lock()
+		defer run.mu.Unlock()
+	}
+	f()
+}
+
+func guarded(f func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("it panicked: %v", p)
+		}
+	}()
+	return f()
+}
+
+func (run *rasterRun) open(w, h int32) RasterSession {
+	run.call(true, func() {
+		if run.opened {
+			return
+		}
+		run.opened = true
+		run.failed = guarded(func() error {
+			s, err := run.install.Backend.Open()
+			run.session = s
+			if err == nil && s == nil {
+				err = fmt.Errorf("it opened no session")
+			}
+			return err
+		})
+	})
+	if run.failed != nil {
+		RasterBackendFailed(run.install.Backend.Name(), w, h, run.failed.Error())
+	}
+	return run.session
+}
+
+// close ends the run's session, when one was opened.
+func (run *rasterRun) close() {
+	if run == nil {
+		return
+	}
+	run.call(true, func() {
+		if run.session != nil {
+			guarded(run.session.Close)
+			run.session = nil
+		}
+	})
 }
 
 // EnvRasterBackend answers the backend `NOME_RASTER_BACKEND` names when no
@@ -725,13 +870,14 @@ type RasterInstall struct {
 // by the engine layer, which owns the built-in's kin.
 var EnvRasterBackend func(name string) *RasterInstall
 
+// RasterWord is the engine layer's `rr-unit-word` (field -1) and
+// `ff-word` (fields 0..5): a unit kind's or a format code's word.
+var RasterWord func(field, code int32) string
+
 var envRasterOnce sync.Once
 var envRaster *RasterInstall
 
-func currentRaster() *RasterInstall {
-	if frame := currentFrame(); frame != nil && frame.raster != nil {
-		return frame.raster
-	}
+func envRasterInstall() *RasterInstall {
 	envRasterOnce.Do(func() {
 		if name := os.Getenv("NOME_RASTER_BACKEND"); name != "" && EnvRasterBackend != nil {
 			envRaster = EnvRasterBackend(name)
@@ -740,13 +886,20 @@ func currentRaster() *RasterInstall {
 	return envRaster
 }
 
+func currentRaster() *rasterRun {
+	if frame := currentFrame(); frame != nil {
+		return frame.raster
+	}
+	return nil
+}
+
 // @kin:link:form:raster-backend-caps: {:template "port.RasterBackendCaps()" :import "nome/port" :arity 0}
 //
 // RasterBackendCaps is the installed backend's capability bits, or -1 when
 // none is installed (the built-in draws every unit).
 func RasterBackendCaps() int64 {
 	if r := currentRaster(); r != nil {
-		return r.Caps
+		return r.install.Caps
 	}
 	return -1
 }
@@ -758,57 +911,177 @@ func RasterBackendFailed(name string, w, h int32, why string) {
 	panic(fmt.Sprintf("raster-backend-failed: the raster backend %q failed on a %dx%d unit: %s", name, w, h, why))
 }
 
-// @kin:link:form:raster-backend-draw: {:template "port.RasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :import "nome/port" :arity 6}
+func rasterID(hi, lo int32) uint64 { return uint64(uint32(hi))<<32 | uint64(uint32(lo)) }
+
+// @kin:link:form:raster-backend-has: {:template "port.RasterBackendHas({0}, {1})" :import "nome/port" :arity 2}
 //
-// RasterBackendDraw hands the installed backend a raster tape stream and appends
-// its w x h x 4 premultiplied channels to `out`, one cell each. Answers 0;
-// any failure is `raster-backend-failed`.
-func RasterBackendDraw(stream *Cells, w, h, dpi, space int32, out *Cells) int32 {
+// RasterBackendHas answers 1 when the session holds resource (hi, lo).
+func RasterBackendHas(hi, lo int32) int32 {
 	r := currentRaster()
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.defined[rasterID(hi, lo)] {
+		return 1
+	}
+	return 0
+}
+
+func (run *rasterRun) define(res RasterResource) {
+	s := run.open(int32(res.Width), int32(res.Height))
+	var err error
+	run.call(true, func() {
+		if run.defined[res.ID] {
+			return
+		}
+		err = guarded(func() error { return s.Define(res) })
+		if err == nil {
+			run.defined[res.ID] = true
+		}
+	})
+	if err != nil {
+		RasterBackendFailed(run.install.Backend.Name(), int32(res.Width), int32(res.Height), "defining a "+res.Kind+": "+err.Error())
+	}
+}
+
+var rasterKinds = []string{"empty", "font", "image", "picture", "gradient"}
+
+// @kin:link:form:raster-backend-define: {:template "port.RasterBackendDefine({0}, {1}, {2}, {3}, {4}, {5}, {6})" :import "nome/port" :arity 7}
+//
+// RasterBackendDefine defines an image, picture, gradient or empty resource
+// on the session: an image's words are straight RGBA, red in the low byte;
+// any other resource's words cross as they are.
+func RasterBackendDefine(kind, hi, lo, w, h, flags int32, words *Cells) int32 {
+	r := currentRaster()
+	if r == nil || kind < 0 || int(kind) >= len(rasterKinds) {
+		RasterBackendFailed("", w, h, "no raster backend is installed")
+	}
+	data := make([]byte, 4*len(words.V))
+	for i, v := range words.V {
+		u := uint32(v)
+		data[4*i], data[4*i+1], data[4*i+2], data[4*i+3] = byte(u), byte(u>>8), byte(u>>16), byte(u>>24)
+	}
+	r.define(RasterResource{ID: rasterID(hi, lo), Kind: rasterKinds[kind], Width: int(w), Height: int(h), Flags: int(flags), Data: data})
+	return 0
+}
+
+// @kin:link:form:raster-backend-define-font: {:template "port.RasterBackendDefineFont({0}, {1}, {2})" :import "nome/port" :arity 3}
+//
+// RasterBackendDefineFont defines a font resource: the face's file bytes.
+func RasterBackendDefineFont(hi, lo int32, face []byte) int32 {
+	r := currentRaster()
+	if r == nil {
+		RasterBackendFailed("", 0, 0, "no raster backend is installed")
+	}
+	r.define(RasterResource{ID: rasterID(hi, lo), Kind: "font", Data: face})
+	return 0
+}
+
+func rasterWord(field, code int32) string {
+	if RasterWord == nil {
+		return ""
+	}
+	return RasterWord(field, code)
+}
+
+// rasterUnitOf reads `nome.rasterroute`'s unit header (words 0..17, the
+// regions) and its stream.
+func rasterUnitOf(c []int32) (RasterUnit, int, bool) {
+	if len(c) < 18 {
+		return RasterUnit{}, 0, false
+	}
+	u := RasterUnit{Kind: rasterWord(-1, c[0]), Index: int(c[1]), Width: int(c[2]), Height: int(c[3]), DPI: int(c[4]),
+		Format: RasterFrameFormat{Sample: rasterWord(0, c[5]), Alpha: rasterWord(1, c[6]), Primaries: rasterWord(2, c[7]),
+			Transfer: rasterWord(3, c[8]), ReferenceWhite: int(c[9]), Compositing: rasterWord(5, c[10])},
+		Surface: rasterID(c[11], c[12]), Frame: rasterID(c[13], c[14])}
+	at := 18
+	if n := int(c[17]); n >= 0 {
+		if 18+4*n > len(c) {
+			return RasterUnit{}, 0, false
+		}
+		d := &RasterDamage{Previous: rasterID(c[15], c[16])}
+		for i := 0; i < n; i++ {
+			r := c[18+4*i:]
+			d.Regions = append(d.Regions, RasterRect{int(r[0]), int(r[1]), int(r[2]), int(r[3])})
+		}
+		u.Damage = d
+		at = 18 + 4*n
+	}
+	sample := 1
+	if c[5] != 0 {
+		sample = 2
+	}
+	tape := make([]byte, 4*(len(c)-at))
+	for i, v := range c[at:] {
+		x := uint32(v)
+		tape[4*i], tape[4*i+1], tape[4*i+2], tape[4*i+3] = byte(x), byte(x>>8), byte(x>>16), byte(x>>24)
+	}
+	u.Tape = tape
+	return u, sample, true
+}
+
+// @kin:link:form:raster-backend-draw: {:template "port.RasterBackendDraw({0}, {1})" :import "nome/port" :arity 2}
+//
+// RasterBackendDraw hands the session a unit (`nome.rasterroute`'s words)
+// and leaves its w x h x 4 samples in `out`, one cell each (a u16 or f16
+// sample its 16 bits). `out` arrives holding the previous frame's samples
+// when the unit carries regions. Answers 0; any failure is
+// `raster-backend-failed`.
+func RasterBackendDraw(unit, out *Cells) int32 {
+	r := currentRaster()
+	u, sample, ok := rasterUnitOf(unit.V)
+	w, h := int32(u.Width), int32(u.Height)
 	if r == nil {
 		RasterBackendFailed("", w, h, "no raster backend is installed")
 	}
-	bytes := make([]byte, 4*len(stream.V))
-	for i, v := range stream.V {
-		u := uint32(v)
-		bytes[4*i], bytes[4*i+1], bytes[4*i+2], bytes[4*i+3] = byte(u), byte(u>>8), byte(u>>16), byte(u>>24)
+	if !ok {
+		RasterBackendFailed(r.install.Backend.Name(), w, h, "the unit is malformed")
 	}
-	colorSpace := "srgb"
-	if space == 1 {
-		colorSpace = "linear-srgb"
-	}
-	var px []byte
-	var err error
-	func() {
-		defer func() {
-			if p := recover(); p != nil {
-				err = fmt.Errorf("it panicked: %v", p)
+	s := r.open(w, h)
+	n := int64(u.Width) * int64(u.Height) * 4
+	dst := make([]byte, n*int64(sample))
+	if u.Damage != nil && int64(len(out.V)) == n {
+		for i, v := range out.V {
+			if sample == 1 {
+				dst[i] = byte(v)
+			} else {
+				dst[2*i], dst[2*i+1] = byte(v), byte(v>>8)
 			}
-		}()
-		px, err = r.Backend.Render(bytes, int(w), int(h), int(dpi), colorSpace)
-	}()
+		}
+	}
+	var err error
+	r.call(false, func() { err = guarded(func() error { return s.Render(u, dst) }) })
 	if err != nil {
-		RasterBackendFailed(r.Backend.Name(), w, h, err.Error())
+		RasterBackendFailed(r.install.Backend.Name(), w, h, err.Error())
 	}
-	if int64(len(px)) != int64(w)*int64(h)*4 {
-		RasterBackendFailed(r.Backend.Name(), w, h, fmt.Sprintf("it answered %d bytes, not %d (width x height x 4 premultiplied RGBA)", len(px), int64(w)*int64(h)*4))
-	}
-	arenaRoom(len(out.V), len(px))
-	for _, b := range px {
-		out.V = append(out.V, int32(b))
+	out.V = out.V[:0]
+	arenaRoom(0, int(n))
+	if sample == 1 {
+		for _, b := range dst {
+			out.V = append(out.V, int32(b))
+		}
+	} else {
+		for i := 0; i+1 < len(dst); i += 2 {
+			out.V = append(out.V, int32(uint32(dst[i])|uint32(dst[i+1])<<8))
+		}
 	}
 	return 0
 }
 
 // @kin:link:form:raster-backend-note: {:template "port.RasterBackendNote({0})" :import "nome/port" :arity 1}
 //
-// RasterBackendNote gives the installed backend a unit's sentence, when it
-// takes them (`RasterNoticer`).
+// RasterBackendNote gives the session a unit's sentence, when it takes them
+// (`RasterNoticer`); before the session's first unit, there is none to tell.
 func RasterBackendNote(line []byte) int32 {
-	if r := currentRaster(); r != nil {
-		if n, ok := r.Backend.(RasterNoticer); ok {
-			n.RasterNotice(string(line))
-		}
+	r := currentRaster()
+	if r == nil {
+		return 0
+	}
+	s := r.open(0, 0)
+	if n, ok := s.(RasterNoticer); ok {
+		r.call(false, func() { guarded(func() error { n.RasterNotice(string(line)); return nil }) })
 	}
 	return 0
 }
@@ -1033,6 +1306,9 @@ type ExecutionContext struct {
 	executor Executor
 	// raster is the engine's raster backend (D1728), nil for the built-in.
 	raster *RasterInstall
+	// run is the running execution's use of it (VT-104), which a worker's
+	// context shares; nil makes a run of its own when entered.
+	run *rasterRun
 }
 type executionFrame struct {
 	owner    *ExecutionContext
@@ -1040,7 +1316,9 @@ type executionFrame struct {
 	limits   map[int32]int32
 	hyph     *Hyphenation
 	executor Executor
-	raster   *RasterInstall
+	// raster is the execution's raster backend session (VT-104), nil for
+	// the built-in.
+	raster *rasterRun
 	// tapeInputs is `TapeInputs`' hand-over to the next `TapeEach` (PP2).
 	tapeInputs []*Cells
 	// textInputs is `TextInputs`' hand-over to the next `TextEach` (PP4).
@@ -1149,7 +1427,7 @@ func (c *ExecutionContext) WithHyphenation(pack []byte) *ExecutionContext {
 }
 
 func (c *ExecutionContext) withHyphenation(h *Hyphenation) *ExecutionContext {
-	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h, executor: c.executor, raster: c.raster}
+	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h, executor: c.executor, raster: c.raster, run: c.run}
 	if h != nil && (len(h.user) > 0 || HyphenationBundled != nil) {
 		hyphenationEver.Store(true)
 	}
@@ -1159,7 +1437,7 @@ func (c *ExecutionContext) withHyphenation(h *Hyphenation) *ExecutionContext {
 // WithExecutor is the same context with an engine's executor (PP0, D1472):
 // where `ParallelFor`'s units run; nil is the serial default.
 func (c *ExecutionContext) WithExecutor(e Executor) *ExecutionContext {
-	return &ExecutionContext{settings: c.settings, limits: c.limits, hyph: c.hyph, executor: e, raster: c.raster}
+	return &ExecutionContext{settings: c.settings, limits: c.limits, hyph: c.hyph, executor: e, raster: c.raster, run: c.run}
 }
 
 // WithRaster is the same context with an engine's raster backend (D1728);
@@ -1247,13 +1525,25 @@ func (c *ExecutionContext) enter() (func(), *executionFrame) {
 		entered = true
 		return runtime.UnlockOSThread, previous
 	}
-	frame := &executionFrame{owner: c, settings: copyInputs(c.settings), limits: copyInputs(c.limits), hyph: c.hyph, executor: c.executor, raster: c.raster}
+	frame := &executionFrame{owner: c, settings: copyInputs(c.settings), limits: copyInputs(c.limits), hyph: c.hyph, executor: c.executor, raster: c.run}
+	// VT-104: an execution that is not a worker's has a run of its own --
+	// the config's backend, or the gates' poke -- whose session ends with it.
+	var own *rasterRun
+	if frame.raster == nil {
+		install := c.raster
+		if install == nil {
+			install = envRasterInstall()
+		}
+		own = newRasterRun(install)
+		frame.raster = own
+	}
 	if !had {
 		executionFrameCount.Add(1)
 	}
 	storeFrame(id, frame)
 	entered = true
 	return func() {
+		own.close()
 		if had {
 			storeFrame(id, previous)
 		} else {
@@ -1270,7 +1560,11 @@ func snapshotExecution() *ExecutionContext {
 // snapshotFrame is `snapshotExecution` of a frame already looked up.
 func snapshotFrame(frame *executionFrame) *ExecutionContext {
 	if frame != nil {
-		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph).WithExecutor(frame.executor).WithRaster(frame.raster)
+		out := NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph).WithExecutor(frame.executor)
+		if frame.raster != nil {
+			out.raster, out.run = frame.raster.install, frame.raster
+		}
+		return out
 	}
 	installedMu.RLock()
 	defer installedMu.RUnlock()
@@ -1368,6 +1662,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "EAGER_WINDOW_PAGES", 128
 	case 15:
 		return "SCENE", 0
+	case 16:
+		return "QUALITY", 0
 	}
 	return "UNKNOWN", 0
 }

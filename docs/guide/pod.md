@@ -75,12 +75,26 @@ Register a [raster backend](../raster-backend.md) with
 `(nome/config-raster-backend cfg name ["fill" "transform"])` before building
 the engine. Start a render with `(nome/raster-start "render" [engine html medium])`
 or an emission with `(nome/raster-start "emit" [engine projection doc])`.
-The engine runs serially while the client owns the message loop.
+The engine runs serially while the client owns the message loop. The backend's
+session is opened at the render's first raster unit and closed when the render
+ends; both are implied, and every request carries the session's number.
 
-- A reply with `:kind "raster"` contains a `:raster` map with
-  `:backend`, `:tape` (hex), `:width`, `:height`, `:dpi`, and
-  `:colorSpace`. Answer with `(nome/raster-answer rgba-hex)`, or use
-  `(nome/raster-answer nil reason)` to fail with `raster-backend-failed`.
+- A reply with `:kind "raster-define"` contains a `:raster-define` map with
+  `:backend`, `:session`, `:id` (the content id, a decimal string), `:kind`
+  (`font`, `image`, `picture`, `gradient`, `empty`), `:width`, `:height`,
+  `:flags` and `:data` (hex). Acknowledge with `(nome/raster-answer nil)`, or
+  fail with `(nome/raster-answer nil reason)`. Each id is defined once, before
+  the first unit that names it.
+- A reply with `:kind "raster"` contains a `:raster` map with `:backend`,
+  `:session`, `:kind` (`png-page`, ...), `:index`, `:width`, `:height`,
+  `:dpi`, `:format` (`:sample`, `:alpha`, `:primaries`, `:transfer`,
+  `:referenceWhite`, `:compositing`), `:surface` and `:frame` (decimal
+  strings; `"0"` outside a sequence), `:damage` (nil, or `:previous` and
+  `:regions` as `[x0 y0 x1 y1]`), `:size` (the answer's byte count: width x
+  height x 4 samples), `:tape` (hex) and, with a damage hint, `:pixels` (hex,
+  the previous frame, which the answer replaces whole). Answer with
+  `(nome/raster-answer pixels-hex)`, or use `(nome/raster-answer nil reason)`
+  to fail with `raster-backend-failed`.
 - A reply with `:kind "done"` contains the ordinary hex result in `:done`.
 - Each reply carries `:notices` since the last reply, including why
   capabilities sent a unit to the built-in.

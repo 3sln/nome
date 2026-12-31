@@ -249,27 +249,41 @@ JS
 cat >> "$work/raster.mjs" <<'JS'
 const flat = '<style>@page{size:24px 24px;margin:0}body{margin:0}</style><div style="height:24px;background:red"></div>';
 const gradient = flat.replace("background:red", "background:linear-gradient(red,blue)");
+const imageDoc = '<style>@page{size:24px 24px;margin:0}body{margin:0}img{display:block;width:24px;height:24px}</style>' +
+  `<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E">`;
 const config = nome.config().setting("output-format", "png");
 const builtin = config.build();
 const notes = [];
-let calls = 0, failDraw = false, shortDraw = false;
+let calls = 0, opened = 0, closed = 0, defined = 0, lateDefine = 0, failDraw = false, failOpen = false, asyncDraw = false;
 const engine = config.rasterBackend({
   name: "partial", capabilities: ["fill", "transform"],
-  render(tape, width, height, dpi, space) {
-    calls++;
-    if (failDraw) throw Error("the fake rasterizer stopped");
-    if (shortDraw) return new Uint8Array(1);
-    const header = new DataView(tape.buffer);
-    assert.deepEqual([header.getInt32(12, true), header.getInt32(16, true), header.getInt32(20, true), space],
-                     [width, height, dpi, "srgb"]);
-    const pixels = new Uint8Array(width * height * 4);
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i + 1] = 255;
-      pixels[i + 3] = 255;
-    }
-    return pixels;
+  open() {
+    if (failOpen) throw Error("the fake rasterizer cannot open");
+    opened++;
+    return {
+      define(resource) {
+        defined++;
+        assert.equal(typeof resource.id, "bigint");
+        assert.ok(resource.data instanceof Uint8Array);
+      },
+      render(unit, dst) {
+        calls++;
+        if (failDraw) throw Error("the fake rasterizer stopped");
+        if (asyncDraw) return Promise.resolve();
+        const header = new DataView(unit.tape.buffer);
+        assert.deepEqual([header.getInt32(4, true), header.getInt32(12, true), header.getInt32(16, true), header.getInt32(20, true)],
+                         [3, unit.width, unit.height, unit.dpi]);
+        assert.deepEqual([unit.kind, unit.format.sample, unit.format.transfer, unit.damage], ["png-page", "u8", "srgb", null]);
+        assert.equal(dst.length, unit.width * unit.height * 4);
+        for (let i = 0; i < dst.length; i += 4) {
+          dst[i + 1] = 255;
+          dst[i + 3] = 255;
+        }
+      },
+      notice: line => notes.push(line),
+      close() { closed++; },
+    };
   },
-  notice: line => notes.push(line),
 }).build();
 const m = new Medium(1536, 1536, 1536);
 assert.notDeepEqual(await engine.render(flat, m), await builtin.render(flat, m));
@@ -278,15 +292,45 @@ assert.equal(calls, 1);
 assert.equal(notes.length, 2);
 assert.match(notes[0], /drawn by the raster backend/);
 assert.match(notes[1], /lacks gradient-linear/);
+assert.deepEqual([opened, closed], [2, 2], "a session is opened and closed once a render");
+{
+  const before = defined;
+  const withImages = nome.config().setting("output-format", "png").rasterBackend({
+    name: "images", capabilities: ["fill", "transform", "clip", "image", "picture"],
+    open() {
+      const have = new Set();
+      return {
+        define(r) { have.add(r.id); defined++; },
+        render(unit, dst) {
+          const words = new Int32Array(unit.tape.buffer, unit.tape.byteOffset, unit.tape.length >> 2);
+          const table = words[14], count = words[table];
+          for (let i = 0; i < count; i++) {
+            const id = (BigInt(words[table + 2 + 3 * i] >>> 0) << 32n) | BigInt(words[table + 3 + 3 * i] >>> 0);
+            if (!have.has(id)) lateDefine++;
+          }
+          dst.fill(255);
+        },
+      };
+    },
+  }).build();
+  await withImages.render(imageDoc, m);
+  assert.ok(defined > before, "an image the unit names is defined");
+}
+assert.equal(lateDefine, 0, "every id a unit names is defined before its render");
 failDraw = true;
 await assert.rejects(() => engine.render(flat, m),
   e => e.kind === "refused" && e.code === "raster-backend-failed" && /fake rasterizer stopped/.test(e.message));
 assert.equal(nome.dead, false);
+assert.equal(closed, opened, "a session whose render failed is closed");
 failDraw = false;
-shortDraw = true;
+failOpen = true;
 await assert.rejects(() => engine.render(flat, m),
-  e => e.kind === "refused" && e.code === "raster-backend-failed" && /pixel bytes/.test(e.message));
-shortDraw = false;
+  e => e.kind === "refused" && e.code === "raster-backend-failed" && /cannot open/.test(e.message));
+failOpen = false;
+asyncDraw = true;
+await assert.rejects(() => engine.render(flat, m),
+  e => e.kind === "refused" && e.code === "raster-backend-failed" && /synchronous/.test(e.message));
+asyncDraw = false;
 assert.notDeepEqual(await engine.render(flat, m), await builtin.render(flat, m));
 const copied = config._copy().build();
 config.rasterBackend(null);
@@ -304,20 +348,19 @@ const iccNotices = [];
 let routed = 0;
 const painter = {
   name: "icc-probe", capabilities: ["fill", "transform"],
-  render(tape, width, height) {
+  open: () => ({ define() {}, render, notice: line => iccNotices.push(line) }),
+};
+function render({ tape, width, height }) {
     const header = new DataView(tape.buffer);
     const word = i => header.getInt32(i * 4, true);
-    const dir = word(16);
-    assert.equal(word(1), 2);
+    const dir = word(15);
+    assert.equal(word(1), 3);
     assert.equal(word(dir), 1);
     assert.equal(word(dir + 1), 2);
     const start = (dir + word(dir + 5)) * 4;
     assert.deepEqual(tape.slice(start, start + word(dir + 4)), Uint8Array.from(profile));
     routed++;
-    return new Uint8Array(width * height * 4);
-  },
-  notice: line => iccNotices.push(line),
-};
+}
 assert.deepEqual(await colour.rasterBackend(painter).build().render(icc, m), await iccBuiltin.render(icc, m));
 assert.match(iccNotices.at(-1), /lacks color-icc/);
 assert.equal(routed, 0);

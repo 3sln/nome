@@ -1545,6 +1545,52 @@ internal static class Emitfile {
         }
         return Port.CellsLen(@out);
     }
+    public static int EfRasterChainJob(Port.Cells tapes, Port.Cells spans, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int page, Port.Cells @out) {
+        // VT-105's IDENTITY CHECK, a gate's job and never a render's: page
+        // `page` drawn as the next frame of page `page - 1`'s surface (when
+        // they are the same size) -- the previous page drawn first as frame
+        // one, this one redrawn from its pixels only where their items
+        // differ -- and encoded as `ef-raster-job` encodes it. The gate
+        // requires every tracked input's PNG bytes to be the ordinary job's.
+        int at = page * EfRasterStride();
+        int prior = (page - 1) * EfRasterStride();
+        if ((page == 0) || (Port.CellsAt(spans, at + 2) != Port.CellsAt(spans, prior + 2)) || (Port.CellsAt(spans, at + 3) != Port.CellsAt(spans, prior + 3))) {
+            return EfRasterJob(tapes, spans, faces, data, rows, bgbase, dpi, page, @out);
+        }
+        Port.Cells tape = Port.NewCells();
+        Port.Cells first = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        Port.Cells scratch = Port.NewCells();
+        Port.Cells budget = Port.NewCells();
+        Port.Cells early = Port.NewCells();
+        Port.Cells one = Port.NewCells();
+        Port.Cells two = Port.NewCells();
+        Port.Cells history = Port.NewCells();
+        Port.Cells next = Port.NewCells();
+        Port.CellsAppend(first, tapes, Port.CellsAt(spans, prior), Port.CellsAt(spans, prior + 1));
+        Port.CellsAppend(tape, tapes, Port.CellsAt(spans, at), Port.CellsAt(spans, at + 1));
+        Port.CellsAppend(early, spans, prior + 4, 3);
+        Port.CellsAppend(budget, spans, at + 4, 3);
+        Port.CellsPush(one, 0);
+        Port.CellsPush(one, 1);
+        Port.CellsPush(one, 0);
+        Port.CellsPush(one, page);
+        Port.CellsPush(two, 0);
+        Port.CellsPush(two, 1);
+        Port.CellsPush(two, 0);
+        Port.CellsPush(two, page + 1);
+        Port.CellsDrop(@out, 0);
+        if (Rasterroute.RrRenderFrame(first, faces, data, rows, bgbase, dpi, Port.CellsAt(spans, prior + 2), Port.CellsAt(spans, prior + 3), 0, 0, scratch, early, Rasterroute.RrPngPage(), Port.CellsAt(spans, prior + 7), one, Port.NewCells(), history) < 0) {
+            throw new System.ArgumentException("kin rasterisation failed for this page");
+        }
+        if (Rasterroute.RrRenderFrame(tape, faces, data, rows, bgbase, dpi, Port.CellsAt(spans, at + 2), Port.CellsAt(spans, at + 3), 0, 0, pixels, budget, Rasterroute.RrPngPage(), Port.CellsAt(spans, at + 7), two, history, next) < 0) {
+            throw new System.ArgumentException("kin rasterisation failed for this page");
+        }
+        if (Png.PnEncode(pixels, dpi, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells()) != 0) {
+            throw new System.ArgumentException("PNG encoding failed for this page");
+        }
+        return Port.CellsLen(@out);
+    }
     internal static int EfRasterPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells profiles) {
         // D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
         // INDEPENDENT UNIT through the host's executor (`raster-each`). The

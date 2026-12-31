@@ -1803,16 +1803,18 @@ CXXTHREADS
   fi
 fi
 
-# --- the raster port (B27 RQ8, D1728) --------------------------------------------
+# --- the raster port (seam v3, docs/raster-backend.md) -------------------------
 #
 # `nome_config_raster_backend`, in the words `bb limits`' raster scenario uses
-# for the four other hosts: the built-in behind the port prints the default
-# PNG bytes; a C backend declaring every capability but `gradient-linear`
-# draws the flat page and leaves the gradient page to the built-in, byte for
-# byte, and its notice hears one sentence each way; a render function that
-# fails is `raster-backend-failed` in nome_last_error, and the process lives;
-# a name nome has no backend for is refused. C++'s `Config::raster_backend`
-# over it draws the flat page too.
+# for the other hosts: the built-in behind the port prints the default PNG
+# bytes; a C backend declaring every capability but `gradient-linear` draws the
+# flat page and leaves the gradient page to the built-in, byte for byte, and
+# its session's notice hears one sentence each way; a session is opened and
+# closed once a render, and an image the unit names is defined before its
+# render; a render that fails is `raster-backend-failed` in nome_last_error
+# (and so is an open that does), and the process lives; a backend table without
+# its callbacks is refused, and NULL restores the built-in. C++'s
+# `Config::raster_backend` over it draws the flat page too.
 if [ -z "$bad" ]; then
 cat > "$work/carm/raster.c" <<'CRASTER'
 #include <stdio.h>
@@ -1821,58 +1823,94 @@ cat > "$work/carm/raster.c" <<'CRASTER'
 #include "nome.h"
 
 static const char *doc = "<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}.a{background:#08f}.b{background:linear-gradient(red,blue)}</style><div class=a></div><div class=b style=\"break-before:page\"></div>";
+static const char *imgdoc = "<style>@page{size:40px 40px;margin:0}body{margin:0}img{display:block;width:40px;height:40px;break-after:page}</style><img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">";
 static const char *caps = "fill fill-evenodd stroke clip transform group opacity blend gradient-radial gradient-mesh image image-tile picture pattern mask glyph-font glyph-outline a-word-nome-does-not-know";
-static int drawn, by_backend, by_builtin, lacked;
-static int32_t magenta(void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
-                       const char *cs, uint8_t *px, char *error, int32_t cap) {
-    (void) user; (void) dpi;
-    if (len < 64 || memcmp(stream, "NRT1", 4) || strcmp(cs, "srgb")) { snprintf(error, cap, "not a tape v1 stream"); return 1; }
-    for (int32_t i = 0; i < w * h; i++) { px[4*i] = 255; px[4*i+1] = 0; px[4*i+2] = 255; px[4*i+3] = 255; }
-    drawn++;
+static int drawn, by_backend, by_builtin, lacked, opened, closed, defined, late_define, bad_unit, fail_open;
+typedef struct { int defines; int renders; } session;
+static int32_t op(void *user, void **s, char *error, int32_t cap) {
+    (void) user;
+    if (fail_open) { snprintf(error, cap, "the fake backend cannot open"); return 1; }
+    *s = calloc(1, sizeof(session)); opened++; return 0;
+}
+static int32_t def(void *s, const nome_raster_resource *r, char *error, int32_t cap) {
+    (void) error; (void) cap;
+    if (!r->id || !r->kind[0]) bad_unit++;
+    ((session *) s)->defines++; defined++; return 0;
+}
+static int32_t magenta(void *s, const nome_raster_unit *u, uint8_t *px, size_t len, char *error, int32_t cap) {
+    if (u->tape_len < 72 || memcmp(u->tape, "NRT3", 4) || strcmp(u->format.sample, "u8") || strcmp(u->format.transfer, "srgb")
+        || u->damage_count != -1 || len != (size_t) u->width * u->height * 4) {
+        snprintf(error, cap, "not a tape v3 unit in the display format"); return 1;
+    }
+    for (size_t i = 0; i < len; i += 4) { px[i] = 255; px[i+1] = 0; px[i+2] = 255; px[i+3] = 255; }
+    ((session *) s)->renders++; drawn++;
     return 0;
 }
-static int32_t refuse(void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
-                      const char *cs, uint8_t *px, char *error, int32_t cap) {
-    (void) user; (void) stream; (void) len; (void) w; (void) h; (void) dpi; (void) cs; (void) px;
+static int32_t magenta_img(void *s, const nome_raster_unit *u, uint8_t *px, size_t len, char *error, int32_t cap) {
+    if (!((session *) s)->defines) late_define++;
+    return magenta(s, u, px, len, error, cap);
+}
+static int32_t refuse(void *s, const nome_raster_unit *u, uint8_t *px, size_t len, char *error, int32_t cap) {
+    (void) s; (void) u; (void) px; (void) len;
     snprintf(error, cap, "the fake backend refuses"); return 1;
 }
-static void hear(void *user, const char *note, int32_t n) {
-    (void) user;
+static void hear(void *s, const char *note, int32_t n) {
+    (void) s;
     char buf[512]; int k = n < 511 ? n : 511; memcpy(buf, note, k); buf[k] = 0;
     if (strstr(buf, ": drawn by the raster backend")) by_backend++;
     else if (strstr(buf, "the raster backend lacks ")) { by_builtin++; if (strstr(buf, "lacks gradient-linear")) lacked++; }
 }
-static const uint8_t *render(int how, int32_t *len) {
+static void shut(void *s) { closed++; free(s); }
+static nome_raster_backend fake(nome_raster_render render) {
+    nome_raster_backend b; memset(&b, 0, sizeof b);
+    b.name = "fake"; b.capabilities = caps; b.open = op; b.define = def; b.render = render; b.notice = hear; b.close = shut;
+    return b;
+}
+static const uint8_t *render(const char *src, int how, nome_raster_render fn, int32_t *len) {
     nome_config *cfg = nome_config_new();
     nome_config_setting(cfg, "output-format", 13, "png", 3);
-    if (how == 1 && nome_config_raster_backend(cfg, "builtin-tape", 12, "", 0, NULL, NULL, NULL) != 0) { fprintf(stderr, "tape refused\n"); exit(1); }
-    if (how == 2 && nome_config_raster_backend(cfg, "fake", 4, caps, (int32_t) strlen(caps), magenta, hear, NULL) != 0) { fprintf(stderr, "fake refused\n"); exit(1); }
-    if (how == 3 && nome_config_raster_backend(cfg, "fake", 4, caps, (int32_t) strlen(caps), refuse, hear, NULL) != 0) { fprintf(stderr, "fake refused\n"); exit(1); }
+    nome_raster_backend b = fake(fn);
+    if (how == 1 && nome_config_raster_builtin_tape(cfg) != 0) { fprintf(stderr, "tape refused\n"); exit(1); }
+    if (how == 2 && nome_config_raster_backend(cfg, &b) != 0) { fprintf(stderr, "fake refused\n"); exit(1); }
     nome_engine *e = nome_engine_new(cfg);
-    const uint8_t *b = nome_render(e, doc, (int32_t) strlen(doc), nome_medium_new(7680, 3840, 3840, 0, 0), len);
+    const uint8_t *r = nome_render(e, src, (int32_t) strlen(src), nome_medium_new(7680, 3840, 3840, 0, 0), len);
     nome_engine_free(e); nome_config_free(cfg);
-    return b;
+    return r;
 }
 static long second(const uint8_t *b, int32_t n) {
     for (int32_t i = 1; i + 8 <= n; i++) if (!memcmp(b + i, "\x89PNG\r\n\x1a\n", 8)) return i;
     return -1;
 }
 int main(void) {
-    int32_t a = 0, t = 0, f = 0, x = -1;
-    const uint8_t *base = render(0, &a), *tape = render(1, &t), *fake = render(2, &f);
+    int32_t a = 0, t = 0, f = 0, x = -1, y = 0;
+    const uint8_t *base = render(doc, 0, NULL, &a), *tape = render(doc, 1, NULL, &t), *fake_png = render(doc, 2, magenta, &f);
     int fails = 0;
     #define CHECK(ok, what) do { if (ok) printf("  ok   C: %s\n", what); else { printf("  FAIL C: %s\n", what); fails++; } } while (0)
     CHECK(base && tape && a == t && !memcmp(base, tape, a), "the built-in behind the port prints the default PNG bytes");
-    long sa = base ? second(base, a) : -1, sf = fake ? second(fake, f) : -1;
-    CHECK(sa > 0 && sf > 0 && (sa != sf || memcmp(base, fake, sa)) && a - sa == f - sf && !memcmp(base + sa, fake + sf, a - sa),
+    long sa = base ? second(base, a) : -1, sf = fake_png ? second(fake_png, f) : -1;
+    CHECK(sa > 0 && sf > 0 && (sa != sf || memcmp(base, fake_png, sa)) && a - sa == f - sf && !memcmp(base + sa, fake_png + sf, a - sa),
           "a backend without gradient-linear draws the flat page, the built-in the gradient page");
     CHECK(drawn == 1 && by_backend == 1 && by_builtin == 1 && lacked == 1, "its notice hears one sentence each way, naming what it lacked");
-    const uint8_t *none = render(3, &x);
+    CHECK(opened == 1 && closed == 1, "a session is opened and closed once a render");
+    CHECK(bad_unit == 0, "every resource it is given has an id and a kind");
+    int before = defined;
+    const uint8_t *img = render(imgdoc, 2, magenta_img, &y);
+    CHECK(img && defined > before && late_define == 0 && opened == 2 && closed == 2, "an image the unit names is defined on the session before its render");
+    const uint8_t *none = render(doc, 2, refuse, &x);
     nome_str why = nome_last_error();
-    CHECK(!none && strstr(why.ptr, "raster-backend-failed: ") && strstr(why.ptr, "the fake backend refuses"), "a failing render function is raster-backend-failed, and the process lives");
+    CHECK(!none && strstr(why.ptr, "raster-backend-failed: ") && strstr(why.ptr, "the fake backend refuses"), "a failing render callback is raster-backend-failed, and the process lives");
     if (none) {} else nome_str_free(why);
+    CHECK(closed == opened, "a session whose render failed is closed");
+    fail_open = 1;
+    const uint8_t *noopen = render(doc, 2, magenta, &x);
+    why = nome_last_error();
+    CHECK(!noopen && strstr(why.ptr, "raster-backend-failed: ") && strstr(why.ptr, "the fake backend cannot open"), "a failing open is raster-backend-failed too");
+    if (!noopen) nome_str_free(why);
+    fail_open = 0;
     nome_config *c = nome_config_new();
-    CHECK(nome_config_raster_backend(c, "skia", 4, "", 0, NULL, NULL, NULL) == -1, "a backend nome does not have is refused by name");
+    nome_raster_backend incomplete = fake(NULL);
+    CHECK(nome_config_raster_backend(c, &incomplete) == -1, "a backend table without its render callback is refused");
+    CHECK(nome_config_raster_backend(c, NULL) == 0, "NULL restores the built-in");
     nome_config_free(c);
     return fails ? 1 : 0;
 }
@@ -1886,25 +1924,50 @@ CRASTER
     CXX=${CXX:-c++}
     cat > "$work/carm/raster.cpp" <<'CXXRASTER'
 #include <cstdio>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include "nome.hpp"
+struct Fake : nome::RasterBackend {
+    int *notes, *opened, *closed, *defined; bool fail = false;
+    Fake(int *n, int *o, int *c, int *d) : notes(n), opened(o), closed(c), defined(d) {}
+    std::string name() const override { return "fake"; }
+    std::string capabilities() const override { return "fill clip transform group opacity"; }
+    std::unique_ptr<nome::RasterSession> open() override;
+};
+struct FakeSession : nome::RasterSession {
+    Fake &b;
+    explicit FakeSession(Fake &f) : b(f) { ++*b.opened; }
+    ~FakeSession() override { ++*b.closed; }
+    void define(const nome::RasterResource &) override { ++*b.defined; }
+    void render(const nome::RasterUnit &u, uint8_t *dst, size_t len) override {
+        if (b.fail) throw std::runtime_error("the fake backend refuses");
+        if (u.tape_size < 72 || u.format.sample != "u8" || len != size_t(u.width) * u.height * 4) throw std::runtime_error("not a v3 unit");
+        for (size_t i = 0; i < len; i++) dst[i] = 255;
+    }
+    void notice(std::string_view) override { ++*b.notes; }
+};
+std::unique_ptr<nome::RasterSession> Fake::open() { return std::make_unique<FakeSession>(*this); }
 int main() {
     std::string doc = "<style>@page{size:120px 60px;margin:0}body{margin:0}</style><div style=\"height:60px;background:#08f\"></div>";
-    int notes = 0;
+    int notes = 0, opened = 0, closed = 0, defined = 0;
+    auto fake = std::make_shared<Fake>(&notes, &opened, &closed, &defined);
     auto render = [&](int how) {
         nome::Config cfg;
         cfg.setting("output-format", "png");
         if (how == 1) cfg.raster_builtin_tape();
-        if (how == 2) cfg.raster_backend("fake", "fill clip transform group opacity",
-            [](const uint8_t *, size_t, int32_t w, int32_t h, int32_t, const char *, uint8_t *px) {
-                for (int32_t i = 0; i < w * h * 4; i++) px[i] = 255;
-            }, [&](std::string_view) { notes++; });
+        if (how == 2 || how == 3) cfg.raster_backend(fake);
         nome::Engine e(cfg);
         return e.render(doc, nome::Medium{7680, 3840, 3840, 0, 0});
     };
-    auto base = render(0), tape = render(1), fake = render(2);
-    bool ok = base == tape && base != fake && notes == 1;
-    std::printf("  %s C++: Config::raster_builtin_tape prints the default bytes and Config::raster_backend draws the page\n", ok ? "ok  " : "FAIL");
+    auto base = render(0), tape = render(1), drawn = render(2);
+    bool ok = base == tape && base != drawn && notes == 1 && opened == 1 && closed == 1;
+    fake->fail = true;
+    std::string why;
+    try { render(3); } catch (const std::exception &x) { why = x.what(); }
+    ok = ok && why.find("raster-backend-failed") != std::string::npos && why.find("the fake backend refuses") != std::string::npos
+         && closed == 2;
+    std::printf("  %s C++: Config::raster_builtin_tape prints the default bytes, Config::raster_backend draws the page through a session, and a throw is raster-backend-failed\n", ok ? "ok  " : "FAIL");
     return ok ? 0 : 1;
 }
 CXXRASTER

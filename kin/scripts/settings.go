@@ -41,6 +41,8 @@ var said = [][2]string{
 	{"prince-compat", "on"},
 	{"eager-window-pages", "0"},
 	{"time", "2.5s"},
+	{"quality", "master"},
+	{"quality", "thumbnail"},
 }
 
 func caught(f func()) (msg string) {
@@ -82,6 +84,8 @@ func kindOf(s string) int32 {
 		return settings.SkEagerWindowPages()
 	case "scene":
 		return settings.SkScene()
+	case "quality":
+		return settings.SkQuality()
 	case "svg-text":
 		return settings.SkSvgText()
 	case "prince-compat":

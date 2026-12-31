@@ -5,6 +5,20 @@ namespace Nome;
 
 
 public static class Rastertapetest {
+    internal static int RttThrough(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int dpi, int w, int h, int x, int y, int outline, Port.Cells stream, Port.Cells store, Port.Cells got) {
+        // The tape lowered to v3, its resources defined on a fresh session
+        // store, and drawn by the reference backend: -1 if any step fails.
+        Port.Cells reg = Port.NewCells();
+        Port.Cells arena = Port.NewCells();
+        int used = Rastertape.RtNeeds(tape, faces, data, rows, 0, outline);
+        if (Rastertape.RtEncode(tape, faces, data, rows, 0, dpi, w, h, x, y, outline, (long) used, 0, stream, reg, arena) < 0) {
+            return -1;
+        }
+        if (Rastertape.RtDefineAll(reg, arena, faces, data, rows, store) < 0) {
+            return -2;
+        }
+        return Rastertape.RtRender(stream, store, faces, got, Port.NewCells());
+    }
     internal static int RttSquare(Port.Cells path, int x, int y, int s) {
         Vectorpath.VpMove(path, x, y);
         Vectorpath.VpLine(path, x + s, y);
@@ -193,7 +207,7 @@ public static class Rastertapetest {
         return n;
     }
     [Xunit.Fact]
-    public static void TestTapeV1CapabilityWordsNameTheirBits() {
+    public static void TestTapeV3CapabilityWordsNameTheirBits() {
         int k = 0;
         int ok = 0;
         while (k < Rastertape.RtCaps()) {
@@ -210,7 +224,7 @@ public static class Rastertapetest {
         Port.AssertEq(Rastertape.RtCapOf(Port.TextBlob("fills")), -1, "nor is a longer word");
     }
     [Xunit.Fact]
-    public static void TestTapeV1NeedsAreWhatTheCommandsDraw() {
+    public static void TestTapeV3NeedsAreWhatTheCommandsDraw() {
         Port.Cells tape = Port.NewCells();
         Port.Cells data = Port.NewCells();
         Port.Cells rows = Port.NewCells();
@@ -238,7 +252,7 @@ public static class Rastertapetest {
         Port.AssertEq(Rastertape.RtNeeds(tape, new byte[0][], data, rows, 0, 0), -1, "a command running past the tape");
     }
     [Xunit.Fact]
-    public static void TestTapeV1RoundTripDrawsTheBuiltInsPixels() {
+    public static void TestTapeV3RoundTripDrawsTheBuiltInsPixels() {
         Port.Cells data = Port.NewCells();
         Port.Cells rows = Port.NewCells();
         int which = 0;
@@ -253,11 +267,9 @@ public static class Rastertapetest {
             Port.Cells got = Port.NewCells();
             RttScene(which, tape);
             Rasterdl.RdlRender(tape, new byte[0][], data, rows, 0, 144, 21, 19, 1, -1, want, Port.NewCells());
-            if (Rastertape.RtEncode(tape, new byte[0][], data, rows, 0, 144, 21, 19, 1, -1, 0, stream) >= 0) {
-                if (Rastertape.RtRender(stream, new byte[0][], got, Port.NewCells()) == 0) {
-                    if (RttDiffer(want, got) == 0) {
-                        same += 1;
-                    }
+            if (RttThrough(tape, new byte[0][], data, rows, 144, 21, 19, 1, -1, 0, stream, Port.NewCells(), got) == 0) {
+                if (RttDiffer(want, got) == 0) {
+                    same += 1;
                 }
             }
             if (RttInked(want) > 20) {
@@ -265,11 +277,11 @@ public static class Rastertapetest {
             }
             which += 1;
         }
-        Port.AssertEq(same, 7, "every scene through tape v1 is the built-in's bytes");
+        Port.AssertEq(same, 7, "every scene through tape v3 is the built-in's bytes");
         Port.AssertEq(inked, 7, "and every scene draws something");
     }
     [Xunit.Fact]
-    public static void TestTapeV1DecodesAPixelImageToItsSamples() {
+    public static void TestTapeV3DecodesAPixelImageToItsSamples() {
         Port.Cells data = Port.NewCells();
         Port.Cells rows = Port.NewCells();
         Port.Cells tape = Port.NewCells();
@@ -277,10 +289,11 @@ public static class Rastertapetest {
         Port.Cells t2 = Port.NewCells();
         Port.Cells d2 = Port.NewCells();
         Port.Cells r2 = Port.NewCells();
+        Port.Cells store = Port.NewCells();
         RttImage(data, rows, 1);
         RttScene(4, tape);
-        Rastertape.RtEncode(tape, new byte[0][], data, rows, 0, 96, 8, 8, 0, 0, 0, stream);
-        Port.AssertEq(Rastertape.RtDecode(stream, t2, d2, r2), 0, "decodes");
+        RttThrough(tape, new byte[0][], data, rows, 96, 8, 8, 0, 0, 0, stream, store, Port.NewCells());
+        Port.AssertEq(Rastertape.RtDecode(stream, store, t2, d2, r2), 0, "decodes against the session's store");
         Port.AssertEq(Port.CellsLen(d2), 4, "a 2x2 image is four words");
         Port.AssertEq(Port.CellsAt(d2, 0), -65536, "red, opaque");
         Port.AssertEq(Port.CellsAt(d2, 3), -1, "white, opaque");
@@ -288,7 +301,7 @@ public static class Rastertapetest {
         Port.AssertEq(Port.CellsAt(r2, 6), 6, "as a decoded row");
     }
     [Xunit.Fact]
-    public static void TestTapeV1RefusesADamagedStream() {
+    public static void TestTapeV3RefusesADamagedStream() {
         Port.Cells data = Port.NewCells();
         Port.Cells rows = Port.NewCells();
         Port.Cells tape = Port.NewCells();
@@ -298,7 +311,7 @@ public static class Rastertapetest {
         int cuts = 0;
         RttImage(data, rows, 0);
         RttScene(4, tape);
-        Rastertape.RtEncode(tape, new byte[0][], data, rows, 0, 96, 8, 8, 0, 0, 0, stream);
+        RttThrough(tape, new byte[0][], data, rows, 96, 8, 8, 0, 0, 0, stream, Port.NewCells(), Port.NewCells());
         Port.AssertEq(Rastertape.RtValid(stream), 1, "the whole stream is valid");
         n = Port.CellsLen(stream);
         while (n > 0) {
@@ -319,14 +332,14 @@ public static class Rastertapetest {
     }
     [Xunit.Fact]
     public static void TestRasterRouteNamesWhatABackendLacks() {
-        int needs = Rastertape.RtBit(0) | (Rastertape.RtBit(10) | Rastertape.RtBit(15));
-        int caps = Rastertape.RtBit(0) | Rastertape.RtBit(16);
+        long needs = Rastertape.RtCapBit(0) | (Rastertape.RtCapBit(10) | Rastertape.RtCapBit(15));
+        long caps = Rastertape.RtCapBit(0) | Rastertape.RtCapBit(16);
         Port.Bytes line = Port.NewBytes();
-        Port.AssertEq(Rasterroute.RrRoute(caps, needs), Rastertape.RtBit(10) | Rastertape.RtBit(15), "lacks the mesh and the mask");
-        Port.AssertEq(Rasterroute.RrRoute(caps | needs, needs), 0, "a backend with every capability draws it");
-        Port.AssertThat(Rasterroute.RrRoute(-1, -1) != 0, "a tape the scan could not read goes to the built-in");
-        Port.AssertEq(Rasterroute.RrOutline(Rastertape.RtBit(16) | Rastertape.RtBit(17)), 0, "font bytes when a backend reads fonts");
-        Port.AssertEq(Rasterroute.RrOutline(Rastertape.RtBit(17)), 1, "outlines when it only fills them");
+        Port.AssertThat(Rasterroute.RrRoute(caps, needs) == (Rastertape.RtCapBit(10) | Rastertape.RtCapBit(15)), "lacks the mesh and the mask");
+        Port.AssertThat(Rasterroute.RrRoute(caps | needs, needs) == ((long) 0), "a backend with every capability draws it");
+        Port.AssertThat(Rasterroute.RrRoute((long) -1, (long) -1) != ((long) 0), "a tape the scan could not read goes to the built-in");
+        Port.AssertEq(Rasterroute.RrOutline(Rastertape.RtCapBit(16) | Rastertape.RtCapBit(17)), 0, "font bytes when a backend reads fonts");
+        Port.AssertEq(Rasterroute.RrOutline(Rastertape.RtCapBit(17)), 1, "outlines when it only fills them");
         Rasterroute.RrDescribe(1, 3, 10, 20, 0, Rasterroute.RrRoute(caps, needs), line);
         byte[] expect = Port.TextBlob("PNG page 3 (10x20 px): drawn by the built-in rasteriser; the raster backend lacks gradient-mesh, mask");
         int i = 0;
@@ -384,8 +397,7 @@ public static class Rastertapetest {
         Port.Cells pixels = Port.NewCells();
         RttSquare(path, 0, 0, 1024);
         Displaylist.DlPutCurve(commands, 0, Cmyk.CySpace(0, 200, 200, 0), -65536, path);
-        Rastertape.RtEncode(commands, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 1, 1, 0, 0, 0, tape);
-        Port.AssertEq(Rastertape.RtRender(tape, new byte[0][], pixels, Port.NewCells()), 0, "v2 device ink draws through the reference backend");
+        Port.AssertEq(RttThrough(commands, new byte[0][], Port.NewCells(), Port.NewCells(), 96, 1, 1, 0, 0, 0, tape, Port.NewCells(), pixels), 0, "device ink draws through the reference backend");
         Port.AssertEq(Port.CellsAt(pixels, 2), 255, "cyan-free maximum magenta and yellow make red");
         Port.AssertEq(Port.CellsAt(pixels, 3), 0, "the resolved green channel is zero");
         Port.AssertEq(Port.CellsAt(pixels, 5), 255, "the filled pixel is opaque");
@@ -415,5 +427,318 @@ public static class Rastertapetest {
         Port.AssertEq(Filtergraph.FqTapeRender(tape, surface, Port.NewCells()), 0, "the actual SVG blur parameter layout renders");
         Port.AssertThat((Port.CellsAt(surface, 9) > 0) && (Port.CellsAt(surface, 9) < 255), "the impulse's centre loses alpha to its neighbours");
         Port.AssertThat(Port.CellsAt(surface, 5) > 0, "some alpha reaches the left neighbour");
+    }
+    [Xunit.Fact]
+    public static void TestFrameFormatsAreCapabilities() {
+        Port.Cells display = Port.NewCells();
+        Port.Cells linear = Port.NewCells();
+        Frameformat.FfDisplay(display);
+        Frameformat.FfFilter(1, linear);
+        Port.AssertThat(Rastertape.RtFormatNeeds(display) == ((long) 0), "the display format needs no word");
+        Port.AssertThat(Rastertape.RtFormatNeeds(linear) == (Rastertape.RtCapBit(21) | Rastertape.RtCapBit(45)), "a linearRGB primitive needs linear transfer and linear compositing");
+        Port.CellsSet(display, 0, 1);
+        Port.AssertThat(Rastertape.RtFormatNeeds(display) == Rastertape.RtCapBit(37), "a u16 sample needs sample-u16");
+    }
+    [Xunit.Fact]
+    public static void TestResourceIdsFollowContentNotSlots() {
+        Port.Cells data = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells tape = Port.NewCells();
+        Port.Cells one = Port.NewCells();
+        Port.Cells two = Port.NewCells();
+        Port.Cells reg1 = Port.NewCells();
+        Port.Cells reg2 = Port.NewCells();
+        Port.Cells arena = Port.NewCells();
+        RttImage(data, rows, 0);
+        RttImage(data, rows, 0);
+        Displaylist.DlPutImage(tape, 0, 64, 32, 768, 704);
+        Rastertape.RtEncode(tape, new byte[0][], data, rows, 0, 96, 8, 8, 0, 0, 0, (long) 0, 0, one, reg1, arena);
+        Port.CellsDrop(tape, 0);
+        Displaylist.DlPutImage(tape, 1, 64, 32, 768, 704);
+        Rastertape.RtEncode(tape, new byte[0][], data, rows, 0, 96, 8, 8, 0, 0, 0, (long) 0, 0, two, reg2, arena);
+        Port.AssertEq(Port.CellsLen(reg1), Rastertape.RtRegStride(), "one image named");
+        Port.AssertEq(Port.CellsAt(reg1, 1), Port.CellsAt(reg2, 1), "the same pixels in another slot have the same id (hi)");
+        Port.AssertEq(Port.CellsAt(reg1, 2), Port.CellsAt(reg2, 2), "and (lo)");
+        Port.AssertEq(RttDiffer(one, two), 0, "and the same stream");
+        Port.CellsDrop(data, 0);
+        Port.CellsDrop(rows, 0);
+        RttImage(data, rows, 0);
+        RttImage(data, rows, 1);
+        Port.CellsDrop(reg2, 0);
+        Rastertape.RtEncode(tape, new byte[0][], data, rows, 0, 96, 8, 8, 0, 0, 0, (long) 0, 0, two, reg2, arena);
+        Port.AssertThat((Port.CellsAt(reg1, 1) != Port.CellsAt(reg2, 1)) || (Port.CellsAt(reg1, 2) != Port.CellsAt(reg2, 2)), "a different sampling hint is a different resource");
+    }
+    internal static int RttBox(Port.Cells tape, int x, int y, int s, int colour) {
+        Port.Cells path = Port.NewCells();
+        RttSquare(path, x * 1024, y * 1024, s * 1024);
+        Displaylist.DlPutCurve(tape, 0, 0, colour, path);
+        return 0;
+    }
+    internal static int RttFrame(int which, Port.Cells tape) {
+        // Frames of one 48x32 surface: four boxes, a curve and a translucent
+        // group over them; frame 1 moves the third box, frame 2 recolours
+        // the curve, frame 3 adds a box, frame 4 is frame 0; frames 5
+        // and 6 draw the second box under a transform that differs, so
+        // only the context around it changes; frames 7 and 8 draw the
+        // third box under a clip, at frame 0's place and frame 1's.
+        Port.Cells path = Port.NewCells();
+        Port.Cells matrix = Port.NewCells();
+        Port.Cells clip = Port.NewCells();
+        int x3 = 20;
+        int colour = -16744320;
+        if ((which == 1) || (which == 8)) {
+            x3 = 27;
+        }
+        if (which == 2) {
+            colour = -2147418112;
+        }
+        RttBox(tape, 1, 1, 8, -65536);
+        if (which >= 5) {
+            Port.CellsPush(matrix, 65536);
+            Port.CellsPush(matrix, 0);
+            Port.CellsPush(matrix, 0);
+            Port.CellsPush(matrix, 65536);
+            Port.CellsPush(matrix, (which - 2) * 1024);
+            Port.CellsPush(matrix, 0);
+            Displaylist.DlPutTransform(tape, matrix);
+        }
+        RttBox(tape, 12, 2, 6, -16711936);
+        if (which >= 5) {
+            Displaylist.DlPutUntransform(tape);
+        }
+        if (which >= 7) {
+            RttSquare(clip, 18 * 1024, 16 * 1024, 20 * 1024);
+            Displaylist.DlPutCurveClip(tape, 0, clip);
+        }
+        RttBox(tape, x3, 18, 7, -16776961);
+        if (which >= 7) {
+            Displaylist.DlPutUnclip(tape);
+        }
+        Port.CellsPush(tape, 7);
+        Port.CellsPush(tape, 1);
+        Port.CellsPush(tape, 180 + (256 * 1));
+        RttBox(tape, 30, 4, 10, -256);
+        Port.CellsPush(tape, 8);
+        Port.CellsPush(tape, 0);
+        RttBlob(path);
+        Displaylist.DlPutCurve(tape, 1, 0, colour, path);
+        if (which == 3) {
+            RttBox(tape, 40, 24, 5, -16777216);
+        }
+        return 0;
+    }
+    internal static int RttPattern(Port.Cells pixels, int w, int h) {
+        // A surface no render makes: what `outside the regions` must keep.
+        Port.CellsDrop(pixels, 0);
+        Port.CellsPush(pixels, w);
+        Port.CellsPush(pixels, h);
+        int i = 0;
+        while (i < ((w * h) * 4)) {
+            Port.CellsPush(pixels, ((i * 37) + 11) % 251);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int RttRegionLaw(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int dpi, int w, int h, Port.Cells regions) {
+        // Draws `tape` over a pattern inside `regions`: answers the pixels
+        // that break the law -- inside a region not the full render's,
+        // outside every region not the pattern's -- or -1 if a step fails.
+        Port.Cells full = Port.NewCells();
+        Port.Cells items = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        Port.Cells start = Port.NewCells();
+        int bad = 0;
+        int py = 0;
+        if (Rasterdl.RdlRender(tape, faces, data, rows, 0, dpi, w, h, 0, 0, full, Port.NewCells()) < 0) {
+            return -1;
+        }
+        if (Rasterdl.RdlMeasure(tape, faces, data, rows, 0, dpi, w, h, 0, 0, items) < 0) {
+            return -1;
+        }
+        RttPattern(pixels, w, h);
+        RttPattern(start, w, h);
+        if (Rasterdl.RdlRenderRegions(tape, faces, data, rows, 0, dpi, w, h, 0, 0, regions, items, pixels, Port.NewCells()) < 0) {
+            return -1;
+        }
+        while (py < h) {
+            int px = 0;
+            while (px < w) {
+                int inside = 0;
+                int r = 0;
+                int at = 2 + (((py * w) + px) * 4);
+                int c = 0;
+                while (r < Port.CellsLen(regions)) {
+                    if ((px >= Port.CellsAt(regions, r)) && (py >= Port.CellsAt(regions, r + 1)) && (px < Port.CellsAt(regions, r + 2)) && (py < Port.CellsAt(regions, r + 3))) {
+                        inside = 1;
+                    }
+                    r += 4;
+                }
+                while (c < 4) {
+                    if ((inside == 1) && (Port.CellsAt(pixels, at + c) != Port.CellsAt(full, at + c))) {
+                        bad += 1;
+                    }
+                    if ((inside == 0) && (Port.CellsAt(pixels, at + c) != Port.CellsAt(start, at + c))) {
+                        bad += 1;
+                    }
+                    c += 1;
+                }
+                px += 1;
+            }
+            py += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestARegionRedrawIsTheFullRedrawInsideAndUntouchedOutside() {
+        Port.Cells data = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        int which = 0;
+        int good = 0;
+        RttImage(data, rows, 0);
+        RttImage(data, rows, 1);
+        // Every round-trip scene and every frame, under regions that cut
+        // through items, miss them, and touch the edges.
+        while (which < 16) {
+            Port.Cells tape = Port.NewCells();
+            Port.Cells regions = Port.NewCells();
+            if (which < 7) {
+                RttScene(which, tape);
+            } else {
+                RttFrame(which - 7, tape);
+            }
+            Port.CellsPush(regions, 3);
+            Port.CellsPush(regions, 2);
+            Port.CellsPush(regions, 11);
+            Port.CellsPush(regions, 9);
+            Port.CellsPush(regions, 14);
+            Port.CellsPush(regions, 0);
+            Port.CellsPush(regions, 21);
+            Port.CellsPush(regions, 19);
+            Port.CellsPush(regions, 0);
+            Port.CellsPush(regions, 15);
+            Port.CellsPush(regions, 2);
+            Port.CellsPush(regions, 19);
+            if (RttRegionLaw(tape, new byte[0][], data, rows, 144, 21, 19, regions) == 0) {
+                good += 1;
+            }
+            which += 1;
+        }
+        Port.AssertEq(good, 16, "inside every region the full render's bytes, outside them the old pixels");
+    }
+    internal static int RttKeys(Port.Cells tape, Port.Cells keys) {
+        Port.Cells items = Port.NewCells();
+        Rasterdl.RdlMeasure(tape, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, items);
+        return Rastertape.RtItemKeys(tape, items, new byte[0][], Port.NewCells(), Port.NewCells(), 0, keys);
+    }
+    internal static int RttIncremental(int a, int b) {
+        // Frame b drawn from frame a's pixels inside `rdl-damage`'s regions:
+        // the pixels that differ from frame b drawn in full (-1 a failure,
+        // -2 a full redraw asked for).
+        Port.Cells ta = Port.NewCells();
+        Port.Cells tb = Port.NewCells();
+        Port.Cells ka = Port.NewCells();
+        Port.Cells kb = Port.NewCells();
+        Port.Cells regions = Port.NewCells();
+        Port.Cells items = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        Port.Cells want = Port.NewCells();
+        RttFrame(a, ta);
+        RttFrame(b, tb);
+        if ((RttKeys(ta, ka) < 0) || (RttKeys(tb, kb) < 0)) {
+            return -1;
+        }
+        int n = Rasterdl.RdlDamage(ka, kb, 48, 32, regions);
+        if (n < 0) {
+            return -2;
+        }
+        Rasterdl.RdlRender(ta, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, pixels, Port.NewCells());
+        Rasterdl.RdlRender(tb, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, want, Port.NewCells());
+        Rasterdl.RdlMeasure(tb, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, items);
+        if (n > 0) {
+            if (Rasterdl.RdlRenderRegions(tb, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, regions, items, pixels, Port.NewCells()) < 0) {
+                return -1;
+            }
+        }
+        return RttDiffer(pixels, want);
+    }
+    [Xunit.Fact]
+    public static void TestAChangedFrameRedrawnInItsDamageIsTheFullFrame() {
+        Port.Cells k0 = Port.NewCells();
+        Port.Cells k4 = Port.NewCells();
+        Port.Cells k1 = Port.NewCells();
+        Port.Cells regions = Port.NewCells();
+        Port.Cells t0 = Port.NewCells();
+        Port.Cells t1 = Port.NewCells();
+        Port.Cells t4 = Port.NewCells();
+        Port.AssertEq(RttIncremental(0, 1), 0, "a moved box");
+        Port.AssertEq(RttIncremental(1, 0), 0, "moved back");
+        Port.AssertEq(RttIncremental(0, 2), 0, "a recoloured curve under a group");
+        Port.AssertEq(RttIncremental(0, 3), 0, "an added box");
+        Port.AssertEq(RttIncremental(3, 0), 0, "a removed box");
+        Port.AssertEq(RttIncremental(1, 3), 0, "two changes at once");
+        Port.AssertEq(RttIncremental(5, 6), 0, "a box whose transform alone changed");
+        Port.AssertEq(RttIncremental(0, 5), 0, "a box put under a transform");
+        Port.AssertEq(RttIncremental(7, 8), 0, "a box moved under a clip");
+        Port.AssertEq(RttIncremental(0, 7), 0, "a box put under a clip");
+        Port.AssertEq(RttIncremental(8, 1), 0, "a box taken out of a clip");
+        RttFrame(0, t0);
+        RttFrame(4, t4);
+        RttFrame(1, t1);
+        RttKeys(t0, k0);
+        RttKeys(t4, k4);
+        RttKeys(t1, k1);
+        Port.AssertEq(Rasterdl.RdlDamage(k0, k4, 48, 32, regions), 0, "an unchanged frame has no damage");
+        Port.AssertEq(Rasterdl.RdlDamage(k0, k1, 48, 32, regions), 1, "a moved box is one region");
+        Port.AssertEq(Port.CellsAt(regions, 0), 20, "from the box's old left edge");
+        Port.AssertEq(Port.CellsAt(regions, 2), 34, "to its new right edge");
+        Port.AssertThat(((Port.CellsAt(regions, 2) - Port.CellsAt(regions, 0)) * (Port.CellsAt(regions, 3) - Port.CellsAt(regions, 1))) < ((48 * 32) / 4), "and much less than the surface");
+    }
+    [Xunit.Fact]
+    public static void TestASequenceOfFramesRedrawsThroughItsHistory() {
+        Port.Cells t0 = Port.NewCells();
+        Port.Cells t1 = Port.NewCells();
+        Port.Cells p0 = Port.NewCells();
+        Port.Cells p1 = Port.NewCells();
+        Port.Cells want = Port.NewCells();
+        Port.Cells f0 = Port.NewCells();
+        Port.Cells f1 = Port.NewCells();
+        Port.Cells h0 = Port.NewCells();
+        Port.Cells h1 = Port.NewCells();
+        RttFrame(0, t0);
+        RttFrame(1, t1);
+        Port.CellsPush(f0, 0);
+        Port.CellsPush(f0, 9);
+        Port.CellsPush(f0, 0);
+        Port.CellsPush(f0, 1);
+        Port.CellsPush(f1, 0);
+        Port.CellsPush(f1, 9);
+        Port.CellsPush(f1, 0);
+        Port.CellsPush(f1, 2);
+        Port.AssertEq(Rasterroute.RrRenderFrame(t0, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, p0, Port.NewCells(), 1, 0, f0, Port.NewCells(), h0), 0, "the first frame draws");
+        Port.AssertThat(Port.CellsLen(h0) > 0, "and leaves a history");
+        Port.AssertEq(Rasterroute.RrRenderFrame(t1, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, p1, Port.NewCells(), 1, 1, f1, h0, h1), 0, "the second draws from it");
+        Rasterdl.RdlRender(t1, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, want, Port.NewCells());
+        Port.AssertEq(RttDiffer(p1, want), 0, "with the full redraw's bytes");
+    }
+    [Xunit.Fact]
+    public static void TestTheReferenceBackendHonoursARegionHint() {
+        Port.Cells t0 = Port.NewCells();
+        Port.Cells t1 = Port.NewCells();
+        Port.Cells stream = Port.NewCells();
+        Port.Cells store = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        Port.Cells want = Port.NewCells();
+        Port.Cells regions = Port.NewCells();
+        Port.Cells k0 = Port.NewCells();
+        Port.Cells k1 = Port.NewCells();
+        RttFrame(0, t0);
+        RttFrame(1, t1);
+        RttKeys(t0, k0);
+        RttKeys(t1, k1);
+        Rasterdl.RdlDamage(k0, k1, 48, 32, regions);
+        Rasterdl.RdlRender(t0, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 48, 32, 0, 0, pixels, Port.NewCells());
+        RttThrough(t1, new byte[0][], Port.NewCells(), Port.NewCells(), 96, 48, 32, 0, 0, 0, stream, store, want);
+        Port.AssertEq(Rastertape.RtRenderRegions(stream, store, new byte[0][], regions, pixels, Port.NewCells()), 0, "draws the regions");
+        Port.AssertEq(RttDiffer(pixels, want), 0, "and the frame is the full render's");
     }
 }

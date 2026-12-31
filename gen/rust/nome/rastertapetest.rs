@@ -4,12 +4,27 @@
 use crate::nome::cmyk::*;
 use crate::nome::displaylist::*;
 use crate::nome::filtergraph::*;
+use crate::nome::frameformat::*;
 use crate::nome::rasterdl::*;
 use crate::nome::rasterroute::*;
 use crate::nome::rastertape::*;
 use crate::nome::shadowraster::*;
 use crate::nome::vectorpath::*;
 
+pub(crate) fn rtt_through(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, dpi: i32, w: i32, h: i32, x: i32, y: i32, outline: i32, mut stream: &mut crate::port::Cells, mut store: &mut crate::port::Cells, mut got: &mut crate::port::Cells) -> i32 {
+    // The tape lowered to v3, its resources defined on a fresh session
+    // store, and drawn by the reference backend: -1 if any step fails.
+    let reg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let used: i32 = rt_needs(tape, faces, data, rows, 0, outline);
+    if rt_encode(tape, faces, data, rows, 0, dpi, w, h, x, y, outline, used as i64, 0, stream, reg, arena) < 0 {
+        return -1;
+    }
+    if rt_define_all(reg, arena, faces, data, rows, store) < 0 {
+        return -2;
+    }
+    return rt_render(stream, store, faces, got, &mut crate::port::Cells::new());
+}
 pub(crate) fn rtt_square(mut path: &mut crate::port::Cells, x: i32, y: i32, s: i32) -> i32 {
     vp_move(path, x, y);
     vp_line(path, x + s, y);
@@ -198,7 +213,7 @@ pub(crate) fn rtt_inked(a: &mut crate::port::Cells) -> i32 {
     return n;
 }
 #[test]
-fn test_tape_v1_capability_words_name_their_bits() {
+fn test_tape_v3_capability_words_name_their_bits() {
     let mut k: i32 = 0;
     let mut ok: i32 = 0;
     while k < rt_caps() {
@@ -215,7 +230,7 @@ fn test_tape_v1_capability_words_name_their_bits() {
     crate::port::assert_eq(rt_cap_of(&crate::port::text_blob("fills")[..]), -1, "nor is a longer word");
 }
 #[test]
-fn test_tape_v1_needs_are_what_the_commands_draw() {
+fn test_tape_v3_needs_are_what_the_commands_draw() {
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -243,7 +258,7 @@ fn test_tape_v1_needs_are_what_the_commands_draw() {
     crate::port::assert_eq(rt_needs(tape, &[], data, rows, 0, 0), -1, "a command running past the tape");
 }
 #[test]
-fn test_tape_v1_round_trip_draws_the_built_ins_pixels() {
+fn test_tape_v3_round_trip_draws_the_built_ins_pixels() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut which: i32 = 0;
@@ -258,11 +273,9 @@ fn test_tape_v1_round_trip_draws_the_built_ins_pixels() {
         let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
         rtt_scene(which, tape);
         rdl_render(tape, &[], data, rows, 0, 144, 21, 19, 1, -1, want, &mut crate::port::Cells::new());
-        if rt_encode(tape, &[], data, rows, 0, 144, 21, 19, 1, -1, 0, stream) >= 0 {
-            if rt_render(stream, &[], got, &mut crate::port::Cells::new()) == 0 {
-                if rtt_differ(want, got) == 0 {
-                    same += 1;
-                }
+        if rtt_through(tape, &[], data, rows, 144, 21, 19, 1, -1, 0, stream, &mut crate::port::Cells::new(), got) == 0 {
+            if rtt_differ(want, got) == 0 {
+                same += 1;
             }
         }
         if rtt_inked(want) > 20 {
@@ -270,11 +283,11 @@ fn test_tape_v1_round_trip_draws_the_built_ins_pixels() {
         }
         which += 1;
     }
-    crate::port::assert_eq(same, 7, "every scene through tape v1 is the built-in's bytes");
+    crate::port::assert_eq(same, 7, "every scene through tape v3 is the built-in's bytes");
     crate::port::assert_eq(inked, 7, "and every scene draws something");
 }
 #[test]
-fn test_tape_v1_decodes_a_pixel_image_to_its_samples() {
+fn test_tape_v3_decodes_a_pixel_image_to_its_samples() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -282,10 +295,11 @@ fn test_tape_v1_decodes_a_pixel_image_to_its_samples() {
     let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let d2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let r2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let store: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rtt_image(data, rows, 1);
     rtt_scene(4, tape);
-    rt_encode(tape, &[], data, rows, 0, 96, 8, 8, 0, 0, 0, stream);
-    crate::port::assert_eq(rt_decode(stream, t2, d2, r2), 0, "decodes");
+    rtt_through(tape, &[], data, rows, 96, 8, 8, 0, 0, 0, stream, store, &mut crate::port::Cells::new());
+    crate::port::assert_eq(rt_decode(stream, store, t2, d2, r2), 0, "decodes against the session's store");
     crate::port::assert_eq(crate::port::cells_len(d2), 4, "a 2x2 image is four words");
     crate::port::assert_eq(crate::port::cells_at(d2, 0), -65536, "red, opaque");
     crate::port::assert_eq(crate::port::cells_at(d2, 3), -1, "white, opaque");
@@ -293,7 +307,7 @@ fn test_tape_v1_decodes_a_pixel_image_to_its_samples() {
     crate::port::assert_eq(crate::port::cells_at(r2, 6), 6, "as a decoded row");
 }
 #[test]
-fn test_tape_v1_refuses_a_damaged_stream() {
+fn test_tape_v3_refuses_a_damaged_stream() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -303,7 +317,7 @@ fn test_tape_v1_refuses_a_damaged_stream() {
     let mut cuts: i32 = 0;
     rtt_image(data, rows, 0);
     rtt_scene(4, tape);
-    rt_encode(tape, &[], data, rows, 0, 96, 8, 8, 0, 0, 0, stream);
+    rtt_through(tape, &[], data, rows, 96, 8, 8, 0, 0, 0, stream, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(rt_valid(stream), 1, "the whole stream is valid");
     n = crate::port::cells_len(stream);
     while n > 0 {
@@ -324,14 +338,14 @@ fn test_tape_v1_refuses_a_damaged_stream() {
 }
 #[test]
 fn test_raster_route_names_what_a_backend_lacks() {
-    let needs: i32 = rt_bit(0) | (rt_bit(10) | rt_bit(15));
-    let caps: i32 = rt_bit(0) | rt_bit(16);
+    let needs: i64 = rt_cap_bit(0) | (rt_cap_bit(10) | rt_cap_bit(15));
+    let caps: i64 = rt_cap_bit(0) | rt_cap_bit(16);
     let line: &mut Vec<u8> = &mut Vec::<u8>::new();
-    crate::port::assert_eq(rr_route(caps, needs), rt_bit(10) | rt_bit(15), "lacks the mesh and the mask");
-    crate::port::assert_eq(rr_route(caps | needs, needs), 0, "a backend with every capability draws it");
-    crate::port::assert_that(rr_route(-1, -1) != 0, "a tape the scan could not read goes to the built-in");
-    crate::port::assert_eq(rr_outline(rt_bit(16) | rt_bit(17)), 0, "font bytes when a backend reads fonts");
-    crate::port::assert_eq(rr_outline(rt_bit(17)), 1, "outlines when it only fills them");
+    crate::port::assert_that(rr_route(caps, needs) == (rt_cap_bit(10) | rt_cap_bit(15)), "lacks the mesh and the mask");
+    crate::port::assert_that(rr_route(caps | needs, needs) == (0 as i64), "a backend with every capability draws it");
+    crate::port::assert_that(rr_route(-1 as i64, -1 as i64) != (0 as i64), "a tape the scan could not read goes to the built-in");
+    crate::port::assert_eq(rr_outline(rt_cap_bit(16) | rt_cap_bit(17)), 0, "font bytes when a backend reads fonts");
+    crate::port::assert_eq(rr_outline(rt_cap_bit(17)), 1, "outlines when it only fills them");
     rr_describe(1, 3, 10, 20, 0, rr_route(caps, needs), line);
     let expect: &[u8] = &crate::port::text_blob("PNG page 3 (10x20 px): drawn by the built-in rasteriser; the raster backend lacks gradient-mesh, mask")[..];
     let mut i: i32 = 0;
@@ -389,8 +403,7 @@ fn test_device_ink_tape_keeps_the_screen_colour() {
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rtt_square(path, 0, 0, 1024);
     dl_put_curve(commands, 0, cy_space(0, 200, 200, 0), -65536, path);
-    rt_encode(commands, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 1, 1, 0, 0, 0, tape);
-    crate::port::assert_eq(rt_render(tape, &[], pixels, &mut crate::port::Cells::new()), 0, "v2 device ink draws through the reference backend");
+    crate::port::assert_eq(rtt_through(commands, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 96, 1, 1, 0, 0, 0, tape, &mut crate::port::Cells::new(), pixels), 0, "device ink draws through the reference backend");
     crate::port::assert_eq(crate::port::cells_at(pixels, 2), 255, "cyan-free maximum magenta and yellow make red");
     crate::port::assert_eq(crate::port::cells_at(pixels, 3), 0, "the resolved green channel is zero");
     crate::port::assert_eq(crate::port::cells_at(pixels, 5), 255, "the filled pixel is opaque");
@@ -420,4 +433,317 @@ fn test_svg_blur_tape_carries_its_edge_mode() {
     crate::port::assert_eq(fq_tape_render(tape, surface, &mut crate::port::Cells::new()), 0, "the actual SVG blur parameter layout renders");
     crate::port::assert_that((crate::port::cells_at(surface, 9) > 0) && (crate::port::cells_at(surface, 9) < 255), "the impulse's centre loses alpha to its neighbours");
     crate::port::assert_that(crate::port::cells_at(surface, 5) > 0, "some alpha reaches the left neighbour");
+}
+#[test]
+fn test_frame_formats_are_capabilities() {
+    let display: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let linear: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ff_display(display);
+    ff_filter(1, linear);
+    crate::port::assert_that(rt_format_needs(display) == (0 as i64), "the display format needs no word");
+    crate::port::assert_that(rt_format_needs(linear) == (rt_cap_bit(21) | rt_cap_bit(45)), "a linearRGB primitive needs linear transfer and linear compositing");
+    crate::port::cells_set(display, 0, 1);
+    crate::port::assert_that(rt_format_needs(display) == rt_cap_bit(37), "a u16 sample needs sample-u16");
+}
+#[test]
+fn test_resource_ids_follow_content_not_slots() {
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let two: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reg1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reg2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rtt_image(data, rows, 0);
+    rtt_image(data, rows, 0);
+    dl_put_image(tape, 0, 64, 32, 768, 704);
+    rt_encode(tape, &[], data, rows, 0, 96, 8, 8, 0, 0, 0, 0 as i64, 0, one, reg1, arena);
+    crate::port::cells_drop(tape, 0);
+    dl_put_image(tape, 1, 64, 32, 768, 704);
+    rt_encode(tape, &[], data, rows, 0, 96, 8, 8, 0, 0, 0, 0 as i64, 0, two, reg2, arena);
+    crate::port::assert_eq(crate::port::cells_len(reg1), rt_reg_stride(), "one image named");
+    crate::port::assert_eq(crate::port::cells_at(reg1, 1), crate::port::cells_at(reg2, 1), "the same pixels in another slot have the same id (hi)");
+    crate::port::assert_eq(crate::port::cells_at(reg1, 2), crate::port::cells_at(reg2, 2), "and (lo)");
+    crate::port::assert_eq(rtt_differ(one, two), 0, "and the same stream");
+    crate::port::cells_drop(data, 0);
+    crate::port::cells_drop(rows, 0);
+    rtt_image(data, rows, 0);
+    rtt_image(data, rows, 1);
+    crate::port::cells_drop(reg2, 0);
+    rt_encode(tape, &[], data, rows, 0, 96, 8, 8, 0, 0, 0, 0 as i64, 0, two, reg2, arena);
+    crate::port::assert_that((crate::port::cells_at(reg1, 1) != crate::port::cells_at(reg2, 1)) || (crate::port::cells_at(reg1, 2) != crate::port::cells_at(reg2, 2)), "a different sampling hint is a different resource");
+}
+pub(crate) fn rtt_box(mut tape: &mut crate::port::Cells, x: i32, y: i32, s: i32, colour: i32) -> i32 {
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rtt_square(path, x * 1024, y * 1024, s * 1024);
+    dl_put_curve(tape, 0, 0, colour, path);
+    return 0;
+}
+pub(crate) fn rtt_frame(which: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // Frames of one 48x32 surface: four boxes, a curve and a translucent
+    // group over them; frame 1 moves the third box, frame 2 recolours
+    // the curve, frame 3 adds a box, frame 4 is frame 0; frames 5
+    // and 6 draw the second box under a transform that differs, so
+    // only the context around it changes; frames 7 and 8 draw the
+    // third box under a clip, at frame 0's place and frame 1's.
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let clip: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut x3: i32 = 20;
+    let mut colour: i32 = -16744320;
+    if (which == 1) || (which == 8) {
+        x3 = 27;
+    }
+    if which == 2 {
+        colour = -2147418112;
+    }
+    rtt_box(tape, 1, 1, 8, -65536);
+    if which >= 5 {
+        crate::port::cells_push(matrix, 65536);
+        crate::port::cells_push(matrix, 0);
+        crate::port::cells_push(matrix, 0);
+        crate::port::cells_push(matrix, 65536);
+        crate::port::cells_push(matrix, (which - 2) * 1024);
+        crate::port::cells_push(matrix, 0);
+        dl_put_transform(tape, matrix);
+    }
+    rtt_box(tape, 12, 2, 6, -16711936);
+    if which >= 5 {
+        dl_put_untransform(tape);
+    }
+    if which >= 7 {
+        rtt_square(clip, 18 * 1024, 16 * 1024, 20 * 1024);
+        dl_put_curve_clip(tape, 0, clip);
+    }
+    rtt_box(tape, x3, 18, 7, -16776961);
+    if which >= 7 {
+        dl_put_unclip(tape);
+    }
+    crate::port::cells_push(tape, 7);
+    crate::port::cells_push(tape, 1);
+    crate::port::cells_push(tape, 180 + (256 * 1));
+    rtt_box(tape, 30, 4, 10, -256);
+    crate::port::cells_push(tape, 8);
+    crate::port::cells_push(tape, 0);
+    rtt_blob(path);
+    dl_put_curve(tape, 1, 0, colour, path);
+    if which == 3 {
+        rtt_box(tape, 40, 24, 5, -16777216);
+    }
+    return 0;
+}
+pub(crate) fn rtt_pattern(mut pixels: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+    // A surface no render makes: what `outside the regions` must keep.
+    crate::port::cells_drop(pixels, 0);
+    crate::port::cells_push(pixels, w);
+    crate::port::cells_push(pixels, h);
+    let mut i: i32 = 0;
+    while i < ((w * h) * 4) {
+        crate::port::cells_push(pixels, ((i * 37) + 11) % 251);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn rtt_region_law(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, dpi: i32, w: i32, h: i32, regions: &mut crate::port::Cells) -> i32 {
+    // Draws `tape` over a pattern inside `regions`: answers the pixels
+    // that break the law -- inside a region not the full render's,
+    // outside every region not the pattern's -- or -1 if a step fails.
+    let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let start: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bad: i32 = 0;
+    let mut py: i32 = 0;
+    if rdl_render(tape, faces, data, rows, 0, dpi, w, h, 0, 0, full, &mut crate::port::Cells::new()) < 0 {
+        return -1;
+    }
+    if rdl_measure(tape, faces, data, rows, 0, dpi, w, h, 0, 0, items) < 0 {
+        return -1;
+    }
+    rtt_pattern(pixels, w, h);
+    rtt_pattern(start, w, h);
+    if rdl_render_regions(tape, faces, data, rows, 0, dpi, w, h, 0, 0, regions, items, pixels, &mut crate::port::Cells::new()) < 0 {
+        return -1;
+    }
+    while py < h {
+        let mut px: i32 = 0;
+        while px < w {
+            let mut inside: i32 = 0;
+            let mut r: i32 = 0;
+            let at: i32 = 2 + (((py * w) + px) * 4);
+            let mut c: i32 = 0;
+            while r < crate::port::cells_len(regions) {
+                if (px >= crate::port::cells_at(regions, r)) && (py >= crate::port::cells_at(regions, r + 1)) && (px < crate::port::cells_at(regions, r + 2)) && (py < crate::port::cells_at(regions, r + 3)) {
+                    inside = 1;
+                }
+                r += 4;
+            }
+            while c < 4 {
+                if (inside == 1) && (crate::port::cells_at(pixels, at + c) != crate::port::cells_at(full, at + c)) {
+                    bad += 1;
+                }
+                if (inside == 0) && (crate::port::cells_at(pixels, at + c) != crate::port::cells_at(start, at + c)) {
+                    bad += 1;
+                }
+                c += 1;
+            }
+            px += 1;
+        }
+        py += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_a_region_redraw_is_the_full_redraw_inside_and_untouched_outside() {
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut which: i32 = 0;
+    let mut good: i32 = 0;
+    rtt_image(data, rows, 0);
+    rtt_image(data, rows, 1);
+    // Every round-trip scene and every frame, under regions that cut
+    // through items, miss them, and touch the edges.
+    while which < 16 {
+        let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let regions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if which < 7 {
+            rtt_scene(which, tape);
+        } else {
+            rtt_frame(which - 7, tape);
+        }
+        crate::port::cells_push(regions, 3);
+        crate::port::cells_push(regions, 2);
+        crate::port::cells_push(regions, 11);
+        crate::port::cells_push(regions, 9);
+        crate::port::cells_push(regions, 14);
+        crate::port::cells_push(regions, 0);
+        crate::port::cells_push(regions, 21);
+        crate::port::cells_push(regions, 19);
+        crate::port::cells_push(regions, 0);
+        crate::port::cells_push(regions, 15);
+        crate::port::cells_push(regions, 2);
+        crate::port::cells_push(regions, 19);
+        if rtt_region_law(tape, &[], data, rows, 144, 21, 19, regions) == 0 {
+            good += 1;
+        }
+        which += 1;
+    }
+    crate::port::assert_eq(good, 16, "inside every region the full render's bytes, outside them the old pixels");
+}
+pub(crate) fn rtt_keys(tape: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rdl_measure(tape, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, items);
+    return rt_item_keys(tape, items, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, keys);
+}
+pub(crate) fn rtt_incremental(a: i32, b: i32) -> i32 {
+    // Frame b drawn from frame a's pixels inside `rdl-damage`'s regions:
+    // the pixels that differ from frame b drawn in full (-1 a failure,
+    // -2 a full redraw asked for).
+    let ta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ka: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let regions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rtt_frame(a, ta);
+    rtt_frame(b, tb);
+    if (rtt_keys(ta, ka) < 0) || (rtt_keys(tb, kb) < 0) {
+        return -1;
+    }
+    let n: i32 = rdl_damage(ka, kb, 48, 32, regions);
+    if n < 0 {
+        return -2;
+    }
+    rdl_render(ta, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, pixels, &mut crate::port::Cells::new());
+    rdl_render(tb, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, want, &mut crate::port::Cells::new());
+    rdl_measure(tb, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, items);
+    if n > 0 {
+        if rdl_render_regions(tb, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, regions, items, pixels, &mut crate::port::Cells::new()) < 0 {
+            return -1;
+        }
+    }
+    return rtt_differ(pixels, want);
+}
+#[test]
+fn test_a_changed_frame_redrawn_in_its_damage_is_the_full_frame() {
+    let k0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let regions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(rtt_incremental(0, 1), 0, "a moved box");
+    crate::port::assert_eq(rtt_incremental(1, 0), 0, "moved back");
+    crate::port::assert_eq(rtt_incremental(0, 2), 0, "a recoloured curve under a group");
+    crate::port::assert_eq(rtt_incremental(0, 3), 0, "an added box");
+    crate::port::assert_eq(rtt_incremental(3, 0), 0, "a removed box");
+    crate::port::assert_eq(rtt_incremental(1, 3), 0, "two changes at once");
+    crate::port::assert_eq(rtt_incremental(5, 6), 0, "a box whose transform alone changed");
+    crate::port::assert_eq(rtt_incremental(0, 5), 0, "a box put under a transform");
+    crate::port::assert_eq(rtt_incremental(7, 8), 0, "a box moved under a clip");
+    crate::port::assert_eq(rtt_incremental(0, 7), 0, "a box put under a clip");
+    crate::port::assert_eq(rtt_incremental(8, 1), 0, "a box taken out of a clip");
+    rtt_frame(0, t0);
+    rtt_frame(4, t4);
+    rtt_frame(1, t1);
+    rtt_keys(t0, k0);
+    rtt_keys(t4, k4);
+    rtt_keys(t1, k1);
+    crate::port::assert_eq(rdl_damage(k0, k4, 48, 32, regions), 0, "an unchanged frame has no damage");
+    crate::port::assert_eq(rdl_damage(k0, k1, 48, 32, regions), 1, "a moved box is one region");
+    crate::port::assert_eq(crate::port::cells_at(regions, 0), 20, "from the box's old left edge");
+    crate::port::assert_eq(crate::port::cells_at(regions, 2), 34, "to its new right edge");
+    crate::port::assert_that(((crate::port::cells_at(regions, 2) - crate::port::cells_at(regions, 0)) * (crate::port::cells_at(regions, 3) - crate::port::cells_at(regions, 1))) < ((48 * 32) / 4), "and much less than the surface");
+}
+#[test]
+fn test_a_sequence_of_frames_redraws_through_its_history() {
+    let t0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let f0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let f1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let h0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let h1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rtt_frame(0, t0);
+    rtt_frame(1, t1);
+    crate::port::cells_push(f0, 0);
+    crate::port::cells_push(f0, 9);
+    crate::port::cells_push(f0, 0);
+    crate::port::cells_push(f0, 1);
+    crate::port::cells_push(f1, 0);
+    crate::port::cells_push(f1, 9);
+    crate::port::cells_push(f1, 0);
+    crate::port::cells_push(f1, 2);
+    crate::port::assert_eq(rr_render_frame(t0, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, p0, &mut crate::port::Cells::new(), 1, 0, f0, &mut crate::port::Cells::new(), h0), 0, "the first frame draws");
+    crate::port::assert_that(crate::port::cells_len(h0) > 0, "and leaves a history");
+    crate::port::assert_eq(rr_render_frame(t1, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, p1, &mut crate::port::Cells::new(), 1, 1, f1, h0, h1), 0, "the second draws from it");
+    rdl_render(t1, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, want, &mut crate::port::Cells::new());
+    crate::port::assert_eq(rtt_differ(p1, want), 0, "with the full redraw's bytes");
+}
+#[test]
+fn test_the_reference_backend_honours_a_region_hint() {
+    let t0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let store: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let regions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rtt_frame(0, t0);
+    rtt_frame(1, t1);
+    rtt_keys(t0, k0);
+    rtt_keys(t1, k1);
+    rdl_damage(k0, k1, 48, 32, regions);
+    rdl_render(t0, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 48, 32, 0, 0, pixels, &mut crate::port::Cells::new());
+    rtt_through(t1, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 96, 48, 32, 0, 0, 0, stream, store, want);
+    crate::port::assert_eq(rt_render_regions(stream, store, &[], regions, pixels, &mut crate::port::Cells::new()), 0, "draws the regions");
+    crate::port::assert_eq(rtt_differ(pixels, want), 0, "and the frame is the full render's");
 }

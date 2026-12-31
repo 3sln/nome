@@ -18,6 +18,7 @@ variables; wasm uses configuration without an environment.
 | `frame-size` | `1920x1080` | `WxH` (1 through 16384 each): a scene's size when its timeline names none |
 | `output-scale` | `1` | A scene frame's raster scale, a rational (`1/2`, `0.25`) or `WxH` of the scene's aspect; layout stays at the scene's size |
 | `svg-text` | `text` | `outline` draws SVG glyphs as paths instead of `<text>` in an embedded font |
+| `quality` | `preview` | `thumbnail`, `draft`, `preview`, `review`, `master`: which rasteriser draws [raster units](#raster-islands) when a raster backend is installed -- the first three let the backend draw the units it can, `review` and `master` always use the built-in reference; without a backend every value gives the same bytes |
 | `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
 | `font-sources` | `bundled` | `bundled+system`, `system+bundled`; see [fonts](fonts.md) |
@@ -123,8 +124,11 @@ page starts again from the document's source pixels.
 PNG pages, these islands and sampled filter primitives are *raster units*. An embedder can hand them to
 a raster backend of its own: a `Config` call on every SDK, not a setting,
 and the CLI's `--raster-backend`. The backend draws the units it declares
-every capability for, from a documented stream called tape v1, and the
-built-in draws the rest. See [raster backends](raster-backend.md).
+every capability and frame format for, from a documented stream called
+tape v3, and the built-in draws the rest. The `quality` setting chooses:
+under `thumbnail`, `draft` and `preview` (the default) the backend draws
+what it can; under `review` and `master` the built-in draws everything,
+because it is the reference. See [raster backends](raster-backend.md).
 
 ## Eager windows
 

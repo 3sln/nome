@@ -998,14 +998,29 @@ fn generated_bytes_scenario() -> String {
 }
 
 // ---------------------------------------------------------- D1728 (B27 RQ8)
-// THE RASTER PORT, as the Go arm's `rasterScenario` (same words).
+// THE RASTER PORT (seam v3), as the Go arm's `rasterScenario` (same words).
 
 const RASTER_DOC: &str = "<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}.a{background:#08f}.b{background:linear-gradient(red,blue)}</style><div class=a></div><div class=b style=\"break-before:page\"></div>";
 const RASTER_TEXT: &str = "<style>@page{size:120px 60px;margin:5px 3px}body{margin:4px;font:15px sans-serif}p{transform:rotate(-7deg) translate(2px,1px)}</style><p>Hg&eacute; 12</p>";
 const RASTER_ISLAND: &str = "<style>@page{size:120px 60px;margin:0}body{margin:0}</style><div style=\"margin:10px;width:30px;height:30px;background:#f00;filter:blur(2px)\"></div>";
+// Four PNG pages each drawing the same image: its id is defined on the
+// session once.
+const RASTER_IMAGE: &str = "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">";
 
+/// What a fake backend saw: its sessions, definitions, sentences, and the
+/// most calls it saw at once.
 #[derive(Default)]
-struct FakeRaster { lacks: &'static str, fail: &'static str, notes: std::sync::Mutex<Vec<String>>, drawn: std::sync::atomic::AtomicUsize }
+struct FakeSeen { notes: Vec<String>, drawn: usize, opened: usize, closed: usize,
+                  defined: std::collections::HashMap<u64, usize>, inside: usize, most: usize }
+
+/// Draws every unit it is handed as opaque magenta and declares every
+/// capability but `lacks`.
+#[derive(Default)]
+struct FakeRaster { lacks: &'static str, fail: &'static str, serial: bool, seen: std::sync::Arc<std::sync::Mutex<FakeSeen>> }
+
+impl FakeRaster {
+    fn seen(&self) -> std::sync::MutexGuard<'_, FakeSeen> { self.seen.lock().unwrap_or_else(|p| p.into_inner()) }
+}
 
 impl nome_api::RasterBackend for FakeRaster {
     fn name(&self) -> &str { "fake" }
@@ -1014,29 +1029,85 @@ impl nome_api::RasterBackend for FakeRaster {
         out.push("a-word-nome-does-not-know".to_string());
         out
     }
-    fn render(&self, stream: &[u8], w: u32, h: u32, _dpi: u32, cs: &str) -> Result<Vec<u8>, String> {
-        if self.fail == "error" { return Err("the fake backend refuses".into()); }
-        if self.fail == "short" { return Ok(vec![0u8; 7]); }
-        if stream.len() < 64 || &stream[..4] != b"NRT1" || cs != "srgb" { return Err("not a tape v1 stream".into()); }
-        self.drawn.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok((0..(w * h) as usize).flat_map(|_| [255u8, 0, 255, 255]).collect())
+    fn concurrency(&self) -> nome_api::RasterConcurrency {
+        if self.serial { nome_api::RasterConcurrency::Serial } else { nome_api::RasterConcurrency::Concurrent }
     }
-    fn notice(&self, note: &str) { self.notes.lock().unwrap().push(note.to_string()); }
+    fn open(&self) -> Result<Box<dyn nome_api::RasterSession>, String> {
+        self.seen().opened += 1;
+        Ok(Box::new(FakeSession { fail: self.fail, seen: self.seen.clone() }))
+    }
 }
 
+struct FakeSession { fail: &'static str, seen: std::sync::Arc<std::sync::Mutex<FakeSeen>> }
+
+impl FakeSession {
+    fn seen(&self) -> std::sync::MutexGuard<'_, FakeSeen> { self.seen.lock().unwrap_or_else(|p| p.into_inner()) }
+    /// Counts the call in flight for 2 ms; the guard counts it out.
+    fn enter(&self) -> FakeCall<'_> {
+        { let mut s = self.seen(); s.inside += 1; if s.inside > s.most { s.most = s.inside; } }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        FakeCall(self)
+    }
+}
+
+struct FakeCall<'a>(&'a FakeSession);
+impl Drop for FakeCall<'_> {
+    fn drop(&mut self) { self.0.seen().inside -= 1; }
+}
+
+impl nome_api::RasterSession for FakeSession {
+    fn define(&self, r: &nome_api::RasterResource) -> Result<(), String> {
+        let _in = self.enter();
+        *self.seen().defined.entry(r.id).or_insert(0) += 1;
+        Ok(())
+    }
+    fn render(&self, u: &nome_api::RasterUnit, dst: &mut [u8]) -> Result<(), String> {
+        let _in = self.enter();
+        if self.fail == "error" { return Err("the fake backend refuses".into()); }
+        if self.fail == "panic" { panic!("the fake backend panics"); }
+        if u.tape.len() < 72 || &u.tape[..4] != b"NRT3" || u.format.sample != "u8" || u.format.alpha != "premultiplied"
+            || dst.len() != u.width as usize * u.height as usize * 4
+        {
+            return Err("not a tape v3 unit in the display format".into());
+        }
+        self.seen().drawn += 1;
+        for p in dst.chunks_exact_mut(4) { p.copy_from_slice(&[255, 0, 255, 255]); }
+        Ok(())
+    }
+    fn notice(&self, note: &str) { self.seen().notes.push(note.to_string()); }
+    fn close(&self) { self.seen().closed += 1; }
+}
+
+/// The built-in behind the port declaring every capability but `glyph-font`,
+/// so glyph runs reach it as outlines (command 64).
 #[derive(Default)]
-struct OutlineTape { renders: std::sync::atomic::AtomicUsize }
+struct OutlineTape { renders: std::sync::Arc<std::sync::atomic::AtomicUsize> }
 impl nome_api::RasterBackend for OutlineTape {
     fn name(&self) -> &str { "outline-tape" }
-    fn capabilities(&self) -> Vec<String> { nome_api::raster_capabilities().into_iter().filter(|w| w != "glyph-font").collect() }
-    fn render(&self, stream: &[u8], w: u32, h: u32, dpi: u32, cs: &str) -> Result<Vec<u8>, String> {
-        self.renders.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        nome_api::TapeBackend.render(stream, w, h, dpi, cs)
+    fn capabilities(&self) -> Vec<String> {
+        nome_api::RasterBackend::capabilities(&nome_api::TapeBackend).into_iter().filter(|w| w != "glyph-font").collect()
+    }
+    fn concurrency(&self) -> nome_api::RasterConcurrency { nome_api::RasterConcurrency::Serial }
+    fn open(&self) -> Result<Box<dyn nome_api::RasterSession>, String> {
+        Ok(Box::new(OutlineSession { inner: nome_api::RasterBackend::open(&nome_api::TapeBackend)?, renders: self.renders.clone() }))
     }
 }
 
+struct OutlineSession { inner: Box<dyn nome_api::RasterSession>, renders: std::sync::Arc<std::sync::atomic::AtomicUsize> }
+impl nome_api::RasterSession for OutlineSession {
+    fn define(&self, r: &nome_api::RasterResource) -> Result<(), String> { self.inner.define(r) }
+    fn render(&self, u: &nome_api::RasterUnit, dst: &mut [u8]) -> Result<(), String> {
+        self.renders.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.render(u, dst)
+    }
+    fn notice(&self, note: &str) { self.inner.notice(note) }
+    fn close(&self) { self.inner.close() }
+}
+
+/// A backend's sentences summed: how many units each rasteriser drew and,
+/// for the fallbacks, what the backend lacked.
 fn raster_words(notes: &[String]) -> String {
-    let (mut backend, mut builtin) = (0, 0);
+    let (mut backend, mut builtin, mut reference) = (0, 0, 0);
     let mut lacked: Vec<String> = Vec::new();
     for n in notes {
         if n.ends_with(": drawn by the raster backend") { backend += 1; }
@@ -1044,9 +1115,10 @@ fn raster_words(notes: &[String]) -> String {
             builtin += 1;
             let w = n[i + "the raster backend lacks ".len()..].to_string();
             if !lacked.contains(&w) { lacked.push(w); }
-        }
+        } else if n.ends_with("the quality preset uses the reference") { reference += 1; }
     }
     lacked.sort();
+    if reference > 0 { return format!("backend={} builtin={} reference={}:{}", backend, builtin, reference, lacked.join(",")); }
     format!("backend={} builtin={}:{}", backend, builtin, lacked.join(","))
 }
 
@@ -1065,10 +1137,14 @@ fn raster_scenario() -> String {
     fn word(r: Result<Vec<u8>, nome_api::Error>) -> String {
         match r { Ok(_) => "no-error".to_string(), Err(e) => format!("{}:{}", e.kind().as_str(), e.name()) }
     }
-    let png = |b: Option<Arc<dyn nome_api::RasterBackend>>| {
-        let mut c = Config::new(); c.setting("pdf-ua", "no").unwrap(); c.setting("output-format", "png").unwrap();
+    let engine = |format: &str, quality: &str, threads: usize, b: Option<Arc<dyn nome_api::RasterBackend>>| {
+        let mut c = Config::new(); c.setting("pdf-ua", "no").unwrap();
+        if !format.is_empty() { c.setting("output-format", format).unwrap(); }
+        if !quality.is_empty() { c.setting("quality", quality).unwrap(); }
+        if threads > 1 { c.threads(threads); }
         c.raster_backend(b); Engine::new(&c)
     };
+    let png = |b: Option<Arc<dyn nome_api::RasterBackend>>| engine("png", "", 1, b);
     let base = png(None);
     let want = base.render(RASTER_DOC, m()).unwrap_or_default();
     match png(Some(Arc::new(nome_api::TapeBackend))).render(RASTER_DOC, m()) {
@@ -1077,9 +1153,10 @@ fn raster_scenario() -> String {
     }
     let twant = base.render(RASTER_TEXT, m()).unwrap_or_default();
     let outline = Arc::new(OutlineTape::default());
-    match png(Some(outline.clone())).render(RASTER_TEXT, m()) {
-        Ok(got) if got == twant && outline.renders.load(std::sync::atomic::Ordering::SeqCst) == 1 => out.push("outline:same".into()),
-        r => out.push(format!("outline:differs({:?} {})", r.err().map(|e| e.to_string()), outline.renders.load(std::sync::atomic::Ordering::SeqCst))),
+    let renders = outline.renders.clone();
+    match png(Some(outline)).render(RASTER_TEXT, m()) {
+        Ok(got) if got == twant && renders.load(std::sync::atomic::Ordering::SeqCst) == 1 => out.push("outline:same".into()),
+        r => out.push(format!("outline:differs({:?} {})", r.err().map(|e| e.to_string()), renders.load(std::sync::atomic::Ordering::SeqCst))),
     }
     let fake = Arc::new(FakeRaster { lacks: "gradient-linear", ..Default::default() });
     let got = png(Some(fake.clone())).render(RASTER_DOC, m());
@@ -1087,34 +1164,51 @@ fn raster_scenario() -> String {
     if got.is_ok() && wp.len() == 2 && gp.len() == 2 && wp[0] != gp[0] && wp[1] == gp[1] {
         out.push("fake:page1-drawn,page2-builtin".into());
     } else {
-        out.push(format!("fake:wrong({} {})", wp.len(), gp.len()));
+        out.push(format!("fake:wrong({:?} {} {})", got.as_ref().err().map(|e| e.to_string()), wp.len(), gp.len()));
     }
-    out.push(raster_words(&fake.notes.lock().unwrap()));
-    let pdf = |b: Option<Arc<dyn nome_api::RasterBackend>>| {
-        let mut c = Config::new(); c.setting("pdf-ua", "no").unwrap(); c.raster_backend(b); Engine::new(&c)
-    };
+    out.push(raster_words(&fake.seen().notes));
+    { let s = fake.seen(); out.push(format!("sessions:{}/{}", s.opened, s.closed)); }
+    // VT-101: at a reference preset the backend draws nothing.
+    let master = Arc::new(FakeRaster::default());
+    match engine("png", "master", 1, Some(master.clone())).render(RASTER_DOC, m()) {
+        Ok(got) if got == want && master.seen().drawn == 0 => out.push(format!("master:{}", raster_words(&master.seen().notes))),
+        r => out.push(format!("master:wrong({:?} {})", r.err().map(|e| e.to_string()), master.seen().drawn)),
+    }
+    // VT-103: one image on four pages is defined once; VT-106: a serial
+    // backend is never called twice at once, even from four workers.
+    let images = Arc::new(FakeRaster { serial: true, ..Default::default() });
+    let doc = format!("<style>@page{{size:40px 40px;margin:0}}body{{margin:0}}img{{display:block;width:40px;height:40px;break-after:page}}</style>{}",
+                      RASTER_IMAGE.repeat(4));
+    match engine("png", "", 4, Some(images.clone())).render(&doc, m()) {
+        Ok(_) => {
+            let s = images.seen();
+            let most = s.defined.values().copied().max().unwrap_or(0);
+            out.push(format!("defined:{}-at-most-{} serial:{} drawn:{}", s.defined.len(), most, s.most, s.drawn));
+        }
+        Err(e) => out.push(format!("images:wrong({})", e)),
+    }
+    let pdf = |b: Option<Arc<dyn nome_api::RasterBackend>>| engine("", "", 1, b);
     let pwant = pdf(None).render(RASTER_ISLAND, m()).unwrap_or_default();
     let island = Arc::new(FakeRaster { lacks: "filter-blur", ..Default::default() });
     let pgot = pdf(Some(island.clone())).render(RASTER_ISLAND, m());
-    let notes = island.notes.lock().unwrap().iter()
+    let notes = island.seen().notes.iter()
         .filter(|n| n.starts_with("filter island (") && n.ends_with(": drawn by the raster backend")).count();
-    let drawn = island.drawn.load(std::sync::atomic::Ordering::SeqCst);
+    let drawn = island.seen().drawn;
+    let words = raster_words(&island.seen().notes);
     match &pgot {
-        Ok(p) if *p != pwant && notes == 1 && drawn == notes && raster_words(&island.notes.lock().unwrap()) == "backend=1 builtin=1:filter-blur" => out.push("island:drawn".into()),
+        Ok(p) if *p != pwant && notes == 1 && drawn == notes && words == "backend=1 builtin=1:filter-blur" => out.push("island:drawn".into()),
         r => out.push(format!("island:wrong({:?} {} {})", r.as_ref().err().map(|e| e.to_string()), notes, drawn)),
     }
     let native = Arc::new(FakeRaster::default());
     let ngot = pdf(Some(native.clone())).render(RASTER_ISLAND, m());
-    if ngot.is_ok() && ngot.ok() != pgot.ok() &&
-        native.drawn.load(std::sync::atomic::Ordering::SeqCst) == 2 &&
-        raster_words(&native.notes.lock().unwrap()) == "backend=2 builtin=0:"
-    {
+    let (ndrawn, nwords) = { let s = native.seen(); (s.drawn, raster_words(&s.notes)) };
+    if ngot.is_ok() && ngot.as_ref().ok() != pgot.as_ref().ok() && ndrawn == 2 && nwords == "backend=2 builtin=0:" {
         out.push("primitive:drawn".into());
     } else {
-        out.push("primitive:wrong".into());
+        out.push(format!("primitive:wrong({:?} {})", ngot.err().map(|e| e.to_string()), ndrawn));
     }
     out.push(word(png(Some(Arc::new(FakeRaster { fail: "error", ..Default::default() }))).render(RASTER_DOC, m())));
-    out.push(word(png(Some(Arc::new(FakeRaster { fail: "short", ..Default::default() }))).render(RASTER_DOC, m())));
+    out.push(word(png(Some(Arc::new(FakeRaster { fail: "panic", ..Default::default() }))).render(RASTER_DOC, m())));
     match base.render(RASTER_DOC, m()) {
         Ok(again) if again == want => out.push("reused".into()),
         _ => out.push("not-reused".into()),

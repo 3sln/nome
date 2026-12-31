@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 func caught(f func()) (msg string) {
@@ -1159,9 +1160,9 @@ func generatedBytesScenario() string {
 	})
 }
 
-// D1728: THE RASTER PORT. Two PNG pages, a flat background and a linear
-// gradient; and a PDF page with a blurred box (a filter island). See
-// `kin/scripts/limits`.
+// D1728, VT-100..VT-106: THE RASTER PORT. Two PNG pages, a flat background
+// and a linear gradient; and a PDF page with a blurred box (a filter island).
+// See `kin/scripts/limits`.
 const rasterDoc = `<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}` +
 	`.a{background:#08f}.b{background:linear-gradient(red,blue)}</style>` +
 	`<div class=a></div><div class=b style="break-before:page"></div>`
@@ -1169,14 +1170,29 @@ const rasterText = `<style>@page{size:120px 60px;margin:5px 3px}body{margin:4px;
 const rasterIsland = `<style>@page{size:120px 60px;margin:0}body{margin:0}</style>` +
 	`<div style="margin:10px;width:30px;height:30px;background:#f00;filter:blur(2px)"></div>`
 
+// rasterImages is four PNG pages each drawing the same image: its id is
+// defined on the session once.
+const rasterImages = `<style>@page{size:40px 40px;margin:0}body{margin:0}img{display:block;width:40px;height:40px;break-after:page}</style>` +
+	`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E">` +
+	`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E">` +
+	`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E">` +
+	`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E">`
+
 // fakeRaster draws every unit it is handed as opaque magenta, declares every
-// capability but `lacks`, and records the sentences it hears.
+// capability but `lacks`, and records its sessions, definitions, the
+// sentences it hears, and the most calls it saw at once.
 type fakeRaster struct {
-	lacks string
-	fail  string
-	mu    sync.Mutex
-	notes []string
-	drawn int
+	lacks   string
+	fail    string
+	serial  bool
+	mu      sync.Mutex
+	notes   []string
+	drawn   int
+	opened  int
+	closed  int
+	defined map[uint64]int
+	inside  int
+	most    int
 }
 
 func (f *fakeRaster) Name() string { return "fake" }
@@ -1189,29 +1205,74 @@ func (f *fakeRaster) Capabilities() []string {
 	}
 	return append(out, "a-word-nome-does-not-know")
 }
-func (f *fakeRaster) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) {
+func (f *fakeRaster) Concurrency() string {
+	if f.serial {
+		return "serial"
+	}
+	return "concurrent"
+}
+func (f *fakeRaster) Open() (nome.RasterSession, error) {
+	f.mu.Lock()
+	f.opened++
+	f.mu.Unlock()
+	return &fakeSession{f}, nil
+}
+
+type fakeSession struct{ f *fakeRaster }
+
+func (s *fakeSession) enter() func() {
+	f := s.f
+	f.mu.Lock()
+	f.inside++
+	if f.inside > f.most {
+		f.most = f.inside
+	}
+	f.mu.Unlock()
+	time.Sleep(2 * time.Millisecond)
+	return func() { f.mu.Lock(); f.inside--; f.mu.Unlock() }
+}
+func (s *fakeSession) Define(r nome.RasterResource) error {
+	defer s.enter()()
+	f := s.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.defined == nil {
+		f.defined = map[uint64]int{}
+	}
+	f.defined[r.ID]++
+	return nil
+}
+func (s *fakeSession) Render(u nome.RasterUnit, dst []byte) error {
+	defer s.enter()()
+	f := s.f
 	if f.fail == "error" {
-		return nil, errors.New("the fake backend refuses")
+		return errors.New("the fake backend refuses")
 	}
-	if f.fail == "short" {
-		return make([]byte, 7), nil
+	if f.fail == "panic" {
+		panic("the fake backend panics")
 	}
-	if len(stream) < 64 || string(stream[:4]) != "NRT1" || cs != "srgb" {
-		return nil, errors.New("not a tape v1 stream")
+	if len(u.Tape) < 72 || string(u.Tape[:4]) != "NRT3" || u.Format.Sample != "u8" || u.Format.Alpha != "premultiplied" ||
+		len(dst) != u.Width*u.Height*4 {
+		return errors.New("not a tape v3 unit in the display format")
 	}
 	f.mu.Lock()
 	f.drawn++
 	f.mu.Unlock()
-	out := make([]byte, w*h*4)
-	for i := 0; i < len(out); i += 4 {
-		out[i], out[i+1], out[i+2], out[i+3] = 255, 0, 255, 255
+	for i := 0; i < len(dst); i += 4 {
+		dst[i], dst[i+1], dst[i+2], dst[i+3] = 255, 0, 255, 255
 	}
-	return out, nil
+	return nil
 }
-func (f *fakeRaster) RasterNotice(note string) {
-	f.mu.Lock()
-	f.notes = append(f.notes, note)
-	f.mu.Unlock()
+func (s *fakeSession) RasterNotice(note string) {
+	s.f.mu.Lock()
+	s.f.notes = append(s.f.notes, note)
+	s.f.mu.Unlock()
+}
+func (s *fakeSession) Close() error {
+	s.f.mu.Lock()
+	s.f.closed++
+	s.f.mu.Unlock()
+	return nil
 }
 
 // outlineTape is the built-in behind the port declaring every capability but
@@ -1221,22 +1282,33 @@ type outlineTape struct{ renders int }
 func (o *outlineTape) Name() string { return "outline-tape" }
 func (o *outlineTape) Capabilities() []string {
 	var out []string
-	for _, w := range nome.RasterCapabilities() {
+	for _, w := range nome.TapeBackend().Capabilities() {
 		if w != "glyph-font" {
 			out = append(out, w)
 		}
 	}
 	return out
 }
-func (o *outlineTape) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) {
-	o.renders++
-	return nome.TapeBackend().Render(stream, w, h, dpi, cs)
+func (o *outlineTape) Concurrency() string { return "serial" }
+func (o *outlineTape) Open() (nome.RasterSession, error) {
+	s, err := nome.TapeBackend().Open()
+	return &outlineSession{s, o}, err
+}
+
+type outlineSession struct {
+	nome.RasterSession
+	o *outlineTape
+}
+
+func (s *outlineSession) Render(u nome.RasterUnit, dst []byte) error {
+	s.o.renders++
+	return s.RasterSession.Render(u, dst)
 }
 
 // rasterWords sums a backend's sentences: how many units each rasteriser drew
 // and, for the fallbacks, what the backend lacked.
 func rasterWords(notes []string) string {
-	backend, builtin := 0, 0
+	backend, builtin, reference := 0, 0, 0
 	lacked := map[string]bool{}
 	for _, n := range notes {
 		if strings.HasSuffix(n, ": drawn by the raster backend") {
@@ -1244,6 +1316,8 @@ func rasterWords(notes []string) string {
 		} else if i := strings.Index(n, "the raster backend lacks "); i >= 0 {
 			builtin++
 			lacked[n[i+len("the raster backend lacks "):]] = true
+		} else if strings.HasSuffix(n, "the quality preset uses the reference") {
+			reference++
 		}
 	}
 	var ls []string
@@ -1251,6 +1325,9 @@ func rasterWords(notes []string) string {
 		ls = append(ls, k)
 	}
 	sort.Strings(ls)
+	if reference > 0 {
+		return fmt.Sprintf("backend=%d builtin=%d reference=%d:%s", backend, builtin, reference, strings.Join(ls, ","))
+	}
 	return fmt.Sprintf("backend=%d builtin=%d:%s", backend, builtin, strings.Join(ls, ","))
 }
 
@@ -1305,6 +1382,28 @@ func rasterScenario() string {
 		out = append(out, fmt.Sprintf("fake:wrong(%v %d %d)", err, len(wp), len(gp)))
 	}
 	out = append(out, rasterWords(fake.notes))
+	out = append(out, fmt.Sprintf("sessions:%d/%d", fake.opened, fake.closed))
+	// VT-101: at a reference preset the backend draws nothing.
+	master := &fakeRaster{}
+	if got, err := mustNome(nome.New(png().Setting("quality", "master").RasterBackend(master))).Render(rasterDoc, m); err == nil && bytes.Equal(got, want) && master.drawn == 0 {
+		out = append(out, "master:"+rasterWords(master.notes))
+	} else {
+		out = append(out, fmt.Sprintf("master:wrong(%v %d)", err, master.drawn))
+	}
+	// VT-103: one image on four pages is defined once; VT-106: a serial
+	// backend is never called twice at once, even from four workers.
+	images := &fakeRaster{serial: true}
+	if _, err := mustNome(nome.New(png().Threads(4).RasterBackend(images))).Render(rasterImages, m); err == nil {
+		most := 0
+		for _, n := range images.defined {
+			if n > most {
+				most = n
+			}
+		}
+		out = append(out, fmt.Sprintf("defined:%d-at-most-%d serial:%d drawn:%d", len(images.defined), most, images.most, images.drawn))
+	} else {
+		out = append(out, fmt.Sprintf("images:wrong(%v)", err))
+	}
 	pdf := func() *nome.Config { return nome.NewConfig().Setting("pdf-ua", "no") }
 	pwant := mustNome(mustNome(nome.New(pdf())).Render(rasterIsland, m))
 	island := &fakeRaster{lacks: "filter-blur"}
@@ -1330,7 +1429,7 @@ func rasterScenario() string {
 	}
 	_, err = mustNome(nome.New(png().RasterBackend(&fakeRaster{fail: "error"}))).Render(rasterDoc, m)
 	out = append(out, word(err))
-	_, err = mustNome(nome.New(png().RasterBackend(&fakeRaster{fail: "short"}))).Render(rasterDoc, m)
+	_, err = mustNome(nome.New(png().RasterBackend(&fakeRaster{fail: "panic"}))).Render(rasterDoc, m)
 	out = append(out, word(err))
 	if again, err := base.Render(rasterDoc, m); err == nil && bytes.Equal(again, want) {
 		out = append(out, "reused")

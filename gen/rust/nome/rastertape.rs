@@ -6,16 +6,17 @@ use crate::nome::colorprofile::*;
 use crate::nome::displaylist::*;
 use crate::nome::filterraster::*;
 use crate::nome::rasterdl::*;
+use crate::nome::rasterid::*;
 use crate::nome::shadowraster::*;
 
 pub fn rt_magic() -> i32 {
-    return 827609678;
+    return 861164110;
 }
 pub fn rt_version() -> i32 {
-    return 1;
+    return 3;
 }
 pub fn rt_header() -> i32 {
-    return 16;
+    return 18;
 }
 pub fn rt_outline_op() -> i32 {
     return 64;
@@ -23,25 +24,41 @@ pub fn rt_outline_op() -> i32 {
 pub(crate) fn rt_row_stride() -> i32 {
     return 13;
 }
-pub(crate) static RT_PHRASES: [i32; 510] = [
-    37, 75, 4, 79, 12, 91, 6, 97, 4, 101, 9, 110, 5, 115, 7, 122,
-    5, 127, 15, 142, 15, 157, 13, 170, 5, 175, 10, 185, 7, 192, 7, 199,
-    4, 203, 10, 213, 13, 226, 9, 235, 9, 244, 17, 261, 17, 278, 12, 290,
-    13, 303, 11, 314, 16, 330, 12, 342, 19, 361, 12, 373, 18, 391, 25, 416,
-    17, 433, 11, 444, 17, 461, 19, 480, 15, 495, 15, 102, 105, 108, 108, 102,
-    105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107,
-    101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114,
-    111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103,
-    114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114,
-    97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97,
-    100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105,
-    109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101,
-    112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104,
-    45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105,
-    110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108, 111, 114,
-    45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105, 99, 101,
-    45, 99, 109, 121, 107, 99, 111, 108, 111, 114, 45, 108, 105, 110, 101, 97,
-    114, 45, 115, 114, 103, 98, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
+pub fn rt_none() -> i32 {
+    return 0;
+}
+pub fn rt_font() -> i32 {
+    return 1;
+}
+pub fn rt_image() -> i32 {
+    return 2;
+}
+pub fn rt_picture() -> i32 {
+    return 3;
+}
+pub fn rt_gradient() -> i32 {
+    return 4;
+}
+pub(crate) static RT_PHRASES: [i32; 652] = [
+    46, 93, 4, 97, 12, 109, 6, 115, 4, 119, 9, 128, 5, 133, 7, 140,
+    5, 145, 15, 160, 15, 175, 13, 188, 5, 193, 10, 203, 7, 210, 7, 217,
+    4, 221, 10, 231, 13, 244, 9, 253, 9, 262, 17, 279, 15, 294, 12, 306,
+    13, 319, 11, 330, 16, 346, 12, 358, 19, 377, 12, 389, 18, 407, 25, 432,
+    17, 449, 11, 460, 17, 477, 19, 496, 15, 511, 15, 526, 10, 536, 10, 546,
+    14, 560, 20, 580, 17, 597, 14, 611, 11, 622, 12, 634, 18, 102, 105, 108,
+    108, 102, 105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114,
+    111, 107, 101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109,
+    103, 114, 111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110,
+    100, 103, 114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114,
+    103, 114, 97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103,
+    114, 97, 100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103,
+    101, 105, 109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117,
+    114, 101, 112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121,
+    112, 104, 45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116,
+    108, 105, 110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108,
+    111, 114, 45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105,
+    99, 101, 45, 99, 109, 121, 107, 116, 114, 97, 110, 115, 102, 101, 114, 45,
+    108, 105, 110, 101, 97, 114, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
     111, 100, 102, 105, 108, 116, 101, 114, 45, 111, 102, 102, 115, 101, 116, 102,
     105, 108, 116, 101, 114, 45, 98, 108, 117, 114, 102, 105, 108, 116, 101, 114,
     45, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 105, 108, 116, 101, 114,
@@ -55,10 +72,18 @@ pub(crate) static RT_PHRASES: [i32; 510] = [
     101, 114, 45, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102, 105, 108,
     116, 101, 114, 45, 100, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
     102, 105, 108, 116, 101, 114, 45, 99, 111, 110, 118, 111, 108, 118, 101, 102,
-    105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103
+    105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103, 115, 97,
+    109, 112, 108, 101, 45, 117, 49, 54, 115, 97, 109, 112, 108, 101, 45, 102,
+    49, 54, 97, 108, 112, 104, 97, 45, 115, 116, 114, 97, 105, 103, 104, 116,
+    112, 114, 105, 109, 97, 114, 105, 101, 115, 45, 100, 105, 115, 112, 108, 97,
+    121, 45, 112, 51, 112, 114, 105, 109, 97, 114, 105, 101, 115, 45, 114, 101,
+    99, 50, 48, 50, 48, 116, 114, 97, 110, 115, 102, 101, 114, 45, 98, 116,
+    55, 48, 57, 116, 114, 97, 110, 115, 102, 101, 114, 45, 112, 113, 116, 114,
+    97, 110, 115, 102, 101, 114, 45, 104, 108, 103, 99, 111, 109, 112, 111, 115,
+    105, 116, 105, 110, 103, 45, 108, 105, 110, 101, 97, 114
 ];
 pub fn rt_caps() -> i32 {
-    return 37;
+    return 46;
 }
 pub(crate) fn rt_nome_only() -> i32 {
     return 18;
@@ -95,6 +120,12 @@ pub fn rt_filter_cap(kind: i32) -> i32 {
 }
 pub fn rt_has(bits: i32, k: i32) -> i32 {
     if (bits & rt_bit(k)) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn rt_has64(bits: i64, k: i32) -> i32 {
+    if (bits & rt_cap_bit(k)) == (0 as i64) {
         return 0;
     }
     return 1;
@@ -138,12 +169,12 @@ pub fn rt_cap_of(name: &[u8]) -> i32 {
     }
     return -1;
 }
-pub fn rt_cap_names(bits: i32, mut out: &mut Vec<u8>) -> i32 {
+pub fn rt_cap_names(bits: i64, mut out: &mut Vec<u8>) -> i32 {
     // The words of `bits`, comma and space between; answers how many.
     let mut k: i32 = 0;
     let mut n: i32 = 0;
-    while k <= 20 {
-        if rt_has(bits, k) == 1 {
+    while k < rt_caps() {
+        if rt_has64(bits, k) == 1 {
             if n > 0 {
                 crate::port::bytes_push(out, 44);
                 crate::port::bytes_push(out, 32);
@@ -154,6 +185,45 @@ pub fn rt_cap_names(bits: i32, mut out: &mut Vec<u8>) -> i32 {
         k += 1;
     }
     return n;
+}
+pub fn rt_format_needs(format: &mut crate::port::Cells) -> i64 {
+    // The capability words a unit asked for in `format` needs: one for
+    // each field that is not the display pipeline's value.
+    let mut bits: i64 = 0 as i64;
+    let sample: i32 = crate::port::cells_at(format, 0);
+    let primaries: i32 = crate::port::cells_at(format, 2);
+    let transfer: i32 = crate::port::cells_at(format, 3);
+    if sample == 1 {
+        bits |= rt_cap_bit(37);
+    }
+    if sample == 2 {
+        bits |= rt_cap_bit(38);
+    }
+    if crate::port::cells_at(format, 1) == 1 {
+        bits |= rt_cap_bit(39);
+    }
+    if primaries == 1 {
+        bits |= rt_cap_bit(40);
+    }
+    if primaries == 2 {
+        bits |= rt_cap_bit(41);
+    }
+    if transfer == 1 {
+        bits |= rt_cap_bit(42);
+    }
+    if transfer == 2 {
+        bits |= rt_cap_bit(43);
+    }
+    if transfer == 3 {
+        bits |= rt_cap_bit(44);
+    }
+    if transfer == 4 {
+        bits |= rt_cap_bit(21);
+    }
+    if crate::port::cells_at(format, 5) == 1 {
+        bits |= rt_cap_bit(45);
+    }
+    return bits;
 }
 pub(crate) fn rt_profile_marker() -> i32 {
     return -827609678;
@@ -470,19 +540,207 @@ pub(crate) fn rt_outline(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]]
     }
     return 0;
 }
-pub(crate) fn rt_commands(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], outline: i32, profiles: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // Commands from..end, verbatim -- or with every glyph run lowered to
-    // 64 (a picture's too: its edges are in its own user space).
-    if outline == 0 {
-        crate::port::cells_append(out, tape, from, end - from);
+pub(crate) fn rt_mix_range(mut h: &mut crate::port::Cells, data: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // Folds data[from, from+n) into the hash, with its length; a range
+    // that lies outside `data` folds in only a marker.
+    if (from < 0) || (n < 0) || (((from as i64) + (n as i64)) > (crate::port::cells_len(data) as i64)) {
+        ri_word(h, -1);
         return 0;
     }
+    ri_words(h, data, from, n);
+    ri_word(h, n);
+    return 0;
+}
+pub(crate) fn rt_source_id(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A pixel image's id: a hash of what decides its samples -- the
+    // row's size, channels, depth, kind and smooth hint, its data, its
+    // palette, its alpha plane and its tint program -- and not where in
+    // `data` they sit. Two rows that decode alike by these have one id.
+    let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let base: i32 = id * rt_row_stride();
+    let flags: i32 = crate::port::cells_at(rows, base + 5);
+    ri_begin(h, rt_image());
+    ri_word(h, crate::port::cells_at(rows, base + 2));
+    ri_word(h, crate::port::cells_at(rows, base + 3));
+    ri_word(h, crate::port::cells_at(rows, base + 4));
+    ri_word(h, flags % 8);
+    ri_word(h, crate::port::cells_at(rows, base + 6));
+    ri_word(h, crate::port::cells_at(rows, base + 7));
+    ri_word(h, crate::port::cells_at(rows, base + 12));
+    rt_mix_range(h, data, crate::port::cells_at(rows, base), crate::port::cells_at(rows, base + 1));
+    if crate::port::cells_at(rows, base + 9) > 0 {
+        rt_mix_range(h, data, crate::port::cells_at(rows, base + 8), crate::port::cells_at(rows, base + 9) * 3);
+    } else {
+        ri_word(h, 0);
+    }
+    if crate::port::cells_at(rows, base + 11) > 0 {
+        rt_mix_range(h, data, crate::port::cells_at(rows, base + 10), crate::port::cells_at(rows, base + 11));
+    } else {
+        ri_word(h, 0);
+    }
+    if flags >= 8 {
+        let program: i32 = (flags / 8) - 1;
+        if (program >= 0) && ((program + 1) < crate::port::cells_len(data)) {
+            rt_mix_range(h, data, program + 1, 1 + (2 * crate::port::cells_at(data, program + 1)));
+        } else {
+            ri_word(h, -1);
+        }
+    } else {
+        ri_word(h, 0);
+    }
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, ri_hi(h));
+    crate::port::cells_push(out, ri_lo(h));
+    return 0;
+}
+pub fn rt_reg_stride() -> i32 {
+    return 9;
+}
+pub(crate) fn rt_reg_find(reg: &mut crate::port::Cells, kind: i32, hi: i32, lo: i32) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(reg) {
+        if (crate::port::cells_at(reg, i) == kind) && (crate::port::cells_at(reg, i + 1) == hi) && (crate::port::cells_at(reg, i + 2) == lo) {
+            return i;
+        }
+        i += rt_reg_stride();
+    }
+    return -1;
+}
+pub(crate) fn rt_reg_put(mut reg: &mut crate::port::Cells, kind: i32, hi: i32, lo: i32, slot: i32, at: i32, n: i32, w: i32, h: i32, flags: i32) -> i32 {
+    if rt_reg_find(reg, kind, hi, lo) >= 0 {
+        return 0;
+    }
+    crate::port::cells_push(reg, kind);
+    crate::port::cells_push(reg, hi);
+    crate::port::cells_push(reg, lo);
+    crate::port::cells_push(reg, slot);
+    crate::port::cells_push(reg, at);
+    crate::port::cells_push(reg, n);
+    crate::port::cells_push(reg, w);
+    crate::port::cells_push(reg, h);
+    crate::port::cells_push(reg, flags);
+    return 0;
+}
+pub(crate) fn rt_ref(mut refs: &mut crate::port::Cells, kind: i32, hi: i32, lo: i32) -> i32 {
+    // The list's table index of (kind, id), appended when new.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(refs) {
+        if (crate::port::cells_at(refs, i) == kind) && (crate::port::cells_at(refs, i + 1) == hi) && (crate::port::cells_at(refs, i + 2) == lo) {
+            return i / 3;
+        }
+        i += 3;
+    }
+    crate::port::cells_push(refs, kind);
+    crate::port::cells_push(refs, hi);
+    crate::port::cells_push(refs, lo);
+    return (crate::port::cells_len(refs) / 3) - 1;
+}
+pub(crate) fn rt_face_ref(face: i32, faces: &[&[u8]], nimages: i32, mut memo: &mut crate::port::Cells, mut reg: &mut crate::port::Cells, mut refs: &mut crate::port::Cells) -> i32 {
+    if (face < 0) || (face >= ((faces).len() as i32)) {
+        return -1;
+    }
+    let at: i32 = (nimages * 4) + (face * 3);
+    if crate::port::cells_at(memo, at) == 0 {
+        let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        ri_of_blob(rt_font(), (faces)[(face) as usize], id);
+        crate::port::cells_set(memo, at, 1);
+        crate::port::cells_set(memo, at + 1, crate::port::cells_at(id, 0));
+        crate::port::cells_set(memo, at + 2, crate::port::cells_at(id, 1));
+        rt_reg_put(reg, rt_font(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1), face, -1, 0, 0, 0, 0);
+    }
+    return rt_ref(refs, rt_font(), crate::port::cells_at(memo, at + 1), crate::port::cells_at(memo, at + 2));
+}
+pub(crate) fn rt_row_ref(slot: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, outline: i32, depth: i32, mut memo: &mut crate::port::Cells, mut reg: &mut crate::port::Cells, mut arena: &mut crate::port::Cells, mut refs: &mut crate::port::Cells) -> i32 {
+    // The list's table index of image row `slot` (a none, pixel image
+    // or picture resource), lowering a picture the first time; -1 for a
+    // row that does not exist, a raster the built-in alone draws, or a
+    // picture that contains itself.
+    let kind: i32 = rt_image_kind(rows, slot);
+    let at: i32 = slot * 4;
+    if (kind < 0) || (kind == 3) {
+        return -1;
+    }
+    if crate::port::cells_at(memo, at) < 0 {
+        return -1;
+    }
+    if crate::port::cells_at(memo, at) == 0 {
+        let base: i32 = slot * rt_row_stride();
+        let w: i32 = crate::port::cells_at(rows, base + 2);
+        let h: i32 = crate::port::cells_at(rows, base + 3);
+        let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if kind == 0 {
+            let size: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            crate::port::cells_push(size, w);
+            crate::port::cells_push(size, h);
+            ri_of_words(rt_none(), size, 0, 2, id);
+            rt_reg_put(reg, rt_none(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1), slot, -1, 0, w, h, 0);
+            crate::port::cells_set(memo, at + 1, rt_none());
+        }
+        if kind == 1 {
+            let mut smooth: i32 = 0;
+            if ((crate::port::cells_at(rows, base + 5) / 2) % 4) == 2 {
+                smooth = 1;
+            }
+            rt_source_id(slot, data, rows, id);
+            rt_reg_put(reg, rt_image(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1), slot, -1, 0, w, h, smooth);
+            crate::port::cells_set(memo, at + 1, rt_image());
+        }
+        if kind == 2 {
+            let from: i32 = crate::port::cells_at(rows, base);
+            let n: i32 = crate::port::cells_at(rows, base + 1);
+            let variant: i32 = crate::port::cells_at(rows, base + 6);
+            let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let prefs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let pout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let h2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if depth > 16 {
+                return -1;
+            }
+            crate::port::cells_set(memo, at, -1);
+            crate::port::cells_append(sub, data, from, n);
+            if rt_lower(sub, 0, n, faces, data, rows, 0, outline, depth + 1, memo, reg, arena, prefs, pout) < 0 {
+                return -1;
+            }
+            let start: i32 = crate::port::cells_len(arena);
+            crate::port::cells_push(arena, crate::port::cells_len(prefs) / 3);
+            crate::port::cells_append(arena, prefs, 0, crate::port::cells_len(prefs));
+            crate::port::cells_append(arena, pout, 0, crate::port::cells_len(pout));
+            ri_begin(h2, rt_picture());
+            ri_word(h2, w);
+            ri_word(h2, h);
+            ri_word(h2, variant);
+            ri_words(h2, arena, start, crate::port::cells_len(arena) - start);
+            ri_word(h2, crate::port::cells_len(arena) - start);
+            crate::port::cells_push(id, ri_hi(h2));
+            crate::port::cells_push(id, ri_lo(h2));
+            if rt_reg_find(reg, rt_picture(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1)) >= 0 {
+                crate::port::cells_drop(arena, start);
+            } else {
+                rt_reg_put(reg, rt_picture(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1), slot, start, crate::port::cells_len(arena) - start, w, h, variant);
+            }
+            crate::port::cells_set(memo, at + 1, rt_picture());
+        }
+        crate::port::cells_set(memo, at, 1);
+        crate::port::cells_set(memo, at + 2, crate::port::cells_at(id, 0));
+        crate::port::cells_set(memo, at + 3, crate::port::cells_at(id, 1));
+    }
+    return rt_ref(refs, crate::port::cells_at(memo, at + 1), crate::port::cells_at(memo, at + 2), crate::port::cells_at(memo, at + 3));
+}
+pub(crate) fn rt_swap_arg(mut out: &mut crate::port::Cells, at: i32, i: i32, v: i32) -> i32 {
+    crate::port::cells_set(out, at + 2 + i, v);
+    return 0;
+}
+pub(crate) fn rt_lower(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, outline: i32, depth: i32, mut memo: &mut crate::port::Cells, mut reg: &mut crate::port::Cells, mut arena: &mut crate::port::Cells, mut refs: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Commands from..end of `tape` as v3 into `out`, their references
+    // indices of `refs`; glyph runs as 64 when `outline` is 1. -1 when a
+    // command cannot be lowered (the built-in then draws the unit).
     let modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut mode: i32 = 0;
     let mut at: i32 = from;
     while at < end {
         let op: i32 = dl_op(tape, at);
         let next: i32 = dl_next(tape, at);
+        let here: i32 = crate::port::cells_len(out);
         if (dl_len(tape, at) < 0) || (next > end) {
             return -1;
         }
@@ -497,215 +755,175 @@ pub(crate) fn rt_commands(tape: &mut crate::port::Cells, from: i32, end: i32, fa
                 crate::port::cells_drop(modes, last);
             }
         }
-        if (op == 2) || (op == 29) {
+        if ((op == 2) || (op == 29)) && (outline == 1) {
             let mut visible: i32 = 1;
             let mut colour_space: i32 = 0;
             let ink: i32 = dl_glyph_space(tape, at);
             if mode == 3 {
                 visible = 0;
-            } else if rt_space_bits(profiles, ink, dl_glyph_colour(tape, at)) != 0 {
+            } else if rt_space_bits(data, ink, dl_glyph_colour(tape, at)) != 0 {
                 colour_space = ink;
             }
             if rt_outline(tape, at, faces, visible, colour_space, out) < 0 {
                 return -1;
             }
-        } else {
+        }
+        if op == 17 {
+            let rule: i32 = dl_arg(tape, at, 0);
+            let n: i32 = dl_arg(tape, at, 1);
+            let record: i32 = at + 4 + n;
+            let mut stop: i32 = next;
+            let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if (n < 0) || ((record + 15) > next) {
+                return -1;
+            }
+            if rule == 2 {
+                stop = record + 17 + (crate::port::cells_at(tape, record + 14) * 3);
+            }
+            if (stop < (record + 15)) || (stop > next) {
+                return -1;
+            }
+            ri_of_words(rt_gradient(), tape, record, stop - record, id);
+            if rt_reg_find(reg, rt_gradient(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1)) < 0 {
+                let start: i32 = crate::port::cells_len(arena);
+                crate::port::cells_append(arena, tape, record, stop - record);
+                rt_reg_put(reg, rt_gradient(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1), -1, start, stop - record, 0, 0, 0);
+            }
+            crate::port::cells_push(out, 17);
+            crate::port::cells_push(out, 3 + n + (next - stop));
+            crate::port::cells_push(out, rule);
+            crate::port::cells_push(out, n);
+            crate::port::cells_append(out, tape, at + 4, n);
+            crate::port::cells_push(out, rt_ref(refs, rt_gradient(), crate::port::cells_at(id, 0), crate::port::cells_at(id, 1)));
+            crate::port::cells_append(out, tape, stop, next - stop);
+        }
+        if (op != 17) && ((outline == 0) || ((op != 2) && (op != 29))) {
             crate::port::cells_append(out, tape, at, next - at);
+            if (op == 2) || (op == 29) {
+                let rf: i32 = rt_face_ref(dl_arg(tape, at, 0), faces, crate::port::cells_len(rows) / rt_row_stride(), memo, reg, refs);
+                if rf < 0 {
+                    return -1;
+                }
+                rt_swap_arg(out, here, 0, rf);
+            }
+            if (op == 3) || (op == 41) || (op == 6) || (op == 32) {
+                let mut slot: i32 = dl_arg(tape, at, 0);
+                if (op == 6) || (op == 32) {
+                    slot += bgbase;
+                }
+                let rs: i32 = rt_row_ref(slot, faces, data, rows, outline, depth, memo, reg, arena, refs);
+                if rs < 0 {
+                    return -1;
+                }
+                rt_swap_arg(out, here, 0, rs);
+            }
+            if op == 21 {
+                let r0: i32 = rt_row_ref(dl_arg(tape, at, 0), faces, data, rows, outline, depth, memo, reg, arena, refs);
+                let r1: i32 = rt_row_ref(dl_arg(tape, at, 1), faces, data, rows, outline, depth, memo, reg, arena, refs);
+                if (r0 < 0) || (r1 < 0) {
+                    return -1;
+                }
+                rt_swap_arg(out, here, 0, r0);
+                rt_swap_arg(out, here, 1, r1);
+            }
+            if op == 31 {
+                let form_at: i32 = at + 4 + dl_arg(tape, at, 1);
+                if (form_at + 11) > next {
+                    return -1;
+                }
+                let rp: i32 = rt_row_ref(crate::port::cells_at(tape, form_at + 10), faces, data, rows, outline, depth, memo, reg, arena, refs);
+                if rp < 0 {
+                    return -1;
+                }
+                crate::port::cells_set(out, here + ((form_at + 10) - at), rp);
+            }
         }
         at = next;
     }
     return 0;
 }
-pub(crate) fn rt_pack_bytes(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
-    // A face's bytes, four to a word, the first in the low byte.
-    let n: i32 = crate::port::blob_len(b);
-    let mut i: i32 = 0;
-    while i < n {
-        let mut word: i32 = 0;
-        let mut k: i32 = 3;
-        while k >= 0 {
-            word *= 256;
-            if (i + k) < n {
-                if k == 3 {
-                    let mut hi: i32 = crate::port::blob_u8(b, i + 3);
-                    if hi >= 128 {
-                        hi -= 256;
-                    }
-                    word += hi;
-                } else {
-                    word += crate::port::blob_u8(b, i + k);
-                }
-            }
-            k -= 1;
-        }
-        crate::port::cells_push(out, word);
-        i += 4;
-    }
+pub fn rt_lower_memo(faces: &[&[u8]], rows: &mut crate::port::Cells, mut memo: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(memo, 0);
+    crate::port::cells_fill(memo, ((crate::port::cells_len(rows) / rt_row_stride()) * 4) + (((faces).len() as i32) * 3), 0);
     return 0;
 }
-pub(crate) fn rt_image_entry(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, faces: &[&[u8]], outline: i32, mut dir: &mut crate::port::Cells, mut body: &mut crate::port::Cells, base_at: i32) -> i32 {
-    // Image `id`'s directory entry and data. A pixel image is every
-    // sample's `fr-pixel` word, row by row; -1 when it does not decode.
-    let kind: i32 = rt_image_kind(rows, id);
-    let base: i32 = id * rt_row_stride();
-    let w: i32 = crate::port::cells_at(rows, base + 2);
-    let h: i32 = crate::port::cells_at(rows, base + 3);
-    let at: i32 = base_at + crate::port::cells_len(body);
-    if kind == 2 {
-        let from: i32 = crate::port::cells_at(rows, base);
-        let n: i32 = crate::port::cells_at(rows, base + 1);
-        let lowered: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if outline == 0 {
-            crate::port::cells_append(lowered, data, from, n);
-        } else {
-            let picture: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            crate::port::cells_append(picture, data, from, n);
-            if rt_commands(picture, 0, n, faces, outline, data, lowered) < 0 {
-                return -1;
-            }
-        }
-        crate::port::cells_push(dir, 2);
-        crate::port::cells_push(dir, w);
-        crate::port::cells_push(dir, h);
-        crate::port::cells_push(dir, crate::port::cells_at(rows, base + 6));
-        crate::port::cells_push(dir, at);
-        crate::port::cells_push(dir, crate::port::cells_len(lowered));
-        crate::port::cells_append(body, lowered, 0, crate::port::cells_len(lowered));
-        return 0;
-    }
-    if kind == 1 {
-        let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let opacity: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let mut smooth: i32 = 0;
-        let mut py: i32 = 0;
-        if fr_decode(id, data, rows, raw, opacity, info) < 0 {
-            return -1;
-        }
-        if ((crate::port::cells_at(rows, base + 5) / 2) % 4) == 2 {
-            smooth = 1;
-        }
-        crate::port::cells_push(dir, 1);
-        crate::port::cells_push(dir, w);
-        crate::port::cells_push(dir, h);
-        crate::port::cells_push(dir, smooth);
-        crate::port::cells_push(dir, at);
-        crate::port::cells_push(dir, w * h);
-        while py < h {
-            let mut px: i32 = 0;
-            while px < w {
-                crate::port::cells_push(body, fr_pixel(id, data, rows, raw, opacity, info, px, py, 0));
-                px += 1;
-            }
-            py += 1;
-        }
-        return 0;
-    }
-    crate::port::cells_push(dir, kind);
-    crate::port::cells_push(dir, w);
-    crate::port::cells_push(dir, h);
-    crate::port::cells_push(dir, 0);
-    crate::port::cells_push(dir, at);
-    crate::port::cells_push(dir, 0);
-    return 0;
-}
-pub fn rt_encode(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, outline: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // The unit as a v1 stream in `out`; answers its capability bits, or
-    // -1 when it cannot be lowered (the built-in then draws it).
+pub fn rt_encode(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, outline: i32, needs: i64, space: i32, mut out: &mut crate::port::Cells, mut reg: &mut crate::port::Cells, mut arena: &mut crate::port::Cells) -> i32 {
+    // The unit as a v3 stream in `out`, the resources it names in `reg`
+    // and `arena` (`rt-lower`'s); -1 when it cannot be lowered.
     crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(reg, 0);
+    crate::port::cells_drop(arena, 0);
     if dl_walkable(tape) == 0 {
         return -1;
     }
-    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let fonts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let nimages: i32 = crate::port::cells_len(rows) / rt_row_stride();
-    let nfaces: i32 = (faces).len() as i32;
-    let mut bits: i32 = 0;
-    crate::port::cells_fill(marks, nimages, 0);
-    crate::port::cells_fill(fonts, nfaces, 0);
-    bits = rt_scan(tape, 0, crate::port::cells_len(tape), data, rows, bgbase, nfaces, outline, 0, marks, fonts);
-    if bits < 0 {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let refs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rt_lower_memo(faces, rows, memo);
+    if rt_lower(tape, 0, crate::port::cells_len(tape), faces, data, rows, bgbase, outline, 0, memo, reg, arena, refs, commands) < 0 {
         return -1;
     }
-    let spaces: i32 = bits & (rt_bit(19) + rt_bit(20));
     crate::port::cells_push(out, rt_magic());
-    if spaces == 0 {
-        crate::port::cells_push(out, rt_version());
-        crate::port::cells_push(out, rt_header());
-    } else {
-        crate::port::cells_push(out, 2);
-        crate::port::cells_push(out, 18);
-    }
+    crate::port::cells_push(out, rt_version());
+    crate::port::cells_push(out, rt_header());
     crate::port::cells_push(out, w);
     crate::port::cells_push(out, h);
     crate::port::cells_push(out, dpi);
-    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, space);
     crate::port::cells_push(out, x);
     crate::port::cells_push(out, y);
-    crate::port::cells_push(out, bgbase);
     crate::port::cells_push(out, outline);
-    crate::port::cells_push(out, bits);
+    crate::port::cells_push(out, (needs & (4294967295 as i64)) as i32);
+    crate::port::cells_push(out, ((needs / rt_cap_bit(32)) & (4294967295 as i64)) as i32);
+    crate::port::cells_push(out, rt_header());
+    crate::port::cells_push(out, crate::port::cells_len(commands));
+    crate::port::cells_push(out, rt_header() + crate::port::cells_len(commands));
     crate::port::cells_push(out, 0);
     crate::port::cells_push(out, 0);
     crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, 0);
-    if crate::port::cells_at(out, 1) == 2 {
-        crate::port::cells_push(out, 0);
-        crate::port::cells_push(out, 0);
-    }
-    crate::port::cells_set(out, 12, crate::port::cells_len(out));
-    if rt_commands(tape, 0, crate::port::cells_len(tape), faces, outline, data, out) < 0 {
-        return -1;
-    }
-    crate::port::cells_set(out, 13, crate::port::cells_len(out) - crate::port::cells_at(out, 12));
-    crate::port::cells_set(out, 14, crate::port::cells_len(out));
-    let fdir: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let fbody: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let fbase: i32 = crate::port::cells_len(out) + 1 + (nfaces * 2);
-    let mut f: i32 = 0;
-    while f < nfaces {
-        if crate::port::cells_at(fonts, f) == 0 {
-            crate::port::cells_push(fdir, 0);
-            crate::port::cells_push(fdir, 0);
-        } else {
-            let face: &[u8] = (faces)[(f) as usize];
-            crate::port::cells_push(fdir, crate::port::blob_len(face));
-            crate::port::cells_push(fdir, fbase + crate::port::cells_len(fbody));
-            rt_pack_bytes(face, fbody);
-        }
-        f += 1;
-    }
-    crate::port::cells_push(out, nfaces);
-    crate::port::cells_append(out, fdir, 0, crate::port::cells_len(fdir));
-    crate::port::cells_append(out, fbody, 0, crate::port::cells_len(fbody));
-    crate::port::cells_set(out, 15, crate::port::cells_len(out));
-    let idir: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ibody: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ibase: i32 = crate::port::cells_len(out) + 1 + (nimages * 6);
-    let mut i: i32 = 0;
-    while i < nimages {
-        if crate::port::cells_at(marks, i) == 0 {
-            crate::port::cells_push(idir, 0);
-            crate::port::cells_push(idir, 0);
-            crate::port::cells_push(idir, 0);
-            crate::port::cells_push(idir, 0);
-            crate::port::cells_push(idir, 0);
-            crate::port::cells_push(idir, 0);
-        } else if rt_image_entry(i, data, rows, faces, outline, idir, ibody, ibase) < 0 {
-            return -1;
-        }
-        i += 1;
-    }
-    crate::port::cells_push(out, nimages);
-    crate::port::cells_append(out, idir, 0, crate::port::cells_len(idir));
-    crate::port::cells_append(out, ibody, 0, crate::port::cells_len(ibody));
-    if rt_has(bits, 19) == 1 {
-        crate::port::cells_set(out, 16, crate::port::cells_len(out));
+    crate::port::cells_append(out, commands, 0, crate::port::cells_len(commands));
+    crate::port::cells_push(out, crate::port::cells_len(refs) / 3);
+    crate::port::cells_append(out, refs, 0, crate::port::cells_len(refs));
+    if rt_has64(needs, 19) == 1 {
+        crate::port::cells_set(out, 15, crate::port::cells_len(out));
         crate::port::cells_append(out, data, 2, crate::port::cells_at(data, 1));
     }
-    return bits;
+    return 0;
+}
+pub(crate) fn rt_swap_rb(word: i32) -> i32 {
+    // 0xAARRGGBB <-> 0xAABBGGRR: swaps the low and the third byte.
+    let low: i32 = word & 255;
+    let third: i32 = ((word & 16711680) / 65536) & 255;
+    return (word - low - (third * 65536)) + third + (low * 65536);
+}
+pub fn rt_image_words(slot: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A pixel image resource's definition: every sample's `fr-pixel`
+    // word, row by row, straight alpha, red in the low byte (so the
+    // little-endian bytes are R G B A). -1 when it does not decode.
+    crate::port::cells_drop(out, 0);
+    let base: i32 = slot * rt_row_stride();
+    let w: i32 = crate::port::cells_at(rows, base + 2);
+    let h: i32 = crate::port::cells_at(rows, base + 3);
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let opacity: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut py: i32 = 0;
+    if fr_decode(slot, data, rows, raw, opacity, info) < 0 {
+        return -1;
+    }
+    while py < h {
+        let mut px: i32 = 0;
+        while px < w {
+            let word: i32 = fr_pixel(slot, data, rows, raw, opacity, info, px, py, 0);
+            crate::port::cells_push(out, rt_swap_rb(word));
+            px += 1;
+        }
+        py += 1;
+    }
+    return 0;
 }
 pub fn rt_filter_encode(kind: i32, w: i32, h: i32, dpi: i32, space: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, params: &mut crate::port::Cells, samples: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A filter primitive unit: one command 65 and an empty table.
     let np: i32 = crate::port::cells_len(params);
     let ns: i32 = crate::port::cells_len(samples) / 4;
     let capability: i32 = rt_filter_cap(kind);
@@ -721,9 +939,12 @@ pub fn rt_filter_encode(kind: i32, w: i32, h: i32, dpi: i32, space: i32, left: i
     } else {
         high = rt_bit(capability - 32);
     }
+    if space == 1 {
+        high += rt_bit(45 - 32);
+    }
     crate::port::cells_push(out, rt_magic());
-    crate::port::cells_push(out, 2);
-    crate::port::cells_push(out, 18);
+    crate::port::cells_push(out, rt_version());
+    crate::port::cells_push(out, rt_header());
     crate::port::cells_push(out, w);
     crate::port::cells_push(out, h);
     crate::port::cells_push(out, dpi);
@@ -731,14 +952,14 @@ pub fn rt_filter_encode(kind: i32, w: i32, h: i32, dpi: i32, space: i32, left: i
     crate::port::cells_push(out, left);
     crate::port::cells_push(out, top);
     crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, 0);
     crate::port::cells_push(out, low);
+    crate::port::cells_push(out, high);
     crate::port::cells_push(out, 18);
     crate::port::cells_push(out, 9 + np + ns);
     crate::port::cells_push(out, 27 + np + ns);
-    crate::port::cells_push(out, 28 + np + ns);
     crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, high);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
     crate::port::cells_push(out, 65);
     crate::port::cells_push(out, 7 + np + ns);
     crate::port::cells_push(out, kind);
@@ -760,11 +981,10 @@ pub fn rt_filter_encode(kind: i32, w: i32, h: i32, dpi: i32, space: i32, left: i
         i += 4;
     }
     crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, 0);
     return 0;
 }
 pub fn rt_filter_unit(s: &mut crate::port::Cells) -> i32 {
-    if (crate::port::cells_len(s) >= 27) && (crate::port::cells_at(s, 1) == 2) && (crate::port::cells_at(s, 12) == 18) && (crate::port::cells_at(s, 18) == 65) {
+    if (crate::port::cells_len(s) >= 27) && (crate::port::cells_at(s, 1) == rt_version()) && (crate::port::cells_at(s, 12) == 18) && (crate::port::cells_at(s, 18) == 65) {
         return 1;
     }
     return 0;
@@ -809,148 +1029,309 @@ pub(crate) fn rt_valid_colours(s: &mut crate::port::Cells, at: i32, n: i32) -> i
     return 1;
 }
 pub fn rt_valid(s: &mut crate::port::Cells) -> i32 {
-    // 1 when `s` is a v1 stream whose sections lie inside it.
+    // 1 when `s` is a v3 stream whose sections lie inside it.
     let n: i32 = crate::port::cells_len(s);
     if n < rt_header() {
         return 0;
     }
-    if crate::port::cells_at(s, 0) != rt_magic() {
+    if (crate::port::cells_at(s, 0) != rt_magic()) || (crate::port::cells_at(s, 1) != rt_version()) || (crate::port::cells_at(s, 2) != rt_header()) {
         return 0;
     }
-    let version: i32 = crate::port::cells_at(s, 1);
-    let head: i32 = crate::port::cells_at(s, 2);
-    if (version == 1) && (head != rt_header()) {
+    if (crate::port::cells_at(s, 12) < rt_header()) || (crate::port::cells_at(s, 13) < 0) || (((crate::port::cells_at(s, 12) as i64) + (crate::port::cells_at(s, 13) as i64)) > (n as i64)) {
         return 0;
     }
-    if (version == 2) && ((head != 18) || (n < 18)) {
+    let table: i32 = crate::port::cells_at(s, 14);
+    if (table < 0) || (table >= n) || (crate::port::cells_at(s, table) < 0) || (((table as i64) + (1 as i64) + ((crate::port::cells_at(s, table) as i64) * (3 as i64))) > (n as i64)) {
         return 0;
     }
-    if version == 2 {
-        let directory: i32 = crate::port::cells_at(s, 16);
-        if rt_valid_colours(s, directory, n) == 0 {
-            return 0;
-        }
-    }
-    if (version < 1) || (version > 2) || (crate::port::cells_at(s, 12) < head) || (crate::port::cells_at(s, 13) < 0) || (((crate::port::cells_at(s, 12) as i64) + (crate::port::cells_at(s, 13) as i64)) > (n as i64)) {
+    if rt_valid_colours(s, crate::port::cells_at(s, 15), n) == 0 {
         return 0;
-    }
-    if (crate::port::cells_at(s, 14) < 0) || (crate::port::cells_at(s, 14) >= n) || (crate::port::cells_at(s, 15) < 0) || (crate::port::cells_at(s, 15) >= n) {
-        return 0;
-    }
-    let fonts: i32 = crate::port::cells_at(s, 14);
-    let images: i32 = crate::port::cells_at(s, 15);
-    if (crate::port::cells_at(s, fonts) < 0) || (((fonts as i64) + (1 as i64) + ((crate::port::cells_at(s, fonts) as i64) * (2 as i64))) > (n as i64)) {
-        return 0;
-    }
-    if (crate::port::cells_at(s, images) < 0) || (((images as i64) + (1 as i64) + ((crate::port::cells_at(s, images) as i64) * (6 as i64))) > (n as i64)) {
-        return 0;
-    }
-    let mut f: i32 = 0;
-    while f < crate::port::cells_at(s, fonts) {
-        let e: i32 = fonts + 1 + (f * 2);
-        let length: i32 = crate::port::cells_at(s, fonts + 1 + (f * 2));
-        if (length < 0) || (crate::port::cells_at(s, e + 1) < 0) || (((length as i64) + ((crate::port::cells_at(s, e + 1) as i64) * (4 as i64))) > ((n as i64) * (4 as i64))) {
-            return 0;
-        }
-        f += 1;
-    }
-    let mut i: i32 = 0;
-    while i < crate::port::cells_at(s, images) {
-        let e: i32 = images + 1 + (i * 6);
-        if (crate::port::cells_at(s, e + 4) < 0) || (crate::port::cells_at(s, e + 5) < 0) || (((crate::port::cells_at(s, e + 4) as i64) + (crate::port::cells_at(s, e + 5) as i64)) > (n as i64)) {
-            return 0;
-        }
-        if (crate::port::cells_at(s, e) == 1) && (((crate::port::cells_at(s, e + 1) as i64) * (crate::port::cells_at(s, e + 2) as i64)) != (crate::port::cells_at(s, e + 5) as i64)) {
-            return 0;
-        }
-        i += 1;
     }
     return 1;
 }
-pub fn rt_field(s: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(s, i);
+pub fn rt_store_put(mut store: &mut crate::port::Cells, kind: i32, hi: i32, lo: i32, w: i32, h: i32, flags: i32, words: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(store, kind);
+    crate::port::cells_push(store, hi);
+    crate::port::cells_push(store, lo);
+    crate::port::cells_push(store, w);
+    crate::port::cells_push(store, h);
+    crate::port::cells_push(store, flags);
+    crate::port::cells_push(store, crate::port::cells_len(words));
+    crate::port::cells_append(store, words, 0, crate::port::cells_len(words));
+    return 0;
 }
-pub fn rt_font_count(s: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_at(s, crate::port::cells_at(s, 14));
-}
-pub fn rt_font_at(s: &mut crate::port::Cells, f: i32, field: i32) -> i32 {
-    // Face `f`'s byte length (field 0) or its byte offset in the
-    // stream (field 1), for a host to slice the stream's bytes.
-    let e: i32 = crate::port::cells_at(s, 14) + 1 + (f * 2);
-    if field == 0 {
-        return crate::port::cells_at(s, e);
+pub(crate) fn rt_store_find(store: &mut crate::port::Cells, kind: i32, hi: i32, lo: i32) -> i32 {
+    let mut at: i32 = 0;
+    while (at + 7) <= crate::port::cells_len(store) {
+        if (crate::port::cells_at(store, at) == kind) && (crate::port::cells_at(store, at + 1) == hi) && (crate::port::cells_at(store, at + 2) == lo) {
+            return at;
+        }
+        at = at + 7 + crate::port::cells_at(store, at + 6);
     }
-    return crate::port::cells_at(s, e + 1) * 4;
+    return -1;
 }
-pub fn rt_decode(s: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
-    // The walk's inputs from a v1 stream: the commands, and the image
-    // rows and data (a pixel image is row kind 6, its decoded words).
+pub(crate) fn rt_resolve(src: &mut crate::port::Cells, table: i32, index: i32, store: &mut crate::port::Cells, depth: i32, mut done: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    // Table entry `index` of the list whose table is at src[table], as
+    // the walk names it: a face index, a gradient's store offset, or an
+    // image row, made the first time. -1 when it is not in the store.
+    if (index < 0) || (index >= crate::port::cells_at(src, table)) {
+        return -1;
+    }
+    let e: i32 = table + 1 + (index * 3);
+    let kind: i32 = crate::port::cells_at(src, e);
+    let at: i32 = rt_store_find(store, kind, crate::port::cells_at(src, e + 1), crate::port::cells_at(src, e + 2));
+    if at < 0 {
+        return -1;
+    }
+    if kind == rt_font() {
+        return crate::port::cells_at(store, at + 3);
+    }
+    if kind == rt_gradient() {
+        return at;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(done) {
+        if crate::port::cells_at(done, i) == at {
+            return crate::port::cells_at(done, i + 1);
+        }
+        i += 2;
+    }
+    let w: i32 = crate::port::cells_at(store, at + 3);
+    let h: i32 = crate::port::cells_at(store, at + 4);
+    let flags: i32 = crate::port::cells_at(store, at + 5);
+    let n: i32 = crate::port::cells_at(store, at + 6);
+    let words: i32 = at + 7;
+    let mut row_n: i32 = 0;
+    let mut row_c: i32 = 0;
+    let mut row_flags: i32 = 0;
+    let mut row_kind: i32 = 0;
+    let mut row_depth: i32 = 0;
+    let mut from: i32 = crate::port::cells_len(data);
+    if kind == rt_image() {
+        let mut k: i32 = 0;
+        if n != (w * h) {
+            return -1;
+        }
+        while k < n {
+            crate::port::cells_push(data, rt_swap_rb(crate::port::cells_at(store, words + k)));
+            k += 1;
+        }
+        row_n = n;
+        row_c = 3;
+        row_kind = 6;
+        row_depth = 8;
+        if (flags & 1) == 1 {
+            row_flags = 4;
+        }
+    }
+    if kind == rt_picture() {
+        let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let picture: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let refs: i32 = crate::port::cells_at(store, words);
+        if (depth > 16) || (refs < 0) || ((1 + (refs * 3)) > n) {
+            return -1;
+        }
+        crate::port::cells_append(picture, store, words, n);
+        if rt_unlower(picture, 1 + (refs * 3), n, 0, store, depth + 1, done, body, data, rows) < 0 {
+            return -1;
+        }
+        from = crate::port::cells_len(data);
+        crate::port::cells_append(data, body, 0, crate::port::cells_len(body));
+        row_n = crate::port::cells_len(body);
+        row_kind = flags;
+    }
+    if (kind != rt_none()) && (kind != rt_image()) && (kind != rt_picture()) {
+        return -1;
+    }
+    let slot: i32 = crate::port::cells_len(rows) / rt_row_stride();
+    crate::port::cells_push(rows, from);
+    crate::port::cells_push(rows, row_n);
+    crate::port::cells_push(rows, w);
+    crate::port::cells_push(rows, h);
+    crate::port::cells_push(rows, row_c);
+    crate::port::cells_push(rows, row_flags);
+    crate::port::cells_push(rows, row_kind);
+    crate::port::cells_push(rows, row_depth);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(done, at);
+    crate::port::cells_push(done, slot);
+    return slot;
+}
+pub(crate) fn rt_unlower(src: &mut crate::port::Cells, from: i32, end: i32, table: i32, store: &mut crate::port::Cells, depth: i32, mut done: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    // `rt-lower` undone: src's commands from..end with every table
+    // index replaced by what the walk names, a gradient's record put
+    // back inline. -1 for a malformed list or a missing resource.
+    let mut at: i32 = from;
+    while at < end {
+        let op: i32 = dl_op(src, at);
+        let next: i32 = dl_next(src, at);
+        let here: i32 = crate::port::cells_len(out);
+        if (dl_len(src, at) < 0) || (next > end) {
+            return -1;
+        }
+        if op == 17 {
+            let n: i32 = dl_arg(src, at, 1);
+            let gref: i32 = at + 4 + n;
+            if (n < 0) || (gref >= next) {
+                return -1;
+            }
+            let gi: i32 = crate::port::cells_at(src, gref);
+            let g: i32 = rt_resolve(src, table, gi, store, depth, done, data, rows);
+            if g < 0 {
+                return -1;
+            }
+            let count: i32 = crate::port::cells_at(store, g + 6);
+            crate::port::cells_push(out, 17);
+            crate::port::cells_push(out, 2 + n + count + (next - gref - 1));
+            crate::port::cells_push(out, dl_arg(src, at, 0));
+            crate::port::cells_push(out, n);
+            crate::port::cells_append(out, src, at + 4, n);
+            crate::port::cells_append(out, store, g + 7, count);
+            crate::port::cells_append(out, src, gref + 1, next - gref - 1);
+        }
+        if op != 17 {
+            crate::port::cells_append(out, src, at, next - at);
+            if (op == 2) || (op == 29) || (op == 3) || (op == 41) || (op == 6) || (op == 32) {
+                let a0: i32 = dl_arg(src, at, 0);
+                let v: i32 = rt_resolve(src, table, a0, store, depth, done, data, rows);
+                if v < 0 {
+                    return -1;
+                }
+                rt_swap_arg(out, here, 0, v);
+            }
+            if op == 21 {
+                let m0: i32 = dl_arg(src, at, 0);
+                let m1: i32 = dl_arg(src, at, 1);
+                let v0: i32 = rt_resolve(src, table, m0, store, depth, done, data, rows);
+                let v1: i32 = rt_resolve(src, table, m1, store, depth, done, data, rows);
+                if (v0 < 0) || (v1 < 0) {
+                    return -1;
+                }
+                rt_swap_arg(out, here, 0, v0);
+                rt_swap_arg(out, here, 1, v1);
+            }
+            if op == 31 {
+                let form_ref: i32 = at + 4 + dl_arg(src, at, 1) + 10;
+                if form_ref >= next {
+                    return -1;
+                }
+                let fr: i32 = crate::port::cells_at(src, form_ref);
+                let vf: i32 = rt_resolve(src, table, fr, store, depth, done, data, rows);
+                if vf < 0 {
+                    return -1;
+                }
+                crate::port::cells_set(out, here + (form_ref - at), vf);
+            }
+        }
+        at = next;
+    }
+    return 0;
+}
+pub fn rt_decode(s: &mut crate::port::Cells, store: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    // The walk's inputs from a v3 stream and a session's store.
     crate::port::cells_drop(tape, 0);
     crate::port::cells_drop(data, 0);
     crate::port::cells_drop(rows, 0);
     if rt_valid(s) == 0 {
         return -1;
     }
-    crate::port::cells_append(tape, s, crate::port::cells_at(s, 12), crate::port::cells_at(s, 13));
-    let images: i32 = crate::port::cells_at(s, 15);
-    let mut i: i32 = 0;
-    while i < crate::port::cells_at(s, images) {
-        let e: i32 = images + 1 + (i * 6);
-        let kind: i32 = crate::port::cells_at(s, e);
-        let iw: i32 = crate::port::cells_at(s, e + 1);
-        let ih: i32 = crate::port::cells_at(s, e + 2);
-        let flags: i32 = crate::port::cells_at(s, e + 3);
-        let n: i32 = crate::port::cells_at(s, e + 5);
-        let from: i32 = crate::port::cells_len(data);
-        let mut row_n: i32 = 0;
-        let mut row_kind: i32 = 0;
-        let mut row_flags: i32 = 0;
-        let mut row_c: i32 = 0;
-        let mut row_depth: i32 = 0;
-        if (kind == 1) || (kind == 2) {
-            crate::port::cells_append(data, s, crate::port::cells_at(s, e + 4), n);
-            row_n = n;
-        }
-        if kind == 1 {
-            row_kind = 6;
-            row_c = 3;
-            row_depth = 8;
-            if (flags & 1) == 1 {
-                row_flags = 4;
-            }
-        }
-        if kind == 2 {
-            row_kind = flags;
-        }
-        if kind == 3 {
-            row_n = 1;
-        }
-        crate::port::cells_push(rows, from);
-        crate::port::cells_push(rows, row_n);
-        crate::port::cells_push(rows, iw);
-        crate::port::cells_push(rows, ih);
-        crate::port::cells_push(rows, row_c);
-        crate::port::cells_push(rows, row_flags);
-        crate::port::cells_push(rows, row_kind);
-        crate::port::cells_push(rows, row_depth);
-        crate::port::cells_push(rows, 0);
-        crate::port::cells_push(rows, 0);
-        crate::port::cells_push(rows, 0);
-        crate::port::cells_push(rows, 0);
-        crate::port::cells_push(rows, 0);
-        i += 1;
-    }
-    return 0;
+    let done: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let from: i32 = crate::port::cells_at(s, 12);
+    return rt_unlower(s, from, from + crate::port::cells_at(s, 13), crate::port::cells_at(s, 14), store, 0, done, tape, data, rows);
 }
-pub fn rt_render(s: &mut crate::port::Cells, faces: &[&[u8]], mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
-    // THE BUILT-IN AS A V1 BACKEND (`builtin-tape`): the stream drawn
-    // by `rdl-render`, `faces` the stream's own faces as the host sliced
-    // them (`rt-font-at`). Today's bytes; -1 as `rdl-render`.
+pub fn rt_render(s: &mut crate::port::Cells, store: &mut crate::port::Cells, faces: &[&[u8]], mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    // THE BUILT-IN AS A V3 BACKEND (`builtin-tape`): the stream drawn
+    // by `rdl-render` against the session's store and faces. Today's
+    // bytes; -1 as `rdl-render`.
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if rt_decode(s, tape, data, rows) < 0 {
+    if rt_decode(s, store, tape, data, rows) < 0 {
         return -1;
     }
-    return rdl_render(tape, faces, data, rows, crate::port::cells_at(s, 9), crate::port::cells_at(s, 5), crate::port::cells_at(s, 3), crate::port::cells_at(s, 4), crate::port::cells_at(s, 7), crate::port::cells_at(s, 8), pixels, budget);
+    return rdl_render(tape, faces, data, rows, 0, crate::port::cells_at(s, 5), crate::port::cells_at(s, 3), crate::port::cells_at(s, 4), crate::port::cells_at(s, 7), crate::port::cells_at(s, 8), pixels, budget);
+}
+pub fn rt_render_regions(s: &mut crate::port::Cells, store: &mut crate::port::Cells, faces: &[&[u8]], regions: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    // `rt-render` of a frame with a changed-region hint: `pixels`, the
+    // previous frame's surface, drawn again inside `regions` only
+    // (`rdl-render-regions`) -- inside them, `rt-render`'s bytes.
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if rt_decode(s, store, tape, data, rows) < 0 {
+        return -1;
+    }
+    if rdl_measure(tape, faces, data, rows, 0, crate::port::cells_at(s, 5), crate::port::cells_at(s, 3), crate::port::cells_at(s, 4), crate::port::cells_at(s, 7), crate::port::cells_at(s, 8), items) < 0 {
+        return -1;
+    }
+    return rdl_render_regions(tape, faces, data, rows, 0, crate::port::cells_at(s, 5), crate::port::cells_at(s, 3), crate::port::cells_at(s, 4), crate::port::cells_at(s, 7), crate::port::cells_at(s, 8), regions, items, pixels, budget);
+}
+pub fn rt_define_all(reg: &mut crate::port::Cells, arena: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut store: &mut crate::port::Cells) -> i32 {
+    // Every resource of `reg` put in `store` as a session would be given
+    // it, skipping those already there: what `builtin-tape`'s session
+    // holds, for laws and probes. A font keeps its index in `faces`.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(reg) {
+        let kind: i32 = crate::port::cells_at(reg, i);
+        let hi: i32 = crate::port::cells_at(reg, i + 1);
+        let lo: i32 = crate::port::cells_at(reg, i + 2);
+        let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if rt_store_find(store, kind, hi, lo) < 0 {
+            if kind == rt_font() {
+                rt_store_put(store, kind, hi, lo, crate::port::cells_at(reg, i + 3), 0, 0, words);
+            }
+            if kind == rt_image() {
+                if rt_image_words(crate::port::cells_at(reg, i + 3), data, rows, words) < 0 {
+                    return -1;
+                }
+                rt_store_put(store, kind, hi, lo, crate::port::cells_at(reg, i + 6), crate::port::cells_at(reg, i + 7), crate::port::cells_at(reg, i + 8), words);
+            }
+            if (kind == rt_picture()) || (kind == rt_gradient()) || (kind == rt_none()) {
+                if crate::port::cells_at(reg, i + 4) >= 0 {
+                    crate::port::cells_append(words, arena, crate::port::cells_at(reg, i + 4), crate::port::cells_at(reg, i + 5));
+                }
+                rt_store_put(store, kind, hi, lo, crate::port::cells_at(reg, i + 6), crate::port::cells_at(reg, i + 7), crate::port::cells_at(reg, i + 8), words);
+            }
+        }
+        i += rt_reg_stride();
+    }
+    return 0;
+}
+pub fn rt_item_keys(tape: &mut crate::port::Cells, items: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, mut keys: &mut crate::port::Cells) -> i32 {
+    // Each item of `rdl-measure` as a changed-region key, 6 words: an
+    // id over its context and its v3 words with every reference
+    // replaced by the referenced resource's id (so a key is the same
+    // wherever its fonts and images sit), then its box. Two frames'
+    // items with one key draw the same pixels. -1 for an item that
+    // cannot be lowered: the caller then redraws everything.
+    crate::port::cells_drop(keys, 0);
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    rt_lower_memo(faces, rows, memo);
+    while (i + 8) <= crate::port::cells_len(items) {
+        let refs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if rt_lower(tape, crate::port::cells_at(items, i + 2), crate::port::cells_at(items, i + 3), faces, data, rows, bgbase, 0, 0, memo, reg, arena, refs, out) < 0 {
+            return -1;
+        }
+        ri_begin(h, 5);
+        ri_word(h, crate::port::cells_at(items, i));
+        ri_word(h, crate::port::cells_at(items, i + 1));
+        ri_words(h, out, 0, crate::port::cells_len(out));
+        ri_word(h, crate::port::cells_len(out));
+        ri_words(h, refs, 0, crate::port::cells_len(refs));
+        crate::port::cells_push(keys, ri_hi(h));
+        crate::port::cells_push(keys, ri_lo(h));
+        crate::port::cells_append(keys, items, i + 4, 4);
+        i += 8;
+    }
+    return 0;
 }

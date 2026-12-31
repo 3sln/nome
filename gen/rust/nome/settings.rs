@@ -54,8 +54,44 @@ pub fn sk_eager_window_pages() -> i32 {
 pub fn sk_scene() -> i32 {
     return 15;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_quality() -> i32 {
     return 16;
+}
+pub fn sk_quality_review() -> i32 {
+    return 3;
+}
+pub(crate) static SK_QUALITY_NAMES: [i32; 44] = [
+    5, 11, 7, 18, 9, 27, 5, 32, 6, 38, 6, 112, 114, 101, 118, 105,
+    101, 119, 116, 104, 117, 109, 98, 110, 97, 105, 108, 100, 114, 97, 102, 116,
+    114, 101, 118, 105, 101, 119, 109, 97, 115, 116, 101, 114
+];
+pub fn sk_quality_of(name: &[u8]) -> i32 {
+    // The preset `name` names, or -1: what each host's `quality`
+    // setting parses through, so the names are written once.
+    let mut k: i32 = 0;
+    while k < 5 {
+        let start: i32 = SK_QUALITY_NAMES[(1 + (k * 2)) as usize];
+        let n: i32 = SK_QUALITY_NAMES[(2 + (k * 2)) as usize];
+        let mut same: i32 = 1;
+        let mut i: i32 = 0;
+        if n != crate::port::blob_len(name) {
+            same = 0;
+        }
+        while (same == 1) && (i < n) {
+            if crate::port::blob_u8(name, i) != SK_QUALITY_NAMES[(start + i) as usize] {
+                same = 0;
+            }
+            i += 1;
+        }
+        if same == 1 {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn sk_kinds() -> i32 {
+    return 17;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -148,6 +184,9 @@ pub fn sk_most(kind: i32) -> i32 {
     }
     if kind == sk_scene() {
         return 1;
+    }
+    if kind == sk_quality() {
+        return 4;
     }
     return -1;
 }

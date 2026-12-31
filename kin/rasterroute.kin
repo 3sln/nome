@@ -1,32 +1,60 @@
-;; D1728 (B27 RQ8): THE RASTER PORT -- which rasteriser draws a raster unit.
+;; D1728, VT-100..VT-106 (seam v3): THE RASTER PORT -- which rasteriser
+;; draws a raster unit, in which format, from which resources, and where.
 ;;
 ;; Every raster unit (a PNG page; a filter, backdrop, SVG filter or conic
-;; island of a PDF or SVG page) goes through `rr-render`, which has
-;; `rdl-render`'s contract. With no backend installed (the default, and what
-;; every gate runs) it IS `rdl-render`, one port call later. With one, the
-;; unit is drawn by the backend WHEN IT DECLARES EVERY CAPABILITY THE UNIT
-;; USES (`rt-needs`), lowered to tape v1 (`rt-encode`) and handed over
-;; (`raster-backend-draw`); otherwise by the built-in. Either way the backend
-;; is told, one sentence a unit (`raster-backend-note`): which drew it, and
-;; for a fallback the capabilities it lacked or that the unit could not be
-;; lowered.
+;; island of a PDF or SVG page; a filter primitive) goes through `rr-render`
+;; (or `rr-render-frame`, a frame of a sequence), which has `rdl-render`'s
+;; contract. With no backend installed (the default, and what every gate
+;; runs) it IS `rdl-render`, one port call later. With one:
 ;;
-;; A BACKEND THAT FAILS FAILS THE RENDER with `raster-backend-failed` (the
-;; host raises it, naming the backend and its message): no retry on the
-;; built-in, because a document whose pixels depended on whether a backend
-;; failed would have no fixed output. A backend that wants the built-in for
-;; some units declares fewer capabilities. OUTPUT IDENTITY IS PER BACKEND:
-;; the built-in's bytes are the reference, `builtin-tape` (the built-in
-;; behind the port) gives exactly them, and any other backend gives its own.
+;;   * QUALITY ROUTING (VT-101): the `quality` setting's tier decides first.
+;;     `thumbnail`, `draft` and `preview` (the default) are the fast tier,
+;;     drawn by the backend where it can; `review` and `master` are the
+;;     reference tier, always the built-in.
+;;   * CAPABILITIES (D1728): the backend draws a unit WHEN IT DECLARES EVERY
+;;     CAPABILITY THE UNIT USES (`rt-needs`) AND EVERY WORD OF THE UNIT'S
+;;     FRAME FORMAT (`rt-format-needs`, VT-102); otherwise the built-in does.
+;;   * RESOURCES (VT-103): the unit is lowered to tape v3 (`rt-encode`); each
+;;     resource it names that the session does not hold yet is defined first
+;;     (`raster-backend-has`, `raster-backend-define`), so a font, an image,
+;;     a picture or a gradient crosses once a session.
+;;   * CHANGED REGIONS (VT-105): a frame of a sequence carries the regions
+;;     that differ from the previous frame of its surface and that frame's
+;;     id, and the pixels it starts from are that frame's; the built-in
+;;     redraws only those regions, byte for byte its full redraw.
+;;
+;; Either way the backend is told, one sentence a unit (`raster-backend-note`),
+;; which drew it and why. A BACKEND THAT FAILS FAILS THE RENDER with
+;; `raster-backend-failed` (no retry on the built-in, D1728). OUTPUT IDENTITY
+;; IS PER BACKEND: the built-in's bytes are the reference, `builtin-tape`
+;; (the built-in behind the port) gives exactly them.
+;;
+;; THE UNIT a backend is handed (`raster-backend-draw`'s first argument),
+;; words; each host gives its backend these as its own typed record:
+;;   0 unit kind (1 PNG page, 2 filter island, 3 backdrop island, 4 SVG
+;;     filter island, 5 conic island, 6 filter primitive)   1 index (page, or -1)
+;;   2 width   3 height   4 dpi   5..10 the frame format (`nome.frameformat`)
+;;   11, 12 surface id (hi, lo; 0 0 outside a sequence)
+;;   13, 14 frame id      15, 16 previous frame id (when there are regions)
+;;   17 region count (-1 no hint: draw everything), then x0 y0 x1 y1 a region
+;;   then the tape v3 stream, to the end
+;; The answer is width x height x 4 samples in the format (one cell each);
+;; with regions, `out` arrives holding the previous frame's answer.
 (ns nome.rasterroute
-  (:require [nome.lang :refer [I32 I64 Cells Blobs Bytes i32 i64 new-cells new-bytes bytes-push bytes-blob]]
-            [nome.port :refer [cells-len cells-at cells-push cells-append cells-drop raster-backend-caps raster-backend-draw raster-backend-note]]
-            [nome.rasterdl :refer [rdl-render rdl-max-side rdl-max-pixels]]
-            [nome.rastertape :refer [rt-needs rt-encode rt-cap-names rt-cap-name rt-has rt-cap-bit rt-filter-cap rt-filter-encode]]
+  (:require [nome.lang :refer [I32 I64 Cells Blobs Bytes i64 new-cells new-bytes bytes-push bytes-blob blobs-at]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-append cells-drop cells-fill
+                               raster-backend-caps raster-backend-has raster-backend-define raster-backend-define-font
+                               raster-backend-draw raster-backend-note]]
+            [nome.rasterdl :refer [rdl-render rdl-max-side rdl-max-pixels rdl-measure rdl-render-regions rdl-damage]]
+            [nome.rastertape :refer [rt-needs rt-encode rt-cap-names rt-has64 rt-cap-bit rt-filter-cap
+                                     rt-filter-encode rt-format-needs rt-reg-stride rt-image-words rt-item-keys
+                                     rt-font rt-image]]
+            [nome.frameformat :refer [ff-display ff-filter ff-fields]]
+            [nome.settings :refer [sk-of sk-quality sk-quality-review]]
             [nome.blur :refer [bu-blur]]
             [nome.surface :refer [su-new-budget su-set]]
             [kin.lang :refer [defdata defn return let set while if do comment panic + - * quot rem
-                              < > <= >= == != and or bit-and bit-xor]]))
+                              < > <= >= == != and or bit-and bit-or bit-xor]]))
 
 (defn ^:pub ^I32 rr-png-page [] (return 1))
 (defn ^:pub ^I32 rr-filter-island [] (return 2))
@@ -41,12 +69,23 @@
          ": drawn by the raster backend"
          ": drawn by the built-in rasteriser; the raster backend lacks "
          ": drawn by the built-in rasteriser; the unit could not be lowered to raster tape"
-         "filter primitive"]
+         "filter primitive"
+         ": drawn by the built-in rasteriser; the quality preset uses the reference"
+         "png-page" "filter-island" "backdrop-island" "svg-filter-island" "conic-island" "filter-primitive"
+         ", unchanged since the previous frame"
+         ", redrawn in "
+         " regions"]
   :accessors {^I32 rr-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 rr-say [^I32 k ^:mut ^Bytes out]
   (let [^I32 start (rr-phrase-at 0 (+ 1 (* k 2))) ^I32 n (rr-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
     (while (< i n) (do (bytes-push out (rr-phrase-at 0 (+ start i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rr-unit-word [^I32 unit ^:mut ^Bytes out]
+  (comment "The unit kind's word, as a backend's typed unit names it.")
+  (if (or (< unit 1) (> unit 6)) (return 0))
+  (rr-say (+ unit 10) out)
   (return 0))
 
 (defn ^I32 rr-digits [^I32 v ^:mut ^Bytes out]
@@ -58,10 +97,10 @@
           (set scale (quot scale 10)))))
   (return 0))
 
-(defn ^:pub ^I32 rr-describe [^I32 unit ^I32 index ^I32 w ^I32 h ^I32 decision ^I32 missing ^:mut ^Bytes out]
+(defn ^:pub ^I32 rr-describe [^I32 unit ^I32 index ^I32 w ^I32 h ^I32 decision ^I64 missing ^:mut ^Bytes out]
   (comment "The unit's sentence: `PNG page 3 (816x1056 px): drawn by ...`.")
   (comment "`decision` 1 the backend, 0 a fallback for `missing`, -1 one that")
-  (comment "could not be lowered.")
+  (comment "could not be lowered, 2 the reference tier.")
   (let [^:mut ^I32 k unit]
     (if (== k 6) (set k 9))
     (if (or (< k 1) (and (> k 5) (!= k 9))) (set k 0))
@@ -72,95 +111,306 @@
   (if (== decision 1) (rr-say 6 out))
   (if (== decision 0) (do (rr-say 7 out) (rt-cap-names missing out)))
   (if (< decision 0) (rr-say 8 out))
+  (if (== decision 2) (rr-say 10 out))
   (return 0))
 
-(defn ^I32 rr-note [^I32 unit ^I32 index ^I32 w ^I32 h ^I32 decision ^I32 missing]
+(defn ^I32 rr-note-line [^Bytes line ^I32 regions]
+  (comment "A frame's sentence ends with how much of it was drawn again.")
+  (if (== regions 0) (rr-say 17 line))
+  (if (> regions 0) (do (rr-say 18 line) (rr-digits regions line) (rr-say 19 line)))
+  (return (raster-backend-note (bytes-blob line))))
+
+(defn ^I32 rr-note [^I32 unit ^I32 index ^I32 w ^I32 h ^I32 decision ^I64 missing ^I32 regions]
   (let [^Bytes line (new-bytes)]
     (rr-describe unit index w h decision missing line)
-    (return (raster-backend-note (bytes-blob line)))))
+    (return (rr-note-line line regions))))
 
-(defn ^:pub ^I32 rr-route [^I32 caps ^I32 needs]
+(defn ^:pub ^I64 rr-route [^I64 caps ^I64 needs]
   (comment "What the backend lacks for a unit that uses `needs`: 0 when it")
   (comment "can draw it. A unit `rt-needs` could not read lacks everything.")
-  (if (< needs 0) (return -1))
-  (return (bit-and needs (bit-xor caps -1))))
+  (if (< needs (i64 0)) (return (i64 -1)))
+  (return (bit-and needs (bit-xor caps (i64 -1)))))
 
-(defn ^:pub ^I32 rr-outline [^I32 caps]
+(defn ^:pub ^I32 rr-outline [^I64 caps]
   (comment "Glyph runs as outlines (1) for a backend that reads no fonts but")
   (comment "fills outlines; as font bytes (0) otherwise.")
-  (if (== (rt-has caps 16) 1) (return 0))
-  (if (== (rt-has caps 17) 1) (return 1))
+  (if (== (rt-has64 caps 16) 1) (return 0))
+  (if (== (rt-has64 caps 17) 1) (return 1))
   (return 0))
+
+(defn ^:pub ^I32 rr-reference-tier []
+  (comment "1 when the `quality` setting asks for the reference rasteriser.")
+  (if (>= (sk-of (sk-quality)) (sk-quality-review)) (return 1))
+  (return 0))
+
+;; ------------------------------------------------------- frame histories
+;;
+;; A FRAME'S HISTORY is what the next frame of the same surface starts from,
+;; kept by the caller between frames and opaque to it:
+;;   0 marker   1, 2 surface id   3, 4 frame id   5 who drew it (0 the
+;;   built-in, 1 the backend)   6 w   7 h   8 dpi   9 x   10 y
+;;   11..16 the format   17 the item keys' length k   then k words of
+;;   `rt-item-keys`, then the frame's pixels: the built-in's surface, or the
+;;   backend's answer samples.
+
+(defn ^I32 rr-history-marker [] (return 1314018098))
+(defn ^I32 rr-history-head [] (return 18))
+
+(defn ^I32 rr-history-fits [^Cells before ^Cells frame ^I32 drawer ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                            ^Cells format]
+  (comment "1 when `before` is the previous frame of this unit's surface, drawn")
+  (comment "by the same rasteriser at the same geometry and format.")
+  (if (or (< (cells-len before) (rr-history-head)) (< (cells-len frame) 4)) (return 0))
+  (if (or (!= (cells-at before 0) (rr-history-marker)) (!= (cells-at before 1) (cells-at frame 0))
+          (!= (cells-at before 2) (cells-at frame 1)) (!= (cells-at before 5) drawer)
+          (!= (cells-at before 6) w) (!= (cells-at before 7) h) (!= (cells-at before 8) dpi)
+          (!= (cells-at before 9) x) (!= (cells-at before 10) y))
+    (return 0))
+  (let [^:mut ^I32 f 0]
+    (while (< f (ff-fields))
+      (do (if (!= (cells-at before (+ 11 f)) (cells-at format f)) (return 0))
+          (set f (+ f 1)))))
+  (if (< (cells-len before) (+ (rr-history-head) (cells-at before 17))) (return 0))
+  (return 1))
+
+(defn ^I32 rr-history-put [^:mut ^Cells after ^Cells frame ^I32 drawer ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                           ^Cells format ^Cells keys ^Cells pixels ^I32 from]
+  (cells-drop after 0)
+  (if (< (cells-len frame) 4) (return 0))
+  (cells-push after (rr-history-marker))
+  (cells-push after (cells-at frame 0)) (cells-push after (cells-at frame 1))
+  (cells-push after (cells-at frame 2)) (cells-push after (cells-at frame 3))
+  (cells-push after drawer) (cells-push after w) (cells-push after h) (cells-push after dpi)
+  (cells-push after x) (cells-push after y)
+  (cells-append after format 0 (ff-fields))
+  (cells-push after (cells-len keys)) (cells-append after keys 0 (cells-len keys))
+  (cells-append after pixels from (- (cells-len pixels) from))
+  (return 0))
+
+(defn ^I32 rr-history-pixels [^Cells before]
+  (return (+ (rr-history-head) (cells-at before 17))))
+
+(defn ^I32 rr-history-copy [^Cells before ^:mut ^Cells out]
+  (comment "The previous frame's pixels (or samples) into `out`.")
+  (let [^I32 from (rr-history-pixels before) ^I32 n (- (cells-len before) from)]
+    (cells-drop out 0)
+    (cells-append out before from n))
+  (return 0))
+
+(defn ^I32 rr-history-damage [^Cells before ^Cells keys ^I32 w ^I32 h ^:mut ^Cells regions]
+  (comment "`rdl-damage` between the previous frame's keys and this one's.")
+  (let [^Cells old (new-cells)]
+    (cells-append old before (rr-history-head) (cells-at before 17))
+    (return (rdl-damage old keys w h regions))))
+
+(defn ^I32 rr-shown [^Cells frame ^Cells before ^I32 count ^:mut ^Cells shown]
+  (comment "The id the frame's pixels go by: its own, or with nothing redrawn")
+  (comment "the previous frame's, whose pixels they still are.")
+  (cells-drop shown 0)
+  (cells-append shown frame 0 4)
+  (if (== count 0) (do (cells-set shown 2 (cells-at before 3)) (cells-set shown 3 (cells-at before 4))))
+  (return 0))
+
+(defn ^I32 rr-frame-keys [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                          ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y ^:mut ^Cells items ^:mut ^Cells keys]
+  (cells-drop keys 0)
+  (if (< (rdl-measure tape faces data rows bgbase dpi w h x y items) 0) (return -1))
+  (return (rt-item-keys tape items faces data rows bgbase keys)))
+
+;; ------------------------------------------------------- the built-in
+
+(defn ^I32 rr-builtin [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                       ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                       ^:mut ^Cells pixels ^:mut ^Cells budget ^Cells format ^Cells frame
+                       ^Cells before ^:mut ^Cells after]
+  (comment "The built-in draws the unit; a frame of a sequence only where it")
+  (comment "differs from `before` (VT-105). Answers `rdl-render`'s status,")
+  (comment "and the regions redrawn in the frame's sentence's terms: -1 all.")
+  (cells-drop after 0)
+  (if (< (cells-len frame) 4)
+    (do (if (< (rdl-render tape faces data rows bgbase dpi w h x y pixels budget) 0) (return -2))
+        (return -1)))
+  (let [^Cells items (new-cells) ^Cells keys (new-cells) ^Cells regions (new-cells) ^:mut ^I32 count -1]
+    (if (< (rr-frame-keys tape faces data rows bgbase dpi w h x y items keys) 0)
+      (do (if (< (rdl-render tape faces data rows bgbase dpi w h x y pixels budget) 0) (return -2))
+          (return -1)))
+    (if (== (rr-history-fits before frame 0 dpi w h x y format) 1)
+      (set count (rr-history-damage before keys w h regions)))
+    (if (>= count 0)
+      (do (rr-history-copy before pixels)
+          (if (> count 0)
+            (if (< (rdl-render-regions tape faces data rows bgbase dpi w h x y regions items pixels budget) 0)
+              (return -2)))))
+    (if (< count 0)
+      (if (< (rdl-render tape faces data rows bgbase dpi w h x y pixels budget) 0) (return -2)))
+    (let [^Cells shown (new-cells)]
+      (rr-shown frame before count shown)
+      (rr-history-put after shown 0 dpi w h x y format keys pixels 0))
+    (return count)))
+
+;; ------------------------------------------------------- the backend
+
+(defn ^I32 rr-define [^Cells reg ^Cells arena ^Blobs faces ^Cells data ^Cells rows]
+  (comment "Every resource of the unit the session does not hold yet, defined.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len reg))
+      (let [^I32 kind (cells-at reg i) ^I32 hi (cells-at reg (+ i 1)) ^I32 lo (cells-at reg (+ i 2))]
+        (if (== (raster-backend-has hi lo) 0)
+          (do (if (== kind (rt-font))
+                (raster-backend-define-font hi lo (blobs-at faces (cells-at reg (+ i 3)))))
+              (if (== kind (rt-image))
+                (let [^Cells words (new-cells)]
+                  (if (< (rt-image-words (cells-at reg (+ i 3)) data rows words) 0) (return -1))
+                  (raster-backend-define kind hi lo (cells-at reg (+ i 6)) (cells-at reg (+ i 7)) (cells-at reg (+ i 8)) words)))
+              (if (and (!= kind (rt-font)) (!= kind (rt-image)))
+                (let [^Cells payload (new-cells)]
+                  (if (>= (cells-at reg (+ i 4)) 0)
+                    (cells-append payload arena (cells-at reg (+ i 4)) (cells-at reg (+ i 5))))
+                  (raster-backend-define kind hi lo (cells-at reg (+ i 6)) (cells-at reg (+ i 7)) (cells-at reg (+ i 8)) payload)))))
+        (set i (+ i (rt-reg-stride))))))
+  (return 0))
+
+(defn ^I32 rr-unit-head [^:mut ^Cells unit ^I32 kind ^I32 index ^I32 w ^I32 h ^I32 dpi ^Cells format
+                         ^Cells frame ^Cells before ^Cells regions ^I32 count]
+  (cells-push unit kind) (cells-push unit index) (cells-push unit w) (cells-push unit h) (cells-push unit dpi)
+  (cells-append unit format 0 (ff-fields))
+  (if (>= (cells-len frame) 4)
+    (cells-append unit frame 0 4)
+    (cells-fill unit 4 0))
+  (if (> count 0)
+    (do (cells-push unit (cells-at before 3)) (cells-push unit (cells-at before 4))
+        (cells-push unit count) (cells-append unit regions 0 (* count 4)))
+    (do (cells-push unit 0) (cells-push unit 0) (cells-push unit -1)))
+  (return 0))
+
+(defn ^:pub ^I32 rr-unit-tape [^Cells unit]
+  (comment "Where a unit's tape v3 stream starts (`raster-backend-draw`).")
+  (if (< (cells-len unit) 18) (return (cells-len unit)))
+  (let [^I32 count (cells-at unit 17)]
+    (if (< count 0) (return 18))
+    (return (+ 18 (* count 4)))))
+
+(defn ^I32 rr-answer [^Cells out ^I32 w ^I32 h ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (comment "The backend's answer into the surface: charged as the built-in's")
+  (comment "would be (what the backend allocates itself is its own).")
+  (if (!= (cells-len out) (* (* w h) 4))
+    (panic "raster-backend-failed: the raster backend answered the wrong number of pixels"))
+  (su-new-budget pixels w h budget)
+  (let [^:mut ^I32 py 0]
+    (while (< py h)
+      (let [^:mut ^I32 px 0]
+        (while (< px w)
+          (let [^I32 at (* (+ (* py w) px) 4)]
+            (su-set pixels px py (cells-at out at) (cells-at out (+ at 1)) (cells-at out (+ at 2))
+                    (cells-at out (+ at 3)))
+            (set px (+ px 1))))
+        (set py (+ py 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rr-render-frame [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                                 ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                                 ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index
+                                 ^Cells frame ^Cells before ^:mut ^Cells after]
+  (comment "`rdl-render`, through the installed raster backend when the tier,")
+  (comment "its capabilities and the format let it draw the unit. `frame` is")
+  (comment "[surface hi, lo, frame hi, lo] for a frame of a sequence (empty")
+  (comment "otherwise), `before` the previous frame's history (`after` gets")
+  (comment "this one's). `unit` and `index` name it in the diagnostic.")
+  (let [^I64 caps (raster-backend-caps) ^Cells format (new-cells)]
+    (ff-display format)
+    (if (or (< caps (i64 0)) (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
+            (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels))))
+      (let [^I32 quiet (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+        (if (== quiet -2) (return -1))
+        (return 0)))
+    (if (== (rr-reference-tier) 1)
+      (let [^I32 tier (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+        (if (== tier -2) (return -1))
+        (rr-note unit index w h 2 (i64 0) tier)
+        (return 0)))
+    (let [^I32 outline (rr-outline caps)
+          ^I32 used (rt-needs tape faces data rows bgbase outline)
+          ^I64 needs (bit-or (i64 used) (rt-format-needs format))
+          ^I64 missing (rr-route caps needs)]
+      (if (or (< used 0) (!= missing (i64 0)))
+        (let [^I32 fell (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+          (if (== fell -2) (return -1))
+          (rr-note unit index w h 0 missing fell)
+          (return 0)))
+      (let [^Cells stream (new-cells) ^Cells reg (new-cells) ^Cells arena (new-cells) ^Cells out (new-cells)
+            ^Cells request (new-cells) ^Cells items (new-cells) ^Cells keys (new-cells) ^Cells regions (new-cells)
+            ^Cells shown (new-cells) ^:mut ^I32 count -1]
+        (if (< (rt-encode tape faces data rows bgbase dpi w h x y outline needs 0 stream reg arena) 0)
+          (let [^I32 raw (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+            (if (== raw -2) (return -1))
+            (rr-note unit index w h -1 (i64 0) raw)
+            (return 0)))
+        (if (< (rr-define reg arena faces data rows) 0)
+          (let [^I32 undecoded (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+            (if (== undecoded -2) (return -1))
+            (rr-note unit index w h -1 (i64 0) undecoded)
+            (return 0)))
+        (cells-drop after 0)
+        (if (>= (cells-len frame) 4)
+          (if (< (rr-frame-keys tape faces data rows bgbase dpi w h x y items keys) 0)
+            (cells-drop keys 0)
+            (if (== (rr-history-fits before frame 1 dpi w h x y format) 1)
+              (set count (rr-history-damage before keys w h regions)))))
+        (if (== count 0)
+          (rr-history-copy before out))
+        (if (!= count 0)
+          (do (rr-unit-head request unit index w h dpi format frame before regions count)
+              (cells-append request stream 0 (cells-len stream))
+              (if (> count 0)
+                (rr-history-copy before out))
+              (if (!= (raster-backend-draw request out) 0)
+                (panic "raster-backend-failed: the raster backend did not draw the unit"))))
+        (rr-answer out w h pixels budget)
+        (if (>= (cells-len frame) 4)
+          (do (rr-shown frame before count shown)
+              (rr-history-put after shown 1 dpi w h x y format keys out 0)))
+        (rr-note unit index w h 1 (i64 0) count)
+        (return 0)))))
 
 (defn ^:pub ^I32 rr-render [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                            ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
                            ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index]
-  (comment "`rdl-render`, through the installed raster backend when it can")
-  (comment "draw the unit. `unit` and `index` name it in the diagnostic.")
-  (let [^I64 all-caps (raster-backend-caps)]
-    (if (< all-caps (i64 0))
-      (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget)))
-    (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
-            (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels))))
-      (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget)))
-    (let [^I32 caps (i32 (bit-and all-caps (i64 2147483647)))
-          ^I32 outline (rr-outline caps)
-          ^I32 missing (rr-route caps (rt-needs tape faces data rows bgbase outline))]
-      (if (!= missing 0)
-        (do (rr-note unit index w h 0 missing)
-            (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget))))
-      (let [^Cells stream (new-cells) ^Cells out (new-cells)]
-        (if (< (rt-encode tape faces data rows bgbase dpi w h x y outline stream) 0)
-          (do (rr-note unit index w h -1 0)
-              (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget))))
-        (comment "The surface is charged as the built-in's is; what the backend")
-        (comment "itself allocates is its own.")
-        (su-new-budget pixels w h budget)
-        (if (!= (raster-backend-draw stream w h dpi 0 out) 0)
-          (panic "raster-backend-failed: the raster backend did not draw the unit"))
-        (if (!= (cells-len out) (* (* w h) 4))
-          (panic "raster-backend-failed: the raster backend answered the wrong number of pixels"))
-        (let [^:mut ^I32 py 0]
-          (while (< py h)
-            (let [^:mut ^I32 px 0]
-              (while (< px w)
-                (let [^I32 at (* (+ (* py w) px) 4)]
-                  (su-set pixels px py (cells-at out at) (cells-at out (+ at 1)) (cells-at out (+ at 2))
-                          (cells-at out (+ at 3)))
-                  (set px (+ px 1))))
-              (set py (+ py 1)))))
-        (rr-note unit index w h 1 0)
-        (return 0)))))
+  (comment "A unit that is no frame of a sequence: no history, no hint.")
+  (return (rr-render-frame tape faces data rows bgbase dpi w h x y pixels budget unit index
+                           (new-cells) (new-cells) (new-cells))))
 
+;; ------------------------------------------------------- filter primitives
 
 (defn ^I32 rr-filter-missing [^I64 caps ^I32 capability]
   (if (== (bit-and caps (rt-cap-bit capability)) (i64 0)) (return 1))
   (return 0))
 
 (defn ^:pub ^I32 rr-filter-route [^I32 kind ^I32 w ^I32 h ^I32 space]
-  (let [^I64 caps (raster-backend-caps) ^I32 capability (rt-filter-cap kind)]
+  (let [^I64 caps (raster-backend-caps) ^I32 capability (rt-filter-cap kind) ^Cells format (new-cells)]
     (if (< caps (i64 0)) (return 0))
-    (let [^I32 missing (rr-filter-missing caps capability) ^:mut ^I32 linear 0]
-      (if (== space 1) (set linear (rr-filter-missing caps 21)))
-      (if (and (== missing 0) (== linear 0)) (return 1))
-      (let [^Bytes line (new-bytes)]
-        (rr-describe (rr-filter-primitive) -1 w h 0 0 line)
-        (if (== missing 1) (rt-cap-name capability line))
-        (if (and (== missing 1) (== linear 1)) (do (bytes-push line 44) (bytes-push line 32)))
-        (if (== linear 1) (rt-cap-name 21 line))
-        (raster-backend-note (bytes-blob line)))))
+    (if (== (rr-reference-tier) 1)
+      (do (rr-note (rr-filter-primitive) -1 w h 2 (i64 0) -1)
+          (return 0)))
+    (ff-filter space format)
+    (let [^I64 missing (rr-route caps (bit-or (rt-cap-bit capability) (rt-format-needs format)))]
+      (if (== missing (i64 0)) (return 1))
+      (rr-note (rr-filter-primitive) -1 w h 0 missing -1)))
   (return 0))
 
 (defn ^:pub ^I32 rr-filter-draw [^I32 kind ^I32 w ^I32 h ^I32 dpi ^I32 space
                                 ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
                                 ^Cells params ^Cells samples ^:mut ^Cells out]
-  (let [^Cells stream (new-cells)]
+  (let [^Cells stream (new-cells) ^Cells request (new-cells) ^Cells format (new-cells)]
+    (ff-filter space format)
     (rt-filter-encode kind w h dpi space left top x0 y0 x1 y1 params samples stream)
-    (if (!= (raster-backend-draw stream w h dpi space out) 0)
+    (rr-unit-head request (rr-filter-primitive) -1 w h dpi format (new-cells) (new-cells) (new-cells) -1)
+    (cells-append request stream 0 (cells-len stream))
+    (cells-drop out 0)
+    (if (!= (raster-backend-draw request out) 0)
       (panic "raster-backend-failed: the raster backend did not draw the filter unit"))
     (if (!= (cells-len out) (* (* w h) 4))
       (panic "raster-backend-failed: the raster backend answered the wrong number of filter pixels"))
-    (rr-note (rr-filter-primitive) -1 w h 1 0))
+    (rr-note (rr-filter-primitive) -1 w h 1 (i64 0) -1))
   (return 0))
 
 (defn ^:pub ^I32 rr-blur-surface [^Cells source ^I32 sigma ^I32 dpi ^I32 left ^I32 top ^:mut ^Cells out]

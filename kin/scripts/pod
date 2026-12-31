@@ -127,11 +127,17 @@ cat >> "$work/raster.clj" <<'CLJ'
 (def gradient (str/replace flat "background:red" "background:linear-gradient(red,blue)"))
 (defn start [html] (nome/raster-start "render" [engine html medium]))
 (defn green [{:keys [width height]}] (apply str (repeat (* width height) "00ff00ff")))
-(let [{:keys [kind raster]} (start flat)]
+(let [{:keys [kind raster notices]} (start flat)]
   (assert (= "raster" kind))
   (assert (= "partial" (:backend raster)))
-  (assert (= "srgb" (:colorSpace raster)))
-  (assert (str/starts-with? (:tape raster) "4e525431"))
+  (assert (= 1 (:session raster)))
+  (assert (= "png-page" (:kind raster)))
+  (assert (= {:sample "u8" :alpha "premultiplied" :primaries "srgb" :transfer "srgb" :referenceWhite 203 :compositing "srgb"}
+             (:format raster)))
+  (assert (nil? (:damage raster)))
+  (assert (= "0" (:surface raster)))
+  (assert (= (* 4 (:width raster) (:height raster)) (:size raster)))
+  (assert (str/starts-with? (:tape raster) "4e525433"))
   (let [{:keys [kind done notices]} (nome/raster-answer (green raster))]
     (assert (= "done" kind))
     (assert (not= done (nome/render builtin flat medium)))
@@ -142,6 +148,23 @@ cat >> "$work/raster.clj" <<'CLJ'
   (assert (= done (nome/render builtin gradient medium)))
   (assert (= 1 (count notices)))
   (assert (str/includes? (first notices) "lacks gradient-linear")))
+;; A session numbers its requests: a raster-define (the picture the page names)
+;; comes before the unit that uses it, and the client answers it with nil.
+(def image (str "<style>@page{size:40px 40px;margin:0}img{display:block;width:40px;height:40px}</style>"
+                "<img src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='2' fill='%2300f'/%3E%3C/svg%3E\">"))
+(nome/config-raster-backend c "images" ["fill" "transform" "clip" "image" "picture"])
+(def image-engine (nome/engine c))
+(let [first-reply (nome/raster-start "render" [image-engine image medium])
+      kinds (loop [r first-reply seen []]
+              (case (:kind r)
+                "raster-define" (do (assert (= "images" (:backend (:raster-define r))))
+                                    (recur (nome/raster-answer nil) (conj seen "raster-define")))
+                "raster" (recur (nome/raster-answer (green (:raster r))) (conj seen "raster"))
+                "done" (conj seen "done")))]
+  (assert (= "raster-define" (first kinds)) (pr-str kinds))
+  (assert (= "done" (last kinds)))
+  (assert (= 1 (count (filter #{"raster"} kinds)))))
+(nome/config-raster-backend c "partial" ["fill" "transform"])
 (assert (= "raster" (:kind (start flat))))
 (try
   (nome/raster-answer nil "the fake rasterizer stopped")
