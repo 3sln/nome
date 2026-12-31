@@ -174,3 +174,25 @@ pass is the obvious next step if previews at screen resolution need it.
   the first region; not clearing a region; not cutting to the region;
   dropping a damage box; adding no damage boxes; a serial backend made
   concurrent (the limits scenario sees four at once).
+
+## Gates (rebased on `vt` 4f52ae99a, VT1)
+
+- Remote run 53039285339: engine, unit, identity, limits, driver, cli,
+  harnesses, rasteraa, raster, paint, png, capi, wasm, pod, dart,
+  go-context, fragassert, ua, driverua, boxtree, repeat, fuzz-replay, vt
+  and `bb ci reach`'s list PASS; the four-host inventory 1,933 inputs, 0
+  changed, expect identical. check, settings, embedders and fonts failed
+  there on two things fixed after: `bb check` did not compile
+  `nome.rasterid` and pinned the old settings probe (and VT1's
+  `cssvalues.CtxProbe`), and the Java/C# port adapters' methods read as
+  Config methods to `bb embedders` (they now live outside the scanned
+  Engine files). Rerun 53047806587: check, settings, embedders, fonts and
+  unit PASS.
+- Local: `bb raster-plugin --identity --chain` 3,252 of 3,252 (1,626
+  inputs), `bb raster-plugin` (builtin-tape gives the built-in's bytes in
+  rasteraa, reftest and resvg), `bb raster-plugin --backend tiny-skia` the
+  D1729 numbers, `bb limits raster` (four hosts), `bb wasm`, `bb check`,
+  `bb embedders`, `bb api-diff --write`.
+- tiny-skia now draws 355 of 497 resvg units (D1729: 355 of 390): filter
+  primitive units are counted now, and the linearRGB ones need
+  `transfer-linear` and `compositing-linear`, which it does not declare.
