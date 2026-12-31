@@ -1684,7 +1684,21 @@ This stage owns:
   what makes a component transparent, which is what makes a component *vocabulary*
   (§2.0) usable at all. It is a first-class requirement of this design rather
   than a CSS feature we happen to support. `ALGORITHMS.md` §2.1 has the
-  implementation notes.
+  implementation notes. The element is replaced by its contents, its own
+  `::before` and `::after` among them (css-display-3 §2.5): they are boxes of
+  its parent's run at the start and end of its children, styled and counted
+  as the element's (D2017); it has no `::marker`, not being a list item. What
+  reads an element's position reads a contents element's from its contents
+  (D2018, D2019; outlines and page references below).
+
+  **Paint's tree order is a preorder of the box tree** (CSS 2.1 Appendix E). An
+  anonymous block is made after its siblings, so where a child run is not in
+  box order (loose words between two blocks, an anonymous flex item) or a flex
+  or grid item has an `order`, paint takes every box's place from one preorder
+  walk of the child runs (`lo-order-ranks`, D1555, D2019): loose words between
+  two blocks are drawn, and read by a text extractor, between them. A
+  ToUnicode map lists a face's glyphs in the text pass's first use, which is
+  not a reading order.
 
   **A float inside inline content stays where it is in the box tree** — an
   outer-inline atomic among its paragraph's inline children, its inner display
@@ -5360,7 +5374,19 @@ are additions rather than rewrites.
   the target's first box lands on (the reading generated content's page
   references take), after the page contexts' resets and increments, and
   `pages` is the total; a projection carries the per-page values in its
-  geometry only when a page context sets the counter (B12).
+  geometry only when a page context sets the counter (B12). An element with
+  no box of its own -- `display: contents` (a slot), whose contents take its
+  place -- has its outline entry at the first placed box of its flat
+  descendants (its `::before`'s, a child's), before theirs, the outermost
+  first (D2018). A page reference to a node with no placed box of its own
+  reads the first placed box at or after it in tree order: a contents
+  element's is its contents' first, an empty one's or a `display: none`
+  one's the next box, as a named string's assignment reads (css-gcpm-3
+  1.1.1, `would have been created`). Nodes made after the tree (a
+  pseudo-element's span, `<details>`' shadow tree) count at their nearest
+  ancestor made in it, not at their ids (D2019). A target inside inline
+  content (an inline element, text) has no placed box during the rounds, so
+  it reads the first block after it.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests

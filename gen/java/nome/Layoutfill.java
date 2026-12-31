@@ -474,143 +474,120 @@ final class Layoutfill {
     public static int loOrderRanks(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells ranks) {
         // D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree
         // order` as box index order, and a box's index is fixed when the tree
-        // is built, in document order -- so sorting a container's child run
-        // (`lo-order-items`) moves its items for layout but not for paint.
-        // This gives every box a RANK, its index except inside a flex or grid
-        // container whose items carry an `order` -- or whose child run is not
-        // in index order, as when an anonymous item (its text's, made after
-        // the element children) comes before an element item, which paints
-        // as an inline-block since D1532 and D1556: there the ranks its items'
-        // subtrees held are dealt out again, item by item in the sorted run,
-        // each subtree's boxes keeping their own relative rank -- css-flexbox-1
-        // 5.4's order-modified document order, and nothing else moves. Outer
-        // containers first (an ancestor's box is made before its children's),
-        // so a nested one re-deals what its parent dealt it. Answers how many
-        // containers were re-ranked; nought leaves `ranks` EMPTY, which
-        // `pa-order-ranked` reads as index order.
+        // is built -- so sorting a container's child run (`lo-order-items`)
+        // moves its items for layout but not for paint. css-flexbox-1 5.4
+        // paints flex and grid items in order-modified document order.
+        // D2019: AND AN ANONYMOUS BLOCK IS MADE AFTER ITS SIBLINGS (`gather`
+        // groups a run of inline children once every child is built), so its
+        // rank is past every later block sibling's: loose words between two
+        // blocks were drawn after the second, and read after it (CSS 2.1
+        // Appendix E: the line boxes of the block-level descendants in TREE
+        // order, a preorder of the box tree). So wherever a child run is not
+        // in rank order, or a flex or grid item carries an `order`, every box
+        // takes its place in one preorder walk of the child runs as they are
+        // (sorted, for flex and grid), a box no run holds after them in rank
+        // order. Answers how many containers were out of order; nought leaves
+        // `ranks` EMPTY, which `pa-order-ranked` reads as index order.
         Port.cellsDrop(ranks, 0);
         int n = Boxtree.bxCount(boxes);
-        Port.Cells sub = Port.newCells();
         Port.Cells stack = Port.newCells();
-        Port.Cells marks = Port.newCells();
-        Port.Cells slots = Port.newCells();
+        Port.Cells seen = Port.newCells();
         int sparse = Usedtext.utSparseAny(rows, Usedtext.usOrder());
         int gsparse = Usedtext.utSparseAny(rows, Usedtext.usWebkitBoxOrdinalGroup());
         int dealt = 0;
         int b = 0;
-        // D1667: a box's place starts as its RANK, not its number, and
-        // the containers are taken in rank order (outer first).
         while (b < n) {
-            Port.cellsPush(ranks, Boxtree.bxRank(boxes, b));
-            Port.cellsPush(marks, 0);
-            b += 1;
-        }
-        b = 0;
-        while (b < n) {
-            int rb = Boxtree.bxRanked(boxes, b);
-            int inner = Boxtree.bxAt(boxes, rb, Boxtree.bfInner());
-            int count = Boxtree.bxAt(boxes, rb, Boxtree.bfCount());
+            int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+            int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
             int any = 0;
-            if ((count > 1) && ((inner == Display.itFlex()) || (inner == Display.itGrid()))) {
-                int i = 0;
-                int legacy = Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, rb, Boxtree.bfEl()));
-                while (i < count) {
-                    int ik = Boxtree.bxKid(boxes, kids, rb, i);
-                    int ip = Boxtree.bxKid(boxes, kids, rb, i - 1);
+            if (count > 1) {
+                int i = 1;
+                int flexy = 0;
+                int legacy = 0;
+                if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+                    flexy = 1;
+                }
+                if (flexy == 1) {
+                    legacy = Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, b, Boxtree.bfEl()));
+                }
+                while ((i < count) && (any == 0)) {
+                    int ik = Boxtree.bxKid(boxes, kids, b, i);
+                    int ip = Boxtree.bxKid(boxes, kids, b, i - 1);
                     // Bound first: Rust lends `boxes` once a call.
-                    if ((i > 0) && (Boxtree.bxRank(boxes, ik) < Boxtree.bxRank(boxes, ip))) {
-                        any = 1;
-                    }
-                    if (((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1))) {
-                        if (loOrderKey(boxes, t, rows, ik, legacy) != 0) {
+                    if (((ik >= 0) && (ip >= 0)) && ((ik < n) && (ip < n))) {
+                        if (Boxtree.bxRank(boxes, ik) < Boxtree.bxRank(boxes, ip)) {
                             any = 1;
                         }
                     }
                     i += 1;
                 }
+                if ((any == 0) && (flexy == 1)) {
+                    if (((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1))) {
+                        int j = 0;
+                        while (j < count) {
+                            int jk = Boxtree.bxKid(boxes, kids, b, j);
+                            if (loOrderKey(boxes, t, rows, jk, legacy) != 0) {
+                                any = 1;
+                            }
+                            j += 1;
+                        }
+                    }
+                }
             }
             if (any == 1) {
-                int j = 0;
-                int lo = n;
-                int hi = -1;
-                Port.cellsDrop(sub, 0);
-                // Each item's subtree, in the sorted run's order, its
-                // boxes by rank (an insertion sort over a run that the
-                // walk leaves nearly in order).
-                while (j < count) {
-                    int start = Port.cellsLen(sub);
-                    Port.cellsDrop(stack, 0);
-                    Port.cellsPush(stack, Boxtree.bxKid(boxes, kids, rb, j));
-                    while (Port.cellsLen(stack) > 0) {
-                        int top = Port.cellsLen(stack) - 1;
-                        int x = Port.cellsAt(stack, top);
-                        int c = 0;
-                        Port.cellsDrop(stack, top);
-                        if ((x >= 0) && (x < n)) {
-                            Port.cellsPush(sub, x);
-                            while (c < Boxtree.bxAt(boxes, x, Boxtree.bfCount())) {
-                                Port.cellsPush(stack, Boxtree.bxKid(boxes, kids, x, c));
-                                c += 1;
-                            }
-                        }
-                    }
-                    int p = start + 1;
-                    while (p < Port.cellsLen(sub)) {
-                        int v = Port.cellsAt(sub, p);
-                        int rv = Port.cellsAt(ranks, v);
-                        int q = p;
-                        while ((q > start) && (Port.cellsAt(ranks, Port.cellsAt(sub, q - 1)) > rv)) {
-                            Port.cellsSet(sub, q, Port.cellsAt(sub, q - 1));
-                            q -= 1;
-                        }
-                        Port.cellsSet(sub, q, v);
-                        p += 1;
-                    }
-                    j += 1;
-                }
-                // The ranks they held, ascending: marked, then read off.
-                int m = 0;
-                while (m < Port.cellsLen(sub)) {
-                    int r = Port.cellsAt(ranks, Port.cellsAt(sub, m));
-                    Port.cellsSet(marks, r, 1);
-                    if (r < lo) {
-                        lo = r;
-                    }
-                    if (r > hi) {
-                        hi = r;
-                    }
-                    m += 1;
-                }
-                Port.cellsDrop(slots, 0);
-                int r2 = lo;
-                while (r2 <= hi) {
-                    if (Port.cellsAt(marks, r2) == 1) {
-                        Port.cellsPush(slots, r2);
-                        Port.cellsSet(marks, r2, 0);
-                    }
-                    r2 += 1;
-                }
-                int d = 0;
-                while (d < Port.cellsLen(sub)) {
-                    Port.cellsSet(ranks, Port.cellsAt(sub, d), Port.cellsAt(slots, d));
-                    d += 1;
-                }
                 dealt += 1;
             }
             b += 1;
         }
+        // D1667: no run out of order, a box's place is its RANK.
         if (dealt == 0) {
-            int same = 1;
-            int q = 0;
-            while ((q < n) && (same == 1)) {
-                if (Port.cellsAt(ranks, q) != q) {
-                    same = 0;
+            b = 0;
+        } else {
+            Port.cellsFill(ranks, n, -1);
+        }
+        while ((dealt == 0) && (b < n)) {
+            Port.cellsPush(ranks, Boxtree.bxRank(boxes, b));
+            b += 1;
+        }
+        Port.cellsFill(seen, n, 0);
+        int next = 0;
+        int rk = 0;
+        if ((dealt > 0) && (n > 0)) {
+            Port.cellsPush(stack, Boxtree.bxRanked(boxes, 0));
+        }
+        while (Port.cellsLen(stack) > 0) {
+            int top = Port.cellsLen(stack) - 1;
+            int x = Port.cellsAt(stack, top);
+            Port.cellsDrop(stack, top);
+            if (((x >= 0) && (x < n)) && (Port.cellsAt(seen, x) == 0)) {
+                int c = Boxtree.bxAt(boxes, x, Boxtree.bfCount());
+                Port.cellsSet(seen, x, 1);
+                Port.cellsSet(ranks, x, next);
+                next += 1;
+                while (c > 0) {
+                    c -= 1;
+                    Port.cellsPush(stack, Boxtree.bxKid(boxes, kids, x, c));
                 }
-                q += 1;
             }
-            if (same == 1) {
-                Port.cellsDrop(ranks, 0);
+        }
+        while ((dealt > 0) && (rk < n)) {
+            int ub = Boxtree.bxRanked(boxes, rk);
+            if (Port.cellsAt(seen, ub) == 0) {
+                Port.cellsSet(ranks, ub, next);
+                next += 1;
             }
+            rk += 1;
+        }
+        int same = 1;
+        int q = 0;
+        while ((q < n) && (same == 1)) {
+            if (Port.cellsAt(ranks, q) != q) {
+                same = 0;
+            }
+            q += 1;
+        }
+        if (same == 1) {
+            Port.cellsDrop(ranks, 0);
         }
         return dealt;
     }

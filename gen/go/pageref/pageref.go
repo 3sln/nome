@@ -997,8 +997,16 @@ func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			var pb int32 = port.CellsAt(up, box)
 			if pb >= 0 {
 				var eb int32 = port.CellsAt(up, pb)
+				var pw int32 = boxtree.BxAt(boxes, pb, boxtree.BfEl())
 				if eb >= 0 {
 					el = boxtree.BxAt(boxes, eb, boxtree.BfEl())
+				}
+				// D2019: OR ITS OWN NODE'S PARENT, where the pseudo box is a
+				// `::before`/`::after`'s span (`gn-new-wrapper`, whose parent is
+				// the element): a `display: contents` element has no box, and
+				// its pseudo box's parent is its parent's (css-display-3 2.5).
+				if (pw >= 0) && (boxtree.BxGeneratedEl(nodes, text, pw) < 0) {
+					el = dom.NodeAt(nodes, pw, dom.NfParent())
 				}
 			}
 		}
@@ -1020,7 +1028,28 @@ func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	return i
 }
 
-func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n int32, pages int32, index *port.Cells) int32 {
+func XpLateFrom(nodes *port.Cells) int32 {
+	// D2019: where the nodes made after the tree begin: one past the
+	// last node of the document's preorder, the end of its last-child
+	// chain. A node made later -- a `::before`/`::after`'s own span
+	// (`gn-new-wrapper`, detached), `<details>`' shadow tree
+	// (`sr-ua-details`), a footnote pseudo -- has an id past it, and its
+	// id says nothing of where it is in the tree. Nought nodes: none
+	// (every node in order).
+	var nn int32 = dom.NodeCount(nodes)
+	var x int32 = 0
+	var guard int32 = 0
+	if nn == 0 {
+		return 2147483647
+	}
+	for (dom.NodeAt(nodes, x, dom.NfLast()) >= 0) && (guard < nn) {
+		x = dom.NodeAt(nodes, x, dom.NfLast())
+		guard += 1
+	}
+	return x + 1
+}
+
+func XpPageIndex(boxes *port.Cells, nodes *port.Cells, state *port.Cells, anchors *port.Cells, n int32, pages int32, index *port.Cells) int32 {
 	stateV := state.V
 	anchorsV := anchors.V
 	port.CellsDrop(index, 0)
@@ -1033,8 +1062,13 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 	var first int32 = -1
 	var visited int32 = 0
 	var a int32 = int32(len(anchorsV)) - 4
+	var late int32 = XpLateFrom(nodes)
+	var slot *port.Cells = port.NewCells()
 	if b > int32(len(stateV)) {
 		b = int32(len(stateV))
+	}
+	if late > n {
+		late = n
 	}
 	// D1667: `box order` is RANK order: down the ranks, and the least
 	// rank kept.
@@ -1042,32 +1076,86 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 		b -= 1
 		var rb int32 = boxtree.BxRanked(boxes, b)
 		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
-		if (el >= 0) && (stateV[rb] >= 0) {
+		if ((el >= 0) && (el < n)) && (stateV[rb] >= 0) {
 			port.CellsSet(index, el, rb)
 		}
 		visited += 1
 	}
-	// D1956: a node with a placed box of its own is on that box's page.
-	// The suffix minimum is an absent node's only: a late node -- the
-	// nodes of `<details>`'s shadow tree (`sr-ua-details`), appended
-	// after every element -- has a box early in rank order, and it moved
-	// every later element's page back to its own (fuzz seed 5304: a
-	// `target-counters(attr(href), page)` label 6 for a target on page 11).
+	// D2019: A LATE NODE'S BOX COUNTS WHERE IT IS IN THE TREE, at its
+	// nearest ancestor made in order (`xp-late-from`). Counted at its
+	// own id, past every node, a block `::before` of an element on page
+	// one was the first box `at or after` every boxless node after it,
+	// so a `display: contents` or `none` target on page two read page
+	// one. The `::before` of a contents element itself is at that
+	// element, the first of its contents (css-display-3 2.5).
+	port.CellsFill(slot, n, -1)
+	e = n - 1
 	for e >= 0 {
 		var box int32 = port.CellsAt(index, e)
 		if box >= 0 {
-			if (first < 0) || (boxtree.BxRank(boxes, box) < boxtree.BxRank(boxes, first)) {
-				first = box
+			var at int32 = e
+			var hops int32 = 0
+			for (at >= late) && (hops < n) {
+				at = dom.NodeAt(nodes, at, dom.NfParent())
+				hops += 1
+				if at < 0 {
+					hops = n
+				}
+			}
+			if at >= 0 {
+				var had int32 = port.CellsAt(slot, at)
+				if (had < 0) || (boxtree.BxRank(boxes, box) < boxtree.BxRank(boxes, had)) {
+					port.CellsSet(slot, at, box)
+				}
+			}
+		}
+		e -= 1
+	}
+	// D1956: a node with a placed box of its own is on that box's page.
+	// The suffix minimum is an absent node's only, over the nodes made
+	// in order (D2019); an absent late node reads its ancestor's.
+	e = n - 1
+	for e >= 0 {
+		var box int32 = port.CellsAt(index, e)
+		var s int32 = port.CellsAt(slot, e)
+		if (e < late) && (s >= 0) {
+			if (first < 0) || (boxtree.BxRank(boxes, s) < boxtree.BxRank(boxes, first)) {
+				first = s
 			}
 		}
 		if box >= 0 {
 			port.CellsSet(index, e, stateV[box])
-		} else if first >= 0 {
-			port.CellsSet(index, e, stateV[first])
+		} else if e < late {
+			if first >= 0 {
+				port.CellsSet(index, e, stateV[first])
+			} else {
+				port.CellsSet(index, e, pages-1)
+			}
 		} else {
-			port.CellsSet(index, e, pages-1)
+			port.CellsSet(index, e, -3)
 		}
 		e -= 1
+	}
+	// An absent late node: its nearest ancestor's page (made in order).
+	e = late
+	for e < n {
+		if port.CellsAt(index, e) == -3 {
+			var at int32 = dom.NodeAt(nodes, e, dom.NfParent())
+			var hops int32 = 0
+			for (at >= late) && (hops < n) {
+				at = dom.NodeAt(nodes, at, dom.NfParent())
+				hops += 1
+				if at < 0 {
+					hops = n
+				}
+			}
+			if at >= 0 {
+				port.CellsSet(index, e, port.CellsAt(index, at))
+			} else {
+				port.CellsSet(index, e, pages-1)
+			}
+		}
+		e += 1
 	}
 	for a >= 0 {
 		var el int32 = anchorsV[a]
@@ -1104,7 +1192,7 @@ func XpFwdRecord(fwd *port.Cells, boxes *port.Cells, state *port.Cells, anchors 
 	var w int32 = 0
 	var got int32 = 0
 	var top int32 = fwdV[4]
-	XpPageIndex(boxes, state, anchors, n, pages, index)
+	XpPageIndex(boxes, nodes, state, anchors, n, pages, index)
 	if top > n {
 		top = n
 	}
@@ -1386,7 +1474,8 @@ func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *p
 	if np == 0 {
 		return 0
 	}
-	XpPageIndex(boxes, state, anchors, dom.NodeCount(nodes), pages, index)
+	var inn int32 = dom.NodeCount(nodes)
+	XpPageIndex(boxes, nodes, state, anchors, inn, pages, index)
 	for port.CellsLen(tdirty) < boxtree.BxCount(boxes) {
 		port.CellsPush(tdirty, 0)
 	}

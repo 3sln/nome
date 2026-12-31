@@ -534,143 +534,120 @@ func LoOrderItems(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, ranks *port.Cells) int32 {
 	// D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree
 	// order` as box index order, and a box's index is fixed when the tree
-	// is built, in document order -- so sorting a container's child run
-	// (`lo-order-items`) moves its items for layout but not for paint.
-	// This gives every box a RANK, its index except inside a flex or grid
-	// container whose items carry an `order` -- or whose child run is not
-	// in index order, as when an anonymous item (its text's, made after
-	// the element children) comes before an element item, which paints
-	// as an inline-block since D1532 and D1556: there the ranks its items'
-	// subtrees held are dealt out again, item by item in the sorted run,
-	// each subtree's boxes keeping their own relative rank -- css-flexbox-1
-	// 5.4's order-modified document order, and nothing else moves. Outer
-	// containers first (an ancestor's box is made before its children's),
-	// so a nested one re-deals what its parent dealt it. Answers how many
-	// containers were re-ranked; nought leaves `ranks` EMPTY, which
-	// `pa-order-ranked` reads as index order.
+	// is built -- so sorting a container's child run (`lo-order-items`)
+	// moves its items for layout but not for paint. css-flexbox-1 5.4
+	// paints flex and grid items in order-modified document order.
+	// D2019: AND AN ANONYMOUS BLOCK IS MADE AFTER ITS SIBLINGS (`gather`
+	// groups a run of inline children once every child is built), so its
+	// rank is past every later block sibling's: loose words between two
+	// blocks were drawn after the second, and read after it (CSS 2.1
+	// Appendix E: the line boxes of the block-level descendants in TREE
+	// order, a preorder of the box tree). So wherever a child run is not
+	// in rank order, or a flex or grid item carries an `order`, every box
+	// takes its place in one preorder walk of the child runs as they are
+	// (sorted, for flex and grid), a box no run holds after them in rank
+	// order. Answers how many containers were out of order; nought leaves
+	// `ranks` EMPTY, which `pa-order-ranked` reads as index order.
 	port.CellsDrop(ranks, 0)
 	var n int32 = boxtree.BxCount(boxes)
-	var sub *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
-	var marks *port.Cells = port.NewCells()
-	var slots *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
 	var sparse int32 = usedtext.UtSparseAny(rows, usedtext.UsOrder())
 	var gsparse int32 = usedtext.UtSparseAny(rows, usedtext.UsWebkitBoxOrdinalGroup())
 	var dealt int32 = 0
 	var b int32 = 0
-	// D1667: a box's place starts as its RANK, not its number, and
-	// the containers are taken in rank order (outer first).
 	for b < n {
-		port.CellsPush(ranks, boxtree.BxRank(boxes, b))
-		port.CellsPush(marks, 0)
-		b += 1
-	}
-	b = 0
-	for b < n {
-		var rb int32 = boxtree.BxRanked(boxes, b)
-		var inner int32 = boxtree.BxAt(boxes, rb, boxtree.BfInner())
-		var count int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 		var any int32 = 0
-		if (count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid())) {
-			var i int32 = 0
-			var legacy int32 = usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, rb, boxtree.BfEl()))
-			for i < count {
-				var ik int32 = boxtree.BxKid(boxes, kids, rb, i)
-				var ip int32 = boxtree.BxKid(boxes, kids, rb, i-1)
+		if count > 1 {
+			var i int32 = 1
+			var flexy int32 = 0
+			var legacy int32 = 0
+			if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+				flexy = 1
+			}
+			if flexy == 1 {
+				legacy = usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, b, boxtree.BfEl()))
+			}
+			for (i < count) && (any == 0) {
+				var ik int32 = boxtree.BxKid(boxes, kids, b, i)
+				var ip int32 = boxtree.BxKid(boxes, kids, b, i-1)
 				// Bound first: Rust lends `boxes` once a call.
-				if (i > 0) && (boxtree.BxRank(boxes, ik) < boxtree.BxRank(boxes, ip)) {
-					any = 1
-				}
-				if ((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1)) {
-					if loOrderKey(boxes, t, rows, ik, legacy) != 0 {
+				if ((ik >= 0) && (ip >= 0)) && ((ik < n) && (ip < n)) {
+					if boxtree.BxRank(boxes, ik) < boxtree.BxRank(boxes, ip) {
 						any = 1
 					}
 				}
 				i += 1
 			}
+			if (any == 0) && (flexy == 1) {
+				if ((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1)) {
+					var j int32 = 0
+					for j < count {
+						var jk int32 = boxtree.BxKid(boxes, kids, b, j)
+						if loOrderKey(boxes, t, rows, jk, legacy) != 0 {
+							any = 1
+						}
+						j += 1
+					}
+				}
+			}
 		}
 		if any == 1 {
-			var j int32 = 0
-			var lo int32 = n
-			var hi int32 = -1
-			port.CellsDrop(sub, 0)
-			// Each item's subtree, in the sorted run's order, its
-			// boxes by rank (an insertion sort over a run that the
-			// walk leaves nearly in order).
-			for j < count {
-				var start int32 = port.CellsLen(sub)
-				port.CellsDrop(stack, 0)
-				port.CellsPush(stack, boxtree.BxKid(boxes, kids, rb, j))
-				for port.CellsLen(stack) > 0 {
-					var top int32 = port.CellsLen(stack) - 1
-					var x int32 = port.CellsAt(stack, top)
-					var c int32 = 0
-					port.CellsDrop(stack, top)
-					if (x >= 0) && (x < n) {
-						port.CellsPush(sub, x)
-						for c < boxtree.BxAt(boxes, x, boxtree.BfCount()) {
-							port.CellsPush(stack, boxtree.BxKid(boxes, kids, x, c))
-							c += 1
-						}
-					}
-				}
-				var p int32 = start + 1
-				for p < port.CellsLen(sub) {
-					var v int32 = port.CellsAt(sub, p)
-					var rv int32 = port.CellsAt(ranks, v)
-					var q int32 = p
-					for (q > start) && (port.CellsAt(ranks, port.CellsAt(sub, q-1)) > rv) {
-						port.CellsSet(sub, q, port.CellsAt(sub, q-1))
-						q -= 1
-					}
-					port.CellsSet(sub, q, v)
-					p += 1
-				}
-				j += 1
-			}
-			// The ranks they held, ascending: marked, then read off.
-			var m int32 = 0
-			for m < port.CellsLen(sub) {
-				var r int32 = port.CellsAt(ranks, port.CellsAt(sub, m))
-				port.CellsSet(marks, r, 1)
-				if r < lo {
-					lo = r
-				}
-				if r > hi {
-					hi = r
-				}
-				m += 1
-			}
-			port.CellsDrop(slots, 0)
-			var r2 int32 = lo
-			for r2 <= hi {
-				if port.CellsAt(marks, r2) == 1 {
-					port.CellsPush(slots, r2)
-					port.CellsSet(marks, r2, 0)
-				}
-				r2 += 1
-			}
-			var d int32 = 0
-			for d < port.CellsLen(sub) {
-				port.CellsSet(ranks, port.CellsAt(sub, d), port.CellsAt(slots, d))
-				d += 1
-			}
 			dealt += 1
 		}
 		b += 1
 	}
+	// D1667: no run out of order, a box's place is its RANK.
 	if dealt == 0 {
-		var same int32 = 1
-		var q int32 = 0
-		for (q < n) && (same == 1) {
-			if port.CellsAt(ranks, q) != q {
-				same = 0
+		b = 0
+	} else {
+		port.CellsFill(ranks, n, -1)
+	}
+	for (dealt == 0) && (b < n) {
+		port.CellsPush(ranks, boxtree.BxRank(boxes, b))
+		b += 1
+	}
+	port.CellsFill(seen, n, 0)
+	var next int32 = 0
+	var rk int32 = 0
+	if (dealt > 0) && (n > 0) {
+		port.CellsPush(stack, boxtree.BxRanked(boxes, 0))
+	}
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var x int32 = port.CellsAt(stack, top)
+		port.CellsDrop(stack, top)
+		if ((x >= 0) && (x < n)) && (port.CellsAt(seen, x) == 0) {
+			var c int32 = boxtree.BxAt(boxes, x, boxtree.BfCount())
+			port.CellsSet(seen, x, 1)
+			port.CellsSet(ranks, x, next)
+			next += 1
+			for c > 0 {
+				c -= 1
+				port.CellsPush(stack, boxtree.BxKid(boxes, kids, x, c))
 			}
-			q += 1
 		}
-		if same == 1 {
-			port.CellsDrop(ranks, 0)
+	}
+	for (dealt > 0) && (rk < n) {
+		var ub int32 = boxtree.BxRanked(boxes, rk)
+		if port.CellsAt(seen, ub) == 0 {
+			port.CellsSet(ranks, ub, next)
+			next += 1
 		}
+		rk += 1
+	}
+	var same int32 = 1
+	var q int32 = 0
+	for (q < n) && (same == 1) {
+		if port.CellsAt(ranks, q) != q {
+			same = 0
+		}
+		q += 1
+	}
+	if same == 1 {
+		port.CellsDrop(ranks, 0)
 	}
 	return dealt
 }

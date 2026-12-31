@@ -2543,7 +2543,9 @@ internal static class Boxtree {
                 int outer = OuterOf(disp, c);
                 if (outer != Display.OtNone()) {
                     if (outer == Display.OtContents()) {
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore(), hold);
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter(), hold);
                     } else if (Childless(disp, c) == 1) {
                         int rb = BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarksNode(disp, pgen, c));
                         if (UnusualOfNode(disp, c) == UnForeignHost()) {

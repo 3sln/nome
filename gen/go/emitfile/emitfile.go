@@ -312,46 +312,146 @@ func efTextHash(text *port.Cells, at int32, n int32) int32 {
 	return h
 }
 
+func efIndexId(nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells, el int32) int32 {
+	idsV := ids.V
+	// Element `el`'s id into the table unless an earlier one has it.
+	var slots int32 = int32(len(idsV))
+	var a int32 = efIdAttr(nodes, attrs, text, el)
+	if a >= 0 {
+		var p int32 = dom.AttrAt(attrs, a, dom.AfValue())
+		var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+		var slot int32 = efTextHash(text, p, n) % slots
+		var search int32 = 1
+		if n > 0 {
+			for search == 1 {
+				var had int32 = idsV[slot]
+				if had < 0 {
+					idsV[slot] = el
+					search = 0
+				} else {
+					var ha int32 = efIdAttr(nodes, attrs, text, had)
+					var hp int32 = dom.AttrAt(attrs, ha, dom.AfValue())
+					var hn int32 = dom.AttrAt(attrs, ha, dom.AfValueSpan())
+					if dom.TextEq(text, p, n, hp, hn) == 1 {
+						search = 0
+					} else {
+						slot = (slot + 1) % slots
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func efBoxlessChain(nodes *port.Cells, owned *port.Cells, done *port.Cells, el int32, chain *port.Cells) int32 {
+	ownedV := owned.V
+	doneV := done.V
+	// D2019: the flat ancestors of `el` with no box of their own
+	// (`owned` 0: `display: contents`, a slot) not yet met (`done`),
+	// nearest first, each marked met: a contents element's contents
+	// take its place (css-display-3 2.5), so it is where the first of
+	// them is. Answers how many.
+	port.CellsDrop(chain, 0)
+	var nn int32 = dom.NodeCount(nodes)
+	var up int32 = dom.FlatParent(nodes, el)
+	for ((up >= 0) && (up < nn)) && ((ownedV[up] == 0) && ((doneV[up] == 0) && (dom.NodeAt(nodes, up, dom.NfKind()) == dom.NkElement()))) {
+		port.CellsPush(chain, up)
+		doneV[up] = 1
+		up = dom.FlatParent(nodes, up)
+	}
+	return port.CellsLen(chain)
+}
+
+func efBoxOwned(boxes *port.Cells, nodes *port.Cells, owned *port.Cells) int32 {
+	// One cell a node: 1 where a box is the node's own.
+	var nn int32 = dom.NodeCount(nodes)
+	var b int32 = 0
+	port.CellsDrop(owned, 0)
+	port.CellsFill(owned, nn, 0)
+	for b < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (el < nn) {
+			port.CellsSet(owned, el, 1)
+		}
+		b += 1
+	}
+	return nn
+}
+
 func EfAnchorIndex(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells) int32 {
 	var slots int32 = (boxtree.BxCount(boxes) * 2) + 1
 	var i int32 = 0
 	var ri int32 = 0
+	var owned *port.Cells = port.NewCells()
+	var done *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
 	// D1667: in document order (ranks): the first id wins.
 	for i < slots {
 		port.CellsPush(ids, -1)
 		i += 1
 	}
+	efBoxOwned(boxes, nodes, owned)
+	port.CellsFill(done, dom.NodeCount(nodes), 0)
 	i = 0
 	for ri < boxtree.BxCount(boxes) {
 		i = boxtree.BxRanked(boxes, ri)
 		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
 		if el >= 0 {
+			// D2019: a boxless ancestor's id at its contents' first box,
+			// the outermost first (it is first in document order).
+			var k int32 = efBoxlessChain(nodes, owned, done, el, chain) - 1
+			for k >= 0 {
+				efIndexId(nodes, attrs, text, ids, port.CellsAt(chain, k))
+				k -= 1
+			}
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
-				var a int32 = efIdAttr(nodes, attrs, text, el)
-				if a >= 0 {
-					var p int32 = dom.AttrAt(attrs, a, dom.AfValue())
-					var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
-					var slot int32 = efTextHash(text, p, n) % slots
-					var search int32 = 1
-					if n > 0 {
-						for search == 1 {
-							var had int32 = port.CellsAt(ids, slot)
-							if had < 0 {
-								port.CellsSet(ids, slot, el)
-								search = 0
-							} else {
-								var ha int32 = efIdAttr(nodes, attrs, text, had)
-								var hp int32 = dom.AttrAt(attrs, ha, dom.AfValue())
-								var hn int32 = dom.AttrAt(attrs, ha, dom.AfValueSpan())
-								if dom.TextEq(text, p, n, hp, hn) == 1 {
-									search = 0
-								} else {
-									slot = (slot + 1) % slots
-								}
-							}
-						}
-					}
+				efIndexId(nodes, attrs, text, ids, el)
+			}
+		}
+		ri += 1
+	}
+	return 0
+}
+
+func EfAnchorPlaces(boxes *port.Cells, nodes *port.Cells, placed *port.Cells, out *port.Cells) int32 {
+	// Where a link to each node lands: `rd-anchor-places` (its first box's
+	// first placement, else its nearest placed ancestor's), and D2019: a
+	// node with no box of its own (`display: contents`) at the first
+	// placement of its contents' first placed box in rank order, not its
+	// ancestor's top. A box with no placement passes it on to the next.
+	round.RdAnchorPlaces(boxes, nodes, placed, out)
+	var nb int32 = boxtree.BxCount(boxes)
+	var np int32 = round.RdFpCount(placed)
+	var fp *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	var done *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
+	var p int32 = 0
+	var ri int32 = 0
+	port.CellsFill(fp, nb, -1)
+	for p < np {
+		var pb int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		if (pb >= 0) && (pb < nb) {
+			if port.CellsAt(fp, pb) < 0 {
+				port.CellsSet(fp, pb, p)
+			}
+		}
+		p += 1
+	}
+	efBoxOwned(boxes, nodes, owned)
+	port.CellsFill(done, dom.NodeCount(nodes), 0)
+	for ri < nb {
+		var b int32 = boxtree.BxRanked(boxes, ri)
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (port.CellsAt(fp, b) >= 0) {
+			var k int32 = efBoxlessChain(nodes, owned, done, el, chain) - 1
+			for k >= 0 {
+				var c int32 = port.CellsAt(chain, k)
+				if c < port.CellsLen(out) {
+					port.CellsSet(out, c, port.CellsAt(fp, b))
 				}
+				k -= 1
 			}
 		}
 		ri += 1
@@ -436,7 +536,7 @@ func efLinkTo(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	if (from < to) && (port.CellsAt(text, from) == 35) {
 		if stateV[0] == 0 {
 			EfAnchorIndex(boxes, nodes, attrs, text, ids)
-			round.RdAnchorPlaces(boxes, nodes, placed, anchors)
+			EfAnchorPlaces(boxes, nodes, placed, anchors)
 			stateV[0] = 1
 		}
 		var target int32 = EfAnchor(ids, nodes, attrs, text, from+1, (to-from)-1)
@@ -839,7 +939,8 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 							var pv int32 = pages
 							var tpage int32 = 0
 							if (fon == 0) && (port.CellsLen(pindex) == 0) {
-								pageref.XpPageIndex(boxes, state, port.NewCells(), dom.NodeCount(nodes), pages, pindex)
+								var pnn int32 = dom.NodeCount(nodes)
+								pageref.XpPageIndex(boxes, nodes, state, port.NewCells(), pnn, pages, pindex)
 							}
 							if (fon == 0) && (ptarget < port.CellsLen(pindex)) {
 								tpage = port.CellsAt(pindex, ptarget)
@@ -896,6 +997,27 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	return port.CellsLen(data) - start
 }
 
+func efBookmarkOne(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, marks *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, el int32, q int32) int32 {
+	// Element `el`'s outline record at placement `q`, if it has a level.
+	var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
+	if (level >= int64(1)) && (level <= int64(2147483647)) {
+		if q >= 0 {
+			var si int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkState())
+			var markState int32 = bookmark.BoOpen()
+			var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
+			var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
+			if kwtable.KwIndex(t, port.CellsAt(rows, si), port.CellsAt(rows, si)+port.CellsAt(rows, si+1), kwtable.KwtBookmarkState()) == 0 {
+				markState = bookmark.BoClosed()
+			}
+			var at int32 = port.CellsLen(data)
+			var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids)
+			emitloop.EpBookmarkRow(int32(level), markState, tp, top, at, n, marks)
+			return 1
+		}
+	}
+	return 0
+}
+
 func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, marks *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
 	var seen *port.Cells = port.NewCells()
 	var stringsRead *port.Cells = port.NewCells()
@@ -903,6 +1025,7 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var strings *port.Cells = port.NewCells()
 	var names *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
 	var b int32 = 0
 	var rb int32 = 0
 	// D1667: the bookmarks in document order (ranks).
@@ -915,23 +1038,48 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		b = boxtree.BxRanked(boxes, rb)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if el >= 0 {
+			// D2018: AN ELEMENT WITH NO BOX (`display: contents`, a slot)
+			// is reached at the first box of its flat descendants -- its
+			// `::before`'s, a child's -- in rank order, which is where its
+			// contents begin (css-display-3 2.5: they take its place), and
+			// its record comes before theirs, the outermost first. Every
+			// element with a box was seen at its own earlier box, so the
+			// unseen flat ancestors are the boxless ones.
+			port.CellsDrop(chain, 0)
+			var up int32 = dom.FlatParent(nodes, el)
+			var any int32 = 0
+			for ((up >= 0) && (up < dom.NodeCount(nodes))) && ((port.CellsAt(seen, up) == 0) && (dom.NodeAt(nodes, up, dom.NfKind()) == dom.NkElement())) {
+				port.CellsPush(chain, up)
+				var ulevel int64 = usedtext.UtInteger(t, rows, up, usedtext.UsBookmarkLevel())
+				if (ulevel >= int64(1)) && (ulevel <= int64(2147483647)) {
+					any = 1
+				}
+				up = dom.FlatParent(nodes, up)
+			}
+			if port.CellsLen(chain) > 0 {
+				var cq int32 = -1
+				if any == 1 {
+					cq = round.RdFirstPlacement(placed, b)
+				}
+				// A box nothing placed is no position: a later one is.
+				if (any == 0) || (cq >= 0) {
+					var ci int32 = port.CellsLen(chain) - 1
+					for ci >= 0 {
+						var cel int32 = port.CellsAt(chain, ci)
+						port.CellsSet(seen, cel, 1)
+						if any == 1 {
+							efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq)
+						}
+						ci -= 1
+					}
+				}
+			}
 			if (port.CellsAt(seen, el) == 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
 				port.CellsSet(seen, el, 1)
 				var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
 				if (level >= int64(1)) && (level <= int64(2147483647)) {
-					var q int32 = round.RdFirstPlacement(placed, b)
-					if q >= 0 {
-						var si int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkState())
-						var markState int32 = bookmark.BoOpen()
-						var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
-						var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
-						if kwtable.KwIndex(t, port.CellsAt(rows, si), port.CellsAt(rows, si)+port.CellsAt(rows, si+1), kwtable.KwtBookmarkState()) == 0 {
-							markState = bookmark.BoClosed()
-						}
-						var at int32 = port.CellsLen(data)
-						var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids)
-						emitloop.EpBookmarkRow(int32(level), markState, tp, top, at, n, marks)
-					}
+					var eq int32 = round.RdFirstPlacement(placed, b)
+					efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq)
 				}
 			}
 		}
@@ -1001,7 +1149,7 @@ func EfDestsWindow(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 	var slot int32 = 0
 	var added int32 = 0
 	EfAnchorIndex(boxes, nodes, attrs, text, ids)
-	round.RdAnchorPlaces(boxes, nodes, placed, anchors)
+	EfAnchorPlaces(boxes, nodes, placed, anchors)
 	for slot < port.CellsLen(ids) {
 		var el int32 = port.CellsAt(ids, slot)
 		if el >= 0 {

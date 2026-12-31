@@ -41,10 +41,10 @@
                               bytes-push bytes-drop bytes-blob bytes-len i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-fill cells-append]]
-            [nome.dom :refer [node-at node-put node-count nf-kind nf-parent nf-start
+            [nome.dom :refer [node-at node-put node-count nf-kind nf-parent nf-last nf-start
                               nf-span nf-attrs nk-text nk-element attr-at af-name
                               af-name-span af-value af-value-span af-next]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked bx-generated-el]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-ident ct-string ct-url
                                     ct-function ct-rparen name-cp name-next]]
             [nome.contentlist :refer [cl-alt-at cl-read cl-token cl-count cl-kind ci-target]]
@@ -775,8 +775,14 @@
         (if (>= box 0)
           (let [^I32 pb (cells-at up box)]
             (if (>= pb 0)
-              (let [^I32 eb (cells-at up pb)]
-                (if (>= eb 0) (set el (bx-at boxes eb (bf-el))))))))
+              (let [^I32 eb (cells-at up pb) ^I32 pw (bx-at boxes pb (bf-el))]
+                (if (>= eb 0) (set el (bx-at boxes eb (bf-el))))
+                (comment "D2019: OR ITS OWN NODE'S PARENT, where the pseudo box is a")
+                (comment "`::before`/`::after`'s span (`gn-new-wrapper`, whose parent is")
+                (comment "the element): a `display: contents` element has no box, and")
+                (comment "its pseudo box's parent is its parent's (css-display-3 2.5).")
+                (if (and (>= pw 0) (< (bx-generated-el nodes text pw) 0))
+                  (set el (node-at nodes pw (nf-parent))))))))
         (if (or (>= el 0) (>= (xp-note-of nodes (xp-at xsave i 0)) 0))
           (let [^:mut ^I32 k (+ pat 2)]
             (bytes-drop v 0)
@@ -791,7 +797,22 @@
         (set i (+ i 1))))
     (return i)))
 
-(defn ^:pub ^I32 xp-page-index [^Cells boxes ^Cells state ^Cells anchors
+(defn ^:pub ^I32 xp-late-from [^Cells nodes]
+  (comment "D2019: where the nodes made after the tree begin: one past the")
+  (comment "last node of the document's preorder, the end of its last-child")
+  (comment "chain. A node made later -- a `::before`/`::after`'s own span")
+  (comment "(`gn-new-wrapper`, detached), `<details>`' shadow tree")
+  (comment "(`sr-ua-details`), a footnote pseudo -- has an id past it, and its")
+  (comment "id says nothing of where it is in the tree. Nought nodes: none")
+  (comment "(every node in order).")
+  (let [^I32 nn (node-count nodes) ^:mut ^I32 x 0 ^:mut ^I32 guard 0]
+    (if (== nn 0) (return 2147483647))
+    (while (and (>= (node-at nodes x (nf-last)) 0) (< guard nn))
+      (do (set x (node-at nodes x (nf-last)))
+          (set guard (+ guard 1))))
+    (return (+ x 1))))
+
+(defn ^:pub ^I32 xp-page-index [^Cells boxes ^Cells nodes ^Cells state ^Cells anchors
                                 ^I32 n ^I32 pages ^:mut ^Cells index]
   (cells-drop index 0)
   (if (and (== (cells-len state) 0) (== (cells-len anchors) 0)) (return 0))
@@ -801,32 +822,69 @@
   ;; generated nodes whose boxes occur early.
   (let [^:mut ^I32 b (bx-count boxes) ^:mut ^I32 e (- n 1)
         ^:mut ^I32 first -1 ^:mut ^I32 visited 0
-        ^:mut ^I32 a (- (cells-len anchors) 4)]
+        ^:mut ^I32 a (- (cells-len anchors) 4)
+        ^:mut ^I32 late (xp-late-from nodes)
+        ^Cells slot (new-cells)]
     (if (> b (cells-len state)) (set b (cells-len state)))
+    (if (> late n) (set late n))
     (comment "D1667: `box order` is RANK order: down the ranks, and the least")
     (comment "rank kept.")
     (while (> b 0)
       (do (set b (- b 1))
           (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
-            (if (and (>= el 0) (>= (cells-at state rb) 0))
+            (if (and (and (>= el 0) (< el n)) (>= (cells-at state rb) 0))
               (cells-set index el rb)))
           (set visited (+ visited 1))))
-    (comment "D1956: a node with a placed box of its own is on that box's page.")
-    (comment "The suffix minimum is an absent node's only: a late node -- the")
-    (comment "nodes of `<details>`'s shadow tree (`sr-ua-details`), appended")
-    (comment "after every element -- has a box early in rank order, and it moved")
-    (comment "every later element's page back to its own (fuzz seed 5304: a")
-    (comment "`target-counters(attr(href), page)` label 6 for a target on page 11).")
+    (comment "D2019: A LATE NODE'S BOX COUNTS WHERE IT IS IN THE TREE, at its")
+    (comment "nearest ancestor made in order (`xp-late-from`). Counted at its")
+    (comment "own id, past every node, a block `::before` of an element on page")
+    (comment "one was the first box `at or after` every boxless node after it,")
+    (comment "so a `display: contents` or `none` target on page two read page")
+    (comment "one. The `::before` of a contents element itself is at that")
+    (comment "element, the first of its contents (css-display-3 2.5).")
+    (cells-fill slot n -1)
+    (set e (- n 1))
     (while (>= e 0)
       (do (let [^I32 box (cells-at index e)]
             (if (>= box 0)
-              (if (or (< first 0) (< (bx-rank boxes box) (bx-rank boxes first))) (set first box)))
+              (let [^:mut ^I32 at e ^:mut ^I32 hops 0]
+                (while (and (>= at late) (< hops n))
+                  (do (set at (node-at nodes at (nf-parent)))
+                      (set hops (+ hops 1))
+                      (if (< at 0) (set hops n))))
+                (if (>= at 0)
+                  (let [^I32 had (cells-at slot at)]
+                    (if (or (< had 0) (< (bx-rank boxes box) (bx-rank boxes had)))
+                      (cells-set slot at box)))))))
+          (set e (- e 1))))
+    (comment "D1956: a node with a placed box of its own is on that box's page.")
+    (comment "The suffix minimum is an absent node's only, over the nodes made")
+    (comment "in order (D2019); an absent late node reads its ancestor's.")
+    (set e (- n 1))
+    (while (>= e 0)
+      (do (let [^I32 box (cells-at index e) ^I32 s (cells-at slot e)]
+            (if (and (< e late) (>= s 0))
+              (if (or (< first 0) (< (bx-rank boxes s) (bx-rank boxes first))) (set first s)))
             (if (>= box 0)
               (cells-set index e (cells-at state box))
-              (if (>= first 0)
-                (cells-set index e (cells-at state first))
-                (cells-set index e (- pages 1)))))
+              (if (< e late)
+                (if (>= first 0)
+                  (cells-set index e (cells-at state first))
+                  (cells-set index e (- pages 1)))
+                (cells-set index e -3))))
           (set e (- e 1))))
+    (comment "An absent late node: its nearest ancestor's page (made in order).")
+    (set e late)
+    (while (< e n)
+      (do (if (== (cells-at index e) -3)
+            (let [^:mut ^I32 at (node-at nodes e (nf-parent)) ^:mut ^I32 hops 0]
+              (while (and (>= at late) (< hops n))
+                (do (set at (node-at nodes at (nf-parent))) (set hops (+ hops 1))
+                    (if (< at 0) (set hops n))))
+              (if (>= at 0)
+                (cells-set index e (cells-at index at))
+                (cells-set index e (- pages 1)))))
+          (set e (+ e 1))))
     ;; The first recorded fragment of a detached footnote body wins.
     (while (>= a 0)
       (do (let [^I32 el (cells-at anchors a)]
@@ -853,7 +911,7 @@
   (let [^Cells index (new-cells) ^I32 n (node-count nodes) ^I32 r (xp-fwd-r fwd)
         ^I32 kbase (+ (xp-fwd-head) (* 3 r)) ^I32 obase (+ (xp-fwd-head) r)
         ^:mut ^I32 w 0 ^:mut ^I32 got 0 ^:mut ^I32 top (cells-at fwd 4)]
-    (xp-page-index boxes state anchors n pages index)
+    (xp-page-index boxes nodes state anchors n pages index)
     (if (> top n) (set top n))
     (if (> top (cells-len index)) (set top (cells-len index)))
     (while (< w top)
@@ -1055,7 +1113,8 @@
         ^Cells cps (new-cells) ^Cells raw (new-cells) ^Cells wmap (new-cells)
         ^:mut ^I32 changed 0 ^:mut ^I32 i 0]
     (if (== np 0) (return 0))
-    (xp-page-index boxes state anchors (node-count nodes) pages index)
+    (let [^I32 inn (node-count nodes)]
+      (xp-page-index boxes nodes state anchors inn pages index))
     (while (< (cells-len tdirty) (bx-count boxes))
       (cells-push tdirty 0))
     (while (< i np)

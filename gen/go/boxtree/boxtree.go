@@ -2713,7 +2713,9 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 			var outer int32 = outerOf(disp, c)
 			if outer != display.OtNone() {
 				if outer == display.OtContents() {
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore(), hold)
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold)
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter(), hold)
 				} else if childless(disp, c) == 1 {
 					var rb int32 = bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c))
 					if unusualOfNode(disp, c) == UnForeignHost() {

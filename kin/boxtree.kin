@@ -2564,8 +2564,12 @@
                   (if (!= outer (ot-none))
                     (if (== outer (ot-contents))
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
-                      (kids-of boxes kids scratch fkids fstack nodes
-                               slotof text disp pgen c hold)
+                      (do (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
+                                        text disp c (pg-before) hold)
+                          (kids-of boxes kids scratch fkids fstack nodes
+                                   slotof text disp pgen c hold)
+                          (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
+                                        text disp c (pg-after) hold))
                       ;; AND `content-visibility: hidden` IS THE SAME SHAPE
                       ;; FOR A THIRD REASON: css-contain-2 §4, `the element
                       ;; skips its contents` -- a box, and nothing inside it

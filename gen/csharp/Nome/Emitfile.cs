@@ -231,46 +231,139 @@ internal static class Emitfile {
         }
         return h;
     }
+    internal static int EfIndexId(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids, int el) {
+        // Element `el`'s id into the table unless an earlier one has it.
+        int slots = Port.CellsLen(ids);
+        int a = EfIdAttr(nodes, attrs, text, el);
+        if (a >= 0) {
+            int p = Dom.AttrAt(attrs, a, Dom.AfValue());
+            int n = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+            int slot = EfTextHash(text, p, n) % slots;
+            int search = 1;
+            if (n > 0) {
+                while (search == 1) {
+                    int had = Port.CellsAt(ids, slot);
+                    if (had < 0) {
+                        Port.CellsSet(ids, slot, el);
+                        search = 0;
+                    } else {
+                        int ha = EfIdAttr(nodes, attrs, text, had);
+                        int hp = Dom.AttrAt(attrs, ha, Dom.AfValue());
+                        int hn = Dom.AttrAt(attrs, ha, Dom.AfValueSpan());
+                        if (Dom.TextEq(text, p, n, hp, hn) == 1) {
+                            search = 0;
+                        } else {
+                            slot = (slot + 1) % slots;
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int EfBoxlessChain(Port.Cells nodes, Port.Cells owned, Port.Cells done, int el, Port.Cells chain) {
+        // D2019: the flat ancestors of `el` with no box of their own
+        // (`owned` 0: `display: contents`, a slot) not yet met (`done`),
+        // nearest first, each marked met: a contents element's contents
+        // take its place (css-display-3 2.5), so it is where the first of
+        // them is. Answers how many.
+        Port.CellsDrop(chain, 0);
+        int nn = Dom.NodeCount(nodes);
+        int up = Dom.FlatParent(nodes, el);
+        while (((up >= 0) && (up < nn)) && ((Port.CellsAt(owned, up) == 0) && ((Port.CellsAt(done, up) == 0) && (Dom.NodeAt(nodes, up, Dom.NfKind()) == Dom.NkElement())))) {
+            Port.CellsPush(chain, up);
+            Port.CellsSet(done, up, 1);
+            up = Dom.FlatParent(nodes, up);
+        }
+        return Port.CellsLen(chain);
+    }
+    internal static int EfBoxOwned(Port.Cells boxes, Port.Cells nodes, Port.Cells owned) {
+        // One cell a node: 1 where a box is the node's own.
+        int nn = Dom.NodeCount(nodes);
+        int b = 0;
+        Port.CellsDrop(owned, 0);
+        Port.CellsFill(owned, nn, 0);
+        while (b < Boxtree.BxCount(boxes)) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && (el < nn)) {
+                Port.CellsSet(owned, el, 1);
+            }
+            b += 1;
+        }
+        return nn;
+    }
     public static int EfAnchorIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
         int slots = (Boxtree.BxCount(boxes) * 2) + 1;
         int i = 0;
         int ri = 0;
+        Port.Cells owned = Port.NewCells();
+        Port.Cells done = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
         // D1667: in document order (ranks): the first id wins.
         while (i < slots) {
             Port.CellsPush(ids, -1);
             i += 1;
         }
+        EfBoxOwned(boxes, nodes, owned);
+        Port.CellsFill(done, Dom.NodeCount(nodes), 0);
         i = 0;
         while (ri < Boxtree.BxCount(boxes)) {
             i = Boxtree.BxRanked(boxes, ri);
             int el = Boxtree.BxAt(boxes, i, Boxtree.BfEl());
             if (el >= 0) {
+                // D2019: a boxless ancestor's id at its contents' first box,
+                // the outermost first (it is first in document order).
+                int k = EfBoxlessChain(nodes, owned, done, el, chain) - 1;
+                while (k >= 0) {
+                    EfIndexId(nodes, attrs, text, ids, Port.CellsAt(chain, k));
+                    k -= 1;
+                }
                 if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
-                    int a = EfIdAttr(nodes, attrs, text, el);
-                    if (a >= 0) {
-                        int p = Dom.AttrAt(attrs, a, Dom.AfValue());
-                        int n = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
-                        int slot = EfTextHash(text, p, n) % slots;
-                        int search = 1;
-                        if (n > 0) {
-                            while (search == 1) {
-                                int had = Port.CellsAt(ids, slot);
-                                if (had < 0) {
-                                    Port.CellsSet(ids, slot, el);
-                                    search = 0;
-                                } else {
-                                    int ha = EfIdAttr(nodes, attrs, text, had);
-                                    int hp = Dom.AttrAt(attrs, ha, Dom.AfValue());
-                                    int hn = Dom.AttrAt(attrs, ha, Dom.AfValueSpan());
-                                    if (Dom.TextEq(text, p, n, hp, hn) == 1) {
-                                        search = 0;
-                                    } else {
-                                        slot = (slot + 1) % slots;
-                                    }
-                                }
-                            }
-                        }
+                    EfIndexId(nodes, attrs, text, ids, el);
+                }
+            }
+            ri += 1;
+        }
+        return 0;
+    }
+    public static int EfAnchorPlaces(Port.Cells boxes, Port.Cells nodes, Port.Cells placed, Port.Cells @out) {
+        // Where a link to each node lands: `rd-anchor-places` (its first box's
+        // first placement, else its nearest placed ancestor's), and D2019: a
+        // node with no box of its own (`display: contents`) at the first
+        // placement of its contents' first placed box in rank order, not its
+        // ancestor's top. A box with no placement passes it on to the next.
+        Round.RdAnchorPlaces(boxes, nodes, placed, @out);
+        int nb = Boxtree.BxCount(boxes);
+        int np = Round.RdFpCount(placed);
+        Port.Cells fp = Port.NewCells();
+        Port.Cells owned = Port.NewCells();
+        Port.Cells done = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
+        int p = 0;
+        int ri = 0;
+        Port.CellsFill(fp, nb, -1);
+        while (p < np) {
+            int pb = Round.RdFpAt(placed, p, Round.RdFpBox());
+            if ((pb >= 0) && (pb < nb)) {
+                if (Port.CellsAt(fp, pb) < 0) {
+                    Port.CellsSet(fp, pb, p);
+                }
+            }
+            p += 1;
+        }
+        EfBoxOwned(boxes, nodes, owned);
+        Port.CellsFill(done, Dom.NodeCount(nodes), 0);
+        while (ri < nb) {
+            int b = Boxtree.BxRanked(boxes, ri);
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && (Port.CellsAt(fp, b) >= 0)) {
+                int k = EfBoxlessChain(nodes, owned, done, el, chain) - 1;
+                while (k >= 0) {
+                    int c = Port.CellsAt(chain, k);
+                    if (c < Port.CellsLen(@out)) {
+                        Port.CellsSet(@out, c, Port.CellsAt(fp, b));
                     }
+                    k -= 1;
                 }
             }
             ri += 1;
@@ -349,7 +442,7 @@ internal static class Emitfile {
         if ((from < to) && (Port.CellsAt(text, from) == 35)) {
             if (Port.CellsAt(state, 0) == 0) {
                 EfAnchorIndex(boxes, nodes, attrs, text, ids);
-                Round.RdAnchorPlaces(boxes, nodes, placed, anchors);
+                EfAnchorPlaces(boxes, nodes, placed, anchors);
                 Port.CellsSet(state, 0, 1);
             }
             int target = EfAnchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
@@ -743,7 +836,8 @@ internal static class Emitfile {
                                 int pv = pages;
                                 int tpage = 0;
                                 if ((fon == 0) && (Port.CellsLen(pindex) == 0)) {
-                                    Pageref.XpPageIndex(boxes, state, Port.NewCells(), Dom.NodeCount(nodes), pages, pindex);
+                                    int pnn = Dom.NodeCount(nodes);
+                                    Pageref.XpPageIndex(boxes, nodes, state, Port.NewCells(), pnn, pages, pindex);
                                 }
                                 if ((fon == 0) && (ptarget < Port.CellsLen(pindex))) {
                                     tpage = Port.CellsAt(pindex, ptarget);
@@ -799,6 +893,26 @@ internal static class Emitfile {
         }
         return Port.CellsLen(data) - start;
     }
+    internal static int EfBookmarkOne(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, int el, int q) {
+        // Element `el`'s outline record at placement `q`, if it has a level.
+        long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
+        if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
+            if (q >= 0) {
+                int si = Usedtext.UtAt(rows, el, Usedtext.UsBookmarkState());
+                int markState = Bookmark.BoOpen();
+                int tp = Round.RdFpAt(placed, q, Round.RdFpPage());
+                int top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
+                if (Kwtable.KwIndex(t, Port.CellsAt(rows, si), Port.CellsAt(rows, si) + Port.CellsAt(rows, si + 1), Kwtable.KwtBookmarkState()) == 0) {
+                    markState = Bookmark.BoClosed();
+                }
+                int at = Port.CellsLen(data);
+                int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
+                Emitloop.EpBookmarkRow((int) level, markState, tp, top, at, n, marks);
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int EfBookmarks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids) {
         Port.Cells seen = Port.NewCells();
         Port.Cells stringsRead = Port.NewCells();
@@ -806,6 +920,7 @@ internal static class Emitfile {
         Port.Cells strings = Port.NewCells();
         Port.Cells names = Port.NewCells();
         Port.Cells values = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
         int b = 0;
         int rb = 0;
         // D1667: the bookmarks in document order (ranks).
@@ -818,23 +933,48 @@ internal static class Emitfile {
             b = Boxtree.BxRanked(boxes, rb);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if (el >= 0) {
+                // D2018: AN ELEMENT WITH NO BOX (`display: contents`, a slot)
+                // is reached at the first box of its flat descendants -- its
+                // `::before`'s, a child's -- in rank order, which is where its
+                // contents begin (css-display-3 2.5: they take its place), and
+                // its record comes before theirs, the outermost first. Every
+                // element with a box was seen at its own earlier box, so the
+                // unseen flat ancestors are the boxless ones.
+                Port.CellsDrop(chain, 0);
+                int up = Dom.FlatParent(nodes, el);
+                int any = 0;
+                while (((up >= 0) && (up < Dom.NodeCount(nodes))) && ((Port.CellsAt(seen, up) == 0) && (Dom.NodeAt(nodes, up, Dom.NfKind()) == Dom.NkElement()))) {
+                    Port.CellsPush(chain, up);
+                    long ulevel = Usedtext.UtInteger(t, rows, up, Usedtext.UsBookmarkLevel());
+                    if ((ulevel >= ((long) 1)) && (ulevel <= ((long) 2147483647))) {
+                        any = 1;
+                    }
+                    up = Dom.FlatParent(nodes, up);
+                }
+                if (Port.CellsLen(chain) > 0) {
+                    int cq = -1;
+                    if (any == 1) {
+                        cq = Round.RdFirstPlacement(placed, b);
+                    }
+                    // A box nothing placed is no position: a later one is.
+                    if ((any == 0) || (cq >= 0)) {
+                        int ci = Port.CellsLen(chain) - 1;
+                        while (ci >= 0) {
+                            int cel = Port.CellsAt(chain, ci);
+                            Port.CellsSet(seen, cel, 1);
+                            if (any == 1) {
+                                EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq);
+                            }
+                            ci -= 1;
+                        }
+                    }
+                }
                 if ((Port.CellsAt(seen, el) == 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement())) {
                     Port.CellsSet(seen, el, 1);
                     long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
                     if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
-                        int q = Round.RdFirstPlacement(placed, b);
-                        if (q >= 0) {
-                            int si = Usedtext.UtAt(rows, el, Usedtext.UsBookmarkState());
-                            int markState = Bookmark.BoOpen();
-                            int tp = Round.RdFpAt(placed, q, Round.RdFpPage());
-                            int top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
-                            if (Kwtable.KwIndex(t, Port.CellsAt(rows, si), Port.CellsAt(rows, si) + Port.CellsAt(rows, si + 1), Kwtable.KwtBookmarkState()) == 0) {
-                                markState = Bookmark.BoClosed();
-                            }
-                            int at = Port.CellsLen(data);
-                            int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
-                            Emitloop.EpBookmarkRow((int) level, markState, tp, top, at, n, marks);
-                        }
+                        int eq = Round.RdFirstPlacement(placed, b);
+                        EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq);
                     }
                 }
             }
@@ -899,7 +1039,7 @@ internal static class Emitfile {
         int slot = 0;
         int added = 0;
         EfAnchorIndex(boxes, nodes, attrs, text, ids);
-        Round.RdAnchorPlaces(boxes, nodes, placed, anchors);
+        EfAnchorPlaces(boxes, nodes, placed, anchors);
         while (slot < Port.CellsLen(ids)) {
             int el = Port.CellsAt(ids, slot);
             if (el >= 0) {

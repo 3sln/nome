@@ -510,143 +510,120 @@ pub fn lo_order_items(boxes: &mut crate::port::Cells, mut kids: &mut crate::port
 pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut ranks: &mut crate::port::Cells) -> i32 {
     // D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree
     // order` as box index order, and a box's index is fixed when the tree
-    // is built, in document order -- so sorting a container's child run
-    // (`lo-order-items`) moves its items for layout but not for paint.
-    // This gives every box a RANK, its index except inside a flex or grid
-    // container whose items carry an `order` -- or whose child run is not
-    // in index order, as when an anonymous item (its text's, made after
-    // the element children) comes before an element item, which paints
-    // as an inline-block since D1532 and D1556: there the ranks its items'
-    // subtrees held are dealt out again, item by item in the sorted run,
-    // each subtree's boxes keeping their own relative rank -- css-flexbox-1
-    // 5.4's order-modified document order, and nothing else moves. Outer
-    // containers first (an ancestor's box is made before its children's),
-    // so a nested one re-deals what its parent dealt it. Answers how many
-    // containers were re-ranked; nought leaves `ranks` EMPTY, which
-    // `pa-order-ranked` reads as index order.
+    // is built -- so sorting a container's child run (`lo-order-items`)
+    // moves its items for layout but not for paint. css-flexbox-1 5.4
+    // paints flex and grid items in order-modified document order.
+    // D2019: AND AN ANONYMOUS BLOCK IS MADE AFTER ITS SIBLINGS (`gather`
+    // groups a run of inline children once every child is built), so its
+    // rank is past every later block sibling's: loose words between two
+    // blocks were drawn after the second, and read after it (CSS 2.1
+    // Appendix E: the line boxes of the block-level descendants in TREE
+    // order, a preorder of the box tree). So wherever a child run is not
+    // in rank order, or a flex or grid item carries an `order`, every box
+    // takes its place in one preorder walk of the child runs as they are
+    // (sorted, for flex and grid), a box no run holds after them in rank
+    // order. Answers how many containers were out of order; nought leaves
+    // `ranks` EMPTY, which `pa-order-ranked` reads as index order.
     crate::port::cells_drop(ranks, 0);
     let n: i32 = bx_count(boxes);
-    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sparse: i32 = ut_sparse_any(rows, us_order());
     let gsparse: i32 = ut_sparse_any(rows, us_webkit_box_ordinal_group());
     let mut dealt: i32 = 0;
     let mut b: i32 = 0;
-    // D1667: a box's place starts as its RANK, not its number, and
-    // the containers are taken in rank order (outer first).
     while b < n {
-        crate::port::cells_push(ranks, bx_rank(boxes, b));
-        crate::port::cells_push(marks, 0);
-        b += 1;
-    }
-    b = 0;
-    while b < n {
-        let rb: i32 = bx_ranked(boxes, b);
-        let inner: i32 = bx_at(boxes, rb, bf_inner());
-        let count: i32 = bx_at(boxes, rb, bf_count());
+        let inner: i32 = bx_at(boxes, b, bf_inner());
+        let count: i32 = bx_at(boxes, b, bf_count());
         let mut any: i32 = 0;
-        if (count > 1) && ((inner == it_flex()) || (inner == it_grid())) {
-            let mut i: i32 = 0;
-            let legacy: i32 = ut_legacy_flexbox(t, rows, bx_at(boxes, rb, bf_el()));
-            while i < count {
-                let ik: i32 = bx_kid(boxes, kids, rb, i);
-                let ip: i32 = bx_kid(boxes, kids, rb, i - 1);
+        if count > 1 {
+            let mut i: i32 = 1;
+            let mut flexy: i32 = 0;
+            let mut legacy: i32 = 0;
+            if (inner == it_flex()) || (inner == it_grid()) {
+                flexy = 1;
+            }
+            if flexy == 1 {
+                legacy = ut_legacy_flexbox(t, rows, bx_at(boxes, b, bf_el()));
+            }
+            while (i < count) && (any == 0) {
+                let ik: i32 = bx_kid(boxes, kids, b, i);
+                let ip: i32 = bx_kid(boxes, kids, b, i - 1);
                 // Bound first: Rust lends `boxes` once a call.
-                if (i > 0) && (bx_rank(boxes, ik) < bx_rank(boxes, ip)) {
-                    any = 1;
-                }
-                if ((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1)) {
-                    if lo_order_key(boxes, t, rows, ik, legacy) != 0 {
+                if ((ik >= 0) && (ip >= 0)) && ((ik < n) && (ip < n)) {
+                    if bx_rank(boxes, ik) < bx_rank(boxes, ip) {
                         any = 1;
                     }
                 }
                 i += 1;
             }
+            if (any == 0) && (flexy == 1) {
+                if ((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1)) {
+                    let mut j: i32 = 0;
+                    while j < count {
+                        let jk: i32 = bx_kid(boxes, kids, b, j);
+                        if lo_order_key(boxes, t, rows, jk, legacy) != 0 {
+                            any = 1;
+                        }
+                        j += 1;
+                    }
+                }
+            }
         }
         if any == 1 {
-            let mut j: i32 = 0;
-            let mut lo: i32 = n;
-            let mut hi: i32 = -1;
-            crate::port::cells_drop(sub, 0);
-            // Each item's subtree, in the sorted run's order, its
-            // boxes by rank (an insertion sort over a run that the
-            // walk leaves nearly in order).
-            while j < count {
-                let start: i32 = crate::port::cells_len(sub);
-                crate::port::cells_drop(stack, 0);
-                crate::port::cells_push(stack, bx_kid(boxes, kids, rb, j));
-                while crate::port::cells_len(stack) > 0 {
-                    let top: i32 = crate::port::cells_len(stack) - 1;
-                    let x: i32 = crate::port::cells_at(stack, top);
-                    let mut c: i32 = 0;
-                    crate::port::cells_drop(stack, top);
-                    if (x >= 0) && (x < n) {
-                        crate::port::cells_push(sub, x);
-                        while c < bx_at(boxes, x, bf_count()) {
-                            crate::port::cells_push(stack, bx_kid(boxes, kids, x, c));
-                            c += 1;
-                        }
-                    }
-                }
-                let mut p: i32 = start + 1;
-                while p < crate::port::cells_len(sub) {
-                    let v: i32 = crate::port::cells_at(sub, p);
-                    let rv: i32 = crate::port::cells_at(ranks, v);
-                    let mut q: i32 = p;
-                    while (q > start) && (crate::port::cells_at(ranks, crate::port::cells_at(sub, q - 1)) > rv) {
-                        crate::port::cells_set(sub, q, crate::port::cells_at(sub, q - 1));
-                        q -= 1;
-                    }
-                    crate::port::cells_set(sub, q, v);
-                    p += 1;
-                }
-                j += 1;
-            }
-            // The ranks they held, ascending: marked, then read off.
-            let mut m: i32 = 0;
-            while m < crate::port::cells_len(sub) {
-                let r: i32 = crate::port::cells_at(ranks, crate::port::cells_at(sub, m));
-                crate::port::cells_set(marks, r, 1);
-                if r < lo {
-                    lo = r;
-                }
-                if r > hi {
-                    hi = r;
-                }
-                m += 1;
-            }
-            crate::port::cells_drop(slots, 0);
-            let mut r2: i32 = lo;
-            while r2 <= hi {
-                if crate::port::cells_at(marks, r2) == 1 {
-                    crate::port::cells_push(slots, r2);
-                    crate::port::cells_set(marks, r2, 0);
-                }
-                r2 += 1;
-            }
-            let mut d: i32 = 0;
-            while d < crate::port::cells_len(sub) {
-                crate::port::cells_set(ranks, crate::port::cells_at(sub, d), crate::port::cells_at(slots, d));
-                d += 1;
-            }
             dealt += 1;
         }
         b += 1;
     }
+    // D1667: no run out of order, a box's place is its RANK.
     if dealt == 0 {
-        let mut same: i32 = 1;
-        let mut q: i32 = 0;
-        while (q < n) && (same == 1) {
-            if crate::port::cells_at(ranks, q) != q {
-                same = 0;
+        b = 0;
+    } else {
+        crate::port::cells_fill(ranks, n, -1);
+    }
+    while (dealt == 0) && (b < n) {
+        crate::port::cells_push(ranks, bx_rank(boxes, b));
+        b += 1;
+    }
+    crate::port::cells_fill(seen, n, 0);
+    let mut next: i32 = 0;
+    let mut rk: i32 = 0;
+    if (dealt > 0) && (n > 0) {
+        crate::port::cells_push(stack, bx_ranked(boxes, 0));
+    }
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let x: i32 = crate::port::cells_at(stack, top);
+        crate::port::cells_drop(stack, top);
+        if ((x >= 0) && (x < n)) && (crate::port::cells_at(seen, x) == 0) {
+            let mut c: i32 = bx_at(boxes, x, bf_count());
+            crate::port::cells_set(seen, x, 1);
+            crate::port::cells_set(ranks, x, next);
+            next += 1;
+            while c > 0 {
+                c -= 1;
+                crate::port::cells_push(stack, bx_kid(boxes, kids, x, c));
             }
-            q += 1;
         }
-        if same == 1 {
-            crate::port::cells_drop(ranks, 0);
+    }
+    while (dealt > 0) && (rk < n) {
+        let ub: i32 = bx_ranked(boxes, rk);
+        if crate::port::cells_at(seen, ub) == 0 {
+            crate::port::cells_set(ranks, ub, next);
+            next += 1;
         }
+        rk += 1;
+    }
+    let mut same: i32 = 1;
+    let mut q: i32 = 0;
+    while (q < n) && (same == 1) {
+        if crate::port::cells_at(ranks, q) != q {
+            same = 0;
+        }
+        q += 1;
+    }
+    if same == 1 {
+        crate::port::cells_drop(ranks, 0);
     }
     return dealt;
 }

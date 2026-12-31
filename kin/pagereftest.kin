@@ -94,7 +94,7 @@
     (cells-push state 2) (cells-push state 3)
     (cells-push anchors 5) (cells-push anchors 4) (cells-push anchors 0) (cells-push anchors 0)
     (cells-push anchors 5) (cells-push anchors 3) (cells-push anchors 0) (cells-push anchors 0)
-    (assert-eq (xp-page-index boxes state anchors 10 5 index) 5 "each layout box visited once")
+    (assert-eq (xp-page-index boxes (new-cells) state anchors 10 5 index) 5 "each layout box visited once")
     (comment "D1956: element 2 has a placed box of its own (box 1, page 0): its")
     (comment "page is that box's, not that of element 4's box, which is earlier")
     (comment "in box order -- a late node's, like `<details>`'s shadow tree --")

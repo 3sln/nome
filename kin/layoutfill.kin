@@ -19,7 +19,7 @@
             [nome.genalt :refer [ga-image ga-size]]
             [nome.props :refer [prop-list-style-image prop-content]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells cells-reserve cells-trim]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill
                                cells-set cells-append blob-u8 facts-inputs
                                facts-each]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
@@ -528,112 +528,86 @@
                                  ^:mut ^Cells ranks]
   (comment "D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree")
   (comment "order` as box index order, and a box's index is fixed when the tree")
-  (comment "is built, in document order -- so sorting a container's child run")
-  (comment "(`lo-order-items`) moves its items for layout but not for paint.")
-  (comment "This gives every box a RANK, its index except inside a flex or grid")
-  (comment "container whose items carry an `order` -- or whose child run is not")
-  (comment "in index order, as when an anonymous item (its text's, made after")
-  (comment "the element children) comes before an element item, which paints")
-  (comment "as an inline-block since D1532 and D1556: there the ranks its items'")
-  (comment "subtrees held are dealt out again, item by item in the sorted run,")
-  (comment "each subtree's boxes keeping their own relative rank -- css-flexbox-1")
-  (comment "5.4's order-modified document order, and nothing else moves. Outer")
-  (comment "containers first (an ancestor's box is made before its children's),")
-  (comment "so a nested one re-deals what its parent dealt it. Answers how many")
-  (comment "containers were re-ranked; nought leaves `ranks` EMPTY, which")
-  (comment "`pa-order-ranked` reads as index order.")
+  (comment "is built -- so sorting a container's child run (`lo-order-items`)")
+  (comment "moves its items for layout but not for paint. css-flexbox-1 5.4")
+  (comment "paints flex and grid items in order-modified document order.")
+  (comment "D2019: AND AN ANONYMOUS BLOCK IS MADE AFTER ITS SIBLINGS (`gather`")
+  (comment "groups a run of inline children once every child is built), so its")
+  (comment "rank is past every later block sibling's: loose words between two")
+  (comment "blocks were drawn after the second, and read after it (CSS 2.1")
+  (comment "Appendix E: the line boxes of the block-level descendants in TREE")
+  (comment "order, a preorder of the box tree). So wherever a child run is not")
+  (comment "in rank order, or a flex or grid item carries an `order`, every box")
+  (comment "takes its place in one preorder walk of the child runs as they are")
+  (comment "(sorted, for flex and grid), a box no run holds after them in rank")
+  (comment "order. Answers how many containers were out of order; nought leaves")
+  (comment "`ranks` EMPTY, which `pa-order-ranked` reads as index order.")
   (cells-drop ranks 0)
   (let [^I32 n (bx-count boxes)
-        ^Cells sub (new-cells)
         ^Cells stack (new-cells)
-        ^Cells marks (new-cells)
-        ^Cells slots (new-cells)
+        ^Cells seen (new-cells)
         ^I32 sparse (ut-sparse-any rows (us-order))
         ^I32 gsparse (ut-sparse-any rows (us-webkit-box-ordinal-group))
         ^:mut ^I32 dealt 0
         ^:mut ^I32 b 0]
-    (comment "D1667: a box's place starts as its RANK, not its number, and")
-    (comment "the containers are taken in rank order (outer first).")
     (while (< b n)
-      (do (cells-push ranks (bx-rank boxes b)) (cells-push marks 0) (set b (+ b 1))))
-    (set b 0)
-    (while (< b n)
-      (do (let [^I32 rb (bx-ranked boxes b)
-                ^I32 inner (bx-at boxes rb (bf-inner))
-                ^I32 count (bx-at boxes rb (bf-count))
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))
+                ^I32 count (bx-at boxes b (bf-count))
                 ^:mut ^I32 any 0]
-            (if (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
-              (let [^:mut ^I32 i 0
-                    ^I32 legacy (ut-legacy-flexbox t rows (bx-at boxes rb (bf-el)))]
-                (while (< i count)
-                  (do (let [^I32 ik (bx-kid boxes kids rb i)
-                            ^I32 ip (bx-kid boxes kids rb (- i 1))]
+            (if (> count 1)
+              (let [^:mut ^I32 i 1
+                    ^:mut ^I32 flexy 0
+                    ^:mut ^I32 legacy 0]
+                (if (or (== inner (it-flex)) (== inner (it-grid))) (set flexy 1))
+                (if (== flexy 1) (set legacy (ut-legacy-flexbox t rows (bx-at boxes b (bf-el)))))
+                (while (and (< i count) (== any 0))
+                  (do (let [^I32 ik (bx-kid boxes kids b i)
+                            ^I32 ip (bx-kid boxes kids b (- i 1))]
                         (comment "Bound first: Rust lends `boxes` once a call.")
-                        (if (and (> i 0) (< (bx-rank boxes ik) (bx-rank boxes ip)))
-                          (set any 1))
-                        (if (or (and (== legacy 0) (== sparse 1)) (and (== legacy 1) (== gsparse 1)))
-                          (if (!= (lo-order-key boxes t rows ik legacy) 0)
+                        (if (and (and (>= ik 0) (>= ip 0)) (and (< ik n) (< ip n)))
+                          (if (< (bx-rank boxes ik) (bx-rank boxes ip))
                             (set any 1))))
-                      (set i (+ i 1))))))
-            (if (== any 1)
-              (let [^:mut ^I32 j 0
-                    ^:mut ^I32 lo n
-                    ^:mut ^I32 hi -1]
-                (cells-drop sub 0)
-                (comment "Each item's subtree, in the sorted run's order, its")
-                (comment "boxes by rank (an insertion sort over a run that the")
-                (comment "walk leaves nearly in order).")
-                (while (< j count)
-                  (do (let [^I32 start (cells-len sub)]
-                        (cells-drop stack 0)
-                        (cells-push stack (bx-kid boxes kids rb j))
-                        (while (> (cells-len stack) 0)
-                          (let [^I32 top (- (cells-len stack) 1)
-                                ^I32 x (cells-at stack top)
-                                ^:mut ^I32 c 0]
-                            (cells-drop stack top)
-                            (if (and (>= x 0) (< x n))
-                              (do (cells-push sub x)
-                                  (while (< c (bx-at boxes x (bf-count)))
-                                    (do (cells-push stack (bx-kid boxes kids x c))
-                                        (set c (+ c 1))))))))
-                        (let [^:mut ^I32 p (+ start 1)]
-                          (while (< p (cells-len sub))
-                            (do (let [^I32 v (cells-at sub p)
-                                      ^I32 rv (cells-at ranks v)
-                                      ^:mut ^I32 q p]
-                                  (while (and (> q start)
-                                              (> (cells-at ranks (cells-at sub (- q 1))) rv))
-                                    (do (cells-set sub q (cells-at sub (- q 1)))
-                                        (set q (- q 1))))
-                                  (cells-set sub q v))
-                                (set p (+ p 1))))))
-                      (set j (+ j 1))))
-                (comment "The ranks they held, ascending: marked, then read off.")
-                (let [^:mut ^I32 m 0]
-                  (while (< m (cells-len sub))
-                    (do (let [^I32 r (cells-at ranks (cells-at sub m))]
-                          (cells-set marks r 1)
-                          (if (< r lo) (set lo r))
-                          (if (> r hi) (set hi r)))
-                        (set m (+ m 1)))))
-                (cells-drop slots 0)
-                (let [^:mut ^I32 r2 lo]
-                  (while (<= r2 hi)
-                    (do (if (== (cells-at marks r2) 1)
-                          (do (cells-push slots r2) (cells-set marks r2 0)))
-                        (set r2 (+ r2 1)))))
-                (let [^:mut ^I32 d 0]
-                  (while (< d (cells-len sub))
-                    (do (cells-set ranks (cells-at sub d) (cells-at slots d))
-                        (set d (+ d 1)))))
-                (set dealt (+ dealt 1)))))
+                      (set i (+ i 1))))
+                (if (and (== any 0) (== flexy 1))
+                  (if (or (and (== legacy 0) (== sparse 1)) (and (== legacy 1) (== gsparse 1)))
+                    (let [^:mut ^I32 j 0]
+                      (while (< j count)
+                        (do (let [^I32 jk (bx-kid boxes kids b j)]
+                              (if (!= (lo-order-key boxes t rows jk legacy) 0)
+                                (set any 1)))
+                            (set j (+ j 1)))))))))
+            (if (== any 1) (set dealt (+ dealt 1))))
           (set b (+ b 1))))
+    (comment "D1667: no run out of order, a box's place is its RANK.")
     (if (== dealt 0)
-      (let [^:mut ^I32 same 1 ^:mut ^I32 q 0]
-        (while (and (< q n) (== same 1))
-          (do (if (!= (cells-at ranks q) q) (set same 0)) (set q (+ q 1))))
-        (if (== same 1) (cells-drop ranks 0))))
+      (set b 0)
+      (cells-fill ranks n -1))
+    (while (and (== dealt 0) (< b n))
+      (do (cells-push ranks (bx-rank boxes b)) (set b (+ b 1))))
+    (cells-fill seen n 0)
+    (let [^:mut ^I32 next 0 ^:mut ^I32 rk 0]
+      (if (and (> dealt 0) (> n 0)) (cells-push stack (bx-ranked boxes 0)))
+      (while (> (cells-len stack) 0)
+        (let [^I32 top (- (cells-len stack) 1)
+              ^I32 x (cells-at stack top)]
+          (cells-drop stack top)
+          (if (and (and (>= x 0) (< x n)) (== (cells-at seen x) 0))
+            (let [^:mut ^I32 c (bx-at boxes x (bf-count))]
+              (cells-set seen x 1)
+              (cells-set ranks x next)
+              (set next (+ next 1))
+              (while (> c 0)
+                (do (set c (- c 1))
+                    (cells-push stack (bx-kid boxes kids x c))))))))
+      (while (and (> dealt 0) (< rk n))
+        (do (let [^I32 ub (bx-ranked boxes rk)]
+              (if (== (cells-at seen ub) 0)
+                (do (cells-set ranks ub next) (set next (+ next 1)))))
+            (set rk (+ rk 1)))))
+    (let [^:mut ^I32 same 1 ^:mut ^I32 q 0]
+      (while (and (< q n) (== same 1))
+        (do (if (!= (cells-at ranks q) q) (set same 0)) (set q (+ q 1))))
+      (if (== same 1) (cells-drop ranks 0)))
     (return dealt)))
 
 (defn ^:pub ^I32 lo-wrap-multicol [^:mut ^Cells boxes ^:mut ^Cells kids

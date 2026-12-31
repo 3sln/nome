@@ -231,46 +231,139 @@ final class Emitfile {
         }
         return h;
     }
+    public static int efIndexId(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids, int el) {
+        // Element `el`'s id into the table unless an earlier one has it.
+        int slots = Port.cellsLen(ids);
+        int a = efIdAttr(nodes, attrs, text, el);
+        if (a >= 0) {
+            int p = Dom.attrAt(attrs, a, Dom.afValue());
+            int n = Dom.attrAt(attrs, a, Dom.afValueSpan());
+            int slot = efTextHash(text, p, n) % slots;
+            int search = 1;
+            if (n > 0) {
+                while (search == 1) {
+                    int had = Port.cellsAt(ids, slot);
+                    if (had < 0) {
+                        Port.cellsSet(ids, slot, el);
+                        search = 0;
+                    } else {
+                        int ha = efIdAttr(nodes, attrs, text, had);
+                        int hp = Dom.attrAt(attrs, ha, Dom.afValue());
+                        int hn = Dom.attrAt(attrs, ha, Dom.afValueSpan());
+                        if (Dom.textEq(text, p, n, hp, hn) == 1) {
+                            search = 0;
+                        } else {
+                            slot = (slot + 1) % slots;
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    public static int efBoxlessChain(Port.Cells nodes, Port.Cells owned, Port.Cells done, int el, Port.Cells chain) {
+        // D2019: the flat ancestors of `el` with no box of their own
+        // (`owned` 0: `display: contents`, a slot) not yet met (`done`),
+        // nearest first, each marked met: a contents element's contents
+        // take its place (css-display-3 2.5), so it is where the first of
+        // them is. Answers how many.
+        Port.cellsDrop(chain, 0);
+        int nn = Dom.nodeCount(nodes);
+        int up = Dom.flatParent(nodes, el);
+        while (((up >= 0) && (up < nn)) && ((Port.cellsAt(owned, up) == 0) && ((Port.cellsAt(done, up) == 0) && (Dom.nodeAt(nodes, up, Dom.nfKind()) == Dom.nkElement())))) {
+            Port.cellsPush(chain, up);
+            Port.cellsSet(done, up, 1);
+            up = Dom.flatParent(nodes, up);
+        }
+        return Port.cellsLen(chain);
+    }
+    public static int efBoxOwned(Port.Cells boxes, Port.Cells nodes, Port.Cells owned) {
+        // One cell a node: 1 where a box is the node's own.
+        int nn = Dom.nodeCount(nodes);
+        int b = 0;
+        Port.cellsDrop(owned, 0);
+        Port.cellsFill(owned, nn, 0);
+        while (b < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && (el < nn)) {
+                Port.cellsSet(owned, el, 1);
+            }
+            b += 1;
+        }
+        return nn;
+    }
     public static int efAnchorIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
         int slots = (Boxtree.bxCount(boxes) * 2) + 1;
         int i = 0;
         int ri = 0;
+        Port.Cells owned = Port.newCells();
+        Port.Cells done = Port.newCells();
+        Port.Cells chain = Port.newCells();
         // D1667: in document order (ranks): the first id wins.
         while (i < slots) {
             Port.cellsPush(ids, -1);
             i += 1;
         }
+        efBoxOwned(boxes, nodes, owned);
+        Port.cellsFill(done, Dom.nodeCount(nodes), 0);
         i = 0;
         while (ri < Boxtree.bxCount(boxes)) {
             i = Boxtree.bxRanked(boxes, ri);
             int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
             if (el >= 0) {
+                // D2019: a boxless ancestor's id at its contents' first box,
+                // the outermost first (it is first in document order).
+                int k = efBoxlessChain(nodes, owned, done, el, chain) - 1;
+                while (k >= 0) {
+                    efIndexId(nodes, attrs, text, ids, Port.cellsAt(chain, k));
+                    k -= 1;
+                }
                 if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
-                    int a = efIdAttr(nodes, attrs, text, el);
-                    if (a >= 0) {
-                        int p = Dom.attrAt(attrs, a, Dom.afValue());
-                        int n = Dom.attrAt(attrs, a, Dom.afValueSpan());
-                        int slot = efTextHash(text, p, n) % slots;
-                        int search = 1;
-                        if (n > 0) {
-                            while (search == 1) {
-                                int had = Port.cellsAt(ids, slot);
-                                if (had < 0) {
-                                    Port.cellsSet(ids, slot, el);
-                                    search = 0;
-                                } else {
-                                    int ha = efIdAttr(nodes, attrs, text, had);
-                                    int hp = Dom.attrAt(attrs, ha, Dom.afValue());
-                                    int hn = Dom.attrAt(attrs, ha, Dom.afValueSpan());
-                                    if (Dom.textEq(text, p, n, hp, hn) == 1) {
-                                        search = 0;
-                                    } else {
-                                        slot = (slot + 1) % slots;
-                                    }
-                                }
-                            }
-                        }
+                    efIndexId(nodes, attrs, text, ids, el);
+                }
+            }
+            ri += 1;
+        }
+        return 0;
+    }
+    public static int efAnchorPlaces(Port.Cells boxes, Port.Cells nodes, Port.Cells placed, Port.Cells out) {
+        // Where a link to each node lands: `rd-anchor-places` (its first box's
+        // first placement, else its nearest placed ancestor's), and D2019: a
+        // node with no box of its own (`display: contents`) at the first
+        // placement of its contents' first placed box in rank order, not its
+        // ancestor's top. A box with no placement passes it on to the next.
+        Round.rdAnchorPlaces(boxes, nodes, placed, out);
+        int nb = Boxtree.bxCount(boxes);
+        int np = Round.rdFpCount(placed);
+        Port.Cells fp = Port.newCells();
+        Port.Cells owned = Port.newCells();
+        Port.Cells done = Port.newCells();
+        Port.Cells chain = Port.newCells();
+        int p = 0;
+        int ri = 0;
+        Port.cellsFill(fp, nb, -1);
+        while (p < np) {
+            int pb = Round.rdFpAt(placed, p, Round.rdFpBox());
+            if ((pb >= 0) && (pb < nb)) {
+                if (Port.cellsAt(fp, pb) < 0) {
+                    Port.cellsSet(fp, pb, p);
+                }
+            }
+            p += 1;
+        }
+        efBoxOwned(boxes, nodes, owned);
+        Port.cellsFill(done, Dom.nodeCount(nodes), 0);
+        while (ri < nb) {
+            int b = Boxtree.bxRanked(boxes, ri);
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && (Port.cellsAt(fp, b) >= 0)) {
+                int k = efBoxlessChain(nodes, owned, done, el, chain) - 1;
+                while (k >= 0) {
+                    int c = Port.cellsAt(chain, k);
+                    if (c < Port.cellsLen(out)) {
+                        Port.cellsSet(out, c, Port.cellsAt(fp, b));
                     }
+                    k -= 1;
                 }
             }
             ri += 1;
@@ -349,7 +442,7 @@ final class Emitfile {
         if ((from < to) && (Port.cellsAt(text, from) == 35)) {
             if (Port.cellsAt(state, 0) == 0) {
                 efAnchorIndex(boxes, nodes, attrs, text, ids);
-                Round.rdAnchorPlaces(boxes, nodes, placed, anchors);
+                efAnchorPlaces(boxes, nodes, placed, anchors);
                 Port.cellsSet(state, 0, 1);
             }
             int target = efAnchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
@@ -743,7 +836,8 @@ final class Emitfile {
                                 int pv = pages;
                                 int tpage = 0;
                                 if ((fon == 0) && (Port.cellsLen(pindex) == 0)) {
-                                    Pageref.xpPageIndex(boxes, state, Port.newCells(), Dom.nodeCount(nodes), pages, pindex);
+                                    int pnn = Dom.nodeCount(nodes);
+                                    Pageref.xpPageIndex(boxes, nodes, state, Port.newCells(), pnn, pages, pindex);
                                 }
                                 if ((fon == 0) && (ptarget < Port.cellsLen(pindex))) {
                                     tpage = Port.cellsAt(pindex, ptarget);
@@ -799,6 +893,26 @@ final class Emitfile {
         }
         return Port.cellsLen(data) - start;
     }
+    public static int efBookmarkOne(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, int el, int q) {
+        // Element `el`'s outline record at placement `q`, if it has a level.
+        long level = Usedtext.utInteger(t, rows, el, Usedtext.usBookmarkLevel());
+        if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
+            if (q >= 0) {
+                int si = Usedtext.utAt(rows, el, Usedtext.usBookmarkState());
+                int markState = Bookmark.boOpen();
+                int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
+                int top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
+                if (Kwtable.kwIndex(t, Port.cellsAt(rows, si), Port.cellsAt(rows, si) + Port.cellsAt(rows, si + 1), Kwtable.kwtBookmarkState()) == 0) {
+                    markState = Bookmark.boClosed();
+                }
+                int at = Port.cellsLen(data);
+                int n = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
+                Emitloop.epBookmarkRow((int) level, markState, tp, top, at, n, marks);
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int efBookmarks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids) {
         Port.Cells seen = Port.newCells();
         Port.Cells stringsRead = Port.newCells();
@@ -806,6 +920,7 @@ final class Emitfile {
         Port.Cells strings = Port.newCells();
         Port.Cells names = Port.newCells();
         Port.Cells values = Port.newCells();
+        Port.Cells chain = Port.newCells();
         int b = 0;
         int rb = 0;
         // D1667: the bookmarks in document order (ranks).
@@ -818,23 +933,48 @@ final class Emitfile {
             b = Boxtree.bxRanked(boxes, rb);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (el >= 0) {
+                // D2018: AN ELEMENT WITH NO BOX (`display: contents`, a slot)
+                // is reached at the first box of its flat descendants -- its
+                // `::before`'s, a child's -- in rank order, which is where its
+                // contents begin (css-display-3 2.5: they take its place), and
+                // its record comes before theirs, the outermost first. Every
+                // element with a box was seen at its own earlier box, so the
+                // unseen flat ancestors are the boxless ones.
+                Port.cellsDrop(chain, 0);
+                int up = Dom.flatParent(nodes, el);
+                int any = 0;
+                while (((up >= 0) && (up < Dom.nodeCount(nodes))) && ((Port.cellsAt(seen, up) == 0) && (Dom.nodeAt(nodes, up, Dom.nfKind()) == Dom.nkElement()))) {
+                    Port.cellsPush(chain, up);
+                    long ulevel = Usedtext.utInteger(t, rows, up, Usedtext.usBookmarkLevel());
+                    if ((ulevel >= ((long) 1)) && (ulevel <= ((long) 2147483647))) {
+                        any = 1;
+                    }
+                    up = Dom.flatParent(nodes, up);
+                }
+                if (Port.cellsLen(chain) > 0) {
+                    int cq = -1;
+                    if (any == 1) {
+                        cq = Round.rdFirstPlacement(placed, b);
+                    }
+                    // A box nothing placed is no position: a later one is.
+                    if ((any == 0) || (cq >= 0)) {
+                        int ci = Port.cellsLen(chain) - 1;
+                        while (ci >= 0) {
+                            int cel = Port.cellsAt(chain, ci);
+                            Port.cellsSet(seen, cel, 1);
+                            if (any == 1) {
+                                efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq);
+                            }
+                            ci -= 1;
+                        }
+                    }
+                }
                 if ((Port.cellsAt(seen, el) == 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
                     Port.cellsSet(seen, el, 1);
                     long level = Usedtext.utInteger(t, rows, el, Usedtext.usBookmarkLevel());
                     if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
-                        int q = Round.rdFirstPlacement(placed, b);
-                        if (q >= 0) {
-                            int si = Usedtext.utAt(rows, el, Usedtext.usBookmarkState());
-                            int markState = Bookmark.boOpen();
-                            int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
-                            int top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
-                            if (Kwtable.kwIndex(t, Port.cellsAt(rows, si), Port.cellsAt(rows, si) + Port.cellsAt(rows, si + 1), Kwtable.kwtBookmarkState()) == 0) {
-                                markState = Bookmark.boClosed();
-                            }
-                            int at = Port.cellsLen(data);
-                            int n = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
-                            Emitloop.epBookmarkRow((int) level, markState, tp, top, at, n, marks);
-                        }
+                        int eq = Round.rdFirstPlacement(placed, b);
+                        efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq);
                     }
                 }
             }
@@ -899,7 +1039,7 @@ final class Emitfile {
         int slot = 0;
         int added = 0;
         efAnchorIndex(boxes, nodes, attrs, text, ids);
-        Round.rdAnchorPlaces(boxes, nodes, placed, anchors);
+        efAnchorPlaces(boxes, nodes, placed, anchors);
         while (slot < Port.cellsLen(ids)) {
             int el = Port.cellsAt(ids, slot);
             if (el >= 0) {

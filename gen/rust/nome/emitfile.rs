@@ -291,46 +291,139 @@ pub(crate) fn ef_text_hash(text: &mut crate::port::Cells, at: i32, n: i32) -> i3
     }
     return h;
 }
+pub(crate) fn ef_index_id(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, el: i32) -> i32 {
+    // Element `el`'s id into the table unless an earlier one has it.
+    let slots: i32 = crate::port::cells_len(ids);
+    let a: i32 = ef_id_attr(nodes, attrs, text, el);
+    if a >= 0 {
+        let p: i32 = attr_at(attrs, a, af_value());
+        let n: i32 = attr_at(attrs, a, af_value_span());
+        let mut slot: i32 = ef_text_hash(text, p, n) % slots;
+        let mut search: i32 = 1;
+        if n > 0 {
+            while search == 1 {
+                let had: i32 = crate::port::cells_at(ids, slot);
+                if had < 0 {
+                    crate::port::cells_set(ids, slot, el);
+                    search = 0;
+                } else {
+                    let ha: i32 = ef_id_attr(nodes, attrs, text, had);
+                    let hp: i32 = attr_at(attrs, ha, af_value());
+                    let hn: i32 = attr_at(attrs, ha, af_value_span());
+                    if text_eq(text, p, n, hp, hn) == 1 {
+                        search = 0;
+                    } else {
+                        slot = (slot + 1) % slots;
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn ef_boxless_chain(nodes: &mut crate::port::Cells, owned: &mut crate::port::Cells, mut done: &mut crate::port::Cells, el: i32, mut chain: &mut crate::port::Cells) -> i32 {
+    // D2019: the flat ancestors of `el` with no box of their own
+    // (`owned` 0: `display: contents`, a slot) not yet met (`done`),
+    // nearest first, each marked met: a contents element's contents
+    // take its place (css-display-3 2.5), so it is where the first of
+    // them is. Answers how many.
+    crate::port::cells_drop(chain, 0);
+    let nn: i32 = node_count(nodes);
+    let mut up: i32 = flat_parent(nodes, el);
+    while ((up >= 0) && (up < nn)) && ((crate::port::cells_at(owned, up) == 0) && ((crate::port::cells_at(done, up) == 0) && (node_at(nodes, up, nf_kind()) == nk_element()))) {
+        crate::port::cells_push(chain, up);
+        crate::port::cells_set(done, up, 1);
+        up = flat_parent(nodes, up);
+    }
+    return crate::port::cells_len(chain);
+}
+pub(crate) fn ef_box_owned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
+    // One cell a node: 1 where a box is the node's own.
+    let nn: i32 = node_count(nodes);
+    let mut b: i32 = 0;
+    crate::port::cells_drop(owned, 0);
+    crate::port::cells_fill(owned, nn, 0);
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (el < nn) {
+            crate::port::cells_set(owned, el, 1);
+        }
+        b += 1;
+    }
+    return nn;
+}
 pub fn ef_anchor_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut ids: &mut crate::port::Cells) -> i32 {
     let slots: i32 = (bx_count(boxes) * 2) + 1;
     let mut i: i32 = 0;
     let mut ri: i32 = 0;
+    let owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let done: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // D1667: in document order (ranks): the first id wins.
     while i < slots {
         crate::port::cells_push(ids, -1);
         i += 1;
     }
+    ef_box_owned(boxes, nodes, owned);
+    crate::port::cells_fill(done, node_count(nodes), 0);
     i = 0;
     while ri < bx_count(boxes) {
         i = bx_ranked(boxes, ri);
         let el: i32 = bx_at(boxes, i, bf_el());
         if el >= 0 {
+            // D2019: a boxless ancestor's id at its contents' first box,
+            // the outermost first (it is first in document order).
+            let mut k: i32 = ef_boxless_chain(nodes, owned, done, el, chain) - 1;
+            while k >= 0 {
+                ef_index_id(nodes, attrs, text, ids, crate::port::cells_at(chain, k));
+                k -= 1;
+            }
             if node_at(nodes, el, nf_kind()) == nk_element() {
-                let a: i32 = ef_id_attr(nodes, attrs, text, el);
-                if a >= 0 {
-                    let p: i32 = attr_at(attrs, a, af_value());
-                    let n: i32 = attr_at(attrs, a, af_value_span());
-                    let mut slot: i32 = ef_text_hash(text, p, n) % slots;
-                    let mut search: i32 = 1;
-                    if n > 0 {
-                        while search == 1 {
-                            let had: i32 = crate::port::cells_at(ids, slot);
-                            if had < 0 {
-                                crate::port::cells_set(ids, slot, el);
-                                search = 0;
-                            } else {
-                                let ha: i32 = ef_id_attr(nodes, attrs, text, had);
-                                let hp: i32 = attr_at(attrs, ha, af_value());
-                                let hn: i32 = attr_at(attrs, ha, af_value_span());
-                                if text_eq(text, p, n, hp, hn) == 1 {
-                                    search = 0;
-                                } else {
-                                    slot = (slot + 1) % slots;
-                                }
-                            }
-                        }
-                    }
+                ef_index_id(nodes, attrs, text, ids, el);
+            }
+        }
+        ri += 1;
+    }
+    return 0;
+}
+pub fn ef_anchor_places(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Where a link to each node lands: `rd-anchor-places` (its first box's
+    // first placement, else its nearest placed ancestor's), and D2019: a
+    // node with no box of its own (`display: contents`) at the first
+    // placement of its contents' first placed box in rank order, not its
+    // ancestor's top. A box with no placement passes it on to the next.
+    rd_anchor_places(boxes, nodes, placed, out);
+    let nb: i32 = bx_count(boxes);
+    let np: i32 = rd_fp_count(placed);
+    let fp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let done: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = 0;
+    let mut ri: i32 = 0;
+    crate::port::cells_fill(fp, nb, -1);
+    while p < np {
+        let pb: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if (pb >= 0) && (pb < nb) {
+            if crate::port::cells_at(fp, pb) < 0 {
+                crate::port::cells_set(fp, pb, p);
+            }
+        }
+        p += 1;
+    }
+    ef_box_owned(boxes, nodes, owned);
+    crate::port::cells_fill(done, node_count(nodes), 0);
+    while ri < nb {
+        let b: i32 = bx_ranked(boxes, ri);
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (crate::port::cells_at(fp, b) >= 0) {
+            let mut k: i32 = ef_boxless_chain(nodes, owned, done, el, chain) - 1;
+            while k >= 0 {
+                let c: i32 = crate::port::cells_at(chain, k);
+                if c < crate::port::cells_len(out) {
+                    crate::port::cells_set(out, c, crate::port::cells_at(fp, b));
                 }
+                k -= 1;
             }
         }
         ri += 1;
@@ -409,7 +502,7 @@ pub(crate) fn ef_link_to(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     if (from < to) && (crate::port::cells_at(text, from) == 35) {
         if crate::port::cells_at(state, 0) == 0 {
             ef_anchor_index(boxes, nodes, attrs, text, ids);
-            rd_anchor_places(boxes, nodes, placed, anchors);
+            ef_anchor_places(boxes, nodes, placed, anchors);
             crate::port::cells_set(state, 0, 1);
         }
         let target: i32 = ef_anchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
@@ -803,7 +896,8 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                             let mut pv: i32 = pages;
                             let mut tpage: i32 = 0;
                             if (fon == 0) && (crate::port::cells_len(pindex) == 0) {
-                                xp_page_index(boxes, state, &mut crate::port::Cells::new(), node_count(nodes), pages, pindex);
+                                let pnn: i32 = node_count(nodes);
+                                xp_page_index(boxes, nodes, state, &mut crate::port::Cells::new(), pnn, pages, pindex);
                             }
                             if (fon == 0) && (ptarget < crate::port::cells_len(pindex)) {
                                 tpage = crate::port::cells_at(pindex, ptarget);
@@ -859,6 +953,26 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return crate::port::cells_len(data) - start;
 }
+pub(crate) fn ef_bookmark_one(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pages: i32, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut data: &mut crate::port::Cells, pcarry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, fwd: &mut crate::port::Cells, fids: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut strings_read: &mut crate::port::Cells, mut strings: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut values: &mut crate::port::Cells, el: i32, q: i32) -> i32 {
+    // Element `el`'s outline record at placement `q`, if it has a level.
+    let level: i64 = ut_integer(t, rows, el, us_bookmark_level());
+    if (level >= (1 as i64)) && (level <= (2147483647 as i64)) {
+        if q >= 0 {
+            let si: i32 = ut_at(rows, el, us_bookmark_state());
+            let mut mark_state: i32 = bo_open();
+            let tp: i32 = rd_fp_at(placed, q, rd_fp_page());
+            let top: i32 = ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block());
+            if kw_index(t, crate::port::cells_at(rows, si), crate::port::cells_at(rows, si) + crate::port::cells_at(rows, si + 1), kwt_bookmark_state()) == 0 {
+                mark_state = bo_closed();
+            }
+            let at: i32 = crate::port::cells_len(data);
+            let n: i32 = ef_label(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, strings_read, strings, names, values, data, pcarry, cursor_state, fwd, fids);
+            ep_bookmark_row(level as i32, mark_state, tp, top, at, n, marks);
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pages: i32, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut data: &mut crate::port::Cells, pcarry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, fwd: &mut crate::port::Cells, fids: &mut crate::port::Cells) -> i32 {
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let strings_read: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -866,6 +980,7 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let strings: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut rb: i32 = 0;
     // D1667: the bookmarks in document order (ranks).
@@ -878,23 +993,48 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         b = bx_ranked(boxes, rb);
         let el: i32 = bx_at(boxes, b, bf_el());
         if el >= 0 {
+            // D2018: AN ELEMENT WITH NO BOX (`display: contents`, a slot)
+            // is reached at the first box of its flat descendants -- its
+            // `::before`'s, a child's -- in rank order, which is where its
+            // contents begin (css-display-3 2.5: they take its place), and
+            // its record comes before theirs, the outermost first. Every
+            // element with a box was seen at its own earlier box, so the
+            // unseen flat ancestors are the boxless ones.
+            crate::port::cells_drop(chain, 0);
+            let mut up: i32 = flat_parent(nodes, el);
+            let mut any: i32 = 0;
+            while ((up >= 0) && (up < node_count(nodes))) && ((crate::port::cells_at(seen, up) == 0) && (node_at(nodes, up, nf_kind()) == nk_element())) {
+                crate::port::cells_push(chain, up);
+                let ulevel: i64 = ut_integer(t, rows, up, us_bookmark_level());
+                if (ulevel >= (1 as i64)) && (ulevel <= (2147483647 as i64)) {
+                    any = 1;
+                }
+                up = flat_parent(nodes, up);
+            }
+            if crate::port::cells_len(chain) > 0 {
+                let mut cq: i32 = -1;
+                if any == 1 {
+                    cq = rd_first_placement(placed, b);
+                }
+                // A box nothing placed is no position: a later one is.
+                if (any == 0) || (cq >= 0) {
+                    let mut ci: i32 = crate::port::cells_len(chain) - 1;
+                    while ci >= 0 {
+                        let cel: i32 = crate::port::cells_at(chain, ci);
+                        crate::port::cells_set(seen, cel, 1);
+                        if any == 1 {
+                            ef_bookmark_one(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursor_state, fwd, fids, pindex, strings_read, strings, names, values, cel, cq);
+                        }
+                        ci -= 1;
+                    }
+                }
+            }
             if (crate::port::cells_at(seen, el) == 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
                 crate::port::cells_set(seen, el, 1);
                 let level: i64 = ut_integer(t, rows, el, us_bookmark_level());
                 if (level >= (1 as i64)) && (level <= (2147483647 as i64)) {
-                    let q: i32 = rd_first_placement(placed, b);
-                    if q >= 0 {
-                        let si: i32 = ut_at(rows, el, us_bookmark_state());
-                        let mut mark_state: i32 = bo_open();
-                        let tp: i32 = rd_fp_at(placed, q, rd_fp_page());
-                        let top: i32 = ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block());
-                        if kw_index(t, crate::port::cells_at(rows, si), crate::port::cells_at(rows, si) + crate::port::cells_at(rows, si + 1), kwt_bookmark_state()) == 0 {
-                            mark_state = bo_closed();
-                        }
-                        let at: i32 = crate::port::cells_len(data);
-                        let n: i32 = ef_label(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, strings_read, strings, names, values, data, pcarry, cursor_state, fwd, fids);
-                        ep_bookmark_row(level as i32, mark_state, tp, top, at, n, marks);
-                    }
+                    let eq: i32 = rd_first_placement(placed, b);
+                    ef_bookmark_one(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursor_state, fwd, fids, pindex, strings_read, strings, names, values, el, eq);
                 }
             }
         }
@@ -959,7 +1099,7 @@ pub fn ef_dests_window(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let mut slot: i32 = 0;
     let mut added: i32 = 0;
     ef_anchor_index(boxes, nodes, attrs, text, ids);
-    rd_anchor_places(boxes, nodes, placed, anchors);
+    ef_anchor_places(boxes, nodes, placed, anchors);
     while slot < crate::port::cells_len(ids) {
         let el: i32 = crate::port::cells_at(ids, slot);
         if el >= 0 {

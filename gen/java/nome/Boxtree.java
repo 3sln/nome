@@ -2543,7 +2543,9 @@ final class Boxtree {
                 int outer = outerOf(disp, c);
                 if (outer != Display.otNone()) {
                     if (outer == Display.otContents()) {
+                        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgBefore(), hold);
                         kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
+                        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgAfter(), hold);
                     } else if (childless(disp, c) == 1) {
                         int rb = bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c));
                         if (unusualOfNode(disp, c) == unForeignHost()) {

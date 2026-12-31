@@ -6178,7 +6178,7 @@ func main() {
         check("D1577 and with a repeated footer, on both pages (tfoot)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:60px"></div><table><tbody><tr><td class=g style="width:100px;height:20px"></td><td class=g></td></tr><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px">a</td></tr></tbody><tfoot><tr><td class=k style="width:100px;height:20px"></td><td class=k></td></tr></tfoot></table>`,false),"2 p0 [R0,0,25600,3840 Gr0,3840,6400,1280 Gr6400,3840,6400,1280 B0,5120,6400,6400 Y6400,5120,6400,6400 K0,11520,6400,1280 K6400,11520,6400,1280] p1 [B0,0,6400,2560 Y6400,0,6400,2560 K0,2560,6400,1280 K6400,2560,6400,1280]")
         check("D1577 a continued row that finishes, then a later row breaking at the next page end (tmany)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:40px"></div><table><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e</td><td class=y style="width:100px">a<br>b</td></tr><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e</td><td class=y style="width:100px">a<br>b</td></tr><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e</td><td class=y style="width:100px">a<br>b</td></tr><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e</td><td class=y style="width:100px">a<br>b</td></tr></table>`,false),"3 p0 [R0,0,25600,2560 B0,2560,6400,6400 Y6400,2560,6400,6400 B0,8960,6400,3840 Y6400,8960,6400,3840] p1 [B0,0,6400,2560 Y6400,0,6400,2560 B0,2560,6400,6400 Y6400,2560,6400,6400 B0,8960,6400,3840 Y6400,8960,6400,3840] p2 [B0,0,6400,2560 Y6400,0,6400,2560]")
         check("D1577 a band of spanned table rows a fresh page holds breaks too (tspan; Chrome grows the second row, css-tables-3 says nothing: kept)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:100px"></div><table><tr><td class=b rowspan=2 style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px;height:40px"></td></tr><tr><td class=g style="height:40px"></td></tr></table>`,false),"2 p0 [R0,0,25600,6400 B0,6400,6400,6400 Y6400,6400,6400,3840 Gr6400,10240,6400,2560] p1 [B0,0,6400,2560 Gr6400,0,6400,2560]")
-        check("D1577 a row after a caption (tcap)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:80px"></div><table><caption class=k style="height:20px"></caption><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px">a</td></tr></table>`,false),"2 p0 [R0,0,25600,5120 B0,6400,6400,6400 Y6400,6400,6400,6400 K0,5120,12800,1280] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1577 a row after a caption (tcap)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:80px"></div><table><caption class=k style="height:20px"></caption><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px">a</td></tr></table>`,false),"2 p0 [R0,0,25600,5120 K0,5120,12800,1280 B0,6400,6400,6400 Y6400,6400,6400,6400] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
         check("D1577 `break-inside: avoid-column` on the row lets a page break through (Chrome the same)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:120px"></div><table><tr style="break-inside:avoid-column"><td class=b style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px">a</td></tr></table>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
         check("D1577 a row of a nested table, the outer row with it (tnest)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:120px"></div><table><tr><td style="width:200px"><table><tr><td class=b style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px">a</td></tr></table></td></tr></table>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
         check("D1577 (control) `break-inside: avoid` on the row moves it whole (Chrome the same)",vis(hz,oc+`body{line-height:20px}td{padding:0;vertical-align:top}table{border-spacing:0}`,`<div class=r style="height:120px"></div><table><tr style="break-inside:avoid"><td class=b style="width:100px">a<br>b<br>c<br>d<br>e<br>f</td><td class=y style="width:100px">a</td></tr></table>`,false),"2 p0 [R0,0,25600,7680] p1 [B0,0,6400,7680 Y6400,0,6400,7680]")
@@ -6880,7 +6880,7 @@ func main() {
         check("D1879 and margin-right:auto",vis(hz,rtlp,`<table style="margin-right:auto;margin-left:10px;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table>`,false),"1 p0 [Y640,0,7680,640]")
         check("D1879 a table in an rtl block on an ltr page",vis(hz,oc,`<div dir=rtl><table style="margin-left:10px;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></div>`,false),"1 p0 [Y17920,0,7680,640]")
         check("D1879 an rtl table's cell text with its margin",vis(hz,oc,`<table dir=rtl style="margin-left:10px;border-spacing:0;width:200px"><tr><td style="padding:0"><span class=r>xx</span></td></tr></table>`,false),"1 p0 [R11904,235,1536,1450]")
-        check("D1879 an rtl table's caption with it",vis(hz,oc,`<table dir=rtl style="margin-left:10px;border-spacing:0"><caption class=r style="height:10px"></caption><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table>`,false),"1 p0 [Y640,640,7680,640 R640,0,7680,640]")
+        check("D1879 an rtl table's caption with it",vis(hz,oc,`<table dir=rtl style="margin-left:10px;border-spacing:0"><caption class=r style="height:10px"></caption><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table>`,false),"1 p0 [R640,0,7680,640 Y640,640,7680,640]")
         check("D1879 an rtl table in an ltr cell",vis(hz,oc,`<table style="border-spacing:0;width:300px"><tr><td style="padding:0"><table dir=rtl style="margin-left:10px;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></td></tr></table>`,false),"1 p0 [Y640,0,7680,640]")
         check("D1879 an rtl table as a flex item",vis(hz,oc,`<div style="display:flex"><table dir=rtl style="margin-left:10px;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></div>`,false),"1 p0 [Y640,0,7680,640]")
         check("D1879 and as a grid item",vis(hz,oc,`<div style="display:grid"><table dir=rtl style="margin-left:10px;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></div>`,false),"1 p0 [Y640,0,24960,640]")
@@ -9011,8 +9011,8 @@ func main() {
         // 1135 + 1280 + 1135 + 2560 = 6110, also inside an `em`; an 80px-high one, 1135 + 5120
         // = 6255 (its baseline is its own line's, 913 down). The same box
         // without a block sibling (the control) was always right.
-        check("CD16: an inline-block's vertical margins make its line in an anonymous block",inkxy(``,`<p>z</p><em><span class="i" style="margin:20px 0 40px">a</span></em><p class=r>b</p>`,`<p>z</p><span class="i" style="margin:20px 0 40px">a</span><p class=r>b</p>`,`<div><span class="i" style="margin:20px 0 40px">a</span></div><p class=r>b</p>`),"[R0,6110,25600,1135 93@0,913 69@0,7023 68@0,3328] [R0,6110,25600,1135 93@0,913 69@0,7023 68@0,3328] [R0,4975,25600,1135 68@0,2193 69@0,5888]")
-        check("CD16: so does its height",inkxy(``,`<p>z</p><span class="i" style="height:80px">a</span><p class=r>b</p>`),"[R0,6255,25600,1135 93@0,913 69@0,7168 68@0,2048]")
+        check("CD16: an inline-block's vertical margins make its line in an anonymous block",inkxy(``,`<p>z</p><em><span class="i" style="margin:20px 0 40px">a</span></em><p class=r>b</p>`,`<p>z</p><span class="i" style="margin:20px 0 40px">a</span><p class=r>b</p>`,`<div><span class="i" style="margin:20px 0 40px">a</span></div><p class=r>b</p>`),"[R0,6110,25600,1135 93@0,913 68@0,3328 69@0,7023] [R0,6110,25600,1135 93@0,913 68@0,3328 69@0,7023] [R0,4975,25600,1135 68@0,2193 69@0,5888]")
+        check("CD16: so does its height",inkxy(``,`<p>z</p><span class="i" style="height:80px">a</span><p class=r>b</p>`),"[R0,6255,25600,1135 93@0,913 68@0,2048 69@0,7168]")
         // And an absolutely positioned box takes no room on its line (CSS
         // 2.1 9.6, 10.8): its 50px made the line 50px tall, which the
         // box-number walk had hidden in an anonymous block; `b` is one
@@ -9029,8 +9029,8 @@ func main() {
         // to the first `p`. A
         // nested list item keeps its own line (the control, unchanged).
         mk:=func(s string) string { f:=strings.Fields(strings.Trim(s,"[]")); var ys []string; for _,g:=range f { ys=append(ys,g[strings.Index(g,",")+1:]) }; return strings.Join(ys," ") }
-        check("CD26: <li><p> puts its marker on the p's first line",inkxy(`ul{margin:0}`,`<ul><li><p>a</p></li></ul>`)+" / "+mk(inkxy(`ul{margin:0}`,`<ul><li><div><p>a</p><p>b</p></div></li></ul>`)),"[68@2560,913 135@1945,913 3@2304,913] / 913 2048 913 913")
-        check("CD26: a nested list item keeps the outer marker's line",mk(inkxy(`ul{margin:0}`,`<ul><li><ul><li>a</li></ul></li></ul>`)),"2048 2048 2048 913")
+        check("CD26: <li><p> puts its marker on the p's first line",inkxy(`ul{margin:0}`,`<ul><li><p>a</p></li></ul>`)+" / "+mk(inkxy(`ul{margin:0}`,`<ul><li><div><p>a</p><p>b</p></div></li></ul>`)),"[68@2560,913 135@1945,913 3@2304,913] / 913 913 913 2048")
+        check("CD26: a nested list item keeps the outer marker's line",mk(inkxy(`ul{margin:0}`,`<ul><li><ul><li>a</li></ul></li></ul>`)),"913 2048 2048 2048")
     }
 
     // D1240 (CD8): an absolutely positioned box's auto size between two
@@ -9129,8 +9129,8 @@ func main() {
             }
             return strings.Join(all," ")
         }
-        check("nested list marker: on the item's first line, before a nested list",gl(`<ol><li>a<ol><li>b</li></ol></li></ol>`,`<ul><li>a<ul><li>b</li></ul></li></ul>`),"[69@5120,2048 20@4096,2048 17@4608,2048 3@4864,2048 20@1536,913 17@2048,913 3@2304,913 68@2560,913] [69@5120,2048 404@4501,2048 3@4864,2048 135@1945,913 3@2304,913 68@2560,913]")
-        check("nested list marker: before a div, and a plain item unchanged",gl(`<ol><li>a<div>b</div></li></ol>`,`<ol><li>a</li></ol>`),"[69@2560,2048 20@1536,913 17@2048,913 3@2304,913 68@2560,913] [68@2560,913 20@1536,913 17@2048,913 3@2304,913]")
+        check("nested list marker: on the item's first line, before a nested list",gl(`<ol><li>a<ol><li>b</li></ol></li></ol>`,`<ul><li>a<ul><li>b</li></ul></li></ul>`),"[68@2560,913 20@1536,913 17@2048,913 3@2304,913 69@5120,2048 20@4096,2048 17@4608,2048 3@4864,2048] [68@2560,913 135@1945,913 3@2304,913 69@5120,2048 404@4501,2048 3@4864,2048]")
+        check("nested list marker: before a div, and a plain item unchanged",gl(`<ol><li>a<div>b</div></li></ol>`,`<ol><li>a</li></ol>`),"[68@2560,913 20@1536,913 17@2048,913 3@2304,913 69@2560,2048] [68@2560,913 20@1536,913 17@2048,913 3@2304,913]")
         // D1928 (CSS Lists 3 3.5, CSS 2.1 12.5.1, the UA sheet's `::marker
         // { white-space: pre }`): an outside marker hangs outside the
         // principal box whatever the item holds, its suffix space with it.
@@ -9141,7 +9141,7 @@ func main() {
         // space trimmed and sat at 2201. Every one is 1945 now, the nested
         // item's outer marker too, and an RTL list mirrors it: the content
         // edge 25600-2560 = 23040, the space 23040-23296, the bullet after.
-        check("D1928 an empty item's outside marker hangs where a full item's does",gl(`<ul><li></li></ul>`,`<ul><li><span></span></li></ul>`,`<ul><li><div></div></li></ul>`,`<ul><li><br>a</li></ul>`,`<ul><li><ul><li>a</li></ul></li></ul>`),"[135@1945,913] [135@1945,913] [135@1945,913] [68@2560,2048 135@1945,913] [68@5120,2048 404@4501,2048 3@4864,2048 135@1945,913]")
+        check("D1928 an empty item's outside marker hangs where a full item's does",gl(`<ul><li></li></ul>`,`<ul><li><span></span></li></ul>`,`<ul><li><div></div></li></ul>`,`<ul><li><br>a</li></ul>`,`<ul><li><ul><li>a</li></ul></li></ul>`),"[135@1945,913] [135@1945,913] [135@1945,913] [68@2560,2048 135@1945,913] [135@1945,913 68@5120,2048 404@4501,2048 3@4864,2048]")
         check("D1928 an empty item's decimal marker and an RTL one",gl(`<ol><li></li></ol>`,`<ul style="direction:rtl;padding:0 40px 0 0"><li></li><li>a</li></ul>`),"[20@1536,913 17@2048,913] [135@23296,913 68@22585,2048 3@23040,2048 135@23296,2048]")
     }
 
@@ -19441,6 +19441,81 @@ func main() {
 			markTitle(`<style>h1::before{content:linear-gradient(red,blue) 'Visual caption' / ''}</style>` +
 				`<h1 style="bookmark-label:content(before) content(text)">Heading</h1>`),
 			"Heading")
+		// D2017 D2018 D2019 (note §55, parking lot (ab)): A `display: contents`
+		// ELEMENT IS REPLACED BY ITS CONTENTS, ITS PSEUDO-ELEMENTS AMONG THEM
+		// (css-display-3 2.5), so each document below is rendered beside the
+		// same one with the element's box written out -- its pseudo-elements as
+		// real spans, its bookmark on the box its contents begin with, its id
+		// on that box -- and the files must be the same bytes. Before D2017 the
+		// pseudo-elements were not generated, before D2018 the bookmark was not
+		// written, and before D2019 a block `::before` earlier in the document
+		// was the first box `at or after` a boxless target, and a contents
+		// element's own `::before` read its parent's attributes for a page.
+		ce := func(css, body string) []byte {
+			return renderRaw(`<html><head><style>` + fontCSS +
+				`body{margin:0}p,div,span,h1,h2{font:16px A;line-height:20px;margin:0}` + css +
+				`</style></head><body>` + body + `</body></html>`)
+		}
+		same := func(a, b []byte) string {
+			if len(a) == 0 || len(b) == 0 {
+				return "no file"
+			}
+			return fmt.Sprint(bytes.Equal(a, b))
+		}
+		check("D2017 a display: contents element's ::before and ::after are its contents' first and last boxes",
+			same(ce(`.c{display:contents;color:red}.c::before{content:'Bef ' counter(x);counter-increment:x 3;display:block}.c::after{content:'Aft'}`,
+				`<p>one</p><div class=c>loose<p>mid</p></div><p>two</p>`),
+				ce(`.c{color:red}.b{display:block;counter-increment:x 3}.b::before{content:'Bef ' counter(x)}`,
+					`<p>one</p><span class="c b"></span><span class=c>loose</span><p style="color:red">mid</p><span class=c>Aft</span><p>two</p>`)),
+			"true")
+		check("D2017 and an inline one's are inline among its parent's, quotes and a flex item too",
+			same(ce(`.c{display:contents;color:blue}.c::before{content:open-quote 'x'}.c::after{content:close-quote}.f{display:flex}`,
+				`<p>a <span class=c>b</span> c</p><div class=f><div class=c><div>i1</div></div><div>i2</div></div>`),
+				ce(`.c{color:blue}.q::before{content:open-quote 'x'}.r::before{content:close-quote}.f{display:flex}`,
+					`<p>a <span class="c q"></span><span class=c>b</span><span class="c r"></span> c</p><div class=f><span class="c q"></span><div class=c>i1</div><span class="c r"></span><div>i2</div></div>`)),
+			"true")
+		check("D2018 a display: contents element's bookmark is at its contents' first box, before theirs",
+			same(ce(`.c{display:contents;bookmark-level:1;bookmark-label:'Sec ' content(text)}`,
+				`<h1>Top</h1><p style="break-before:page">x</p><div class=c><h2>Inner</h2><p>mid</p></div><h1>After</h1>`),
+				ce(`.c{bookmark-level:1;bookmark-label:'Sec ' content(text)}`,
+					`<h1>Top</h1><p style="break-before:page">x</p><div class=c><h2>Inner</h2><p>mid</p></div><h1>After</h1>`)),
+			"true")
+		// A link to a contents element lands where its contents begin, and a
+		// page reference to it reads their page (a `display: none` one has no
+		// place to land, so the reference to it is a span's).
+		pref := `a::after,.r::after{content:target-counter(attr(data-h),page)}.b::before{content:'gen';display:block}`
+		check("D2019 a boxless target's page is the first box after it, not an earlier element's block ::before; a link lands there",
+			same(ce(pref, `<p><a href="#t" data-h="#t">see </a></p><div class=b>p1</div><p style="break-before:page">x</p>`+
+				`<div id=t style="display:contents"><p>in</p></div><div id=n style="display:none"></div><p>next</p>`+
+				`<p><span class=r data-h="#n">and </span></p>`),
+				ce(pref, `<p><a href="#t" data-h="#t">see </a></p><div class=b>p1</div><p style="break-before:page">x</p>`+
+					`<p id=t>in</p><p id=n>next</p><p><span class=r data-h="#n">and </span></p>`)),
+			"true")
+		check("D2019 a display: contents element's ::before reads its own attributes for a page",
+			same(ce(`.c{display:contents}.c::before{content:'p' target-counter(attr(data-h),page) ' ' attr(data-h)}`,
+				`<div><span class=c data-h="#t">x</span></div><p id=t style="break-before:page">t</p>`),
+				ce(`span::before{content:'p' target-counter(attr(data-h),page) ' ' attr(data-h)}`,
+					`<div><span data-h="#t"></span>x</div><p id=t style="break-before:page">t</p>`)),
+			"true")
+		// D2019: LOOSE WORDS BETWEEN TWO BLOCKS ARE DRAWN IN TREE ORDER (CSS 2.1
+		// Appendix E: the block-level descendants' line boxes in tree order).
+		// Their anonymous block is made after its siblings, and paint read box
+		// order, so they were drawn -- and read, by a text extractor -- after the
+		// next block. The same words in a `div` are the reference: the same
+		// glyph runs in the same order (the ToUnicode map's order is the text
+		// pass's first use, not a reading order, and is not compared).
+		runs := func(pdf []byte) string {
+			ms := regexp.MustCompile(`\[(<[^\]]*)\]TJ`).FindAllSubmatch(inflated(pdf), -1)
+			out := []string{}
+			for _, m := range ms {
+				out = append(out, string(m[1]))
+			}
+			return strings.Join(out, "|")
+		}
+		loose := runs(ce(``, `<div>abc</div>Loose words<div>def</div>more<div>ghi</div>`))
+		check("D2019 loose words between blocks are drawn in tree order",
+			fmt.Sprint(loose != "" && loose == runs(ce(``, `<div>abc</div><div>Loose words</div><div>def</div><div>more</div><div>ghi</div>`))),
+			"true")
 		check("and a document with no heading has no outline",
 			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.
@@ -24964,23 +25039,26 @@ func main() {
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and
 			// the text pass's `el < 0 -> continue` drew none of it: before the
 			// fix, only `<p>cd</p>` drew (`G0,995`), losing "ab" and "ef".
-			// THE ORDER IS THE BOX TREE'S, NOT THE SOURCE'S: `wrap-run`'s own
-			// anonymous box is `bx-add`ed AFTER the real sibling it runs
-			// beside (a two-pass grouping, D228), so `cd`'s box id is lower
-			// and paints first even though "ab" comes first in the markup --
-			// a pre-existing property of box id order this fix does not
-			// touch, not a position or content defect (every baseline below
-			// is still exactly where §10.8 puts it).
+			// THE ORDER IS THE BOX TREE'S PREORDER (D2019, CSS 2.1 Appendix E):
+			// `wrap-run`'s own anonymous box is `bx-add`ed AFTER the real
+			// sibling it runs beside (a two-pass grouping, D228), so `cd`'s box
+			// id is lower, and it painted first until D2019 took paint's tree
+			// order from a preorder walk of the child runs (`lo-order-ranks`):
+			// "ab" now paints first, as it comes first, and every baseline is
+			// still exactly where §10.8 puts it. D2019 rewrote these orders, and
+			// the other rows that pinned an anonymous block's, a caption's, a
+			// ruby annotation's or a nested list's draw order after the content
+			// that follows it in the tree.
 			check("text in an anonymous block beside a block sibling is drawn",
 				paged(`<div style="font:16px A;line-height:20px">ab<p>cd</p>ef</div>`),
-				"G0,2275 G0,995 G0,3555")
+				"G0,995 G0,2275 G0,3555")
 			// AND BESIDE ANOTHER BLOCK, the same shape with a real block in
 			// place of the paragraph -- same two lines, the control that says
 			// an anonymous block behaves exactly like one its sibling already
 			// is.
 			check("and the same beside a block sibling that is not a paragraph",
 				paged(`<div style="font:16px A;line-height:20px">ab<div>cd</div></div>`),
-				"G0,2275 G0,995")
+				"G0,995 G0,2275")
 			// AND IT TAKES THE ENCLOSING ELEMENT'S `line-height` (CSS 2.1
 			// §9.2.1.1: an anonymous box takes every INHERITED property from
 			// its enclosing non-anonymous box) -- 40px rather than the 20px
@@ -24989,7 +25067,7 @@ func main() {
 			// = 1635, and `cd`'s line starts after it at 2560, baseline 3555.
 			check("and it takes the enclosing element's line-height, not a default",
 				paged(`<div style="font:16px A;line-height:40px">ab<p>cd</p></div>`),
-				"G0,3555 G0,1635")
+				"G0,1635 G0,3555")
 			// AND `text-align: center` ON THE PARENT APPLIES TO THE ANONYMOUS
 			// LINE TOO, since `text-align` is inherited and the anonymous box
 			// has no declaration of its own to override it with: "ab" and
@@ -24997,7 +25075,7 @@ func main() {
 			// same centred x, 2602.
 			check("and text-align:center on the parent centres the anonymous line",
 				paged(`<div style="font:16px A;line-height:20px;width:100px;text-align:center">ab<div>cd</div></div>`),
-				"G2602,2275 G2602,995")
+				"G2602,995 G2602,2275")
 			// AND IT DOES NOT INHERIT THE PARENT'S BACKGROUND OR PADDING,
 			// which are NOT inherited properties (CSS 2.1 §9.2.1.1: "the
 			// non-inherited properties ... are given their initial values"):
@@ -25008,7 +25086,7 @@ func main() {
 			check("and it does not inherit the parent's background or padding",
 				paged(`<div style="font:16px A;line-height:20px;width:100px;`+
 					`background-color:#00ff00;padding:10px">ab<p>cd</p></div>`),
-				"F0,0 G640,2915 G640,1635")
+				"F0,0 G640,1635 G640,2915")
 			// AND THE STRUT ITSELF IS THE ENCLOSING ELEMENT'S (§10.8.1 "the
 			// strut of the parent block container element"), not nought: the
 			// anonymous block's only content is a `<span>` in a SMALLER font,
@@ -25017,7 +25095,7 @@ func main() {
 			// span's own much shorter one.
 			check("and the strut of an anonymous block with smaller content is the enclosing element's",
 				paged(`<div style="font:16px A;line-height:40px"><span style="font:8px A">x</span><p>cd</p></div>`),
-				"G0,3555 G0,1635")
+				"G0,1635 G0,3555")
 			// --- P3.16 (D1007): A BLOCK CHILD IN AN RTL CONTAINER IS PLACED
 			// FROM THE RIGHT. A link's inline offset was the logical one from
 			// the parent's inline-START edge and every host drew it as an x
@@ -27770,7 +27848,7 @@ func main() {
       check("HTML transforms: unrelated fixed stays viewport based",painted("",`<div style="transform:translate(12px,7px);height:20px"></div><div style="position:fixed;left:5px;top:7px;width:20px;height:10px;background:red"></div>`,12800),"[0:320,448]")
       check("HTML transforms: monolithic box defers as a whole",painted("",`<div style="height:60px"></div><div style="transform:translate(0)"><div style="height:30px;background:red"></div><div style="height:30px;background:red"></div></div>`,6400),"[1:0,0 1:0,1920]")
       check("HTML transforms: overheight monolithic box is sliced, not lost (D1296)",painted("",`<div style="transform:translate(0)"><div style="height:70px;background:red"></div><div style="height:70px;background:red"></div></div>`,6400),"[0:0,0 0:0,4480 1:0,-6400 1:0,-1920]")
-      check("HTML transforms: table caption shares wrapper transform",painted("table{border-spacing:0}td{padding:0}",`<table style="transform:translate(12px,7px)"><caption style="background:red;height:10px">Caption</caption><tr><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,1088 0:768,448]")
+      check("HTML transforms: table caption shares wrapper transform",painted("table{border-spacing:0}td{padding:0}",`<table style="transform:translate(12px,7px)"><caption style="background:red;height:10px">Caption</caption><tr><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,448 0:768,1088]")
       check("HTML transforms: table rows transform descendants",painted("table{border-spacing:0}td{padding:0}",`<table><tr style="transform:translate(12px,7px)"><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,448]")
 
       for _,row:=range []struct{css string;posed,zauto,z int32}{
@@ -30038,9 +30116,9 @@ func main() {
         rt(wide, "", "<ruby>日本語<rt>語語</rt></ruby>"), "T 92@4000,3744 92@16000,3744 | 82@0,13280 85@8000,13280 92@16000,13280")
       // ruby-position (3.1).
       check("B14 ruby: under puts the annotation below and the base stays on the line's baseline",
-        rt(wide, "rt{ruby-position:under}", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,7488 | 92@24000,7488 | T 92@8000,13536 92@12000,13536 92@16000,13536 92@20000,13536 | 82@12000,7488")
+        rt(wide, "rt{ruby-position:under}", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,7488 | 92@24000,7488 | 82@12000,7488 | T 92@8000,13536 92@12000,13536 92@16000,13536 92@20000,13536")
       check("B14 ruby: alternate sets a second level (an rtc) under",
-        rt(wide, "", "<ruby>日本<rt>語</rt><rtc>語語語</rtc></ruby>"), "T 92@6000,3744 | T 92@666,19328 92@6000,19328 92@11333,19328 | 82@0,13280 85@8000,13280")
+        rt(wide, "", "<ruby>日本<rt>語</rt><rtc>語語語</rtc></ruby>"), "T 92@6000,3744 | 82@0,13280 85@8000,13280 | T 92@666,19328 92@6000,19328 92@11333,19328")
       // 3.5: no break inside a column, and around it the base's rules (ID).
       check("B14 ruby: a closing bracket after a column is not separated from it",
         rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>」"), "92@0,7488 92@8000,7488 | 38@8000,21280 | T 92@2000,11744 | 82@0,21280")

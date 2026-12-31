@@ -787,6 +787,32 @@ def variant(name, units):
                 " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}"
                 " .t::after{content:' \\201C' target-text(attr(href)) '\\201D'}")
         return doc(head, "".join(out))
+    # D2017 (plan note §55): a contents element's `::before` and `::after` are
+    # boxes of its parent's run (css-display-3 2.5). `contents-pseudo`: the
+    # first contents element opens the spine with a block `::before` and the
+    # second closes it with a block `::after`, outside every unit (skeleton:
+    # each window keeps both elements); `contents-pseudo-mid-refused`: the second's
+    # `::before`, between two units, is ink no unit owns (declined 92,
+    # `pl-loose-check`; no page reference, so nothing else declines it).
+    # The first must window equal to the whole.
+    if name in ("contents-pseudo", "contents-pseudo-mid-refused"):
+        out = ["<section class=w1 id=w1>"]
+        b = units // 2
+        for i in range(units):
+            if i == b:
+                out.append("</section>\n<section class=w2 id=w2>")
+            ref = ""
+            if i % 17 == 4 and name == "contents-pseudo":
+                ref = " <a class=p href='#w%d'>at</a>" % (1 + i % 2)
+            out.append("<div id=u%d>%s%s</div>\n" % (i, words(i, 20 + i % 50), ref))
+        out.append("</section>\n")
+        mid = name == "contents-pseudo-mid-refused"
+        head = (STRINGS + " body{margin:0} div{font:10pt serif; counter-increment: u}"
+                " .w1, .w2 { display: contents }"
+                " .w1::before { display: block; content: 'Part one ' counter(u); font: bold 12pt serif }"
+                " .w2::%s { display: block; content: 'Part two'; font: bold 12pt serif }"
+                " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}" % ("before" if mid else "after"))
+        return doc(head, "".join(out))
     if name == "loose-refused":
         out = []
         for i in range(units):
@@ -804,7 +830,8 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "fuzz-5756", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused",
-            "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused"]
+            "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused",
+            "contents-pseudo", "contents-pseudo-mid-refused"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

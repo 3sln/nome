@@ -111,7 +111,7 @@ func TestXrefPageIndexBoxOrderAndFootnotes(t *testing.T) {
 	port.CellsPush(anchors, 3)
 	port.CellsPush(anchors, 0)
 	port.CellsPush(anchors, 0)
-	port.AssertEq(t, pageref.XpPageIndex(boxes, state, anchors, 10, 5, index), 5, "each layout box visited once")
+	port.AssertEq(t, pageref.XpPageIndex(boxes, port.NewCells(), state, anchors, 10, 5, index), 5, "each layout box visited once")
 	// D1956: element 2 has a placed box of its own (box 1, page 0): its
 	// page is that box's, not that of element 4's box, which is earlier
 	// in box order -- a late node's, like `<details>`'s shadow tree --

@@ -909,8 +909,16 @@ final class Pageref {
                 int pb = Port.cellsAt(up, box);
                 if (pb >= 0) {
                     int eb = Port.cellsAt(up, pb);
+                    int pw = Boxtree.bxAt(boxes, pb, Boxtree.bfEl());
                     if (eb >= 0) {
                         el = Boxtree.bxAt(boxes, eb, Boxtree.bfEl());
+                    }
+                    // D2019: OR ITS OWN NODE'S PARENT, where the pseudo box is a
+                    // `::before`/`::after`'s span (`gn-new-wrapper`, whose parent is
+                    // the element): a `display: contents` element has no box, and
+                    // its pseudo box's parent is its parent's (css-display-3 2.5).
+                    if ((pw >= 0) && (Boxtree.bxGeneratedEl(nodes, text, pw) < 0)) {
+                        el = Dom.nodeAt(nodes, pw, Dom.nfParent());
                     }
                 }
             }
@@ -931,7 +939,27 @@ final class Pageref {
         }
         return i;
     }
-    public static int xpPageIndex(Port.Cells boxes, Port.Cells state, Port.Cells anchors, int n, int pages, Port.Cells index) {
+    public static int xpLateFrom(Port.Cells nodes) {
+        // D2019: where the nodes made after the tree begin: one past the
+        // last node of the document's preorder, the end of its last-child
+        // chain. A node made later -- a `::before`/`::after`'s own span
+        // (`gn-new-wrapper`, detached), `<details>`' shadow tree
+        // (`sr-ua-details`), a footnote pseudo -- has an id past it, and its
+        // id says nothing of where it is in the tree. Nought nodes: none
+        // (every node in order).
+        int nn = Dom.nodeCount(nodes);
+        int x = 0;
+        int guard = 0;
+        if (nn == 0) {
+            return 2147483647;
+        }
+        while ((Dom.nodeAt(nodes, x, Dom.nfLast()) >= 0) && (guard < nn)) {
+            x = Dom.nodeAt(nodes, x, Dom.nfLast());
+            guard += 1;
+        }
+        return x + 1;
+    }
+    public static int xpPageIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells anchors, int n, int pages, Port.Cells index) {
         Port.cellsDrop(index, 0);
         if ((Port.cellsLen(state) == 0) && (Port.cellsLen(anchors) == 0)) {
             return 0;
@@ -942,8 +970,13 @@ final class Pageref {
         int first = -1;
         int visited = 0;
         int a = Port.cellsLen(anchors) - 4;
+        int late = xpLateFrom(nodes);
+        Port.Cells slot = Port.newCells();
         if (b > Port.cellsLen(state)) {
             b = Port.cellsLen(state);
+        }
+        if (late > n) {
+            late = n;
         }
         // D1667: `box order` is RANK order: down the ranks, and the least
         // rank kept.
@@ -951,32 +984,86 @@ final class Pageref {
             b -= 1;
             int rb = Boxtree.bxRanked(boxes, b);
             int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
-            if ((el >= 0) && (Port.cellsAt(state, rb) >= 0)) {
+            if (((el >= 0) && (el < n)) && (Port.cellsAt(state, rb) >= 0)) {
                 Port.cellsSet(index, el, rb);
             }
             visited += 1;
         }
-        // D1956: a node with a placed box of its own is on that box's page.
-        // The suffix minimum is an absent node's only: a late node -- the
-        // nodes of `<details>`'s shadow tree (`sr-ua-details`), appended
-        // after every element -- has a box early in rank order, and it moved
-        // every later element's page back to its own (fuzz seed 5304: a
-        // `target-counters(attr(href), page)` label 6 for a target on page 11).
+        // D2019: A LATE NODE'S BOX COUNTS WHERE IT IS IN THE TREE, at its
+        // nearest ancestor made in order (`xp-late-from`). Counted at its
+        // own id, past every node, a block `::before` of an element on page
+        // one was the first box `at or after` every boxless node after it,
+        // so a `display: contents` or `none` target on page two read page
+        // one. The `::before` of a contents element itself is at that
+        // element, the first of its contents (css-display-3 2.5).
+        Port.cellsFill(slot, n, -1);
+        e = n - 1;
         while (e >= 0) {
             int box = Port.cellsAt(index, e);
             if (box >= 0) {
-                if ((first < 0) || (Boxtree.bxRank(boxes, box) < Boxtree.bxRank(boxes, first))) {
-                    first = box;
+                int at = e;
+                int hops = 0;
+                while ((at >= late) && (hops < n)) {
+                    at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                    hops += 1;
+                    if (at < 0) {
+                        hops = n;
+                    }
+                }
+                if (at >= 0) {
+                    int had = Port.cellsAt(slot, at);
+                    if ((had < 0) || (Boxtree.bxRank(boxes, box) < Boxtree.bxRank(boxes, had))) {
+                        Port.cellsSet(slot, at, box);
+                    }
+                }
+            }
+            e -= 1;
+        }
+        // D1956: a node with a placed box of its own is on that box's page.
+        // The suffix minimum is an absent node's only, over the nodes made
+        // in order (D2019); an absent late node reads its ancestor's.
+        e = n - 1;
+        while (e >= 0) {
+            int box = Port.cellsAt(index, e);
+            int s = Port.cellsAt(slot, e);
+            if ((e < late) && (s >= 0)) {
+                if ((first < 0) || (Boxtree.bxRank(boxes, s) < Boxtree.bxRank(boxes, first))) {
+                    first = s;
                 }
             }
             if (box >= 0) {
                 Port.cellsSet(index, e, Port.cellsAt(state, box));
-            } else if (first >= 0) {
-                Port.cellsSet(index, e, Port.cellsAt(state, first));
+            } else if (e < late) {
+                if (first >= 0) {
+                    Port.cellsSet(index, e, Port.cellsAt(state, first));
+                } else {
+                    Port.cellsSet(index, e, pages - 1);
+                }
             } else {
-                Port.cellsSet(index, e, pages - 1);
+                Port.cellsSet(index, e, -3);
             }
             e -= 1;
+        }
+        // An absent late node: its nearest ancestor's page (made in order).
+        e = late;
+        while (e < n) {
+            if (Port.cellsAt(index, e) == -3) {
+                int at = Dom.nodeAt(nodes, e, Dom.nfParent());
+                int hops = 0;
+                while ((at >= late) && (hops < n)) {
+                    at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                    hops += 1;
+                    if (at < 0) {
+                        hops = n;
+                    }
+                }
+                if (at >= 0) {
+                    Port.cellsSet(index, e, Port.cellsAt(index, at));
+                } else {
+                    Port.cellsSet(index, e, pages - 1);
+                }
+            }
+            e += 1;
         }
         while (a >= 0) {
             int el = Port.cellsAt(anchors, a);
@@ -1011,7 +1098,7 @@ final class Pageref {
         int w = 0;
         int got = 0;
         int top = Port.cellsAt(fwd, 4);
-        xpPageIndex(boxes, state, anchors, n, pages, index);
+        xpPageIndex(boxes, nodes, state, anchors, n, pages, index);
         if (top > n) {
             top = n;
         }
@@ -1276,7 +1363,8 @@ final class Pageref {
         if (np == 0) {
             return 0;
         }
-        xpPageIndex(boxes, state, anchors, Dom.nodeCount(nodes), pages, index);
+        int inn = Dom.nodeCount(nodes);
+        xpPageIndex(boxes, nodes, state, anchors, inn, pages, index);
         while (Port.cellsLen(tdirty) < Boxtree.bxCount(boxes)) {
             Port.cellsPush(tdirty, 0);
         }

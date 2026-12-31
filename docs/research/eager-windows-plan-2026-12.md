@@ -8185,3 +8185,157 @@ limits`, `bb unit` (1,958 laws a language), `bb running` (20440 of 20440),
   59; on main too): at `rd-fx-one` its size cell holds the text pass's line
   total, where an absolute box's holds `auto` and its layout takes the
   percentage. Not traced; the D2015 row's fixed cases use lengths.
+
+## 55. A `display: contents` element in the whole render (D2017-D2019)
+
+Parking lot (ab), §53.6's whole-render finds. css-display-3 §2.5: a
+`contents` element "itself does not generate any boxes, but its children and
+pseudo-elements still generate boxes and text runs as normal ... as if it had
+been replaced in the element tree by its contents (including both its
+source-document children and its pseudo-elements, such as ::before and ::after
+pseudo-elements, which are generated before/after the element's children as
+normal)". It is no list item, so it has no `::marker`. Every repro was
+checked first on main 6b0f0af2e with a scratch Go probe (`RenderTo`, A4); the
+engine rows render each document beside the same one with the element's box
+written out, and want the same bytes.
+
+### 55.1 Its `::before` and `::after` (D2017)
+
+`kids-of` (boxtree) recursed into a contents element's children and never
+asked `pseudo-child`, so `.c::before` was not rendered at all. It now pushes
+the element's `::before` box, its children, then its `::after` box into the
+parent's run: block or inline, they are grouped with their siblings like any
+child (an anonymous block round an inline one beside blocks, a flex item in a
+flex container). The pseudo box's own node (`gn-new-wrapper`'s span, whose
+DOM parent is the element) carries the element's styles, counters and quotes,
+so `.c::before{content: counter(x); counter-increment: x 3}`, `open-quote`
+and a `color` the element sets are the same bytes as real spans.
+
+A page reference in such a `::before` (`target-counter(attr(href), page)`)
+read the attribute of the wrong element: `xp-prepare` takes the originating
+element as the pseudo box's parent box's, which for a contents element is its
+parent's. It now takes the pseudo span's DOM parent where the pseudo box's
+node is a wrapper (`bx-generated-el`) -- D2019's second row.
+
+The census: blockdoc `contents-pseudo` (the first contents element opens the
+spine with a block `::before`, the second closes it with a block `::after`,
+both outside every unit, kept in each window's skeleton) windows equal at 1-
+and 2-page windows (24 and 18 windows, all four hosts); `contents-pseudo-mid-refused`
+(a block `::before` between two units, ink no unit owns) declines 92.
+
+### 55.2 Its outline entry (D2018)
+
+`ef-bookmarks` walks the boxes in rank order and writes each element's record
+at its own first box, so an element with no box had none. Decision: a boxless
+element's entry is at the first placed box of its flat descendants (its
+`::before`'s, a child's) in rank order -- where its contents begin -- and it
+comes before theirs, the outermost first. In the walk, every element with a
+box was met at its own earlier box, so the unseen flat ancestors of a box's
+node (`flat-parent`, so a slot is one) are the boxless ones. A box nothing
+placed is no position: the chain waits for one that is. The label reads the
+element itself (`content(text)` of a contents `div` holding an `h2` and a `p`
+is the same as a real `div`'s). Row: the file is the same bytes as with the
+`div` a block.
+
+### 55.3 Its page and its link target (D2019)
+
+`xp-page-index` gives a node with no placed box of its own the first placed
+box at or after it, by a suffix minimum over NODE IDS. Two finds:
+
+* For a contents element whose first box is a block that reading was already
+  right on main (its children follow it in node order). The bug is the late
+  nodes: a pseudo-element's span, `<details>`' shadow tree and a footnote
+  pseudo are made after the tree, so their ids are past every node while their
+  boxes sit early. A block `::before` on page 1 was therefore the first box
+  `at or after` every later boxless node: `<div class=b>` (block `::before`) on
+  page 1, then a `display: contents` or `display: none` target on page 2,
+  named page 1 (on main too). Now a late node's box counts at its nearest
+  ancestor made in the tree (`xp-late-from`: one past the end of the
+  document's last-child chain; the walk stops at the first ancestor before it),
+  and an absent late node reads its ancestor's page. A contents element's own
+  `::before` is thereby at the element, the first of its contents.
+* An empty contents element (or `display: none`) reads the next box's page,
+  as before: the decision is that position is css-gcpm-3 1.1.1's `would have
+  been created`, which the named strings' assignment already reads (D1956), so
+  one rule for both.
+
+Links: `ef-anchor-index` indexed only elements with a box, so `<a
+href="#t">` to a contents element was no link at all (main: 0 link
+annotations), and `rd-anchor-places` would have sent it to its nearest placed
+ancestor's top. Now its id is indexed at its contents' first box
+(`ef-boxless-chain`, the outermost first) and its place is that box's first
+placement (`ef-anchor-places`, emitfile, so the windowed destinations of EW9
+take it too). A `display: none` target still has no place and no link.
+
+Left, and not a contents gap: a target inside inline content (an inline
+element or text) has no placed box during the rounds -- `state` is a box's
+first FRAGMENT's page, and lines are not boxes -- so it reads the first block
+after it (`<p>p1 <span id=t>in</span></p><p style="break-before:page">`
+names page 2; a contents span holding only text the same). The line a box
+starts on is known only to the text pass after the loop; recorded in (ab).
+
+### 55.4 Loose ink between blocks: the whole render's order (D2019)
+
+92 (`pl-loose-run`) was added because main windowed loose words between two
+units unequal. The whole render was wrong too: `<div>abc</div>Loose
+words<div>def</div>` drew `abc`, `def`, `Loose words` -- and `pdftotext -raw`
+read them in that order. Paint reads `tree order` as box order, and
+`gather`'s two-pass grouping makes an anonymous block after its siblings
+(D228), so its number and rank are past every later block sibling's. CSS 2.1
+Appendix E paints the block-level descendants' line boxes in tree order, a
+preorder of the box tree.
+
+`lo-order-ranks` (D1555) already re-dealt the ranks inside a flex or grid
+container whose child run was out of rank order. It now asks every container,
+and where any child run is out of rank order (or a flex/grid item has an
+`order`) it gives every box its place from one preorder walk of the child
+runs as they stand (sorted for flex and grid by `lo-order-items`), a box no
+run holds after them in rank order -- O(boxes), once a render (and once a
+window). Paint alone reads it.
+
+What is not changed: the ToUnicode map lists a face's glyphs in the text
+pass's first use, and the text pass walks box numbers down (its post-order
+needs, D1252), so the loose words in an anonymous block and the same words in
+a `div` give two map orders. That order carries no reading order; the engine
+row compares the glyph runs in drawing order, not the map.
+
+92 stays. With 92 removed (M7), `loose-refused` windows at 26 and 17 windows
+and its PDF is still not Render's on Go and Rust after this fix (the map's
+order and more), so windowed = whole is not guaranteed there.
+(`contents-pseudo-mid-refused` happened to be equal with 92 off; one equal
+fixture is no guarantee.)
+
+### 55.5 Rows, mutants, gates
+
+Engine rows (`kin/scripts/engine.go`, after the bookmark rows; each pair of
+documents must be the same bytes, or the same glyph runs): D2017 two rows
+(block and inline pseudo-elements, counters, quotes, a flex item), D2018 one
+(a contents section's bookmark with an `h2` in it), D2019 three (a boxless
+target after a block `::before`, with a link; a contents element's `::before`
+page reference; loose words drawn in tree order). Eighteen existing engine
+rows pinned the old draw order of an anonymous block's lines, a caption, a
+ruby annotation or a nested list's marker after content that follows it in the
+tree; their expected orders are now tree order (the comment at `text in an
+anonymous block beside a block sibling is drawn` says why).
+
+Mutants, each in a throwaway worktree (removed), remote `engine:D201` or the
+block loop:
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| M1 contents generates no pseudo-elements | RED | 52890278793 | both D2017 rows, D2019's `::before` row |
+| M2 no boxless chain in `ef-bookmarks` | RED | 52890349258 | the D2018 row |
+| M3 no late anchoring (`late` = every node) | RED | 52890396620 | D2019's boxless target row |
+| M4 originating element from the box parent only | RED | 52890451127 | D2019's `::before` row |
+| M5 out-of-order runs only in flex/grid | RED | 52890499531 | D2019's loose-words row |
+| M6 `ef-boxless-chain` finds nothing (links) | RED | 52890543942 | D2019's boxless target row (no link) |
+| M7 no 92 | RED | 52890611848 | block loop: `loose-refused` windowed, not Render's (Go, Rust); `contents-pseudo-mid-refused` windowed |
+
+Gates: run 52889006163 (base 6b0f0af2e) `unit`, `identity`, `limits`, `cascade`, `computed`, `harnesses`, `driver`, seven of eight `eagerwin:--loop` groups, `eagerwin:--fuzz`, what `bb ci reach` names (`bg-stream`, `bglazy`, `positioned`, `absolute`, `annot`, `color`, `counters`, `cssparse`, `driverrows`, `fontface`, `fontmatch`, `fontpick`, `fontrun`, `imageset`, `namedpage`, `pagesel`, `selectors`, `shape`, `supports`, `values`), `boxtree`, `fragassert`, `fuzz-replay`, `check`, `ua`, `driverboxtree`, `settings`: PASS (its `engine` failed the eighteen pinned draw orders, and the block group a variant then misnamed); run 52894633131 on the final tree: `engine` (8,072 checks, all ok), `eagerwin:--loop` block group, `wpt`, `reftest`, `textcomplete`: PASS. Locally: `bb limits`, `bb unit` (1,962 laws a language), `bb api-diff`, `bb eagerwin`, `bb docs` (example PDFs unchanged), `bb docs --check`, `seams`, `release-check`, `docs --lint`, `gen kin/hello.kin`, `tables`, `research-index`. Inventory: 132 of 1,915 inputs changed, every one draw order (D2019's row; [classes](data/d2017/inventory-classes.txt)).
+
+### 55.6 Left
+
+* A page reference to a target inside inline content reads the next block's
+  page (55.3).
+* The ToUnicode order of an anonymous block's glyphs, and 92 (55.4).
+* Named slots still decline 93 (§53.6).

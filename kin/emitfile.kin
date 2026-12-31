@@ -25,7 +25,7 @@
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-swap cells-append cells-fill cells-release blob-len blob-u8 sink-put raster-each]]
             [nome.limits :refer [lk-budget-copy]]
-            [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs nf-parent nf-tag first-child
+            [nome.dom :refer [flat-parent node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs nf-parent nf-tag first-child
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
             [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker pg-self bx-ranked]]
             [nome.generated :refer [gn-picture-list gn-attr-text gn-counter-text-scope gx-erow gn-fl-container gn-fl-find gn-fl-lead
@@ -64,7 +64,7 @@
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-forms-document-body pd-transform pd-streams-file pd-early-file pd-pics-begin pd-annot-stride]]
             [nome.pdfwrite :refer [pw-begin pw-flush pw-reserve]]
             [nome.pdfprofile :refer [pm-refuse]]
-            [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
+            [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement rd-fp-count rd-fp-box]]
             [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key tp-uni-slot]]
@@ -244,34 +244,105 @@
           (set i (+ i 1))))
     (return h)))
 
+(defn ^I32 ef-index-id [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells ids ^I32 el]
+  (comment "Element `el`'s id into the table unless an earlier one has it.")
+  (let [^I32 slots (cells-len ids) ^I32 a (ef-id-attr nodes attrs text el)]
+    (if (>= a 0)
+      (let [^I32 p (attr-at attrs a (af-value))
+            ^I32 n (attr-at attrs a (af-value-span))
+            ^:mut ^I32 slot (rem (ef-text-hash text p n) slots)
+            ^:mut ^I32 search 1]
+        (if (> n 0)
+          (while (== search 1)
+            (let [^I32 had (cells-at ids slot)]
+              (if (< had 0)
+                (do (cells-set ids slot el) (set search 0))
+                (let [^I32 ha (ef-id-attr nodes attrs text had)
+                      ^I32 hp (attr-at attrs ha (af-value))
+                      ^I32 hn (attr-at attrs ha (af-value-span))]
+                  (if (== (text-eq text p n hp hn) 1)
+                    (set search 0)
+                    (set slot (rem (+ slot 1) slots)))))))))))
+  (return 0))
+
+(defn ^I32 ef-boxless-chain [^Cells nodes ^Cells owned ^:mut ^Cells done ^I32 el
+                             ^:mut ^Cells chain]
+  (comment "D2019: the flat ancestors of `el` with no box of their own")
+  (comment "(`owned` 0: `display: contents`, a slot) not yet met (`done`),")
+  (comment "nearest first, each marked met: a contents element's contents")
+  (comment "take its place (css-display-3 2.5), so it is where the first of")
+  (comment "them is. Answers how many.")
+  (cells-drop chain 0)
+  (let [^I32 nn (node-count nodes) ^:mut ^I32 up (flat-parent nodes el)]
+    (while (and (and (>= up 0) (< up nn))
+                (and (== (cells-at owned up) 0)
+                     (and (== (cells-at done up) 0) (== (node-at nodes up (nf-kind)) (nk-element)))))
+      (do (cells-push chain up)
+          (cells-set done up 1)
+          (set up (flat-parent nodes up)))))
+  (return (cells-len chain)))
+
+(defn ^I32 ef-box-owned [^Cells boxes ^Cells nodes ^:mut ^Cells owned]
+  (comment "One cell a node: 1 where a box is the node's own.")
+  (let [^I32 nn (node-count nodes) ^:mut ^I32 b 0]
+    (cells-drop owned 0)
+    (cells-fill owned nn 0)
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (< el nn)) (cells-set owned el 1)))
+          (set b (+ b 1))))
+    (return nn)))
+
 (defn ^:pub ^I32 ef-anchor-index [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                                   ^:mut ^Cells ids]
-  (let [^I32 slots (+ (* (bx-count boxes) 2) 1) ^:mut ^I32 i 0 ^:mut ^I32 ri 0]
+  (let [^I32 slots (+ (* (bx-count boxes) 2) 1) ^:mut ^I32 i 0 ^:mut ^I32 ri 0
+        ^Cells owned (new-cells) ^Cells done (new-cells) ^Cells chain (new-cells)]
     (comment "D1667: in document order (ranks): the first id wins.")
     (while (< i slots) (do (cells-push ids -1) (set i (+ i 1))))
+    (ef-box-owned boxes nodes owned)
+    (cells-fill done (node-count nodes) 0)
     (set i 0)
     (while (< ri (bx-count boxes))
       (do (set i (bx-ranked boxes ri))
           (let [^I32 el (bx-at boxes i (bf-el))]
             (if (>= el 0)
-              (if (== (node-at nodes el (nf-kind)) (nk-element))
-                (let [^I32 a (ef-id-attr nodes attrs text el)]
-                  (if (>= a 0)
-                    (let [^I32 p (attr-at attrs a (af-value))
-                          ^I32 n (attr-at attrs a (af-value-span))
-                          ^:mut ^I32 slot (rem (ef-text-hash text p n) slots)
-                          ^:mut ^I32 search 1]
-                      (if (> n 0)
-                        (while (== search 1)
-                          (let [^I32 had (cells-at ids slot)]
-                            (if (< had 0)
-                              (do (cells-set ids slot el) (set search 0))
-                              (let [^I32 ha (ef-id-attr nodes attrs text had)
-                                    ^I32 hp (attr-at attrs ha (af-value))
-                                    ^I32 hn (attr-at attrs ha (af-value-span))]
-                                (if (== (text-eq text p n hp hn) 1)
-                                  (set search 0)
-                                  (set slot (rem (+ slot 1) slots))))))))))))))
+              (do (comment "D2019: a boxless ancestor's id at its contents' first box,")
+                  (comment "the outermost first (it is first in document order).")
+                  (let [^:mut ^I32 k (- (ef-boxless-chain nodes owned done el chain) 1)]
+                    (while (>= k 0)
+                      (do (ef-index-id nodes attrs text ids (cells-at chain k))
+                          (set k (- k 1)))))
+                  (if (== (node-at nodes el (nf-kind)) (nk-element))
+                    (ef-index-id nodes attrs text ids el)))))
+          (set ri (+ ri 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ef-anchor-places [^Cells boxes ^Cells nodes ^Cells placed ^:mut ^Cells out]
+  (comment "Where a link to each node lands: `rd-anchor-places` (its first box's")
+  (comment "first placement, else its nearest placed ancestor's), and D2019: a")
+  (comment "node with no box of its own (`display: contents`) at the first")
+  (comment "placement of its contents' first placed box in rank order, not its")
+  (comment "ancestor's top. A box with no placement passes it on to the next.")
+  (rd-anchor-places boxes nodes placed out)
+  (let [^I32 nb (bx-count boxes) ^I32 np (rd-fp-count placed)
+        ^Cells fp (new-cells) ^Cells owned (new-cells) ^Cells done (new-cells) ^Cells chain (new-cells)
+        ^:mut ^I32 p 0 ^:mut ^I32 ri 0]
+    (cells-fill fp nb -1)
+    (while (< p np)
+      (let [^I32 pb (rd-fp-at placed p (rd-fp-box))]
+        (if (and (>= pb 0) (< pb nb))
+          (if (< (cells-at fp pb) 0) (cells-set fp pb p)))
+        (set p (+ p 1))))
+    (ef-box-owned boxes nodes owned)
+    (cells-fill done (node-count nodes) 0)
+    (while (< ri nb)
+      (do (let [^I32 b (bx-ranked boxes ri) ^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (>= (cells-at fp b) 0))
+              (let [^:mut ^I32 k (- (ef-boxless-chain nodes owned done el chain) 1)]
+                (while (>= k 0)
+                  (do (let [^I32 c (cells-at chain k)]
+                        (if (< c (cells-len out)) (cells-set out c (cells-at fp b))))
+                      (set k (- k 1)))))))
           (set ri (+ ri 1)))))
   (return 0))
 
@@ -332,7 +403,7 @@
     (if (and (< from to) (== (cells-at text from) 35))
       (do (if (== (cells-at state 0) 0)
             (do (ef-anchor-index boxes nodes attrs text ids)
-                (rd-anchor-places boxes nodes placed anchors) (cells-set state 0 1)))
+                (ef-anchor-places boxes nodes placed anchors) (cells-set state 0 1)))
           (let [^I32 target (ef-anchor ids nodes attrs text (+ from 1) (- (- to from) 1))]
             (if (>= target 0)
               (let [^I32 q (cells-at anchors target) ^Cells foot (new-cells)]
@@ -650,7 +721,8 @@
                               (if (>= ptarget 0)
                                 (let [^:mut ^I32 pv pages ^:mut ^I32 tpage 0]
                                   (if (and (== fon 0) (== (cells-len pindex) 0))
-                                    (xp-page-index boxes state (new-cells) (node-count nodes) pages pindex))
+                                    (let [^I32 pnn (node-count nodes)]
+                                      (xp-page-index boxes nodes state (new-cells) pnn pages pindex)))
                                   (if (and (== fon 0) (< ptarget (cells-len pindex)))
                                     (set tpage (cells-at pindex ptarget)))
                                   (if (< tpage 0) (set tpage 0))
@@ -684,6 +756,31 @@
       (do (bo-push-utf8 data (cells-at label i)) (set i (+ i 1))))
     (return (- (cells-len data) start))))
 
+(defn ^I32 ef-bookmark-one [^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                            ^Cells placed ^Cells geo ^I32 prog ^I32 pages
+                            ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
+                            ^:mut ^Cells marks ^:mut ^Cells data
+                            ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids
+                            ^:mut ^Cells pindex ^:mut ^Cells strings-read ^:mut ^Cells strings
+                            ^:mut ^Cells names ^:mut ^Cells values ^I32 el ^I32 q]
+  (comment "Element `el`'s outline record at placement `q`, if it has a level.")
+  (let [^I64 level (ut-integer t rows el (us-bookmark-level))]
+    (if (and (>= level (i64 1)) (<= level (i64 2147483647)))
+      (if (>= q 0)
+        (let [^I32 si (ut-at rows el (us-bookmark-state))
+              ^:mut ^I32 mark-state (bo-open)
+              ^I32 tp (rd-fp-at placed q (rd-fp-page))
+              ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
+          (if (== (kw-index t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))) (kwt-bookmark-state)) 0)
+            (set mark-state (bo-closed)))
+          (let [^I32 at (cells-len data)
+                ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
+                                 pages tp el geo pindex strings-read strings names values data
+                                 pcarry cursor-state fwd fids)]
+            (ep-bookmark-row (i32 level) mark-state tp top at n marks)
+            (return 1))))))
+  (return 0))
+
 (defn ^:pub ^I32 ef-bookmarks [^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                                ^Cells placed ^Cells geo ^I32 prog ^I32 pages
                                ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
@@ -691,6 +788,7 @@
                                ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids]
   (let [^Cells seen (new-cells) ^Cells strings-read (new-cells) ^Cells pindex (new-cells)
         ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
+        ^Cells chain (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 rb 0]
     (comment "D1667: the bookmarks in document order (ranks).")
     (while (< b (node-count nodes)) (do (cells-push seen 0) (set b (+ b 1))))
@@ -699,23 +797,44 @@
       (do (set b (bx-ranked boxes rb))
           (let [^I32 el (bx-at boxes b (bf-el))]
             (if (>= el 0)
-              (if (and (== (cells-at seen el) 0) (== (node-at nodes el (nf-kind)) (nk-element)))
-                (do (cells-set seen el 1)
-                    (let [^I64 level (ut-integer t rows el (us-bookmark-level))]
-                      (if (and (>= level (i64 1)) (<= level (i64 2147483647)))
-                        (let [^I32 q (rd-first-placement placed b)]
-                          (if (>= q 0)
-                            (let [^I32 si (ut-at rows el (us-bookmark-state))
-                                  ^:mut ^I32 mark-state (bo-open)
-                                  ^I32 tp (rd-fp-at placed q (rd-fp-page))
-                                  ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
-                              (if (== (kw-index t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))) (kwt-bookmark-state)) 0)
-                                (set mark-state (bo-closed)))
-                              (let [^I32 at (cells-len data)
-                                    ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
-                                                     pages tp el geo pindex strings-read strings names values data
-                                                     pcarry cursor-state fwd fids)]
-                                (ep-bookmark-row (i32 level) mark-state tp top at n marks)))))))))))
+              (do
+                (comment "D2018: AN ELEMENT WITH NO BOX (`display: contents`, a slot)")
+                (comment "is reached at the first box of its flat descendants -- its")
+                (comment "`::before`'s, a child's -- in rank order, which is where its")
+                (comment "contents begin (css-display-3 2.5: they take its place), and")
+                (comment "its record comes before theirs, the outermost first. Every")
+                (comment "element with a box was seen at its own earlier box, so the")
+                (comment "unseen flat ancestors are the boxless ones.")
+                (cells-drop chain 0)
+                (let [^:mut ^I32 up (flat-parent nodes el) ^:mut ^I32 any 0]
+                  (while (and (and (>= up 0) (< up (node-count nodes)))
+                              (and (== (cells-at seen up) 0) (== (node-at nodes up (nf-kind)) (nk-element))))
+                    (do (cells-push chain up)
+                        (let [^I64 ulevel (ut-integer t rows up (us-bookmark-level))]
+                          (if (and (>= ulevel (i64 1)) (<= ulevel (i64 2147483647))) (set any 1)))
+                        (set up (flat-parent nodes up))))
+                  (if (> (cells-len chain) 0)
+                    (let [^:mut ^I32 cq -1]
+                      (if (== any 1) (set cq (rd-first-placement placed b)))
+                      (comment "A box nothing placed is no position: a later one is.")
+                      (if (or (== any 0) (>= cq 0))
+                        (let [^:mut ^I32 ci (- (cells-len chain) 1)]
+                          (while (>= ci 0)
+                            (let [^I32 cel (cells-at chain ci)]
+                              (cells-set seen cel 1)
+                              (if (== any 1)
+                                (ef-bookmark-one boxes nodes attrs text t rows placed geo prog pages kids pgen gcx
+                                                 state marks data pcarry cursor-state fwd fids pindex strings-read
+                                                 strings names values cel cq))
+                              (set ci (- ci 1)))))))))
+                (if (and (== (cells-at seen el) 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+                  (do (cells-set seen el 1)
+                      (let [^I64 level (ut-integer t rows el (us-bookmark-level))]
+                        (if (and (>= level (i64 1)) (<= level (i64 2147483647)))
+                          (let [^I32 eq (rd-first-placement placed b)]
+                            (ef-bookmark-one boxes nodes attrs text t rows placed geo prog pages kids pgen gcx
+                                             state marks data pcarry cursor-state fwd fids pindex strings-read
+                                             strings names values el eq)))))))))
           (set rb (+ rb 1)))))
   (return 0))
 
@@ -793,7 +912,7 @@
   (let [^Cells ids (new-cells) ^Cells anchors (new-cells) ^Cells none (new-cells)
         ^:mut ^I32 slot 0 ^:mut ^I32 added 0]
     (ef-anchor-index boxes nodes attrs text ids)
-    (rd-anchor-places boxes nodes placed anchors)
+    (ef-anchor-places boxes nodes placed anchors)
     (while (< slot (cells-len ids))
       (let [^I32 el (cells-at ids slot)]
         (if (>= el 0)

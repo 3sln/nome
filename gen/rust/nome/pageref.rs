@@ -923,8 +923,16 @@ pub fn xp_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
             let pb: i32 = crate::port::cells_at(up, r#box);
             if pb >= 0 {
                 let eb: i32 = crate::port::cells_at(up, pb);
+                let pw: i32 = bx_at(boxes, pb, bf_el());
                 if eb >= 0 {
                     el = bx_at(boxes, eb, bf_el());
+                }
+                // D2019: OR ITS OWN NODE'S PARENT, where the pseudo box is a
+                // `::before`/`::after`'s span (`gn-new-wrapper`, whose parent is
+                // the element): a `display: contents` element has no box, and
+                // its pseudo box's parent is its parent's (css-display-3 2.5).
+                if (pw >= 0) && (bx_generated_el(nodes, text, pw) < 0) {
+                    el = node_at(nodes, pw, nf_parent());
                 }
             }
         }
@@ -945,7 +953,27 @@ pub fn xp_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     }
     return i;
 }
-pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, anchors: &mut crate::port::Cells, n: i32, pages: i32, mut index: &mut crate::port::Cells) -> i32 {
+pub fn xp_late_from(nodes: &mut crate::port::Cells) -> i32 {
+    // D2019: where the nodes made after the tree begin: one past the
+    // last node of the document's preorder, the end of its last-child
+    // chain. A node made later -- a `::before`/`::after`'s own span
+    // (`gn-new-wrapper`, detached), `<details>`' shadow tree
+    // (`sr-ua-details`), a footnote pseudo -- has an id past it, and its
+    // id says nothing of where it is in the tree. Nought nodes: none
+    // (every node in order).
+    let nn: i32 = node_count(nodes);
+    let mut x: i32 = 0;
+    let mut guard: i32 = 0;
+    if nn == 0 {
+        return 2147483647;
+    }
+    while (node_at(nodes, x, nf_last()) >= 0) && (guard < nn) {
+        x = node_at(nodes, x, nf_last());
+        guard += 1;
+    }
+    return x + 1;
+}
+pub fn xp_page_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, anchors: &mut crate::port::Cells, n: i32, pages: i32, mut index: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(index, 0);
     if (crate::port::cells_len(state) == 0) && (crate::port::cells_len(anchors) == 0) {
         return 0;
@@ -956,8 +984,13 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
     let mut first: i32 = -1;
     let mut visited: i32 = 0;
     let mut a: i32 = crate::port::cells_len(anchors) - 4;
+    let mut late: i32 = xp_late_from(nodes);
+    let slot: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if b > crate::port::cells_len(state) {
         b = crate::port::cells_len(state);
+    }
+    if late > n {
+        late = n;
     }
     // D1667: `box order` is RANK order: down the ranks, and the least
     // rank kept.
@@ -965,32 +998,86 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
         b -= 1;
         let rb: i32 = bx_ranked(boxes, b);
         let el: i32 = bx_at(boxes, rb, bf_el());
-        if (el >= 0) && (crate::port::cells_at(state, rb) >= 0) {
+        if ((el >= 0) && (el < n)) && (crate::port::cells_at(state, rb) >= 0) {
             crate::port::cells_set(index, el, rb);
         }
         visited += 1;
     }
-    // D1956: a node with a placed box of its own is on that box's page.
-    // The suffix minimum is an absent node's only: a late node -- the
-    // nodes of `<details>`'s shadow tree (`sr-ua-details`), appended
-    // after every element -- has a box early in rank order, and it moved
-    // every later element's page back to its own (fuzz seed 5304: a
-    // `target-counters(attr(href), page)` label 6 for a target on page 11).
+    // D2019: A LATE NODE'S BOX COUNTS WHERE IT IS IN THE TREE, at its
+    // nearest ancestor made in order (`xp-late-from`). Counted at its
+    // own id, past every node, a block `::before` of an element on page
+    // one was the first box `at or after` every boxless node after it,
+    // so a `display: contents` or `none` target on page two read page
+    // one. The `::before` of a contents element itself is at that
+    // element, the first of its contents (css-display-3 2.5).
+    crate::port::cells_fill(slot, n, -1);
+    e = n - 1;
     while e >= 0 {
         let r#box: i32 = crate::port::cells_at(index, e);
         if r#box >= 0 {
-            if (first < 0) || (bx_rank(boxes, r#box) < bx_rank(boxes, first)) {
-                first = r#box;
+            let mut at: i32 = e;
+            let mut hops: i32 = 0;
+            while (at >= late) && (hops < n) {
+                at = node_at(nodes, at, nf_parent());
+                hops += 1;
+                if at < 0 {
+                    hops = n;
+                }
+            }
+            if at >= 0 {
+                let had: i32 = crate::port::cells_at(slot, at);
+                if (had < 0) || (bx_rank(boxes, r#box) < bx_rank(boxes, had)) {
+                    crate::port::cells_set(slot, at, r#box);
+                }
+            }
+        }
+        e -= 1;
+    }
+    // D1956: a node with a placed box of its own is on that box's page.
+    // The suffix minimum is an absent node's only, over the nodes made
+    // in order (D2019); an absent late node reads its ancestor's.
+    e = n - 1;
+    while e >= 0 {
+        let r#box: i32 = crate::port::cells_at(index, e);
+        let s: i32 = crate::port::cells_at(slot, e);
+        if (e < late) && (s >= 0) {
+            if (first < 0) || (bx_rank(boxes, s) < bx_rank(boxes, first)) {
+                first = s;
             }
         }
         if r#box >= 0 {
             crate::port::cells_set(index, e, crate::port::cells_at(state, r#box));
-        } else if first >= 0 {
-            crate::port::cells_set(index, e, crate::port::cells_at(state, first));
+        } else if e < late {
+            if first >= 0 {
+                crate::port::cells_set(index, e, crate::port::cells_at(state, first));
+            } else {
+                crate::port::cells_set(index, e, pages - 1);
+            }
         } else {
-            crate::port::cells_set(index, e, pages - 1);
+            crate::port::cells_set(index, e, -3);
         }
         e -= 1;
+    }
+    // An absent late node: its nearest ancestor's page (made in order).
+    e = late;
+    while e < n {
+        if crate::port::cells_at(index, e) == -3 {
+            let mut at: i32 = node_at(nodes, e, nf_parent());
+            let mut hops: i32 = 0;
+            while (at >= late) && (hops < n) {
+                at = node_at(nodes, at, nf_parent());
+                hops += 1;
+                if at < 0 {
+                    hops = n;
+                }
+            }
+            if at >= 0 {
+                crate::port::cells_set(index, e, crate::port::cells_at(index, at));
+            } else {
+                crate::port::cells_set(index, e, pages - 1);
+            }
+        }
+        e += 1;
     }
     while a >= 0 {
         let el: i32 = crate::port::cells_at(anchors, a);
@@ -1025,7 +1112,7 @@ pub fn xp_fwd_record(mut fwd: &mut crate::port::Cells, boxes: &mut crate::port::
     let mut w: i32 = 0;
     let mut got: i32 = 0;
     let mut top: i32 = crate::port::cells_at(fwd, 4);
-    xp_page_index(boxes, state, anchors, n, pages, index);
+    xp_page_index(boxes, nodes, state, anchors, n, pages, index);
     if top > n {
         top = n;
     }
@@ -1290,7 +1377,8 @@ pub fn xp_apply_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if np == 0 {
         return 0;
     }
-    xp_page_index(boxes, state, anchors, node_count(nodes), pages, index);
+    let inn: i32 = node_count(nodes);
+    xp_page_index(boxes, nodes, state, anchors, inn, pages, index);
     while crate::port::cells_len(tdirty) < bx_count(boxes) {
         crate::port::cells_push(tdirty, 0);
     }

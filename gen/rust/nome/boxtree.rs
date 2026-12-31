@@ -2545,7 +2545,9 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
             let outer: i32 = outer_of(disp, c);
             if outer != ot_none() {
                 if outer == ot_contents() {
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_before(), hold);
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_after(), hold);
                 } else if childless(disp, c) == 1 {
                     let rb: i32 = bx_add(boxes, c, outer_of(disp, c), inner_of(disp, c), marks_node(disp, pgen, c));
                     if unusual_of_node(disp, c) == un_foreign_host() {
