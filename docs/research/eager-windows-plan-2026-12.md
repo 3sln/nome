@@ -9993,6 +9993,156 @@ no FAIL.
   ruby containing-block test's wrappers are nought wide).
 - `rd-static-in-atomic` is for horizontal pages only.
 
+## 67. Hunt 90000's untriaged whole renders, a fresh hunt, and an outline title's `start` (D2053-D2055)
+
+§53.5 left five whole renders of the slot and shadow hunt not judged: the
+rounds limit on 90102, 90204, 90428 and 90938, the 300 s stage limit on
+90185. Re-checked on main 0ceec364f (after D1993-D1995, D2001, D2030,
+D2041/D2042 and D2050's reruns), each whole on the Go arm.
+
+### 67.1 The rounds-limit seeds: the budget, not a missed cycle
+
+All four still reach the limit at 8 and converge given rounds, on the same
+bytes at every larger limit. Each is on the frame path (`:nth()`, a named
+page, page groups, `named-size`). A scratch probe printed each round's
+state (`fr-box-state` plus the band digests), what changed against the
+round before, and the relaxations, pins and probes:
+
+* 90102: 17 rounds, no cycle, no relaxation, no pin, no probe. The rounds'
+  first changed box walks forward through the document (76, 103, 120, 245,
+  2108, 2665, 3483, ... 5163): the frame path corrects a paragraph's lines
+  a round after the floats beside it move (SPEC 2.2.1), so each round
+  settles a stretch and the next stretch reads bands a round stale. A long
+  transient (§36.4's second class).
+* 90204: 9 rounds. A two-state cycle (box 5890 on page 68 or 69, the bands
+  of 1957-1963) at rounds 4-5, seen at 6 (the earliest a repeat can be),
+  relaxed there (rule 3, D1916); the relaxed paragraph's break reaches the
+  state a round later, settled at 9.
+* 90938: 11 rounds. The same at rounds 4-7 (settled state at 8, needing 9 to
+  confirm), then D1967's probe at 9 leads back to it at 10 (`probe-base`
+  restarts the budget there).
+* 90428: 27 rounds. A local two-state cycle (boxes 1637-1946, pages 36/37)
+  from round 6 is not a repeat of the whole state until the transient
+  elsewhere ends (round 14); relaxed there, settled at 16; the probe at 17
+  (nine paragraphs' rows) moves pages from page 5 on and the loop walks back
+  to round 16's state at 26.
+
+Nothing here is a cycle the history misses or a probe that loses its
+answer: each is the frame path's one-round-late correction run long, as
+§36.4's documents. D1969 keeps the limit at 8 (every round a whole
+re-layout; the error names `NOME_LIMIT_ROUNDS`), so these stay the budget's
+answer; not changed. Two leads, not built: a paragraph's own two-state
+cycle could be judged while the rest of the document still moves (90428
+would relax 6 rounds sooner -- `rd-bands-step-pages`' page test already
+says when that is safe), and a probe that walks back to the state it
+started from costs its rounds for nothing.
+
+### 67.2 90185: a multicol measured whole twice a page (D2053)
+
+Not a hang but quadratic: the spine is `<ol style="columns: 2">` (1,331
+items, nested `column-count: 2` items, `float: top; float-reference:
+column` floats). A Go CPU profile and a probe in `bl-multicol` showed the
+spine measured with no room twice a page (the parent's capped measure,
+D1064) and each measure balancing every column of all its rest (~25 runs of
+`bl-mc-run`, each running every nested multicol's own search). D1652's cut
+(`bl-mc-cut`) answers such a measure in one capped column, but refused it
+in any document with a page float (`bl-pf-metadata`). A hand repro (a
+2-column `ol`, one column float at item 5): 100/200/400/600 items 0.1, 0.4,
+3.0, 3.6-8.3 s; without the float 0.1 s at 600.
+
+The bound (`ncol x hi >= tp - (ncol - 1) x mp`) holds with column floats: the
+cut's single unbounded column lays a column float out at its place, the
+balanced columns hold it whole in one of them, both count its size once, and
+a measure with no room defers nothing past its last column. A
+`float-reference: page` float reserves room on a page the cut's column has
+none of, so it still refuses. `bl-mc-floats-open` (kin, blocklayout): 1
+where a float in the box's subtree whose reference is not the column is not
+yet placed (`fr-pf-placed`); floats outside the box, or placed on an earlier
+fragment, are no part of the measure. The first cut refused any unplaced
+float, column ones too: it helped only past the last one (the full 90185
+still over 600 s).
+
+Measured (Go, loaded machine): the repro at 600 items 3.6 -> 0.2 s, the
+same bytes; `90185 --only multicol,pfloat-column` (1,331 units) 328.5 s (the
+stage limit) -> 0.9 s; the engine row's 250/1,000-paragraph multicol with a
+column float every 50 projects 17.1x -> linear; the full 90185 over 600 s ->
+66 s. What is left of the 66 s is not this: `--only multicol,float-shape`
+(shape-outside floats in the spine) is 0.5/2.7/9.8 s at 330/660/1,331 units,
+the page-local fit (`pj-page-local`) laying the document out again from its
+first page for every paragraph it re-breaks under a column set (SPEC 2.2.1:
+an ancestor outside normal block flow), so quadratic in such paragraphs. By
+design; not changed here (left, 67.6).
+
+### 67.3 The hunt (D2055)
+
+On 3ebcba0b5 + the D2054 rows (no layout change), remote run 52997507587:
+`eagerwin:--fuzz:--seeds:1000:--from:120000` (1,000 seeds, 225 windowed,
+105 through EW2's bytes, 1 failure, 24 whole renders failed) and
+`--from:121000 --with:tc-page` (213 seeds, 66 windowed, 1 failure, 7 whole
+renders failed). Each failure minimized (`fuzz-known.txt` `repro` rows,
+ROADMAP parking lot (aj)-(al)):
+
+* (aj) 120463, `--units 39 --only links,floats,widows` (ewfuzz's minimizer;
+  a unit-line ddmin with the flows differential cuts it to 12 sections, no
+  link left): the whole render's two flows differ. Flow 0's page-local fit
+  settles at round 2 with six pinned rows and nothing relaxed; the frame
+  path passes the same state at round 5 having relaxed box 48 (rule 3,
+  D1916) and, re-broken, settles elsewhere at round 6. A 150 mm right float
+  on a 154 mm page, `widows: 5; orphans: 3`. Not fixed: which rule (pin or
+  rule 3 first) is right for a union that is a member's rows needs the
+  D1764/D1916 rules read together.
+* (ak) 121720, `--units 375 --only target-text,floats,breaks,margins,vertical`:
+  reason 9 (a resumed window misses its token) on Go and Rust at 1-page
+  windows -- (t)'s symptom, a new cause; not traced.
+* (al) 120751 (`--units 218 --only footnote-area,footnotes,pfloat,flexgrid`,
+  ddmin: 4 rows) and 121320 (`--units 85 --only
+  named,named-size,leader,breaks,flexgrid`, ddmin: 3 rows): the WHOLE
+  render stops on D1952's internal check, a layout retreat repeats its own
+  pass. Both hold a `display: grid` table row; 121320 needs its
+  `break-inside: avoid`, a row's `::after` leader and a row on a page of
+  another size. Not traced.
+* 29 whole renders at the rounds limit (67.1's class; not judged, as
+  §36.4).
+
+### 67.4 An outline title's `string(…, start)` (D2054)
+
+§65.6 left the outline's reading unpinned: a bookmark label's `string(name,
+start)` takes each box's last page from its placements (`rd-box-last` in
+`ef-bookmarks`), the margin boxes from the fragments. Engine row `D2054
+outline: ...` (with few assignments and with four more): an `h2` with
+`bookmark-label: string(hd, start)` on page 1 behind the continued
+five-line paragraph, a boxless span assigning `b` there -- title `a`, and
+the margin box's `string(hd, start)` `a` (glyph 68); where the page's first
+element is the span, both `b`. Mutant: `ef-bookmarks` without
+`rd-box-last` (no last pages, the old reading): the title `b`, the margin
+box still `a` -- RED (2 of 2).
+
+### 67.5 Mutants, gates, inventory
+
+* `bl-mc-floats-open` answering as main did (any page float in the document
+  refuses; the engine run of the D1652 rows on main's blocklayout): the new
+  row `D1652 scale hunt: multicol columns with column floats (D2053)` 17.1x
+  against a 7.6x bound -- RED.
+
+Gates: run 53010452614 (base 0ceec364f, before the rebase onto e6ab240a5)
+and run 53016468848 on the rebased final tree (base e6ab240a5): `engine`,
+`unit`, `identity`, `limits`, `floats`, `multicol`, `pagefloat`,
+`pagecol`, `fragassert`, `driver`, `harnesses`, all 8 `eagerwin:--loop`
+groups, `eagerwin:--fuzz`, `eagerwin:--flows`, and `bb ci reach`'s
+(`positioned`, `absolute`, `bg-stream`, `bglazy`, `cascade`, `computed`,
+`shape`): PASS; the inventory 0 changed of 1,916 (no inventory input holds
+a multicol with column floats measured with no room), the four hosts
+agree. Locally on the rebased tree: `bb unit`, `bb limits`, `bb api-diff`,
+`bb eagerwin`: exit 0, no FAIL.
+
+### 67.6 Left
+
+* The rounds-limit seeds (67.1) and the hunt's 29: the budget (D1969).
+* Shape floats in a multicol spine: the page-local fit lays the document out
+  again from its first page per re-broken paragraph under a column set
+  (90185 whole 66 s).
+* (aj), (ak), (al): `repro` rows.
+
 ## 68. §66.5's leftovers: a stretched or flexed grid at its final size, a kept `calc()` limit, a static box in an atomic on a vertical page; the ruby shrink-to-fit read (D2056-D2058)
 
 Traced on 0ceec364f with a scratch Go probe over the generated Go (glyph
