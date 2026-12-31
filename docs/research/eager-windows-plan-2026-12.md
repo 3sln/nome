@@ -8621,3 +8621,172 @@ eagerwin`: exit 0, no `FAIL`.
   are laid out after the loop) reads the next block's page.
 * A target in a paragraph laid out only by a measure pass and never placed
   (a measured-only row, page -1) falls back to `xp-page-index`'s box reading.
+
+## 58. Parking lot (aa)'s §56.5: a clamped flex or grid container, an absolute box's children, and a line total (D2026-D2028)
+
+What D2020-D2022 left (§56.5), each in the whole render, every host.
+Reproduced on main (bb91c4a70) with a scratch harness over the generated Go
+(the engine rows' `glyphsOf`: each glyph run's first x,y in px, real face,
+10px/12px lines, a 400x100px medium), against the same build of this change.
+
+### 58.1 The spec reading
+
+css-flexbox-1 9.4 step 15: a single-line container's line cross size is the
+container's inner cross size, which is its used height -- CSS 2.1 10.7's
+clamp of a specified `height` by `max-height`, then `min-height`; 9.2 step 4
+and 9.3 take a column's main size the same way, and css-grid-2 12.1 sizes the
+rows within the grid's (clamped) content box, `align-content` and the items'
+`align-self` distributing its free space there. So `height: 50px;
+max-height: 30px; display: flex; align-items: flex-end` puts its item's
+foot at 30px, as `height: 30px` does, and the container is 30px tall.
+
+CSS 2.1 10.5: a percentage height is of the containing block's height; 10.1
+makes an absolutely positioned box's containing block its positioned
+ancestor's PADDING box, 10.6.4 solves the box's own height against it (a
+percentage, or the rest between `top` and `bottom` when `height` is `auto`),
+and the box is then its children's containing block (10.1 item 2): a
+`height: 50%` child of a `height: 50%` absolute box in a 60px block with
+10px padding is 50% of 40px, 20px. A height between two insets does not
+depend on content (css-sizing-3 4.2: definite), so its children resolve
+against it too.
+
+A line total the text pass wrote for an `auto` height is the content's
+height, so a percentage against it is `auto` (10.5; D2022's reading).
+
+### 58.2 The causes
+
+1. (D2026) `bl-flex-row` takes its line's cross size `own` from the size
+   cell (`bm-block-size`) and clamps only an `auto` one
+   (`bl-flex-auto-main`, CD11); the column run (`bl-flex-col-run`) and the
+   grid read the cell the same way at a dozen sites. A block box's size is
+   clamped at its end (`bl-block-size`), these never: `height: 50px;
+   max-height: 30px` flex, column flex and grid containers were 50px (`z`
+   after them at 59), `height: 10px; min-height: 30px` 10px (19), their
+   items aligned in that height (`a` at 47 / 7). Not only a row's line: the
+   container's own size, every host, main too.
+2. (D2027) The resolve walk (`bm-resolve-blocks-in`) hands a box's children
+   its height as solved against its PARENT (`mp-block` with the parent's
+   height, which for an absolute box is the late plan's provisional value)
+   and spends their percentages (`bm-block-pct` set `auto`); `rd-fx-one`
+   later re-solves the box alone against its containing block. The walk
+   cannot know the containing block (positioning lives in projloop's rows),
+   and a spent percentage cannot be resolved again. Against the parent:
+   `height: 50%` in a 60px block with 10px padding was 40px placed but its
+   child 15px (`z` 24, not 29); under an `auto` parent the child was `auto`
+   (9, not 24); a box between `top` and `bottom` had `auto` for its
+   children (9, not 39).
+3. The `bm-content-block` guard on D2021's clamp: no walk before this change
+   read a line total with a percentage child still to resolve (the prelude
+   spends them first), so no fixture told the guard from its removal (§56.5).
+   D2027's re-walk runs after the text pass, and there the guard was only
+   half of the rule: the walk handed children the line total itself as a
+   definite height (an inline flex column at `height: 100%` beside a 30px
+   inline-block in an `auto` paragraph was 30px tall, its `y` at 27 where
+   the length form's is 9).
+
+### 58.3 The fix (kin only)
+
+- `bm-clamp-container` (nome.blocklayout): in the resolve walk, after the
+  box's own percentages and `border-box` conversion, a flex or grid
+  container's definite, non-line-total height is written clamped
+  (`bm-clamped-block`), its `height-zero` fact following. Every reader of the
+  size cell -- the row's `own`, the column's `content`, its pagination
+  sites, the grid's rows -- then reads the used height; clamping again is a
+  no-op. A flex item's base size is unchanged where its height is a length
+  its limits do not clamp; one they do gets the clamped size as its basis
+  (9.2 step 3's hypothetical main size is that clamp, so only a shrinking
+  line's distribution can tell, and the probes in 58.4 drew it alike).
+- `bm-abs-pct`, `bm-abs-min-pct`, `bm-abs-max-pct`, `bm-abs-min-add`,
+  `bm-abs-max-add`, `bm-abs-edges` (cold record fields 54-59, `sz-auto` by
+  default; `td-cold-count` 60, `td-cold-width` 62): wherever the walk spends
+  a block percentage it keeps it, the `calc()` lengths of the clamps and the
+  `border-box` edges it took off. Only a box with a percentage height has a
+  record already, so no record is added.
+- `rd-fx-one` (nome.round): where the box's height was solved against its
+  containing block -- a plan for `height`, `min-height` or `max-height`
+  (`mp-has` 8, 28, 29), or the rest between the insets (which now also sets
+  the plan's definite flag 256, so the walk hands it on where a percentage
+  inset made the box a plan) -- the box's subtree is walked again
+  (`bm-resolve-positioned`: `bm-resolve-blocks-in` with `cblock` the
+  containing block's padding box, pend bit 32 carried to every descendant),
+  and at each box `bm-abs-unstash` resolves what was kept against its
+  containing block's height where that is definite, leaving the first
+  walk's values where it is not. Nested absolute boxes are walked again by
+  their own `rd-fx-one`, after their ancestor's (row order is tree order).
+  A box between its insets whose cell held the text pass's line total is
+  unmarked for that walk and marked again for its layout, which reads the
+  mark as before. The kept cells stay, so every round's re-walk resolves
+  against that round's containing block.
+- (D2028) the walk reads a line total (`bm-content-block`) as `auto` for
+  its children; D2022's clamp guard is that rule's half and is gone, the
+  clamp applying to every definite height left.
+
+Cost: no pass for a document without an absolute or fixed box whose height
+depends on its containing block; for one, a walk of that box's subtree
+beside the layout `rd-fx-one` already makes of it. The clamp is two
+comparisons a flex or grid box in a walk that already ran.
+
+### 58.4 Rows, mutants, gates
+
+Engine rows (real face), each drawing its forms with the percentage or the
+clamp and again with the length they resolve to, the two halves alike:
+"D2026 a flex or grid container's height is clamped ..." (row max and min,
+column, grid max and min, a wrapping row's `align-content`, an absolute
+row's `height: 100%; max-height: 50%`; main `0,47 0,59 | 0,7 0,19 | 0,47
+0,59 | 0,47 0,59 | 0,9 0,19 | 0,35 0,47 0,59 | 0,57`); "D2027 an absolutely
+positioned box's children take their percentage heights of its height ..."
+(a child, a grandchild, under an `auto` parent; `border-box`, min, max,
+`calc()`; between insets, a percentage inset, fixed; an inline flex column
+beside the box's text; a content-height containing block on page two; main
+24, 16, 9, 24, 24, 24, 26, 9, 29, 9, `5,9`, 29); "D2028 a paragraph's line
+total is no definite height ..." (an `auto` and a `max-height: 20px`
+paragraph; main draws them alike, as it has no re-walk -- the row is
+D2027's regression guard).
+
+Mutants, each in a throwaway worktree (removed after), emitted with the
+mutant confirmed in `gen/go`, run remotely (`engine:D202`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `bm-clamp-container` returns at once | 52914601321 | D2026, every form at main's values |
+| M2 `bm-abs-unstash` never called (pend bit 32 unread) | 52914601165 | D2027, every form at main's values |
+| M3 `rd-fx-one` never walks the subtree again | 52916450618 | D2026's absolute row (57), D2027 every form |
+| M4 the rest between the insets does not ask for the walk | 52914599306 | D2027's inset forms (9, 29, 9, `5,9`) |
+| M5 the line-total mark not cleared for that walk | 52914599585 | D2027's inline flex column (`5,9`) |
+| M6 the walk reads a line total as definite (D2028 dropped) | 52915386431 | D2028 (`5,27`, `5,17`) |
+| M7 the insets' height not marked definite (flag 256) | 52915385663 | D2027's percentage inset (29) |
+| M8 the clamps' percentages not kept | 52915386106 | D2027's min and max (24, 24) |
+| M9 the `border-box` edges not kept | 52915385309 | D2027's `border-box` child (33) |
+
+(M3 was first written as a dropped call that did not compile, run
+52914600795, not counted; rewritten as a gate that never fires.)
+
+Probed by hand and alike in both forms (not rows): an absolute flex column
+and grid with percentage children, a stretched item's percentage grandchild
+in an absolute flex row, an absolute box's percentage table and
+inline-block, a flex item that is itself a clamped flex container (row,
+column with and without shrinking, grid item), `max-height: 0`, an
+inline-flex container, `border-box` containers.
+
+Gates: run 52914177310 (base 8d7218583, main after D2023-D2025; this change
+rebased on it): `engine`, `unit`, `identity`, `limits`, the flex and grid
+modules (`flexline`, `flexcross`, `flexmain`, `gridplace`, `gridtrack`,
+`subgrid`, `gridline`, `gridgap`), `positioned`, `absolute`, `running`,
+`pagebox`, `harnesses`, `driver`, all 8 `eagerwin:--loop` groups, what `bb ci
+reach` names (`bg-stream`, `bglazy`, `cascade`, `computed`, `shape`),
+`fragassert`, `driverboxtree`, `driverrows`, `check`, `values`, `tables`:
+PASS, no FAIL. The inventory: 1915 inputs, 0 changed, the four hosts agree
+(expect identical; also 0 changed against bb91c4a70 before the rebase, run
+52911441908, whose only failure was the D2027 row's page prefix, fixed
+after): no tracked input has a clamped flex or grid container, or a
+percentage below an absolute box whose height depends on its containing
+block. Locally on the tree before the rebase: `bb limits`, `bb unit` (1,962
+laws a language), `bb api-diff`, `bb running` (20440 of 20440), `bb docs
+--lint`.
+
+### 58.5 Left
+
+- None of (aa)'s items. Seen on the way, not changed: a `height: 50%`
+  child of a stretched grid item's `auto` height in a 40px grid is nought
+  on main and here alike (css-grid-2 11.1 would make the stretched area
+  definite); not traced.
