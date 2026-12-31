@@ -8126,7 +8126,50 @@ offset no `auto` fallback. SPEC.md (running elements) says so.
 
 ### 54.4 Rows, mutants, gates
 
-ROWS_MUTANTS_GATES
+Engine rows (real face), each drawing its forms with the percentage and
+again with the length it resolves to, the two halves alike: "D2014 a
+relative inline's percentage offset in a percentage-height paragraph ..."
+(`0,9 5,39 | 0,9 5,-5 | 0,9 5,39 | 0,9 5,29` twice; main `a` at 9 in all
+four percentage forms); "D2015 an absolutely positioned box placed by bottom
+takes its percentage min-height and max-height ..." (`0,39 | 0,39 | 0,63 |
+0,59 | 0,59` twice; main 57, -30, 57, 97, 9); "D2016 a percentage offset in a
+middle- or bottom-aligned margin box ..." (top, middle, bottom; each `a` 30px
+below its `x`, or 30px above for `bottom: 50%`, as at 30px; main 20 and 9
+for the spans in `middle`/`bottom`, and the inline-block unmoved in all
+three).
+
+Mutants, each in a throwaway worktree (removed after), run remotely
+(`engine:D201`); every one RED:
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `lo-inline-rel-pct` never true (the prelude's old condition) | 52880458215 | D2014's span forms (`a` at 9) |
+| M2 no `bm-clear-content-block` in `bm-resolve-blocks-in` | 52880502871 | D2014's inline-block (9) |
+| M3 `po-block` given the raw size cell (main's) | 52881982127 | D2015, all five (57, -30, 57, 97, 9) |
+| M4 the `max-height` clamp dropped | 52882557513 | D2015's maxima (-30, 57, 9) |
+| M5 the `min-height` clamp dropped | 52882595155 | D2015's minima (57, 97) |
+| M6 `tp-definite-block` without the alignment padding | 52880677726 | D2016's middle/bottom spans (main's 95, 56, 105, 87) |
+| M7 `rd-rel-percent` without the alignment padding | 52882107713 | D2016's middle/bottom inline-blocks (95, 105) |
+| M8 the margin box's mark kept | 52882147562 | D2016's inline-blocks, all three alignments (unmoved) |
+| M9 the padding never recorded | 52882190302 | D2016 middle/bottom, spans and inline-blocks |
+
+(M4 and M5 as first written did not compile in Go, an unused variable, run
+52880590445/52880633557; they were rewritten as `(set h h)` and rerun.)
+The unmutated rows: run 52878930042 found the first draft's fixed-box case
+wrong (a fixed box's percentage height is not resolved at all, §54.5), so
+that case uses lengths.
+
+Gates: run 52883033749 (base 521507339, main after D2011-D2013; this change
+rebased on it): `engine` (8,066 of 8,066), `unit`, `identity`, `limits`,
+`positioned`, `absolute`, `running`, `pagebox`, `harnesses`, `driver`, all 8
+`eagerwin:--loop` groups, what `bb ci reach` names (`bg-stream`, `bglazy`,
+`cascade`, `computed`, `shape`) and the positioning kind's `fragassert`,
+`driverboxtree`, `driverrows`: PASS, no FAIL. The inventory: 1915 inputs,
+0 changed, the four hosts agree (expect identical): no tracked input has a
+relative inline with a percentage inset, an absolute box placed by `bottom`
+with a clamp, or a relative box in an aligned margin box. Locally: `bb
+limits`, `bb unit` (1,958 laws a language), `bb running` (20440 of 20440),
+`bb api-diff`.
 
 ### 54.5 Left, and found on the way
 
