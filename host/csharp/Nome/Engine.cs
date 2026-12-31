@@ -762,41 +762,8 @@ public sealed partial class Engine {
         }
         return new Nome.Port.RasterInstall(b.Name, () => {
             var s = b.Open();
-            return s == null ? null : new PortSession(s);
+            return s == null ? null : new Nome.RasterPortAdapter(s);
         }, b.Concurrency == Nome.RasterConcurrency.Serial, caps);
-    }
-
-    private static string RasterWord(int field, int code) {
-        var o = Nome.Port.NewBytes();
-        if (field < 0) Nome.Rasterroute.RrUnitWord(code, o); else Nome.Frameformat.FfWord(field, code, o);
-        return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(o));
-    }
-
-    // The SDK's session behind the port's: header words become a `RasterUnit`, as Go's `rasterUnitOf`.
-    private sealed class PortSession : Nome.Port.IRasterPortSession {
-        private readonly Nome.IRasterSession session;
-        internal PortSession(Nome.IRasterSession session) { this.session = session; }
-
-        public void Define(ulong id, string kind, int w, int h, int flags, byte[] data) =>
-            session.Define(new Nome.RasterResource(id, kind, w, h, flags, data));
-
-        public void Render(int[] c, byte[] tape, byte[] dst) {
-            var format = new Nome.RasterFrameFormat(RasterWord(0, c[5]), RasterWord(1, c[6]), RasterWord(2, c[7]),
-                RasterWord(3, c[8]), c[9], RasterWord(5, c[10]));
-            Nome.RasterDamage damage = null;
-            if (c[17] >= 0) {
-                var regions = new System.Collections.Generic.List<Nome.RasterRect>();
-                for (int i = 0; i < c[17]; i++)
-                    regions.Add(new Nome.RasterRect(c[18 + 4 * i], c[19 + 4 * i], c[20 + 4 * i], c[21 + 4 * i]));
-                damage = new Nome.RasterDamage(Nome.Port.RasterId(c[15], c[16]), regions);
-            }
-            session.Render(new Nome.RasterUnit(RasterWord(-1, c[0]), c[1], c[2], c[3], c[4], format,
-                Nome.Port.RasterId(c[11], c[12]), Nome.Port.RasterId(c[13], c[14]), damage, tape), dst);
-        }
-
-        public void Notice(string note) => session.Notice(note);
-
-        public void Close() => session.Dispose();
     }
 
     // Opens each emission's spill (BG1a); null is `Nome.Spill.Memory()`.

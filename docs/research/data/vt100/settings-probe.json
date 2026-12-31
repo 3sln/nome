@@ -1,0 +1,15 @@
+{
+  "derivation": "VT-101: an independent fold of nome.settings' probe (kin/settings.kin), as",
+  "old_kinds": 15,
+  "new_kinds": 17,
+  "scene_range": [
+    0,
+    1
+  ],
+  "quality_range": [
+    0,
+    4
+  ],
+  "old": 1978833216,
+  "new": -164334212
+}
