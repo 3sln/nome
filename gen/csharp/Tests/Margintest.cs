@@ -283,7 +283,22 @@ public static class Margintest {
         }
         Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 2, @out, Port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's");
         Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 2, ax, @out, Port.NewCells()), 1, "the index: the same");
-        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 4, @out, Port.NewCells()), 0, "an element with no box still takes the first box of a later node");
-        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 4, ax, @out, Port.NewCells()), 0, "and so does the index");
+        // D2036: nodes 0-4 made in order (node 0's last-child chain ends
+        // at 4), node 5 late, made after them, a child of element 1 (a
+        // `<details>`' shadow tree): element 4, with no box, is assigned
+        // at no later node's box -- the late one is before it in the tree
+        // -- so on the last page, not the late node's page 0.
+        Port.CellsSet(nodes, (0 * Dom.NodeStride()) + Dom.NfLast(), 4);
+        Port.CellsSet(nodes, (4 * Dom.NodeStride()) + Dom.NfLast(), -1);
+        Port.CellsSet(nodes, (5 * Dom.NodeStride()) + Dom.NfParent(), 1);
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 4, @out, Port.NewCells()), 1, "the walk: a late node before element 4 in the tree is not after it");
+        Port.CellsDrop(ax, 0);
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 4, ax, @out, Port.NewCells()), 1, "the index: the same");
+        // And where the late node is inside element 4, its box is element
+        // 4's first content: page 0.
+        Port.CellsSet(nodes, (5 * Dom.NodeStride()) + Dom.NfParent(), 4);
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 4, @out, Port.NewCells()), 0, "the walk: a late node inside element 4 counts there");
+        Port.CellsDrop(ax, 0);
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 4, ax, @out, Port.NewCells()), 0, "the index: the same");
     }
 }

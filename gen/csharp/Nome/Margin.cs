@@ -873,6 +873,40 @@ internal static class Margin {
         // rather than index them (`mg-assigned-scan`, D1618).
         return 4;
     }
+    public static int MgLateFrom(Port.Cells nodes) {
+        // One past the last node of the document's preorder (the end of
+        // its last-child chain): `xp-page-index`'s `xp-late-from`.
+        int nn = Dom.NodeCount(nodes);
+        int x = 0;
+        int guard = 0;
+        if (nn == 0) {
+            return 2147483647;
+        }
+        while ((Dom.NodeAt(nodes, x, Dom.NfLast()) >= 0) && (guard < nn)) {
+            x = Dom.NodeAt(nodes, x, Dom.NfLast());
+            guard += 1;
+        }
+        return x + 1;
+    }
+    public static int MgInOrder(Port.Cells nodes, int e, int late) {
+        // Node e, or for a late one its nearest ancestor made in order;
+        // -1 for none. A negative e (a generated box's code) is answered.
+        int nn = Dom.NodeCount(nodes);
+        int at = e;
+        int hops = 0;
+        while ((at >= late) && (hops < nn)) {
+            if (at < nn) {
+                at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            } else {
+                at = -1;
+            }
+            hops += 1;
+        }
+        if (at >= late) {
+            return -1;
+        }
+        return at;
+    }
     public static int MgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells @out, Port.Cells tally) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
@@ -886,6 +920,7 @@ internal static class Margin {
         // walks beat. The same answer.
         Port.CellsDrop(@out, 0);
         int nb = Boxtree.BxCount(boxes);
+        int late = MgLateFrom(nodes);
         int page = -1;
         int leads = 1;
         int b = 0;
@@ -910,12 +945,17 @@ internal static class Margin {
             b += 1;
         }
         MgTally(tally, b);
-        // D1667: else the first box in ORDER (ranks) of a node after it.
+        // D1667: else the first box in ORDER (ranks) of a node after it;
+        // D2036: a late node's at its nearest ancestor made in order, and
+        // a late element from its own such ancestor (the index alike).
         b = 0;
+        if (MgInOrder(nodes, el, late) < 0) {
+            b = nb;
+        }
         while ((b < nb) && (page < 0)) {
             int rb = Boxtree.BxRanked(boxes, b);
-            int e = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
-            if (e >= el) {
+            int e = MgInOrder(nodes, Boxtree.BxAt(boxes, rb, Boxtree.BfEl()), late);
+            if (e >= MgInOrder(nodes, el, late)) {
                 if (rb < Port.CellsLen(state)) {
                     if (Port.CellsAt(state, rb) >= 0) {
                         page = Port.CellsAt(state, rb);
@@ -949,7 +989,7 @@ internal static class Margin {
         Port.CellsPush(@out, leads);
         return page;
     }
-    public static int MgAssignIndex(Port.Cells boxes, Port.Cells state, Port.Cells ax) {
+    public static int MgAssignIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells ax) {
         // What `mg-assigned` reads, once for every assignment of a pass
         // (D1618): it walked EVERY box for each assignment element, so a
         // document that sets a string or runs an element on every page
@@ -999,20 +1039,56 @@ internal static class Margin {
         }
         // D1996: an element with a placed box keeps its own (D1957's
         // `xp-page-index` reading, `mg-assigned-scan`); the suffix minimum
-        // is an element's with none.
+        // is an element's with none. D2036: over the nodes made in order, a
+        // late node's box counted at its nearest such ancestor (`slot`); a
+        // late element with none reads its ancestor's.
         int es = ne - 1;
         int first = -1;
+        int late = MgLateFrom(nodes);
+        Port.Cells lslot = Port.NewCells();
+        Port.CellsFill(lslot, ne, -1);
         while (es >= 0) {
             int v = Port.CellsAt(ax, 1 + es);
             if (v >= 0) {
-                if ((first < 0) || (Boxtree.BxRank(boxes, v) < Boxtree.BxRank(boxes, first))) {
-                    first = v;
+                int anc = MgInOrder(nodes, es, late);
+                if (anc >= 0) {
+                    int had = Port.CellsAt(lslot, anc);
+                    if ((had < 0) || (Boxtree.BxRank(boxes, v) < Boxtree.BxRank(boxes, had))) {
+                        Port.CellsSet(lslot, anc, v);
+                    }
+                }
+            }
+            es -= 1;
+        }
+        es = ne - 1;
+        while (es >= 0) {
+            int v = Port.CellsAt(ax, 1 + es);
+            int s = Port.CellsAt(lslot, es);
+            if ((es < late) && (s >= 0)) {
+                if ((first < 0) || (Boxtree.BxRank(boxes, s) < Boxtree.BxRank(boxes, first))) {
+                    first = s;
                 }
             }
             if (v < 0) {
-                Port.CellsSet(ax, 1 + es, first);
+                if (es < late) {
+                    Port.CellsSet(ax, 1 + es, first);
+                } else {
+                    Port.CellsSet(ax, 1 + es, -3);
+                }
             }
             es -= 1;
+        }
+        es = late;
+        while (es < ne) {
+            if (Port.CellsAt(ax, 1 + es) == -3) {
+                int anc = MgInOrder(nodes, es, late);
+                if (anc >= 0) {
+                    Port.CellsSet(ax, 1 + es, Port.CellsAt(ax, 1 + anc));
+                } else {
+                    Port.CellsSet(ax, 1 + es, -1);
+                }
+            }
+            es += 1;
         }
         int off = 2 + ne;
         Port.Cells cur = Port.NewCells();
@@ -1074,7 +1150,7 @@ internal static class Margin {
         // `ax` is `mg-assign-index`'s, built here when empty (D1618).
         Port.CellsDrop(@out, 0);
         if (Port.CellsLen(ax) == 0) {
-            MgAssignIndex(boxes, state, ax);
+            MgAssignIndex(boxes, nodes, state, ax);
             // D1721: an index built here counts the cells it holds.
             MgTally(tally, Port.CellsLen(ax));
         }
@@ -1403,6 +1479,12 @@ internal static class Margin {
     }
     public static int MgPseudoChild(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, int el, int eb, int which) {
         // The requested pseudo-element in the element's first box.
+        // D2035: OR IN AN ANONYMOUS BLOCK OF IT (CSS 2.1 9.2.1.1): an
+        // element with a block child wraps its inline run, the `::before`
+        // box among it, in an anonymous block, so the pseudo-element is a
+        // grandchild -- `target-text(url, before)`, `content(before)` read
+        // nothing there (the fuzz's 100336: a bookmark label's text, the
+        // whole render's from the generated node, a window's from the box).
         if (eb < 0) {
             return -1;
         }
@@ -1423,6 +1505,12 @@ internal static class Margin {
             int kel = Boxtree.BxAt(boxes, kid, Boxtree.BfEl());
             if (kel == want) {
                 return kid;
+            }
+            if (kel == -1) {
+                int deep = MgPseudoChild(boxes, kids, nodes, text, el, kid, which);
+                if (deep >= 0) {
+                    return deep;
+                }
             }
             if (kel >= 0) {
                 if (Dom.NodeAt(nodes, kel, Dom.NfKind()) == Dom.NkElement()) {

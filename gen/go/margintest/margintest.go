@@ -303,6 +303,21 @@ func TestAnAssignmentIsOnItsOwnBoxSPage(t *testing.T) {
 	}
 	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 2, out, port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's")
 	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 2, ax, out, port.NewCells()), 1, "the index: the same")
-	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 4, out, port.NewCells()), 0, "an element with no box still takes the first box of a later node")
-	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 4, ax, out, port.NewCells()), 0, "and so does the index")
+	// D2036: nodes 0-4 made in order (node 0's last-child chain ends
+	// at 4), node 5 late, made after them, a child of element 1 (a
+	// `<details>`' shadow tree): element 4, with no box, is assigned
+	// at no later node's box -- the late one is before it in the tree
+	// -- so on the last page, not the late node's page 0.
+	port.CellsSet(nodes, (0*dom.NodeStride())+dom.NfLast(), 4)
+	port.CellsSet(nodes, (4*dom.NodeStride())+dom.NfLast(), -1)
+	port.CellsSet(nodes, (5*dom.NodeStride())+dom.NfParent(), 1)
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 4, out, port.NewCells()), 1, "the walk: a late node before element 4 in the tree is not after it")
+	port.CellsDrop(ax, 0)
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 4, ax, out, port.NewCells()), 1, "the index: the same")
+	// And where the late node is inside element 4, its box is element
+	// 4's first content: page 0.
+	port.CellsSet(nodes, (5*dom.NodeStride())+dom.NfParent(), 4)
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 4, out, port.NewCells()), 0, "the walk: a late node inside element 4 counts there")
+	port.CellsDrop(ax, 0)
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 4, ax, out, port.NewCells()), 0, "the index: the same")
 }

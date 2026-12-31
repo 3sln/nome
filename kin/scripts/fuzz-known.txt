@@ -26,7 +26,7 @@ fixed	21135 --units 202 --only footnote-area,footnotes,breaks	D1954: a predecess
 fixed	1118 --units 111 --only sides,strings,footnotes,breaks,margins	D1960 (l): a frame cycle retaining no cutoff ends on the tie-break, not the rounds limit (the whole render)
 fixed	1395 --units 409 --only strings,footnotes,floats	D1965 (m): a float that broke beside lines that broke resumed its root past its end (bl-split-holds); a note called on the lost lines, pages for ever (whole render)
 fixed	30274 --units 23 --only sides,escape	D1968 (o): a right page after the first took the left page's room on flow 0 (pj-varying-block)
-repro	30328 --units 203 --only forms,rows	D1954 hunt (o): unequal at both window sizes
+fixed	30328 --units 203 --only forms,rows	D1954 hunt (o): unequal at both window sizes; equal since D2031's fixed run (main 05d52ed20 too), its fix not bisected (`forms` writes <details>: likely D1996 (q)(3))
 fixed	40016	D1967: a widow probe at round 6 of a 7-round document; the rounds limit counts from the probe, one probe a run (probe-base)
 fixed	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1981 (h): a page whose footnote trial reached the window's last unit is no cut (pl-token-ahead)
 fixed	20586 --units 299 --only toc,floats,breaks,escape	D1981 (o): a carried predecessor's float deferred onto the anchor's page ends there (pl-pred-floats-end); D1983: its escaped `::\61 fter` now matches, so the production route's census declines it er-forward (skeleton) as the plain spelling does (pl-pred-floats-end keeps 50270 and the block fixture floats-pred)
@@ -36,6 +36,6 @@ fixed	41578 --units 146 --only strings,forms	D1996 (q)(3): an element after <det
 fixed	48 --units 36 --only footnotes,headings,floats,selectors	D1997 (d): fixed by D1994 -- u31's text pushed whole by its widows off the float's page is probed beside the floats it left (rd-push-probe-rows); a window anchored there had split it 2|2 (note §50.2)
 repro	106802 --units 460 --only sides,spread,footnotes,floats,long,line-height	D2031 hunt (ac): unequal at 1- and 2-page windows, main 8d7218583 too (no page reference)
 repro	108527 --units 176 --only headings,floats,pfloat,breaks	D2031 hunt (ad): the whole render's two flows differ (D1917's class), the production route unequal, main 8d7218583 too
-repro	109182 --units 74 --only strings,forms	D2031 hunt (ae): unequal at 1-page windows, main 8d7218583 too (no float, no page reference)
-repro	100227	D2031 hunt (ag), not minimized: unequal at 1- and 2-page windows, main 8d7218583 too (footnotes, strings, forms; no float)
-repro	100336	D2031 hunt (ah), not minimized: unequal at 1- and 2-page windows and on the production route, main 8d7218583 too (no float, no page counter reference; target-text, tables, slot)
+fixed	109182 --units 74 --only strings,forms	D2036 (ae): a boxless <span>'s string-set after <details> was assigned on the details' page, its late shadow nodes counted at their ids (mg-in-order; margintest test-an-assignment-is-on-its-own-box-s-page)
+fixed	100227 --units 193 --only strings,text-transform,forms	D2036 (ag): the same, a later span's empty content(first-letter) read a page early by string(part, start)
+fixed	100336 --units 207 --only bm-labels,slot	D2035 (ah): a bookmark label's target-text(url, before) of its own block-child target; the ::before box is an anonymous block's, which mg-pseudo-child did not look in (block/bm-target-before)

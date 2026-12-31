@@ -741,6 +741,25 @@ def variant(name, units):
                 " .p{display:inline;bookmark-level:none}"
                 " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}")
         return doc(head, "<div class=main id=main>" + "".join(out) + "</div>")
+    # D2035 (parking lot (ah), the fuzz's 100336): `target-text(url, before)`
+    # in a bookmark label whose target has a block child -- the label's `a`
+    # is `display: block`, so the target's inline run, its `::before` box
+    # among it, is an anonymous block's (CSS 2.1 9.2.1.1). The whole render
+    # reads the label from the generated node; a window's forward table
+    # recorded it from the box, which `mg-pseudo-child` did not find under
+    # the anonymous block (an empty label). Odd units label their own
+    # `::before`, even ones a far unit's, in another window.
+    if name == "bm-target-before":
+        out = []
+        for i in range(units):
+            to = i if i % 2 == 1 else (i * 37 + 11) % units
+            out.append("<div id=u%d class=q>%s <a class=b href='#u%d'>%s</a></div>\n"
+                       % (i, words(i, 20 + i % 50), to, words(i + 1, 2)))
+        head = (PAGE_TOTAL + " body{margin:0} div{font:10pt serif;counter-increment:u}"
+                " .q::before{content:'Q' counter(u) '. '}"
+                " a{display:block;bookmark-level:2}"
+                " .b{bookmark-label:'[' target-text(attr(href), before) ']'}")
+        return doc(head, "<div class=main id=main>" + "".join(out) + "</div>")
     # D2011 (plan note §53, parking lot (q)(1)): `display: contents` on the
     # spine's path, which the census looks through so that what a slot
     # projects is the units. `slot`: the units are an `<x-page>`'s light
@@ -845,7 +864,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "fuzz-5756", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused",
-            "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused",
+            "bm-target-before", "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused",
             "contents-pseudo", "contents-pseudo-mid-refused", "pin-lost-refused"]
 
 if __name__ == "__main__":

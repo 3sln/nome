@@ -5380,7 +5380,12 @@ are additions rather than rewrites.
   `quotes` with depth local to the bookmark title. A leader contributes
   its pattern once, with line-break characters removed. A same-document
   `target-text()` uses the target's text, generated before or after content,
-  or first letter. Text sources include the authored alternative of HTML
+  or first letter. Generated before or after content is its pseudo-element's
+  box's text wherever that box is (D2035): an element with a block child
+  holds its inline run, the `::before` box among it, in an anonymous block
+  (CSS 2.1 9.2.1.1), and a content list's `target-text(url, before)` and an
+  eager window's forward table (D1944) read it there, as the outline reads
+  the generated node. Text sources include the authored alternative of HTML
   images and generated content groups, including empty alternatives
   (D1334). An in-document `target-counter()` or `target-counters()` is the
   named counter at the target element, formatted as in generated content
@@ -5398,7 +5403,10 @@ are additions rather than rewrites.
   one's the next box, as a named string's assignment reads (css-gcpm-3
   1.1.1, `would have been created`). Nodes made after the tree (a
   pseudo-element's span, `<details>`' shadow tree) count at their nearest
-  ancestor made in it, not at their ids (D2019). A target inside inline
+  ancestor made in it, not at their ids (D2019), and so they do where a
+  named string or a running element with no box of its own is assigned
+  (D2036: a boxless `<span>` after a `<details>` was assigned on the
+  details' page). A target inside inline
   content -- an inline element with an `id` or a `bookmark-level` -- is on
   the page of the LINE holding its first character (the first whose owner is
   the element or inside it, or a node after it in the tree), so an empty

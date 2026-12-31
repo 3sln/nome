@@ -969,6 +969,42 @@ func mgFew() int32 {
 	return 4
 }
 
+func MgLateFrom(nodes *port.Cells) int32 {
+	// One past the last node of the document's preorder (the end of
+	// its last-child chain): `xp-page-index`'s `xp-late-from`.
+	var nn int32 = dom.NodeCount(nodes)
+	var x int32 = 0
+	var guard int32 = 0
+	if nn == 0 {
+		return 2147483647
+	}
+	for (dom.NodeAt(nodes, x, dom.NfLast()) >= 0) && (guard < nn) {
+		x = dom.NodeAt(nodes, x, dom.NfLast())
+		guard += 1
+	}
+	return x + 1
+}
+
+func MgInOrder(nodes *port.Cells, e int32, late int32) int32 {
+	// Node e, or for a late one its nearest ancestor made in order;
+	// -1 for none. A negative e (a generated box's code) is answered.
+	var nn int32 = dom.NodeCount(nodes)
+	var at int32 = e
+	var hops int32 = 0
+	for (at >= late) && (hops < nn) {
+		if at < nn {
+			at = dom.NodeAt(nodes, at, dom.NfParent())
+		} else {
+			at = -1
+		}
+		hops += 1
+	}
+	if at >= late {
+		return -1
+	}
+	return at
+}
+
 func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells, tally *port.Cells) int32 {
 	stateV := state.V
 	// Where an assignment element `el` makes stands: `out` gets the page
@@ -983,6 +1019,7 @@ func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pag
 	// walks beat. The same answer.
 	port.CellsDrop(out, 0)
 	var nb int32 = boxtree.BxCount(boxes)
+	var late int32 = MgLateFrom(nodes)
 	var page int32 = -1
 	var leads int32 = 1
 	var b int32 = 0
@@ -1007,12 +1044,17 @@ func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pag
 		b += 1
 	}
 	MgTally(tally, b)
-	// D1667: else the first box in ORDER (ranks) of a node after it.
+	// D1667: else the first box in ORDER (ranks) of a node after it;
+	// D2036: a late node's at its nearest ancestor made in order, and
+	// a late element from its own such ancestor (the index alike).
 	b = 0
+	if MgInOrder(nodes, el, late) < 0 {
+		b = nb
+	}
 	for (b < nb) && (page < 0) {
 		var rb int32 = boxtree.BxRanked(boxes, b)
-		var e int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
-		if e >= el {
+		var e int32 = MgInOrder(nodes, boxtree.BxAt(boxes, rb, boxtree.BfEl()), late)
+		if e >= MgInOrder(nodes, el, late) {
 			if rb < int32(len(stateV)) {
 				if stateV[rb] >= 0 {
 					page = stateV[rb]
@@ -1047,7 +1089,7 @@ func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pag
 	return page
 }
 
-func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
+func MgAssignIndex(boxes *port.Cells, nodes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 	stateV := state.V
 	// What `mg-assigned` reads, once for every assignment of a pass
 	// (D1618): it walked EVERY box for each assignment element, so a
@@ -1098,20 +1140,56 @@ func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 	}
 	// D1996: an element with a placed box keeps its own (D1957's
 	// `xp-page-index` reading, `mg-assigned-scan`); the suffix minimum
-	// is an element's with none.
+	// is an element's with none. D2036: over the nodes made in order, a
+	// late node's box counted at its nearest such ancestor (`slot`); a
+	// late element with none reads its ancestor's.
 	var es int32 = ne - 1
 	var first int32 = -1
+	var late int32 = MgLateFrom(nodes)
+	var lslot *port.Cells = port.NewCells()
+	port.CellsFill(lslot, ne, -1)
 	for es >= 0 {
 		var v int32 = port.CellsAt(ax, 1+es)
 		if v >= 0 {
-			if (first < 0) || (boxtree.BxRank(boxes, v) < boxtree.BxRank(boxes, first)) {
-				first = v
+			var anc int32 = MgInOrder(nodes, es, late)
+			if anc >= 0 {
+				var had int32 = port.CellsAt(lslot, anc)
+				if (had < 0) || (boxtree.BxRank(boxes, v) < boxtree.BxRank(boxes, had)) {
+					port.CellsSet(lslot, anc, v)
+				}
+			}
+		}
+		es -= 1
+	}
+	es = ne - 1
+	for es >= 0 {
+		var v int32 = port.CellsAt(ax, 1+es)
+		var s int32 = port.CellsAt(lslot, es)
+		if (es < late) && (s >= 0) {
+			if (first < 0) || (boxtree.BxRank(boxes, s) < boxtree.BxRank(boxes, first)) {
+				first = s
 			}
 		}
 		if v < 0 {
-			port.CellsSet(ax, 1+es, first)
+			if es < late {
+				port.CellsSet(ax, 1+es, first)
+			} else {
+				port.CellsSet(ax, 1+es, -3)
+			}
 		}
 		es -= 1
+	}
+	es = late
+	for es < ne {
+		if port.CellsAt(ax, 1+es) == -3 {
+			var anc int32 = MgInOrder(nodes, es, late)
+			if anc >= 0 {
+				port.CellsSet(ax, 1+es, port.CellsAt(ax, 1+anc))
+			} else {
+				port.CellsSet(ax, 1+es, -1)
+			}
+		}
+		es += 1
 	}
 	var off int32 = 2 + ne
 	var cur *port.Cells = port.NewCells()
@@ -1175,7 +1253,7 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	// `ax` is `mg-assign-index`'s, built here when empty (D1618).
 	port.CellsDrop(out, 0)
 	if port.CellsLen(ax) == 0 {
-		MgAssignIndex(boxes, state, ax)
+		MgAssignIndex(boxes, nodes, state, ax)
 		// D1721: an index built here counts the cells it holds.
 		MgTally(tally, port.CellsLen(ax))
 	}
@@ -1521,8 +1599,13 @@ func MgStrStride() int32 {
 }
 
 func MgPseudoChild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, eb int32, which int32) int32 {
-	textV := text.V
 	// The requested pseudo-element in the element's first box.
+	// D2035: OR IN AN ANONYMOUS BLOCK OF IT (CSS 2.1 9.2.1.1): an
+	// element with a block child wraps its inline run, the `::before`
+	// box among it, in an anonymous block, so the pseudo-element is a
+	// grandchild -- `target-text(url, before)`, `content(before)` read
+	// nothing there (the fuzz's 100336: a bookmark label's text, the
+	// whole render's from the generated node, a window's from the box).
 	if eb < 0 {
 		return -1
 	}
@@ -1544,12 +1627,18 @@ func MgPseudoChild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 		if kel == want {
 			return kid
 		}
+		if kel == -1 {
+			var deep int32 = MgPseudoChild(boxes, kids, nodes, text, el, kid, which)
+			if deep >= 0 {
+				return deep
+			}
+		}
 		if kel >= 0 {
 			if dom.NodeAt(nodes, kel, dom.NfKind()) == dom.NkElement() {
 				if dom.NodeAt(nodes, kel, dom.NfParent()) == el {
 					var after int32 = dom.NodeAt(nodes, kel, dom.NfStart()) + 4
-					if after < int32(len(textV)) {
-						if textV[after] == marker {
+					if after < port.CellsLen(text) {
+						if port.CellsAt(text, after) == marker {
 							return kid
 						}
 					}

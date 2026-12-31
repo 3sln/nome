@@ -42,7 +42,7 @@
                                cells-set cells-release cells-fill blob-u8]]
             [nome.dom :refer [node-at node-put node-count new-node new-element
                               append-child first-child nk-text nk-element
-                              nf-kind nf-start nf-span nf-next nf-parent nf-first
+                              nf-kind nf-start nf-span nf-next nf-parent nf-first nf-last
                               nf-tag nf-ns nf-attrs nf-attrs-last nf-text-alt-at nf-text-alt-span]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
                                   bx-before bx-after pg-stride pg-size pg-wrappers
@@ -136,7 +136,7 @@
             [nome.lu :refer [lu-none lu-max lu-from-px lu-scale lu-add]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
-            [kin.lang :refer [defn return let set while if do comment quot rem panic
+            [kin.lang :refer [defn declarefn return let set while if do comment quot rem panic
                               + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------ the tape
@@ -725,6 +725,36 @@
   (comment "rather than index them (`mg-assigned-scan`, D1618).")
   (return 4))
 
+;; D2036 (parking lot (ag), the fuzz's 100227): A LATE NODE'S BOX COUNTS
+;; WHERE IT IS IN THE TREE, as a page reference's does (D2019,
+;; `xp-page-index`). An element with no box of its own -- an inline
+;; `<span>`, whose boxes are its lines' -- is assigned at the first box of a
+;; node at or after it in DOCUMENT order; a node made after the tree
+;; (`<details>`' shadow tree, a pseudo-element's span) has an id past every
+;; element and early boxes, so `at or after it` by id took the details' page
+;; for every boxless assignment after the details (a `string(part, start)`
+;; read a later span's empty `content(first-letter)` a page early). Such a
+;; node counts at its nearest ancestor made in order.
+(defn ^:pub ^I32 mg-late-from [^Cells nodes]
+  (comment "One past the last node of the document's preorder (the end of")
+  (comment "its last-child chain): `xp-page-index`'s `xp-late-from`.")
+  (let [^I32 nn (node-count nodes) ^:mut ^I32 x 0 ^:mut ^I32 guard 0]
+    (if (== nn 0) (return 2147483647))
+    (while (and (>= (node-at nodes x (nf-last)) 0) (< guard nn))
+      (do (set x (node-at nodes x (nf-last)))
+          (set guard (+ guard 1))))
+    (return (+ x 1))))
+
+(defn ^:pub ^I32 mg-in-order [^Cells nodes ^I32 e ^I32 late]
+  (comment "Node e, or for a late one its nearest ancestor made in order;")
+  (comment "-1 for none. A negative e (a generated box's code) is answered.")
+  (let [^I32 nn (node-count nodes) ^:mut ^I32 at e ^:mut ^I32 hops 0]
+    (while (and (>= at late) (< hops nn))
+      (do (if (< at nn) (set at (node-at nodes at (nf-parent))) (set at -1))
+          (set hops (+ hops 1))))
+    (if (>= at late) (return -1))
+    (return at)))
+
 (defn ^:pub ^I32 mg-assigned-scan [^Cells boxes ^Cells nodes ^Cells state
                                    ^I32 pages ^I32 el ^:mut ^Cells out
                                    ^:mut ^Cells tally]
@@ -740,6 +770,7 @@
   (comment "walks beat. The same answer.")
   (cells-drop out 0)
   (let [^I32 nb (bx-count boxes)
+        ^I32 late (mg-late-from nodes)
         ^:mut ^I32 page -1
         ^:mut ^I32 leads 1
         ^:mut ^I32 b 0]
@@ -759,11 +790,14 @@
                   (set page (cells-at state rb))))))
           (set b (+ b 1))))
     (mg-tally tally b)
-    (comment "D1667: else the first box in ORDER (ranks) of a node after it.")
+    (comment "D1667: else the first box in ORDER (ranks) of a node after it;")
+    (comment "D2036: a late node's at its nearest ancestor made in order, and")
+    (comment "a late element from its own such ancestor (the index alike).")
     (set b 0)
+    (if (< (mg-in-order nodes el late) 0) (set b nb))
     (while (and (< b nb) (< page 0))
-      (do (let [^I32 rb (bx-ranked boxes b) ^I32 e (bx-at boxes rb (bf-el))]
-            (if (>= e el)
+      (do (let [^I32 rb (bx-ranked boxes b) ^I32 e (mg-in-order nodes (bx-at boxes rb (bf-el)) late)]
+            (if (>= e (mg-in-order nodes el late))
               (if (< rb (cells-len state))
                 (if (>= (cells-at state rb) 0)
                   (set page (cells-at state rb))))))
@@ -786,7 +820,7 @@
     (cells-push out leads)
     (return page)))
 
-(defn ^:pub ^I32 mg-assign-index [^Cells boxes ^Cells state ^:mut ^Cells ax]
+(defn ^:pub ^I32 mg-assign-index [^Cells boxes ^Cells nodes ^Cells state ^:mut ^Cells ax]
   (comment "What `mg-assigned` reads, once for every assignment of a pass")
   (comment "(D1618): it walked EVERY box for each assignment element, so a")
   (comment "document that sets a string or runs an element on every page")
@@ -822,14 +856,39 @@
               (cells-set ax (+ 1 e1) rb1)))))
     (comment "D1996: an element with a placed box keeps its own (D1957's")
     (comment "`xp-page-index` reading, `mg-assigned-scan`); the suffix minimum")
-    (comment "is an element's with none.")
-    (let [^:mut ^I32 es (- ne 1) ^:mut ^I32 first -1]
+    (comment "is an element's with none. D2036: over the nodes made in order, a")
+    (comment "late node's box counted at its nearest such ancestor (`slot`); a")
+    (comment "late element with none reads its ancestor's.")
+    (let [^:mut ^I32 es (- ne 1) ^:mut ^I32 first -1
+          ^I32 late (mg-late-from nodes) ^Cells lslot (new-cells)]
+      (cells-fill lslot ne -1)
       (while (>= es 0)
         (do (let [^I32 v (cells-at ax (+ 1 es))]
               (if (>= v 0)
-                (if (or (< first 0) (< (bx-rank boxes v) (bx-rank boxes first))) (set first v)))
-              (if (< v 0) (cells-set ax (+ 1 es) first)))
-            (set es (- es 1)))))
+                (let [^I32 anc (mg-in-order nodes es late)]
+                  (if (>= anc 0)
+                    (let [^I32 had (cells-at lslot anc)]
+                      (if (or (< had 0) (< (bx-rank boxes v) (bx-rank boxes had)))
+                        (cells-set lslot anc v)))))))
+            (set es (- es 1))))
+      (set es (- ne 1))
+      (while (>= es 0)
+        (do (let [^I32 v (cells-at ax (+ 1 es)) ^I32 s (cells-at lslot es)]
+              (if (and (< es late) (>= s 0))
+                (if (or (< first 0) (< (bx-rank boxes s) (bx-rank boxes first))) (set first s)))
+              (if (< v 0)
+                (if (< es late)
+                  (cells-set ax (+ 1 es) first)
+                  (cells-set ax (+ 1 es) -3))))
+            (set es (- es 1))))
+      (set es late)
+      (while (< es ne)
+        (do (if (== (cells-at ax (+ 1 es)) -3)
+              (let [^I32 anc (mg-in-order nodes es late)]
+                (if (>= anc 0)
+                  (cells-set ax (+ 1 es) (cells-at ax (+ 1 anc)))
+                  (cells-set ax (+ 1 es) -1))))
+            (set es (+ es 1)))))
     (let [^I32 off (+ 2 ne) ^Cells cur (new-cells) ^:mut ^I32 pg 0]
       (comment "`np`, then the offsets: page p's boxes are `off + p` to")
       (comment "`off + p + 1`, counted first and summed, then placed in box")
@@ -877,7 +936,7 @@
   (comment "`ax` is `mg-assign-index`'s, built here when empty (D1618).")
   (cells-drop out 0)
   (if (== (cells-len ax) 0)
-    (do (mg-assign-index boxes state ax)
+    (do (mg-assign-index boxes nodes state ax)
         (comment "D1721: an index built here counts the cells it holds.")
         (mg-tally tally (cells-len ax))))
   (let [^I32 ne (cells-at ax 0)
@@ -1166,9 +1225,17 @@
 
 (defn ^:pub ^I32 mg-str-stride [] (return 7))
 
+(declarefn mg-pseudo-child)
+
 (defn ^:pub ^I32 mg-pseudo-child [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Cells text ^I32 el ^I32 eb ^I32 which]
   (comment "The requested pseudo-element in the element's first box.")
+  (comment "D2035: OR IN AN ANONYMOUS BLOCK OF IT (CSS 2.1 9.2.1.1): an")
+  (comment "element with a block child wraps its inline run, the `::before`")
+  (comment "box among it, in an anonymous block, so the pseudo-element is a")
+  (comment "grandchild -- `target-text(url, before)`, `content(before)` read")
+  (comment "nothing there (the fuzz's 100336: a bookmark label's text, the")
+  (comment "whole render's from the generated node, a window's from the box).")
     (if (< eb 0)
       (return -1))
     (let [^I32 nk (bx-at boxes eb (bf-count))
@@ -1186,6 +1253,9 @@
                     ^I32 kel (bx-at boxes kid (bf-el))]
                 (if (== kel want)
                   (return kid))
+                (if (== kel -1)
+                  (let [^I32 deep (mg-pseudo-child boxes kids nodes text el kid which)]
+                    (if (>= deep 0) (return deep))))
                 (if (>= kel 0)
                   (if (== (node-at nodes kel (nf-kind)) (nk-element))
                     (if (== (node-at nodes kel (nf-parent)) el)

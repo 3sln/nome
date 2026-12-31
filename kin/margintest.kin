@@ -30,7 +30,7 @@
             [nome.port :refer [cells-push cells-len cells-at cells-drop blob-u8
                                blob-len cells-fill cells-set]]
             [nome.boxtree :refer [box-stride bf-el]]
-            [nome.dom :refer [node-stride nf-parent]]
+            [nome.dom :refer [node-stride nf-parent nf-last]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.sheet :refer [build]]
             [nome.layers :refer [ly-scan ly-order]]
@@ -348,7 +348,24 @@
                "the walk: element 2's own box's page, not the late node's")
     (assert-eq (mg-assigned boxes nodes state 2 2 ax out (new-cells)) 1
                "the index: the same")
+    (comment "D2036: nodes 0-4 made in order (node 0's last-child chain ends")
+    (comment "at 4), node 5 late, made after them, a child of element 1 (a")
+    (comment "`<details>`' shadow tree): element 4, with no box, is assigned")
+    (comment "at no later node's box -- the late one is before it in the tree")
+    (comment "-- so on the last page, not the late node's page 0.")
+    (cells-set nodes (+ (* 0 (node-stride)) (nf-last)) 4)
+    (cells-set nodes (+ (* 4 (node-stride)) (nf-last)) -1)
+    (cells-set nodes (+ (* 5 (node-stride)) (nf-parent)) 1)
+    (assert-eq (mg-assigned-scan boxes nodes state 2 4 out (new-cells)) 1
+               "the walk: a late node before element 4 in the tree is not after it")
+    (cells-drop ax 0)
+    (assert-eq (mg-assigned boxes nodes state 2 4 ax out (new-cells)) 1
+               "the index: the same")
+    (comment "And where the late node is inside element 4, its box is element")
+    (comment "4's first content: page 0.")
+    (cells-set nodes (+ (* 5 (node-stride)) (nf-parent)) 4)
     (assert-eq (mg-assigned-scan boxes nodes state 2 4 out (new-cells)) 0
-               "an element with no box still takes the first box of a later node")
+               "the walk: a late node inside element 4 counts there")
+    (cells-drop ax 0)
     (assert-eq (mg-assigned boxes nodes state 2 4 ax out (new-cells)) 0
-               "and so does the index")))
+               "the index: the same")))

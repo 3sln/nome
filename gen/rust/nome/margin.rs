@@ -924,6 +924,40 @@ pub(crate) fn mg_few() -> i32 {
     // rather than index them (`mg-assigned-scan`, D1618).
     return 4;
 }
+pub fn mg_late_from(nodes: &mut crate::port::Cells) -> i32 {
+    // One past the last node of the document's preorder (the end of
+    // its last-child chain): `xp-page-index`'s `xp-late-from`.
+    let nn: i32 = node_count(nodes);
+    let mut x: i32 = 0;
+    let mut guard: i32 = 0;
+    if nn == 0 {
+        return 2147483647;
+    }
+    while (node_at(nodes, x, nf_last()) >= 0) && (guard < nn) {
+        x = node_at(nodes, x, nf_last());
+        guard += 1;
+    }
+    return x + 1;
+}
+pub fn mg_in_order(nodes: &mut crate::port::Cells, e: i32, late: i32) -> i32 {
+    // Node e, or for a late one its nearest ancestor made in order;
+    // -1 for none. A negative e (a generated box's code) is answered.
+    let nn: i32 = node_count(nodes);
+    let mut at: i32 = e;
+    let mut hops: i32 = 0;
+    while (at >= late) && (hops < nn) {
+        if at < nn {
+            at = node_at(nodes, at, nf_parent());
+        } else {
+            at = -1;
+        }
+        hops += 1;
+    }
+    if at >= late {
+        return -1;
+    }
+    return at;
+}
 pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
     // Where an assignment element `el` makes stands: `out` gets the page
     // of the first box, in box order, of a node at or after it in
@@ -937,6 +971,7 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     // walks beat. The same answer.
     crate::port::cells_drop(out, 0);
     let nb: i32 = bx_count(boxes);
+    let late: i32 = mg_late_from(nodes);
     let mut page: i32 = -1;
     let mut leads: i32 = 1;
     let mut b: i32 = 0;
@@ -961,12 +996,17 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
         b += 1;
     }
     mg_tally(tally, b);
-    // D1667: else the first box in ORDER (ranks) of a node after it.
+    // D1667: else the first box in ORDER (ranks) of a node after it;
+    // D2036: a late node's at its nearest ancestor made in order, and
+    // a late element from its own such ancestor (the index alike).
     b = 0;
+    if mg_in_order(nodes, el, late) < 0 {
+        b = nb;
+    }
     while (b < nb) && (page < 0) {
         let rb: i32 = bx_ranked(boxes, b);
-        let e: i32 = bx_at(boxes, rb, bf_el());
-        if e >= el {
+        let e: i32 = mg_in_order(nodes, bx_at(boxes, rb, bf_el()), late);
+        if e >= mg_in_order(nodes, el, late) {
             if rb < crate::port::cells_len(state) {
                 if crate::port::cells_at(state, rb) >= 0 {
                     page = crate::port::cells_at(state, rb);
@@ -1000,7 +1040,7 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     crate::port::cells_push(out, leads);
     return page;
 }
-pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, mut ax: &mut crate::port::Cells) -> i32 {
+pub fn mg_assign_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, mut ax: &mut crate::port::Cells) -> i32 {
     // What `mg-assigned` reads, once for every assignment of a pass
     // (D1618): it walked EVERY box for each assignment element, so a
     // document that sets a string or runs an element on every page
@@ -1050,20 +1090,56 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::
     }
     // D1996: an element with a placed box keeps its own (D1957's
     // `xp-page-index` reading, `mg-assigned-scan`); the suffix minimum
-    // is an element's with none.
+    // is an element's with none. D2036: over the nodes made in order, a
+    // late node's box counted at its nearest such ancestor (`slot`); a
+    // late element with none reads its ancestor's.
     let mut es: i32 = ne - 1;
     let mut first: i32 = -1;
+    let late: i32 = mg_late_from(nodes);
+    let lslot: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(lslot, ne, -1);
     while es >= 0 {
         let v: i32 = crate::port::cells_at(ax, 1 + es);
         if v >= 0 {
-            if (first < 0) || (bx_rank(boxes, v) < bx_rank(boxes, first)) {
-                first = v;
+            let anc: i32 = mg_in_order(nodes, es, late);
+            if anc >= 0 {
+                let had: i32 = crate::port::cells_at(lslot, anc);
+                if (had < 0) || (bx_rank(boxes, v) < bx_rank(boxes, had)) {
+                    crate::port::cells_set(lslot, anc, v);
+                }
+            }
+        }
+        es -= 1;
+    }
+    es = ne - 1;
+    while es >= 0 {
+        let v: i32 = crate::port::cells_at(ax, 1 + es);
+        let s: i32 = crate::port::cells_at(lslot, es);
+        if (es < late) && (s >= 0) {
+            if (first < 0) || (bx_rank(boxes, s) < bx_rank(boxes, first)) {
+                first = s;
             }
         }
         if v < 0 {
-            crate::port::cells_set(ax, 1 + es, first);
+            if es < late {
+                crate::port::cells_set(ax, 1 + es, first);
+            } else {
+                crate::port::cells_set(ax, 1 + es, -3);
+            }
         }
         es -= 1;
+    }
+    es = late;
+    while es < ne {
+        if crate::port::cells_at(ax, 1 + es) == -3 {
+            let anc: i32 = mg_in_order(nodes, es, late);
+            if anc >= 0 {
+                crate::port::cells_set(ax, 1 + es, crate::port::cells_at(ax, 1 + anc));
+            } else {
+                crate::port::cells_set(ax, 1 + es, -1);
+            }
+        }
+        es += 1;
     }
     let off: i32 = 2 + ne;
     let cur: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1125,7 +1201,7 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     // `ax` is `mg-assign-index`'s, built here when empty (D1618).
     crate::port::cells_drop(out, 0);
     if crate::port::cells_len(ax) == 0 {
-        mg_assign_index(boxes, state, ax);
+        mg_assign_index(boxes, nodes, state, ax);
         // D1721: an index built here counts the cells it holds.
         mg_tally(tally, crate::port::cells_len(ax));
     }
@@ -1454,6 +1530,12 @@ pub fn mg_str_stride() -> i32 {
 }
 pub fn mg_pseudo_child(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, eb: i32, which: i32) -> i32 {
     // The requested pseudo-element in the element's first box.
+    // D2035: OR IN AN ANONYMOUS BLOCK OF IT (CSS 2.1 9.2.1.1): an
+    // element with a block child wraps its inline run, the `::before`
+    // box among it, in an anonymous block, so the pseudo-element is a
+    // grandchild -- `target-text(url, before)`, `content(before)` read
+    // nothing there (the fuzz's 100336: a bookmark label's text, the
+    // whole render's from the generated node, a window's from the box).
     if eb < 0 {
         return -1;
     }
@@ -1474,6 +1556,12 @@ pub fn mg_pseudo_child(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         let kel: i32 = bx_at(boxes, kid, bf_el());
         if kel == want {
             return kid;
+        }
+        if kel == -1 {
+            let deep: i32 = mg_pseudo_child(boxes, kids, nodes, text, el, kid, which);
+            if deep >= 0 {
+                return deep;
+            }
         }
         if kel >= 0 {
             if node_at(nodes, kel, nf_kind()) == nk_element() {
