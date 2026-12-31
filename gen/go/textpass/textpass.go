@@ -1864,7 +1864,7 @@ func tpAtomicsTo(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 							}
 						}
 						if tpShrinks(boxes, facts, model, box) == 1 {
-							var inner int32 = intrinsic.InInner(boxes, kids, facts, model, intr, box, field)
+							var inner int32 = intrinsic.InAtomicInner(boxes, kids, facts, model, intr, box, field)
 							var want int32 = intrinsic.InOuter(model, box, inner)
 							var delta int32 = want - shape.ShAdvanceAt(buf, j)
 							if delta != 0 {
@@ -1935,8 +1935,8 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 		var fb int32 = ownerV[i]
 		if port.CellsAt(cps, i) == para.PaObject() {
 			if para.PaFloatBox(facts, model, fb) == 1 {
-				var fmin int32 = intrinsic.InInner(boxes, kids, facts, model, intr, fb, intrinsic.InMin())
-				var fmax int32 = intrinsic.InInner(boxes, kids, facts, model, intr, fb, intrinsic.InMax())
+				var fmin int32 = intrinsic.InAtomicInner(boxes, kids, facts, model, intr, fb, intrinsic.InMin())
+				var fmax int32 = intrinsic.InAtomicInner(boxes, kids, facts, model, intr, fb, intrinsic.InMax())
 				var omin int32 = intrinsic.InOuter(model, fb, fmin)
 				if omin > pmin {
 					pmin = omin

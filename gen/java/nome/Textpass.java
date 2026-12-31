@@ -1696,7 +1696,7 @@ final class Textpass {
                                 }
                             }
                             if (tpShrinks(boxes, facts, model, box) == 1) {
-                                int inner = Intrinsic.inInner(boxes, kids, facts, model, intr, box, field);
+                                int inner = Intrinsic.inAtomicInner(boxes, kids, facts, model, intr, box, field);
                                 int want = Intrinsic.inOuter(model, box, inner);
                                 int delta = want - Shape.shAdvanceAt(buf, j);
                                 if (delta != 0) {
@@ -1760,8 +1760,8 @@ final class Textpass {
             int fb = Port.cellsAt(owner, i);
             if (Port.cellsAt(cps, i) == Para.paObject()) {
                 if (Para.paFloatBox(facts, model, fb) == 1) {
-                    int fmin = Intrinsic.inInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMin());
-                    int fmax = Intrinsic.inInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMax());
+                    int fmin = Intrinsic.inAtomicInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMin());
+                    int fmax = Intrinsic.inAtomicInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMax());
                     int omin = Intrinsic.inOuter(model, fb, fmin);
                     if (omin > pmin) {
                         pmin = omin;

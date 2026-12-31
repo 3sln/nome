@@ -458,6 +458,40 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     }
     return in_inner_min(boxes, kids, facts, model, intr, r#box, field);
 }
+pub fn in_atomic_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // D2059: an atomic inline's or a float's inner size as its
+    // paragraph measures it (`tp-atomics-to`, the float fold): a
+    // `min-content` or `max-content` width is that size for both
+    // contributions, `fit-content(L)` `L` between the two (css-sizing-3
+    // 5.2: a box's contribution is its size), from its content
+    // (`in-inner`, which reads such a box's own size as `auto`) -- not
+    // the size cell, which `rd-kw-of` writes only after this round's
+    // measure, so a `max-content` flex item holding a `min-content`
+    // inline-block was laid out at the inline-block's content width.
+    let kw: i32 = bm_kw_inline(model, r#box);
+    if kw == sz_kw_min() {
+        return in_inner(boxes, kids, facts, model, intr, r#box, in_min());
+    }
+    if kw == sz_kw_max() {
+        return in_inner(boxes, kids, facts, model, intr, r#box, in_max());
+    }
+    if kw == sz_kw_fit_arg() {
+        let lo: i32 = in_inner(boxes, kids, facts, model, intr, r#box, in_min());
+        let hi: i32 = in_inner(boxes, kids, facts, model, intr, r#box, in_max());
+        let mut arg: i32 = bm_at(model, r#box, bm_fit_arg());
+        if bm_is_border_box(model, r#box) == 1 {
+            arg -= lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + lu_clamp(bm_at(model, r#box, bm_edges_inline_end()));
+        }
+        if arg < lo {
+            arg = lo;
+        }
+        if arg > hi {
+            arg = hi;
+        }
+        return arg;
+    }
+    return in_inner(boxes, kids, facts, model, intr, r#box, field);
+}
 pub fn in_content_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
     // axis -- the box's MIN-CONTENT SIZE, what its content needs, which is

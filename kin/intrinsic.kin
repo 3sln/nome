@@ -84,7 +84,7 @@
             [nome.lu :refer [lu-add lu-sub lu-scale lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced af-bfc]]
-            [nome.blocklayout :refer [bm-at bm-inline-of bm-kw-inline bm-shrunk bm-push bm-float bm-ortho-mode
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-kw-inline bm-fit-arg bm-is-border-box bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-edge-pct bm-edge-avail-of bm-bb-kept
                                       bm-max-of bm-min-inline-size bm-bound-pct
                                       bm-compressible
@@ -95,7 +95,7 @@
                                       bm-flex-dir bm-flex-wrap bm-col-gap
                                       bl-in-stride bl-in-min bl-in-max
                                       bl-in-at]]
-            [nome.sizing :refer [sz-is-auto sz-auto sz-no-max]]
+            [nome.sizing :refer [sz-is-auto sz-auto sz-no-max sz-kw-min sz-kw-max sz-kw-fit-arg]]
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-anywhere]]
             [nome.para :refer [pa-context pa-lines pa-lines-t pa-lines-t-x]]
@@ -533,6 +533,32 @@
   (if (== field (in-max))
     (return (in-inner-max boxes kids facts model intr box field)))
   (return (in-inner-min boxes kids facts model intr box field)))
+
+(defn ^:pub ^I32 in-atomic-inner [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                  ^Cells intr ^I32 box ^I32 field]
+  (comment "D2059: an atomic inline's or a float's inner size as its")
+  (comment "paragraph measures it (`tp-atomics-to`, the float fold): a")
+  (comment "`min-content` or `max-content` width is that size for both")
+  (comment "contributions, `fit-content(L)` `L` between the two (css-sizing-3")
+  (comment "5.2: a box's contribution is its size), from its content")
+  (comment "(`in-inner`, which reads such a box's own size as `auto`) -- not")
+  (comment "the size cell, which `rd-kw-of` writes only after this round's")
+  (comment "measure, so a `max-content` flex item holding a `min-content`")
+  (comment "inline-block was laid out at the inline-block's content width.")
+  (let [^I32 kw (bm-kw-inline model box)]
+    (if (== kw (sz-kw-min)) (return (in-inner boxes kids facts model intr box (in-min))))
+    (if (== kw (sz-kw-max)) (return (in-inner boxes kids facts model intr box (in-max))))
+    (if (== kw (sz-kw-fit-arg))
+      (let [^I32 lo (in-inner boxes kids facts model intr box (in-min))
+            ^I32 hi (in-inner boxes kids facts model intr box (in-max))
+            ^:mut ^I32 arg (bm-at model box (bm-fit-arg))]
+        (if (== (bm-is-border-box model box) 1)
+          (set arg (- arg (+ (lu-clamp (bm-at model box (bm-edges-inline-start)))
+                             (lu-clamp (bm-at model box (bm-edges-inline-end)))))))
+        (if (< arg lo) (set arg lo))
+        (if (> arg hi) (set arg hi))
+        (return arg))))
+  (return (in-inner boxes kids facts model intr box field)))
 
 (defn ^:pub ^I32 in-content-min [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                                  ^Cells intr ^I32 box]

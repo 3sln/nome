@@ -129,7 +129,7 @@
                                 ln-line-width ln-line-start ln-visible-end
                                 ln-line-count ln-fit-cut-x ln-ow-normal]]
             [nome.intrinsic :refer [in-stride in-min in-max in-para-min
-                                    in-para-max in-inner in-outer
+                                    in-para-max in-inner in-atomic-inner in-outer
                                     in-para-min-x in-para-max-x
                                     in-widest]]
             [nome.round :refer [rd-is-inline-block rd-ib-layout
@@ -1611,8 +1611,8 @@
                                 (cells-push saved c)
                                 (cells-push saved cdelta)))))
                       (if (== (tp-shrinks boxes facts model box) 1)
-                        (let [^I32 inner (in-inner boxes kids facts model intr box
-                                                   field)
+                        (let [^I32 inner (in-atomic-inner boxes kids facts model intr box
+                                                          field)
                               ^I32 want (in-outer model box inner)
                               ^I32 delta (- want (sh-advance-at buf j))]
                           (if (!= delta 0)
@@ -1683,10 +1683,10 @@
       (do (let [^I32 fb (cells-at owner i)]
             (if (== (cells-at cps i) (pa-object))
               (if (== (pa-float-box facts model fb) 1)
-                (let [^I32 fmin (in-inner boxes kids facts model intr fb
-                                          (in-min))
-                      ^I32 fmax (in-inner boxes kids facts model intr fb
-                                          (in-max))
+                (let [^I32 fmin (in-atomic-inner boxes kids facts model intr fb
+                                                 (in-min))
+                      ^I32 fmax (in-atomic-inner boxes kids facts model intr fb
+                                                 (in-max))
                       ^I32 omin (in-outer model fb fmin)]
                   (if (> omin pmin)
                     (set pmin omin))

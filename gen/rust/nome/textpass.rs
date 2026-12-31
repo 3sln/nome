@@ -1755,7 +1755,7 @@ pub(crate) fn tp_atomics_to(boxes: &mut crate::port::Cells, kids: &mut crate::po
                             }
                         }
                         if tp_shrinks(boxes, facts, model, r#box) == 1 {
-                            let inner: i32 = in_inner(boxes, kids, facts, model, intr, r#box, field);
+                            let inner: i32 = in_atomic_inner(boxes, kids, facts, model, intr, r#box, field);
                             let want: i32 = in_outer(model, r#box, inner);
                             let delta: i32 = want - sh_advance_at(buf, j);
                             if delta != 0 {
@@ -1819,8 +1819,8 @@ pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         let fb: i32 = crate::port::cells_at(owner, i);
         if crate::port::cells_at(cps, i) == pa_object() {
             if pa_float_box(facts, model, fb) == 1 {
-                let fmin: i32 = in_inner(boxes, kids, facts, model, intr, fb, in_min());
-                let fmax: i32 = in_inner(boxes, kids, facts, model, intr, fb, in_max());
+                let fmin: i32 = in_atomic_inner(boxes, kids, facts, model, intr, fb, in_min());
+                let fmax: i32 = in_atomic_inner(boxes, kids, facts, model, intr, fb, in_max());
                 let omin: i32 = in_outer(model, fb, fmin);
                 if omin > pmin {
                     pmin = omin;

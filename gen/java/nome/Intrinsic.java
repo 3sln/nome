@@ -446,6 +446,40 @@ final class Intrinsic {
         }
         return inInnerMin(boxes, kids, facts, model, intr, box, field);
     }
+    public static int inAtomicInner(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
+        // D2059: an atomic inline's or a float's inner size as its
+        // paragraph measures it (`tp-atomics-to`, the float fold): a
+        // `min-content` or `max-content` width is that size for both
+        // contributions, `fit-content(L)` `L` between the two (css-sizing-3
+        // 5.2: a box's contribution is its size), from its content
+        // (`in-inner`, which reads such a box's own size as `auto`) -- not
+        // the size cell, which `rd-kw-of` writes only after this round's
+        // measure, so a `max-content` flex item holding a `min-content`
+        // inline-block was laid out at the inline-block's content width.
+        int kw = Blocklayout.bmKwInline(model, box);
+        if (kw == Sizing.szKwMin()) {
+            return inInner(boxes, kids, facts, model, intr, box, inMin());
+        }
+        if (kw == Sizing.szKwMax()) {
+            return inInner(boxes, kids, facts, model, intr, box, inMax());
+        }
+        if (kw == Sizing.szKwFitArg()) {
+            int lo = inInner(boxes, kids, facts, model, intr, box, inMin());
+            int hi = inInner(boxes, kids, facts, model, intr, box, inMax());
+            int arg = Blocklayout.bmAt(model, box, Blocklayout.bmFitArg());
+            if (Blocklayout.bmIsBorderBox(model, box) == 1) {
+                arg -= Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
+            }
+            if (arg < lo) {
+                arg = lo;
+            }
+            if (arg > hi) {
+                arg = hi;
+            }
+            return arg;
+        }
+        return inInner(boxes, kids, facts, model, intr, box, field);
+    }
     public static int inContentMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box) {
         // D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
         // axis -- the box's MIN-CONTENT SIZE, what its content needs, which is

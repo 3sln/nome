@@ -13752,6 +13752,24 @@ func main() {
 						`<div style="position:relative">q<div style="position:absolute;top:0;right:0">XY<br>ab</div></div>`,
 						`<div>XY</div>b`),
 				"0,21 5,9 5,21 18,21 | 0,9 0,21 0,33 | 0,9 0,21 13,9 | 0,9 0,21 13,9 | 0,9 27,9 | 386,9 386,21 386,33 386,45 | 372,9 372,21 372,33 | 372,9 | 0,33 5,9 5,21 5,33 30,33 | 0,9 0,21 0,33 | 3,17 3,35 28,26 | 3,17 51,17 | 0,9 0,21 203,9 | 0,9 386,9 386,21 | 0,9 0,21 / 0,21 5,9 5,21 18,21 | 0,9 0,21 0,33 | 0,9 0,21 13,9 | 0,9 0,21 13,9 | 0,9 27,9 | 386,9 386,21 386,33 386,45 | 372,9 372,21 372,33 | 372,9 | 0,33 5,9 5,21 5,33 30,33 | 0,9 0,21 0,33 | 3,17 3,35 28,26 | 3,17 51,17 | 0,9 0,21 203,9 | 0,9 386,9 386,21 | 0,9 0,21")
+			// D2059: A KEYWORD BOX'S CONTRIBUTION IS ITS KEYWORD'S SIZE
+			// (css-sizing-3 5.2), in its paragraph's measure as well: a
+			// `min-content` inline-block in a `max-content` float or flex
+			// item, a `max-content` one in a `min-content` float. The
+			// paragraph measured the inline-block's content (`b` at 33, not
+			// 19; at 13, not 27). Against `XY<br>ab` and `white-space:
+			// nowrap` inline-blocks in `auto` ones.
+			nested := func(outer, inner, text string) string {
+				return body(outer + `q` + ib + inner + `">` + text + `</span></div>b`)
+			}
+			check("D2059 a keyword inline-block contributes its keyword's size to its paragraph (min-content in a max-content float and flex item, max-content in a min-content float), as the auto form of that size",
+				nested(`<div style="float:left;width:max-content">`, `;width:min-content`, `XY ab`)+" | "+
+					body(`<div style="display:flex"><div style="width:max-content">q`+ib+`;width:min-content">XY ab</span></div><div>b</div></div>`)+" | "+
+					nested(`<div style="float:left;width:min-content">`, `;width:max-content`, `XY ab`)+" / "+
+					nested(`<div style="float:left">`, ``, `XY<br>ab`)+" | "+
+					body(`<div style="display:flex"><div>q`+ib+`">XY<br>ab</span></div><div>b</div></div>`)+" | "+
+					nested(`<div style="float:left;width:min-content">`, `;white-space:nowrap`, `XY ab`),
+				"0,21 6,9 6,21 19,9 | 0,21 6,9 6,21 19,9 | 0,9 0,21 27,9 / 0,21 6,9 6,21 19,9 | 0,21 6,9 6,21 19,9 | 0,9 0,21 27,9")
 			// D2061 (note §69): AN ATOMIC INLINE'S LINE ADVANCE IS ITS
 			// CLAMPED SIZE (CSS 2.1 10.4), as layout draws it: `width: 0;
 			// min-width: 14px` drew `b` over the box (5), `width: 100px;
@@ -31247,8 +31265,13 @@ func main() {
           tlines(200*64, "", thai), "ภาษาไทย|เป็นภาษาที่มี|ระดับเสียง")
         check("B14 Thai: a narrower line breaks at every word",
           tlines(90*64, "", thai), "ภาษา|ไทย|เป็น|ภาษา|ที่มี|ระดับ|เสียง")
+        // D2059: `width: min-content` had been a width of nought, every
+        // opportunity broken (`ที่|มี`); it is the longest word's width, the
+        // lines as in a `width: 1px` table's cell (its min-content width,
+        // css-tables-3 3.9), where `ที่มี` fits.
         check("B14 Thai: min-content is the longest word",
-          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"), "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง")
+          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"),
+          tlines(2000*64, "table{width:1px;border-spacing:0}td{padding:0}", "<table><tr><td>"+thai+"</td></tr></table>"))
         check("B14 Thai: word-break: keep-all does not stop a dictionary break",
           tlines(200*64, "body{word-break:keep-all}", thai), "ภาษาไทย|เป็นภาษาที่มี|ระดับเสียง")
       }
