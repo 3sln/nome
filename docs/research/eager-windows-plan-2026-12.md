@@ -9843,3 +9843,152 @@ api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
 * An outline title's `string(name, start)` reads its placements' last pages
   and the margin boxes the fragments' (or the folded directory's): the same
   pages wherever both exist; no row pins the title's.
+
+## 66. §64.6's leftovers: an offset past the containing block's first page, an atomic of no inline size, a stretched or flexed grid (D2050-D2052)
+
+Traced on 4587dd121 with scratch Go probes over the generated Go (page
+references read against each document's own link destination, as §62's
+rows read them; glyph runs' first x,y on 400x100px pages).
+
+### 66.1 An offset past the containing block's first page (D2050)
+
+D2040's proxy names a self-placed out-of-flow target's page from its
+containing block's first page (`top`) or last (`bottom`) inside the rounds,
+which have no offsets or rooms. `top: 900px` in a relative block from page
+one is placed and linked on page two, `top: 150%` on four, the initial
+containing block's `top: 1000px` on two, a `bottom: 0; height: 900px` box in
+a block ending on page three on two: each reference named the proxy's page
+(one, one, one, three).
+
+Not re-implemented in the rounds (the coordinator's call): after the rounds
+settle and placement runs, `xp-proxy-feedback` reads, for each proxy pair
+`xp-inline-mark` recorded with its box (`wox`, only where the document has
+out-of-flow boxes), the box's least placed page from `placed`, for a node a
+page counter (plan kind 0) names. Where any differs from the page the
+references named, `pj-run` hands those pages to `pj-step` (`xfeed`), which
+runs the projection again with them as overrides (`xover`):
+`xp-inline-anchors` gives an overridden pair's node that page (its line
+skipped). `pj-feed-next` keeps one override row a run; a feed equal to an
+earlier row is a cycle, the least row of it runs once more and stands (SPEC
+2.2.1's smallest state); a feed equal to the last row is the fixpoint. The
+runs are counted against `lk-rounds`. A window declines 128
+(`pl-abs-feedback`; already declined 56 by any abspos box, a backstop).
+
+Cost, only on affected documents: a 400-paragraph document with one such
+reference, 53.4ms a render against 36.1ms with the feedback off (one more
+projection); the same document at `top: 0` (proxy right, nothing fed
+back) 34.5ms against 33.6ms (noise). A document without out-of-flow boxes
+or page references does not reach the comparison.
+
+### 66.2 An atomic of no inline size (D2051)
+
+`pa-place-line` gave an atomic an `atomics` row only where its margin box
+was wider than nought, so a `width: 0` inline-block, or an inline-block or
+inline flex container holding only an absolutely positioned box, was never
+laid out: its text not drawn, the box inside at page one's corner, a
+reference to it and its link on page one. It now asks whether the inline
+size is known (`pa-sized`, not `auto`). And `rd-static-later` (D1626) took a
+static position inside ANY atomic from the containing block's corner via
+`rd-carry-ix`, which stops at the atomic root: `ab<inline-block>x<abs>TT`
+drew `TT` at 5,9 where the same in a span draws it at 17,33. Where the
+parent's first fragment is in an atomic the containing block is outside
+(`rd-static-in-atomic`, horizontal pages), the flow rows' own offsets are
+used, against the initial containing block or the containing block's own
+flow row on that page.
+
+### 66.3 A grid that is a stretched or flexed item (D2052)
+
+The grid is laid out once at its content size and its fragment grown
+(`bl-flex-redo` lays out again only flex containers), so its `auto` rows
+and stretched items keep their content size; without percentages `z` at
+the end of a column flex item in it sits at 9 where `min-height: 40px`
+gives 37. Under D1457/D2038 the item's kept `height: 50%` child read that
+12px item (`z` at 15, at the length 29). The general fix (laying a grid
+out again at a forced size through `bl-grid-run`) was not taken: it changes
+every stretched grid. For the percentage case: a stretched grid becomes a
+`bm-flexed-item` (as a column's flexed item), and `rd-stretch-pcts` holds a
+grid one of whose items has a kept percentage child at its laid-out size
+(`bm-hold-grid`: `min-height` and `max-height`), its subtree waiting for
+the next unpaginated layout, in which the rows stretch. Row, column, and
+each nested in a flexed or stretched flex item: 29, as at `height: 40px`.
+
+### 66.4 Rows, mutants, gates
+
+Rows (kin/scripts/engine.go): D2050 page references against each form's own
+link (five forms); D2051 references in zero-size inline-block and inline
+flex containers against their links, and glyph positions against
+equivalent forms (`width: 0` against `auto`, after `x` in an inline-block
+against a span, on a relative block, alone in a zero-size atomic against a
+1px one); D2052 the four grid forms against `height: 40px`. A four-host
+driver fixture `test/driver/render/abs-page-ref.html`: its two references
+read `p. 2` in every host. `bb fragassert` reads that fixture's box
+against PageOf, which is the rounds' state: the rounds do not follow the
+offset, so the state has no fragment of the `top: 400px` box placed on
+page two (with `top: 100px` both agree). That is the rounds' vector, which
+the fixpoint compares and D2050 deliberately leaves; it is a
+`test/fragassert/known.json` entry with that reason.
+
+The inventory (run 52986212880 against 4587dd121, then run 52993962490
+against 3ebcba0b5 after the rebase onto D2047-D2049): 1,915 inputs, 5 changed,
+the four hosts agree; every change is D2051's, an atomic of no inline size
+now laid out (each read from Go renders of both trees):
+
+- `css-contain/contain-paint-007.html` and its reference: an empty
+  `ruby-text-container` is an atomic of no inline size; its absolutely
+  positioned `::after` "PASS" was drawn at page one's corner (0,-0.6, over
+  the first line) and is now at its static position below the paragraph.
+  Test and reference still agree.
+- `css-contain/contain-paint-ignored-cases-ruby-containing-block-001.html`
+  and its reference: four inline-blocks around a ruby shrink to nought
+  (a ruby's width is not counted in an inline-block's shrink-to-fit,
+  pre-existing), so they were not laid out and their em spaces and yellow
+  backgrounds were not drawn; now drawn, overflowing the nought-wide
+  wrappers. The ruby shrink-to-fit is left.
+- `acceptance/textinput/probes.html`: the `display: inline-block; width:
+  min-content` probes (`min-anywhere`, `min-break-word`, `min-alias`,
+  `min-nowrap`, the `space-*` four) had no `atomics` row -- an intrinsic
+  `width` keyword is not `auto` but did not read as an outer size above
+  nought (`pa-outer-inline`) -- and drew nothing; their
+  `A`s are now drawn, one a line where `anywhere` breaks them, `AAAA` on one
+  line with `nowrap`.
+
+Mutants, each in a throwaway worktree off the code commit (removed after),
+emitted, run remotely (`engine:D205`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `xp-proxy-feedback` answers 0 (no feedback) | 52988039962 | D2050 (all five false) |
+| M2 `xp-over-at` answers -1 (the override ignored) | 52988090680 | D2050 (all five false) |
+| M3 `pa-sized` back to `pa-outer-inline > 0` | 52988139407 | D2051 glyph row (`width: 0` text missing, zero-size forms at 0,9), D2051 reference row (page 1) |
+| M4 `rd-static-in-atomic` off | 52988189954 | D2051 glyph row (5,9 for 17,33) |
+| M5 no `bm-hold-grid` | 52988239732 | D2052 (15 for 29) |
+
+Gates: run 52986212880 (before the rebase) passed every gate but
+`fragassert` (the fixture's PageOf entry, above, then added to known.json)
+and the `--expect-identical` merge (the five D2051 changes above). Run
+52993962490 on the rebased final tree (base 3ebcba0b5): `engine` (8,105 of
+8,105), `unit`, `identity`, `limits`, `positioned`, `absolute`, the flex
+and grid gates, the page-reference gates (`xref`, `outline`, `dest`,
+`link`, `annot`, `counters`, `footnote`, `stringset`), `fragassert`,
+`linebox`, `driverboxtree`, `driverrows`, `check`, `values`, `tables`,
+`running`, `pagebox`, `harnesses`, `driver`, all 8 `eagerwin:--loop`
+groups, `eagerwin:--fuzz`, `eagerwin:--flows`, and `bb ci reach`'s
+(`bg-stream`, `bglazy`, `cascade`, `computed`, `shape`): PASS; the
+inventory 5 changed, the same five, the four hosts agree. Locally on the
+rebased tree: `bb unit`, `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0,
+no FAIL.
+
+### 66.5 Left
+
+- PageOf (the rounds' state) has no fragment of a box an offset carries
+  past its containing block's first page; references follow the placed page
+  (D2050), the state does not.
+- A grid that is a stretched or flexed item is not laid out again at its
+  final size unless an item has a kept percentage child: its `auto` rows
+  stay at their content (`bl-flex-redo` covers flex containers only).
+- A `calc()` percentage `min-height`/`max-height` under a pending item is
+  still spent (the add lives in the limit's cell; keeping it needs a
+  meantime value and the add stashed elsewhere).
+- A ruby in an inline-block does not count toward its shrink-to-fit (the
+  ruby containing-block test's wrappers are nought wide).
+- `rd-static-in-atomic` is for horizontal pages only.

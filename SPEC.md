@@ -1859,7 +1859,15 @@ This stage owns:
   automatic minimum; a column with no definite height leaves them `auto`.
   **A kept percentage under a box that layout sizes from a percentage just
   resolved is resolved after another such layout (D2039)**: a box below one
-  resolved in a pass waits for the next, at most four. **A `display: table`
+  resolved in a pass waits for the next, at most four. **A grid that is such
+  an item (stretched in a row, flexed in a column) is held at its laid-out
+  size (D2052)**: laid out once at its content size and grown, its `auto`
+  rows and stretched items stayed at their content, so an item's kept
+  percentage child read that; where an item of it has one, the grid takes its
+  size as its `min-height` and `max-height` and the item waits for the next
+  layout, in which the rows stretch to it (css-grid-2 12.8). A grid with no
+  such percentage is still not laid out again at its final size, its `auto`
+  rows not stretched (open). **A `display: table`
   item is stretched (D1627, css-flexbox-1 4):** its wrapper is the item and
   takes the table's `align-self` and, in a flex container, its `flex-grow`,
   `flex-shrink` and `flex-basis` (D1838: `the flex longhands apply to the
@@ -2202,7 +2210,11 @@ This stage owns:
   flow placement, and so is a containing block laid out inside one (a
   `position: relative` block in an inline-block, D2045): its own flow
   placement gives its page and padding box, where it had been carried to the
-  atomic's origin and the first page. A relatively positioned inline's glyphs, decorations and
+  atomic's origin and the first page. A box whose STATIC POSITION is in an
+  atomic its containing block is outside (an inline-block's line, an inline
+  flex container's sole item) is carried through the atomic's flow placement
+  on its line (D2051), on horizontal pages: it was drawn at its offset inside
+  the atomic from the containing block's corner. A relatively positioned inline's glyphs, decorations and
   background move in every writing mode (`left` across the line, `top` along
   it), and a percentage offset -- negative too, on any box -- is of the
   nearest block container's physical width or height, `auto` where that is
@@ -5474,8 +5486,19 @@ are additions rather than rewrites.
   containing block (that block's line, for an inline one); with only
   `bottom` set, the block's last page; a fixed box, or one of the initial
   containing block, the first page. An offset that carries the box past its
-  containing block's first page is not followed. Its link and outline entry
-  are its placement's.
+  containing block's first page -- `top: 900px`, a percentage inset, a
+  `bottom` box taller than the room above its block's end -- is followed
+  after placement (D2050): once the projection is done, where a page
+  reference's target is at or in such a box and the box's first placed page
+  is not the page the references named, the projection is run again with the
+  placed page as the target's (each pair's, in `xp-inline-anchors`), until
+  the placed pages are the named ones; overrides that repeat are a cycle and
+  the least of them stands (SPEC 2.2.1's smallest state), and the runs are
+  bounded by the rounds limit (`lk-rounds`). Only a document with a page
+  reference to a target in a self-placed out-of-flow box whose placement
+  differs runs again; a window declines (`pl-abs-feedback`, 128; a window
+  with such a box already declines 56). Its link and outline entry are its
+  placement's.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests
@@ -6796,7 +6819,11 @@ its line. Its advance along its line is its margin box's inline size and
 nothing else (D1589, CSS 2.1 §10.3.9): nought for an empty inline-block, a
 `width: 0` box or a zero-width picture, less than its width under a negative
 margin; its U+FFFC takes the font's advance only while that size is not yet
-known (an inline-block with content before its first shrink-to-fit). There is
+known (an inline-block with content before its first shrink-to-fit). An atomic
+whose inline size is known is laid out and placed whatever that size (D2051):
+one of nought -- `width: 0`, or shrunk to nought around only blocks or
+out-of-flow boxes -- was never laid out, so its text was not drawn and a box
+inside it had no static position (page one's corner). There is
 a soft wrap opportunity before and after it even beside a character that
 suppresses one under UAX #14 -- U+00A0, `(`, `.`, `"` -- placed outside the
 edges of any inline around it (D1590, css-text-3 §5.1) -- between it and a
