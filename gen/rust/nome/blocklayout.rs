@@ -1321,6 +1321,10 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     while j < 2 {
         let bcell: i32 = bm_block_bound_pct() + j;
         let mut bpct: i32 = td_cold_get(model, brow, bcell);
+        // D2057: a kept `calc()` one's length back in its cell first.
+        if sz_is_auto(bpct) == 0 {
+            bm_kept_add_back(model, r#box, j);
+        }
         // D2046: KEPT, as a `height` is (D1457, D2038), where the
         // containing block is an item layout makes definite (`pend`
         // 5) and the percentage is bare: `min-height: 50%` under a
@@ -1330,6 +1334,13 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         if ((sz_is_auto(bpct) == 0) && (sz_is_auto(cblock) == 1)) && (((pend & 5) == 5) && ((pend & 8) == 0)) {
             let kadd: i32 = td_cold_get(model, brow, bm_min_block() + j);
             if (kadd == 0) || (kadd == sz_no_max()) {
+                bpct = sz_auto();
+            } else {
+                // D2057 (note §68): A `calc()` ONE IS KEPT TOO, what it
+                // adds stashed (`bm-kept-add`) and its cell meanwhile
+                // nought or `none`, as a spent one's (CSS 2.1 10.7):
+                // `min-height: calc(50% + 2px)` was spent nought.
+                bm_kept_add(model, r#box, j, kadd);
                 bpct = sz_auto();
             }
         }
@@ -1645,6 +1656,41 @@ pub fn bm_resolve_stretched(mut model: &mut crate::port::Cells, mut facts: &mut 
         }
     }
     return bm_resolve_kids(model, facts, boxes, kids, r#box, inner);
+}
+pub(crate) fn bm_kept_add(mut model: &mut crate::port::Cells, r#box: i32, j: i32, add: i32) -> i32 {
+    // D2057: box `box`'s kept `calc()` percentage minimum (`j` 0) or
+    // maximum (1) block size: the length `add` it adds stashed in
+    // `bm-abs-min-add` (the add a spent one leaves there, D2027) with bit
+    // 1048576 or 2097152 of `bm-border-box`, and the limit's cell nought
+    // or `none` until the percentage resolves.
+    let row: i32 = r#box * bm_stride();
+    let bit: i32 = 1048576 * (j + 1);
+    let flags: i32 = crate::port::cells_at(model, row + bm_border_box());
+    td_cold_put(model, row, bm_abs_min_add() + j, add);
+    if (flags & bit) == 0 {
+        crate::port::cells_set(model, row + bm_border_box(), flags + bit);
+    }
+    if j == 0 {
+        td_cold_put(model, row, bm_min_block(), 0);
+    } else {
+        td_cold_put(model, row, bm_max_block(), sz_no_max());
+    }
+    return 0;
+}
+pub(crate) fn bm_kept_add_back(mut model: &mut crate::port::Cells, r#box: i32, j: i32) -> i32 {
+    // D2057: `bm-kept-add` undone: the stashed length back in the
+    // limit's cell, for the walk to resolve or keep again.
+    let row: i32 = r#box * bm_stride();
+    let bit: i32 = 1048576 * (j + 1);
+    let flags: i32 = crate::port::cells_at(model, row + bm_border_box());
+    if (flags & bit) == 0 {
+        return 0;
+    }
+    crate::port::cells_set(model, row + bm_border_box(), flags - bit);
+    // Bound to a local: Rust refuses `model` twice in one call (E0499).
+    let add: i32 = td_cold_get(model, row, bm_abs_min_add() + j);
+    td_cold_put(model, row, bm_min_block() + j, add);
+    return 1;
 }
 pub fn bm_hold_grid(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, size: i32) -> i32 {
     // D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
@@ -7572,7 +7618,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             let wy: i32 = crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2);
             if wl >= l0 {
                 if wl < stop {
-                    crate::port::cells_push(wredo, bl_flex_redo(boxes, facts, frags, wbox, wf, crate::port::cells_at(kidbuf, (kmark + (count * 3)) + wi)));
+                    crate::port::cells_push(wredo, bl_relay_redo(boxes, facts, model, frags, tokens, wbox, wf, crate::port::cells_at(kidbuf, (kmark + (count * 3)) + wi)));
                     crate::port::cells_set(kidbuf, kmark + (linked * 3), wx);
                     crate::port::cells_set(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
                     crate::port::cells_set(kidbuf, (kmark + (linked * 3)) + 2, fr_at(frags, wf, ff_block_size()));
@@ -7616,7 +7662,8 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             wyin = wsin * bl_row_slice_in(tokens, boxes, wkid);
                             // D1603: a stretched flex container at its
                             // stretched size (B25 leftovers (53), cd11).
-                            if (wsin == 0) && (crate::port::cells_at(wredo, wi) == 1) {
+                            // D2056: a flex container only (`bl-flex-redo`).
+                            if ((wsin == 0) && (crate::port::cells_at(wredo, wi) == 1)) && (bx_at(boxes, wkid, bf_inner()) == it_flex()) {
                                 wfx = wforced;
                             }
                             rf = bl_row_item_cut_at(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wsroom, wsin, 1, wfx, mode, dir);
@@ -10719,6 +10766,38 @@ pub(crate) fn bl_flex_redo(boxes: &mut crate::port::Cells, facts: &mut crate::po
     }
     return 1;
 }
+pub(crate) fn bl_relay_redo(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kid: i32, f: i32, natural: i32) -> i32 {
+    // D2056 (note §68): whether a placed item is laid out again at its
+    // final size by `bl-flex-relay`: a flex container (`bl-flex-redo`), or
+    // a grid container whose `height` is `auto` sized otherwise than its
+    // content -- a stretched or flexed item's size is definite
+    // (css-flexbox-1 9.8, css-grid-2 11 and 6.6), and its `auto` rows
+    // stretch to it (12.8) -- not a row subgrid (its rows are its parent's).
+    if bl_flex_redo(boxes, facts, frags, kid, f, natural) == 1 {
+        return 1;
+    }
+    if bx_at(boxes, kid, bf_inner()) != it_grid() {
+        return 0;
+    }
+    if af_at(facts, kid, af_height_auto()) != 1 {
+        return 0;
+    }
+    if bl_sub_rows(model, kid) == 1 {
+        return 0;
+    }
+    if fr_at(frags, f, ff_block_size()) == natural {
+        return 0;
+    }
+    // A whole grid only: not one that broke or a continuation, whose rows
+    // are its fragment's (`bl-grid-at` reads its token).
+    if fr_at(frags, f, ff_break()) != fr_complete() {
+        return 0;
+    }
+    if bl_resumed(tokens, kid) == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_flex_redo_size(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, f: i32, natural: i32, inside: i32) -> i32 {
     // D1603: the content block size a split row's item `kid` is laid
     // out at -- its final one less its edges, where `bl-flex-redo` lays
@@ -10754,6 +10833,7 @@ pub(crate) fn bl_flex_again(mut frags: &mut crate::port::Cells, mut links: &mut 
     // content block size `forced`: the same empty float arena, and
     // the row or column algorithm asked directly with it. D1603: and
     // against `room` (`lu-none` for none), a split row's stretched item.
+    // D2056: a grid's run with it (`bl-relay-redo`).
     let saved: i32 = crate::port::cells_len(flts);
     let smark: i32 = crate::port::cells_len(kidbuf);
     let fdir: i32 = bm_at(model, kid, bm_flex_dir());
@@ -10764,7 +10844,9 @@ pub(crate) fn bl_flex_again(mut frags: &mut crate::port::Cells, mut links: &mut 
         i += 1;
     }
     crate::port::cells_drop(flts, 0);
-    if fdir < 2 {
+    if bx_at(boxes, kid, bf_inner()) == it_grid() {
+        f = bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, -1, mode, dir, 0, 0, forced);
+    } else if fdir < 2 {
         f = bl_flex_row(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, mode, dir, fdir, forced);
     } else {
         f = bl_flex_col(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, -1, bk_type_page(), mode, dir, fdir - 2, forced);
@@ -10790,7 +10872,7 @@ pub(crate) fn bl_flex_relay(mut frags: &mut crate::port::Cells, mut links: &mut 
         let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
         let fb: i32 = fr_at(frags, f, ff_box());
         let fnat: i32 = crate::port::cells_at(kidbuf, nat + i);
-        if bl_flex_redo(boxes, facts, frags, fb, f, fnat) == 1 {
+        if bl_relay_redo(boxes, facts, model, frags, tokens, fb, f, fnat) == 1 {
             need += 1;
         }
         i += 1;
@@ -10806,7 +10888,7 @@ pub(crate) fn bl_flex_relay(mut frags: &mut crate::port::Cells, mut links: &mut 
         let f: i32 = crate::port::cells_at(kidbuf, kmark + (s * 3));
         let kb: i32 = fr_at(frags, f, ff_box());
         let snat: i32 = crate::port::cells_at(kidbuf, nat + s);
-        let sredo: i32 = bl_flex_redo(boxes, facts, frags, kb, f, snat);
+        let sredo: i32 = bl_relay_redo(boxes, facts, model, frags, tokens, kb, f, snat);
         crate::port::cells_push(kidbuf, kb);
         crate::port::cells_push(kidbuf, fr_at(frags, f, ff_block_size()));
         crate::port::cells_push(kidbuf, sredo);
@@ -10842,7 +10924,7 @@ pub(crate) fn bl_grid_relay(mut frags: &mut crate::port::Cells, mut links: &mut 
         let f: i32 = crate::port::cells_at(kidbuf, ibase + (i * 3));
         let fbox: i32 = fr_at(frags, f, ff_box());
         let fnat: i32 = crate::port::cells_at(kidbuf, nat + i);
-        if bl_flex_redo(boxes, facts, frags, fbox, f, fnat) == 1 {
+        if bl_relay_redo(boxes, facts, model, frags, tokens, fbox, f, fnat) == 1 {
             need += 1;
         }
         i += 1;
@@ -11365,16 +11447,20 @@ pub(crate) fn bl_grid_max_room(model: &mut crate::port::Cells, facts: &mut crate
     }
     return hi;
 }
-pub(crate) fn bl_grid_maximise_in(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, gtab: i32, gexp: i32, nrows: i32, vis: i32, rgap: i32, gspent: i32) -> i32 {
+pub(crate) fn bl_grid_maximise_in(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, gtab: i32, gexp: i32, nrows: i32, vis: i32, rgap: i32, gspent: i32, forced: i32) -> i32 {
     // D1846: 12.6 for grid `box` where its height is definite (and not
     // spent by a continuation): what it leaves past the rows' bases and
-    // the visible gaps, to `bl-grid-maximise-rows`.
+    // the visible gaps, to `bl-grid-maximise-rows`. D2056: `forced`, a
+    // stretched or flexed item's size (`bl-grid-own`), is definite.
     if gspent == 1 {
         return 0;
     }
     let mut own: i32 = bm_at(model, r#box, bm_block_size());
     if af_at(facts, r#box, af_height_auto()) != 0 {
         own = sz_auto();
+    }
+    if forced != lu_none() {
+        own = forced;
     }
     // D1857: AN `auto` HEIGHT UNDER A DEFINITE `max-height`: the free
     // space is infinite (an `auto` height is sized as under a
@@ -13040,7 +13126,7 @@ pub(crate) fn bl_grid_band_rows(mut frags: &mut crate::port::Cells, mut links: &
         crate::port::cells_push(kidbuf, crate::port::cells_at(cands, j));
         j += 1;
     }
-    let nu: i32 = bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, &mut crate::port::Cells::new(), intr, heights, r#box, avail, lu_none(), -1, mode, dir, 0, 1);
+    let nu: i32 = bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, &mut crate::port::Cells::new(), intr, heights, r#box, avail, lu_none(), -1, mode, dir, 0, 1, lu_none());
     let mut jr: i32 = r0;
     while (jr < gbend) && ((jr < nu) && (jr < nrows)) {
         if jr == r0 {
@@ -13527,16 +13613,27 @@ pub(crate) fn bl_grid_definite(facts: &mut crate::port::Cells, model: &mut crate
     }
     return lu_clamp(size);
 }
+pub(crate) fn bl_grid_own(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, forced: i32) -> i32 {
+    // D2056: grid `box`'s definite content block size, or -1: `forced`
+    // where it is laid out at one (`bl-relay-redo`), else its `height`.
+    if forced != lu_none() {
+        return forced;
+    }
+    return bl_grid_definite(facts, model, r#box);
+}
 pub(crate) fn bl_grid_size_left(model: &mut crate::port::Cells, r#box: i32, definite: i32, carried: i32) -> i32 {
     return lu_max(0, lu_max(definite, bm_at(model, r#box, bm_min_block())) - carried);
 }
-pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32, bound: i32, sizes: i32) -> i32 {
+pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32, bound: i32, sizes: i32, forced: i32) -> i32 {
     // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
     // items wholly above the window and stops past the room or a
     // measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
     // sized cannot be shown to give the unbounded answer.
     // D1539: with `sizes` 1 it answers the row count once the rows are
     // sized, their sizes in `cands` (`bl-grid-full`).
+    // D2056: with `forced` (`lu-none`: none) a DEFINITE content block size
+    // it is laid out at, as its `height` were (`bl-grid-own`): a stretched
+    // or flexed item's (`bl-relay-redo`).
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
     let n: i32 = bx_at(boxes, r#box, bf_count());
@@ -13743,10 +13840,8 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let grlist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut gfdef: i32 = 0;
     let mut gfrac: i32 = 0;
-    if af_at(facts, r#box, af_height_auto()) == 0 {
-        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
-            gfdef = 1;
-        }
+    if bl_grid_own(facts, model, r#box, forced) >= 0 {
+        gfdef = 1;
     }
     // D1857: 2, an `auto` height under a definite `max-height`
     // (`bl-grid-maximise-in`): indefinite for the flexible rows, and
@@ -13820,21 +13915,19 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             gi += 1;
         }
         // D1846: rows left out may have bases of their own (D1431).
-        if (bl_grid_maximise_in(model, facts, cands, r#box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1) {
+        if (bl_grid_maximise_in(model, facts, cands, r#box, gtab, gexp, nrows, vis, rgap, gspent, forced) > 0) && (partial == 1) {
             return -1;
         }
         if fsum > 0 {
-            if af_at(facts, r#box, af_height_auto()) == 0 {
-                if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
-                    let gdefh: i32 = bm_at(model, r#box, bm_block_size());
-                    let gshare: i32 = bl_grid_fr_item(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
-                    bl_grid_fr_apply(model, cands, gtab, gexp, nrows, gshare, 0);
-                }
+            let gdefh: i32 = bl_grid_own(facts, model, r#box, forced);
+            if gdefh >= 0 {
+                let gshare: i32 = bl_grid_fr_item(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
+                bl_grid_fr_apply(model, cands, gtab, gexp, nrows, gshare, 0);
             }
         }
     }
     if gtab < 0 {
-        if (bl_grid_maximise_in(model, facts, cands, r#box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1) {
+        if (bl_grid_maximise_in(model, facts, cands, r#box, gtab, gexp, nrows, vis, rgap, gspent, forced) > 0) && (partial == 1) {
             return -1;
         }
     }
@@ -13851,9 +13944,14 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let mut vr: i32 = 0;
     // D1531: not on a continuation that has spent it (`gspent`):
     // its rows are overflow, and the whole grid's rows passed it.
-    if (af_at(facts, r#box, af_height_auto()) == 0) && (gspent == 0) {
-        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
-            own = bm_at(model, r#box, bm_block_size());
+    if gspent == 0 {
+        let gdef: i32 = bl_grid_own(facts, model, r#box, forced);
+        if gdef >= 0 {
+            if forced == lu_none() {
+                own = bm_at(model, r#box, bm_block_size());
+            } else {
+                own = forced;
+            }
         }
     }
     while ar < nrows {
@@ -14348,9 +14446,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 }
                 gr += 1;
             }
-            if (af_at(facts, r#box, af_height_auto()) == 0) && (sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0) {
-                gown = lu_clamp(bm_at(model, r#box, bm_block_size()));
-            }
+            gown = bl_grid_own(facts, model, r#box, forced);
             if (gown < 0) && (bl_auto_cut(boxes, facts, model, r#box) == 1) {
                 if ar_size_contained(model, r#box) == 1 {
                     gown = bl_flex_auto_main(model, r#box, 0);
@@ -14727,7 +14823,9 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // fragment's to consume (ghx's last 20px were 300px again).
     if (r0 == 0) && (ginside == 0) {
         if out == fr_complete() {
-            if af_at(facts, r#box, af_height_auto()) == 0 {
+            if forced != lu_none() {
+                content = forced;
+            } else if af_at(facts, r#box, af_height_auto()) == 0 {
                 if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
                     content = bm_at(model, r#box, bm_block_size());
                 }
@@ -14758,7 +14856,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // (D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled
     // it): the grid container is a block-level box like any other,
     // and its own height was its rows' alone.
-    if (r0 == 0) && (ginside == 0) {
+    if ((r0 == 0) && (ginside == 0)) && (forced == lu_none()) {
         if out == fr_complete() {
             if (af_at(facts, r#box, af_height_auto()) == 1) || (sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1) {
                 // D1439: an empty box's when SIZE-CONTAINED (css-contain-2
@@ -14770,7 +14868,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             }
         }
     }
-    let definite: i32 = bl_grid_definite(facts, model, r#box);
+    let definite: i32 = bl_grid_own(facts, model, r#box, forced);
     let carried: i32 = bl_size_carried(tokens, boxes, r#box);
     let left: i32 = bl_grid_size_left(model, r#box, definite, carried);
     let mut took: i32 = 0;
@@ -15042,7 +15140,7 @@ pub(crate) fn bl_grid_at(mut frags: &mut crate::port::Cells, mut links: &mut cra
         let gmark_r: i32 = crate::port::cells_len(results);
         let gmark_k: i32 = crate::port::cells_len(kidbuf);
         let gmark_s: i32 = crate::port::cells_len(struts);
-        let gb: i32 = bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, 1, 0);
+        let gb: i32 = bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, 1, 0, lu_none());
         if gb >= 0 {
             return gb;
         }
@@ -15052,7 +15150,7 @@ pub(crate) fn bl_grid_at(mut frags: &mut crate::port::Cells, mut links: &mut cra
         crate::port::cells_drop(kidbuf, gmark_k);
         crate::port::cells_drop(struts, gmark_s);
     }
-    return bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, 0, 0);
+    return bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, 0, 0, lu_none());
 }
 pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     return bl_grid_at(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, mode, dir);

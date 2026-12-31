@@ -226,7 +226,9 @@
 ;; `horizontal-tb` flow root, a kept `vertical-lr` root became `sideways-lr`
 ;; by the carry, a `sideways-*` root read as kept).
 ;; D1999: 262144 a rendered legend whose block margins `fl-resolve` wrote
-;; (`bm-set-legend`).
+;; (`bm-set-legend`). D2038: 524288 a flexed item (`bm-set-flexed`).
+;; D2057: 1048576 and 2097152 a kept `calc()` percentage minimum and maximum
+;; block size whose length is stashed (`bm-kept-add`).
 (defn ^:pub ^I32 bm-border-box [] (return 14))
 ;; AND THE LENGTH A `calc()` ADDS TO A PERCENTAGE INLINE SIZE (D906):
 ;; `calc(100% - 20px)` is the percentage in `bm-inline-pct` and -20px here, so
@@ -1158,6 +1160,9 @@
               (af-set facts box (af-height-zero) 0))))))
   (return 0))
 
+(declarefn bm-kept-add)
+(declarefn bm-kept-add-back)
+
 (defn ^I32 bm-resolve-blocks-in [^:mut ^Cells model ^:mut ^Cells facts
                                  ^Cells boxes ^Cells kids ^I32 box
                                  ^I32 cblock ^I32 stretch ^I32 pend ^I32 icb]
@@ -1248,6 +1253,8 @@
     (while (< j 2)
       (do (let [^I32 bcell (+ (bm-block-bound-pct) j)
                 ^:mut ^I32 bpct (td-cold-get model brow bcell)]
+            (comment "D2057: a kept `calc()` one's length back in its cell first.")
+            (if (== (sz-is-auto bpct) 0) (bm-kept-add-back model box j))
             (comment "D2046: KEPT, as a `height` is (D1457, D2038), where the")
             (comment "containing block is an item layout makes definite (`pend`")
             (comment "5) and the percentage is bare: `min-height: 50%` under a")
@@ -1258,7 +1265,13 @@
                      (and (== (bit-and pend 5) 5) (== (bit-and pend 8) 0)))
               (let [^I32 kadd (td-cold-get model brow (+ (bm-min-block) j))]
                 (if (or (== kadd 0) (== kadd (sz-no-max)))
-                  (set bpct (sz-auto)))))
+                  (set bpct (sz-auto))
+                  (do (comment "D2057 (note §68): A `calc()` ONE IS KEPT TOO, what it")
+                      (comment "adds stashed (`bm-kept-add`) and its cell meanwhile")
+                      (comment "nought or `none`, as a spent one's (CSS 2.1 10.7):")
+                      (comment "`min-height: calc(50% + 2px)` was spent nought.")
+                      (bm-kept-add model box j kadd)
+                      (set bpct (sz-auto))))))
             (if (and (== (bit-and pend 8) 8) (== (sz-is-auto bpct) 0))
               (do (comment "D1846: a grid item's, kept for its area; meanwhile")
                   (comment "the minimum is its value against nought -- what a")
@@ -1528,6 +1541,36 @@
         (do (td-cold-put model (* box (bm-stride)) (bm-min-block) inner)
             (if (> inner 0) (af-set facts box (af-min-height-zero) 0)))))
     (return (bm-resolve-kids model facts boxes kids box inner))))
+
+(defn ^I32 bm-kept-add [^:mut ^Cells model ^I32 box ^I32 j ^I32 add]
+  (comment "D2057: box `box`'s kept `calc()` percentage minimum (`j` 0) or")
+  (comment "maximum (1) block size: the length `add` it adds stashed in")
+  (comment "`bm-abs-min-add` (the add a spent one leaves there, D2027) with bit")
+  (comment "1048576 or 2097152 of `bm-border-box`, and the limit's cell nought")
+  (comment "or `none` until the percentage resolves.")
+  (let [^I32 row (* box (bm-stride))
+        ^I32 bit (* 1048576 (+ j 1))
+        ^I32 flags (cells-at model (+ row (bm-border-box)))]
+    (td-cold-put model row (+ (bm-abs-min-add) j) add)
+    (if (== (bit-and flags bit) 0)
+      (cells-set model (+ row (bm-border-box)) (+ flags bit)))
+    (if (== j 0)
+      (td-cold-put model row (bm-min-block) 0)
+      (td-cold-put model row (bm-max-block) (sz-no-max))))
+  (return 0))
+
+(defn ^I32 bm-kept-add-back [^:mut ^Cells model ^I32 box ^I32 j]
+  (comment "D2057: `bm-kept-add` undone: the stashed length back in the")
+  (comment "limit's cell, for the walk to resolve or keep again.")
+  (let [^I32 row (* box (bm-stride))
+        ^I32 bit (* 1048576 (+ j 1))
+        ^I32 flags (cells-at model (+ row (bm-border-box)))]
+    (if (== (bit-and flags bit) 0) (return 0))
+    (cells-set model (+ row (bm-border-box)) (- flags bit))
+    (comment "Bound to a local: Rust refuses `model` twice in one call (E0499).")
+    (let [^I32 add (td-cold-get model row (+ (bm-abs-min-add) j))]
+      (td-cold-put model row (+ (bm-min-block) j) add)))
+  (return 1))
 
 (defn ^:pub ^I32 bm-hold-grid [^:mut ^Cells model ^:mut ^Cells facts ^Cells boxes
                                ^I32 box ^I32 size]
@@ -6319,6 +6362,9 @@
 (declarefn bl-col-clamp-progress)
 (declarefn bl-flex-redo)
 (declarefn bl-flex-redo-size)
+(declarefn bl-relay-redo)
+(declarefn bl-grid-run)
+(declarefn bl-sub-rows)
 
 (defn ^I32 bl-flex-naturals [^:mut ^Cells kidbuf ^Cells frags ^I32 kmark
                              ^I32 count]
@@ -7408,7 +7454,7 @@
                         ^I32 wy (cells-at kidbuf (+ (+ kmark (* wi 3)) 2))]
                     (if (>= wl l0)
                       (if (< wl stop)
-                        (do (cells-push wredo (bl-flex-redo boxes facts frags wbox wf
+                        (do (cells-push wredo (bl-relay-redo boxes facts model frags tokens wbox wf
                                                             (cells-at kidbuf (+ (+ kmark (* count 3)) wi))))
                             (cells-set kidbuf (+ kmark (* linked 3)) wx)
                             (cells-set kidbuf (+ (+ kmark (* linked 3)) 1)
@@ -7453,7 +7499,9 @@
                                 (do (set wyin (* wsin (bl-row-slice-in tokens boxes wkid)))
                                     (comment "D1603: a stretched flex container at its")
                                     (comment "stretched size (B25 leftovers (53), cd11).")
-                                    (if (and (== wsin 0) (== (cells-at wredo wi) 1))
+                                    (comment "D2056: a flex container only (`bl-flex-redo`).")
+                                    (if (and (and (== wsin 0) (== (cells-at wredo wi) 1))
+                                             (== (bx-at boxes wkid (bf-inner)) (it-flex)))
                                       (set wfx wforced))
                                     (set rf (bl-row-item-cut-at frags links results struts
                                                                 kidbuf boxes kids facts cands
@@ -10499,6 +10547,25 @@
     (return 0))
   (return 1))
 
+(defn ^I32 bl-relay-redo [^Cells boxes ^Cells facts ^Cells model ^Cells frags
+                          ^Cells tokens ^I32 kid ^I32 f ^I32 natural]
+  (comment "D2056 (note §68): whether a placed item is laid out again at its")
+  (comment "final size by `bl-flex-relay`: a flex container (`bl-flex-redo`), or")
+  (comment "a grid container whose `height` is `auto` sized otherwise than its")
+  (comment "content -- a stretched or flexed item's size is definite")
+  (comment "(css-flexbox-1 9.8, css-grid-2 11 and 6.6), and its `auto` rows")
+  (comment "stretch to it (12.8) -- not a row subgrid (its rows are its parent's).")
+  (if (== (bl-flex-redo boxes facts frags kid f natural) 1) (return 1))
+  (if (!= (bx-at boxes kid (bf-inner)) (it-grid)) (return 0))
+  (if (!= (af-at facts kid (af-height-auto)) 1) (return 0))
+  (if (== (bl-sub-rows model kid) 1) (return 0))
+  (if (== (fr-at frags f (ff-block-size)) natural) (return 0))
+  (comment "A whole grid only: not one that broke or a continuation, whose rows")
+  (comment "are its fragment's (`bl-grid-at` reads its token).")
+  (if (!= (fr-at frags f (ff-break)) (fr-complete)) (return 0))
+  (if (== (bl-resumed tokens kid) 1) (return 0))
+  (return 1))
+
 (defn ^I32 bl-flex-redo-size [^Cells boxes ^Cells facts ^Cells frags
                               ^Cells model ^I32 kid ^I32 f ^I32 natural
                               ^I32 inside]
@@ -10540,6 +10607,7 @@
   (comment "content block size `forced`: the same empty float arena, and")
   (comment "the row or column algorithm asked directly with it. D1603: and")
   (comment "against `room` (`lu-none` for none), a split row's stretched item.")
+  (comment "D2056: a grid's run with it (`bl-relay-redo`).")
   (let [^I32 saved (cells-len flts)
         ^I32 smark (cells-len kidbuf)
         ^I32 fdir (bm-at model kid (bm-flex-dir))
@@ -10549,6 +10617,10 @@
       (do (cells-push kidbuf (cells-at flts i))
           (set i (+ i 1))))
     (cells-drop flts 0)
+    (if (== (bx-at boxes kid (bf-inner)) (it-grid))
+      (set f (bl-grid-run frags links results struts kidbuf boxes kids facts
+                          cands model flts brk lines tokens intr heights kid
+                          avail room -1 mode dir 0 0 forced))
     (if (< fdir 2)
       (set f (bl-flex-row frags links results struts kidbuf boxes kids facts
                           cands model flts brk lines tokens intr heights kid
@@ -10556,7 +10628,7 @@
       (set f (bl-flex-col frags links results struts kidbuf boxes kids facts
                           cands model flts brk lines tokens intr heights kid
                           avail room -1 (bk-type-page) mode dir (- fdir 2)
-                          forced)))
+                          forced))))
     (cells-drop flts 0)
     (set i 0)
     (while (< i saved)
@@ -10586,7 +10658,7 @@
       (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
                 ^I32 fb (fr-at frags f (ff-box))
                 ^I32 fnat (cells-at kidbuf (+ nat i))]
-            (if (== (bl-flex-redo boxes facts frags fb f fnat) 1)
+            (if (== (bl-relay-redo boxes facts model frags tokens fb f fnat) 1)
               (set need (+ need 1))))
           (set i (+ i 1))))
     (if (== need 0)
@@ -10599,7 +10671,7 @@
         (do (let [^I32 f (cells-at kidbuf (+ kmark (* s 3)))
                   ^I32 kb (fr-at frags f (ff-box))
                   ^I32 snat (cells-at kidbuf (+ nat s))
-                  ^I32 sredo (bl-flex-redo boxes facts frags kb f snat)]
+                  ^I32 sredo (bl-relay-redo boxes facts model frags tokens kb f snat)]
               (cells-push kidbuf kb)
               (cells-push kidbuf (fr-at frags f (ff-block-size)))
               (cells-push kidbuf sredo))
@@ -10662,7 +10734,7 @@
       (do (let [^I32 f (cells-at kidbuf (+ ibase (* i 3)))
                 ^I32 fbox (fr-at frags f (ff-box))
                 ^I32 fnat (cells-at kidbuf (+ nat i))]
-            (if (== (bl-flex-redo boxes facts frags fbox f fnat) 1)
+            (if (== (bl-relay-redo boxes facts model frags tokens fbox f fnat) 1)
               (set need (+ need 1))))
           (set i (+ i 1))))
     (if (== need 0)
@@ -11154,13 +11226,15 @@
 
 (defn ^I32 bl-grid-maximise-in [^Cells model ^Cells facts ^:mut ^Cells cands
                                 ^I32 box ^I32 gtab ^I32 gexp ^I32 nrows ^I32 vis
-                                ^I32 rgap ^I32 gspent]
+                                ^I32 rgap ^I32 gspent ^I32 forced]
   (comment "D1846: 12.6 for grid `box` where its height is definite (and not")
   (comment "spent by a continuation): what it leaves past the rows' bases and")
-  (comment "the visible gaps, to `bl-grid-maximise-rows`.")
+  (comment "the visible gaps, to `bl-grid-maximise-rows`. D2056: `forced`, a")
+  (comment "stretched or flexed item's size (`bl-grid-own`), is definite.")
   (if (== gspent 1) (return 0))
   (let [^:mut ^I32 own (bm-at model box (bm-block-size))]
     (if (!= (af-at facts box (af-height-auto)) 0) (set own (sz-auto)))
+    (if (!= forced (lu-none)) (set own forced))
     (comment "D1857: AN `auto` HEIGHT UNDER A DEFINITE `max-height`: the free")
     (comment "space is infinite (an `auto` height is sized as under a")
     (comment "max-content constraint, 12.1) and takes each split row to its")
@@ -12648,7 +12722,6 @@
 ;; takes the cut row's rest and the band's later rows from them. A carried
 ;; item whose rest passes the rows it spans (it broke short of the room)
 ;; overflows them, as Chrome's does.
-(declarefn bl-grid-run)
 
 (defn ^I32 bl-grid-band-rows [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
@@ -12676,7 +12749,7 @@
             (set j (+ j 1))))
       (let [^I32 nu (bl-grid-run frags links results struts kidbuf boxes kids facts
                                  cands model flts brk lines (new-cells) intr heights
-                                 box avail (lu-none) -1 mode dir 0 1)
+                                 box avail (lu-none) -1 mode dir 0 1 (lu-none))
             ^:mut ^I32 jr r0]
         (while (and (< jr gbend) (and (< jr nu) (< jr nrows)))
           (do (if (== jr r0)
@@ -13117,6 +13190,12 @@
     (if (== (sz-is-auto size) 1) (return -1))
     (return (lu-clamp size))))
 
+(defn ^I32 bl-grid-own [^Cells facts ^Cells model ^I32 box ^I32 forced]
+  (comment "D2056: grid `box`'s definite content block size, or -1: `forced`")
+  (comment "where it is laid out at one (`bl-relay-redo`), else its `height`.")
+  (if (!= forced (lu-none)) (return forced))
+  (return (bl-grid-definite facts model box)))
+
 (defn ^I32 bl-grid-size-left [^Cells model ^I32 box ^I32 definite ^I32 carried]
   (return (lu-max 0 (- (lu-max definite (bm-at model box (bm-min-block))) carried))))
 
@@ -13128,13 +13207,16 @@
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^:mut ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 mode
-                        ^I32 dir ^I32 bound ^I32 sizes]
+                        ^I32 dir ^I32 bound ^I32 sizes ^I32 forced]
   (comment "`bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the")
   (comment "items wholly above the window and stops past the room or a")
   (comment "measure's cap (`bl-grid-bounds`), and answers -1 where the rows it")
   (comment "sized cannot be shown to give the unbounded answer.")
   (comment "D1539: with `sizes` 1 it answers the row count once the rows are")
   (comment "sized, their sizes in `cands` (`bl-grid-full`).")
+  (comment "D2056: with `forced` (`lu-none`: none) a DEFINITE content block size")
+  (comment "it is laid out at, as its `height` were (`bl-grid-own`): a stretched")
+  (comment "or flexed item's (`bl-relay-redo`).")
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -13339,9 +13421,8 @@
           ^Cells grlist (new-cells)
           ^:mut ^I32 gfdef 0
           ^:mut ^I32 gfrac 0]
-      (if (== (af-at facts box (af-height-auto)) 0)
-        (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
-          (set gfdef 1)))
+      (if (>= (bl-grid-own facts model box forced) 0)
+        (set gfdef 1))
       (comment "D1857: 2, an `auto` height under a definite `max-height`")
       (comment "(`bl-grid-maximise-in`): indefinite for the flexible rows, and")
       (comment "the split rows' bases their minimum contributions for 12.6.")
@@ -13405,21 +13486,20 @@
               (set gi (+ gi 1))))
         (comment "D1846: rows left out may have bases of their own (D1431).")
         (if (and (> (bl-grid-maximise-in model facts cands box gtab gexp nrows vis rgap
-                                         gspent)
+                                         gspent forced)
                     0)
                  (== partial 1))
           (return -1))
         (if (> fsum 0)
-          (if (== (af-at facts box (af-height-auto)) 0)
-            (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
-              (let [^I32 gdefh (bm-at model box (bm-block-size))
-                    ^I32 gshare (bl-grid-fr-item model cands gtab gexp nrows rgap 0 nrows
+          (let [^I32 gdefh (bl-grid-own facts model box forced)]
+            (if (>= gdefh 0)
+              (let [^I32 gshare (bl-grid-fr-item model cands gtab gexp nrows rgap 0 nrows
                                                  (+ (- gdefh (* rgap (- vis 1)))
                                                     (* rgap (- nrows 1))))]
                 (bl-grid-fr-apply model cands gtab gexp nrows gshare 0)))))))
     (if (< gtab 0)
       (if (and (> (bl-grid-maximise-in model facts cands box gtab gexp nrows vis rgap
-                                       gspent)
+                                       gspent forced)
                   0)
                (== partial 1))
         (return -1)))
@@ -13436,9 +13516,12 @@
           ^:mut ^I32 vr 0]
       (comment "D1531: not on a continuation that has spent it (`gspent`):")
       (comment "its rows are overflow, and the whole grid's rows passed it.")
-      (if (and (== (af-at facts box (af-height-auto)) 0) (== gspent 0))
-        (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
-          (set own (bm-at model box (bm-block-size)))))
+      (if (== gspent 0)
+        (let [^I32 gdef (bl-grid-own facts model box forced)]
+          (if (>= gdef 0)
+            (if (== forced (lu-none))
+              (set own (bm-at model box (bm-block-size)))
+              (set own forced)))))
       (while (< ar nrows)
         (do (set rsum (+ rsum (cells-at cands ar)))
             (set ar (+ ar 1))))
@@ -13922,9 +14005,7 @@
                         (set gsum (+ gsum rgap)))
                       (set gseen (+ gseen 1))))
                 (set gr (+ gr 1))))
-          (if (and (== (af-at facts box (af-height-auto)) 0)
-                   (== (sz-is-auto (bm-at model box (bm-block-size))) 0))
-            (set gown (lu-clamp (bm-at model box (bm-block-size)))))
+          (set gown (bl-grid-own facts model box forced))
           (if (and (< gown 0) (== (bl-auto-cut boxes facts model box) 1))
             (if (== (ar-size-contained model box) 1)
               (set gown (bl-flex-auto-main model box 0))
@@ -14284,9 +14365,11 @@
       (comment "fragment's to consume (ghx's last 20px were 300px again).")
       (if (and (== r0 0) (== ginside 0))
         (if (== out (fr-complete))
-          (if (== (af-at facts box (af-height-auto)) 0)
-            (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
-              (set content (bm-at model box (bm-block-size)))))))
+          (if (!= forced (lu-none))
+            (set content forced)
+            (if (== (af-at facts box (af-height-auto)) 0)
+              (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+                (set content (bm-at model box (bm-block-size))))))))
       (if (== gocut 1)
         (if (== out (fr-complete))
           (set gocut 1)
@@ -14305,7 +14388,7 @@
       (comment "(D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled")
       (comment "it): the grid container is a block-level box like any other,")
       (comment "and its own height was its rows' alone.")
-      (if (and (== r0 0) (== ginside 0))
+      (if (and (and (== r0 0) (== ginside 0)) (== forced (lu-none)))
         (if (== out (fr-complete))
           (if (or (== (af-at facts box (af-height-auto)) 1)
                   (== (sz-is-auto (bm-at model box (bm-block-size))) 1))
@@ -14314,7 +14397,7 @@
                 (if (== (ar-size-contained model box) 1)
                   (set content 0))
                 (set content (bl-flex-auto-main model box content))))))
-      (let [^I32 definite (bl-grid-definite facts model box)
+      (let [^I32 definite (bl-grid-own facts model box forced)
             ^I32 carried (bl-size-carried tokens boxes box)
             ^I32 left (bl-grid-size-left model box definite carried)
             ^:mut ^I32 took 0]
@@ -14577,7 +14660,7 @@
           ^I32 gmark-s (cells-len struts)
           ^I32 gb (bl-grid-run frags links results struts kidbuf boxes kids facts
                                cands model flts brk lines tokens intr heights box
-                               avail room upto mode dir 1 0)]
+                               avail room upto mode dir 1 0 (lu-none))]
       (if (>= gb 0)
         (return gb))
       (cells-drop frags gmark-f)
@@ -14587,7 +14670,7 @@
       (cells-drop struts gmark-s)))
   (return (bl-grid-run frags links results struts kidbuf boxes kids facts cands
                        model flts brk lines tokens intr heights box avail room
-                       upto mode dir 0 0)))
+                       upto mode dir 0 0 (lu-none))))
 
 (defn ^:pub ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
                           ^:mut ^Cells results ^:mut ^Cells struts

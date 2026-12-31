@@ -11496,11 +11496,14 @@
   (comment "tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s")
   (comment "containing block is not in that tree: the atomic does not hold the")
   (comment "box, and the static position must be carried through the atomic's")
-  (comment "flow placement. Horizontal pages only (a placement is physical).")
-  (if (!= (wm-vertical mode) 0) (return 0))
+  (comment "flow placement. D2058: a placement is physical, read back to logical")
+  (comment "offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and")
+  (comment "`vertical-lr` pages, the parent in the page's mode; not a sideways one.")
+  (if (or (== mode (wm-sideways-rl)) (== mode (wm-sideways-lr))) (return 0))
   (let [^I32 f0 (rd-first-ix frags fix parent)
         ^I32 cb (po-container parents posn box)]
     (if (< f0 0) (return 0))
+    (if (!= (fr-at frags f0 (ff-mode)) mode) (return 0))
     (if (!= (bx-at boxes (rd-atomic-root frags links pix fix parent) (bf-outer)) (ot-inline))
       (return 0))
     (let [^:mut ^I32 at f0 ^:mut ^I32 steps 0]
@@ -11509,6 +11512,24 @@
             (set at (rd-parent-ix frags links pix at))
             (set steps (+ steps 1))))))
   (return 1))
+
+(defn ^I32 rd-fp-logical [^Cells frags ^Cells flow ^Cells sizes ^I32 next
+                           ^I32 row ^I32 mode ^I32 block]
+  (comment "D2058: placement `row`'s fragment's logical inline (`block` 0) or")
+  (comment "block (1) offset on its page area, on a page of mode `mode`: a")
+  (comment "placement is the fragment's physical corner (`rd-place-descend`).")
+  (comment "`vertical-rl` measures the block axis from the area's right edge,")
+  (comment "the page's room wide, to the fragment's own.")
+  (let [^I32 x (rd-fp-at flow row (rd-fp-inline))
+        ^I32 y (rd-fp-at flow row (rd-fp-block))]
+    (if (== (wm-vertical mode) 0)
+      (if (== block 0) (return x) (return y)))
+    (if (== block 0) (return y))
+    (if (== mode (wm-vertical-lr)) (return x))
+    (let [^I32 f (rd-fp-at flow row (rd-fp-frag))
+          ^I32 fw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                            (fr-at frags f (ff-mode)))]
+      (return (- (rd-page-room sizes (rd-fp-at flow row (rd-fp-page)) next) (+ x fw))))))
 
 (defn ^I32 rd-static-later [^Cells boxes ^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells fch ^Cells model
                             ^Cells brk ^Cells posn ^Cells lines ^Cells heights
@@ -11653,8 +11674,8 @@
                 ^:mut ^I32 ioff (rd-carry-ix frags links pix fp -1 0)
                 ^:mut ^I32 q 0]
             (if (== inatomic 1)
-              (do (set off (+ sb (rd-fp-at flow fprow (rd-fp-block))))
-                  (set ioff (rd-fp-at flow fprow (rd-fp-inline)))))
+              (do (set off (+ sb (rd-fp-logical frags flow sizes next fprow mode 1)))
+                  (set ioff (rd-fp-logical frags flow sizes next fprow mode 0))))
             (while (< q fpage)
               (do (set off (+ off (rd-page-room sizes q next)))
                   (set q (+ q 1))))
@@ -11697,8 +11718,10 @@
                         (let [^:mut ^I32 ci (rd-carry-ix frags links pix fp cbk 0)
                               ^:mut ^I32 cbb (rd-carry-ix frags links pix fp cbk 1)]
                           (if (== inatomic 1)
-                            (do (set ci (- (rd-fp-at flow fprow (rd-fp-inline)) (rd-fp-at flow cbrow (rd-fp-inline))))
-                                (set cbb (- (rd-fp-at flow fprow (rd-fp-block)) (rd-fp-at flow cbrow (rd-fp-block))))))
+                            (do (set ci (- (rd-fp-logical frags flow sizes next fprow mode 0)
+                                           (rd-fp-logical frags flow sizes next cbrow mode 0)))
+                                (set cbb (- (rd-fp-logical frags flow sizes next fprow mode 1)
+                                            (rd-fp-logical frags flow sizes next cbrow mode 1)))))
                           (if (== ltr 1)
                               (cells-set rows (+ at (rd-fx-inline-hypo))
                                          (- (+ si ci)

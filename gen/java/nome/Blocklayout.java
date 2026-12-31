@@ -1298,6 +1298,10 @@ final class Blocklayout {
         while (j < 2) {
             int bcell = bmBlockBoundPct() + j;
             int bpct = Tabledata.tdColdGet(model, brow, bcell);
+            // D2057: a kept `calc()` one's length back in its cell first.
+            if (Sizing.szIsAuto(bpct) == 0) {
+                bmKeptAddBack(model, box, j);
+            }
             // D2046: KEPT, as a `height` is (D1457, D2038), where the
             // containing block is an item layout makes definite (`pend`
             // 5) and the percentage is bare: `min-height: 50%` under a
@@ -1307,6 +1311,13 @@ final class Blocklayout {
             if (((Sizing.szIsAuto(bpct) == 0) && (Sizing.szIsAuto(cblock) == 1)) && (((pend & 5) == 5) && ((pend & 8) == 0))) {
                 int kadd = Tabledata.tdColdGet(model, brow, bmMinBlock() + j);
                 if ((kadd == 0) || (kadd == Sizing.szNoMax())) {
+                    bpct = Sizing.szAuto();
+                } else {
+                    // D2057 (note §68): A `calc()` ONE IS KEPT TOO, what it
+                    // adds stashed (`bm-kept-add`) and its cell meanwhile
+                    // nought or `none`, as a spent one's (CSS 2.1 10.7):
+                    // `min-height: calc(50% + 2px)` was spent nought.
+                    bmKeptAdd(model, box, j, kadd);
                     bpct = Sizing.szAuto();
                 }
             }
@@ -1622,6 +1633,41 @@ final class Blocklayout {
             }
         }
         return bmResolveKids(model, facts, boxes, kids, box, inner);
+    }
+    public static int bmKeptAdd(Port.Cells model, int box, int j, int add) {
+        // D2057: box `box`'s kept `calc()` percentage minimum (`j` 0) or
+        // maximum (1) block size: the length `add` it adds stashed in
+        // `bm-abs-min-add` (the add a spent one leaves there, D2027) with bit
+        // 1048576 or 2097152 of `bm-border-box`, and the limit's cell nought
+        // or `none` until the percentage resolves.
+        int row = box * bmStride();
+        int bit = 1048576 * (j + 1);
+        int flags = Port.cellsAt(model, row + bmBorderBox());
+        Tabledata.tdColdPut(model, row, bmAbsMinAdd() + j, add);
+        if ((flags & bit) == 0) {
+            Port.cellsSet(model, row + bmBorderBox(), flags + bit);
+        }
+        if (j == 0) {
+            Tabledata.tdColdPut(model, row, bmMinBlock(), 0);
+        } else {
+            Tabledata.tdColdPut(model, row, bmMaxBlock(), Sizing.szNoMax());
+        }
+        return 0;
+    }
+    public static int bmKeptAddBack(Port.Cells model, int box, int j) {
+        // D2057: `bm-kept-add` undone: the stashed length back in the
+        // limit's cell, for the walk to resolve or keep again.
+        int row = box * bmStride();
+        int bit = 1048576 * (j + 1);
+        int flags = Port.cellsAt(model, row + bmBorderBox());
+        if ((flags & bit) == 0) {
+            return 0;
+        }
+        Port.cellsSet(model, row + bmBorderBox(), flags - bit);
+        // Bound to a local: Rust refuses `model` twice in one call (E0499).
+        int add = Tabledata.tdColdGet(model, row, bmAbsMinAdd() + j);
+        Tabledata.tdColdPut(model, row, bmMinBlock() + j, add);
+        return 1;
     }
     public static int bmHoldGrid(Port.Cells model, Port.Cells facts, Port.Cells boxes, int box, int size) {
         // D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
@@ -7549,7 +7595,7 @@ final class Blocklayout {
                 int wy = Port.cellsAt(kidbuf, (kmark + (wi * 3)) + 2);
                 if (wl >= l0) {
                     if (wl < stop) {
-                        Port.cellsPush(wredo, blFlexRedo(boxes, facts, frags, wbox, wf, Port.cellsAt(kidbuf, (kmark + (count * 3)) + wi)));
+                        Port.cellsPush(wredo, blRelayRedo(boxes, facts, model, frags, tokens, wbox, wf, Port.cellsAt(kidbuf, (kmark + (count * 3)) + wi)));
                         Port.cellsSet(kidbuf, kmark + (linked * 3), wx);
                         Port.cellsSet(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
                         Port.cellsSet(kidbuf, (kmark + (linked * 3)) + 2, Fragment.frAt(frags, wf, Fragment.ffBlockSize()));
@@ -7593,7 +7639,8 @@ final class Blocklayout {
                                 wyin = wsin * blRowSliceIn(tokens, boxes, wkid);
                                 // D1603: a stretched flex container at its
                                 // stretched size (B25 leftovers (53), cd11).
-                                if ((wsin == 0) && (Port.cellsAt(wredo, wi) == 1)) {
+                                // D2056: a flex container only (`bl-flex-redo`).
+                                if (((wsin == 0) && (Port.cellsAt(wredo, wi) == 1)) && (Boxtree.bxAt(boxes, wkid, Boxtree.bfInner()) == Display.itFlex())) {
                                     wfx = wforced;
                                 }
                                 rf = blRowItemCutAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wsroom, wsin, 1, wfx, mode, dir);
@@ -10696,6 +10743,38 @@ final class Blocklayout {
         }
         return 1;
     }
+    public static int blRelayRedo(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells frags, Port.Cells tokens, int kid, int f, int natural) {
+        // D2056 (note §68): whether a placed item is laid out again at its
+        // final size by `bl-flex-relay`: a flex container (`bl-flex-redo`), or
+        // a grid container whose `height` is `auto` sized otherwise than its
+        // content -- a stretched or flexed item's size is definite
+        // (css-flexbox-1 9.8, css-grid-2 11 and 6.6), and its `auto` rows
+        // stretch to it (12.8) -- not a row subgrid (its rows are its parent's).
+        if (blFlexRedo(boxes, facts, frags, kid, f, natural) == 1) {
+            return 1;
+        }
+        if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itGrid()) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kid, Adjoin.afHeightAuto()) != 1) {
+            return 0;
+        }
+        if (blSubRows(model, kid) == 1) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBlockSize()) == natural) {
+            return 0;
+        }
+        // A whole grid only: not one that broke or a continuation, whose rows
+        // are its fragment's (`bl-grid-at` reads its token).
+        if (Fragment.frAt(frags, f, Fragment.ffBreak()) != Fragment.frComplete()) {
+            return 0;
+        }
+        if (blResumed(tokens, kid) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blFlexRedoSize(Port.Cells boxes, Port.Cells facts, Port.Cells frags, Port.Cells model, int kid, int f, int natural, int inside) {
         // D1603: the content block size a split row's item `kid` is laid
         // out at -- its final one less its edges, where `bl-flex-redo` lays
@@ -10731,6 +10810,7 @@ final class Blocklayout {
         // content block size `forced`: the same empty float arena, and
         // the row or column algorithm asked directly with it. D1603: and
         // against `room` (`lu-none` for none), a split row's stretched item.
+        // D2056: a grid's run with it (`bl-relay-redo`).
         int saved = Port.cellsLen(flts);
         int smark = Port.cellsLen(kidbuf);
         int fdir = bmAt(model, kid, bmFlexDir());
@@ -10741,7 +10821,9 @@ final class Blocklayout {
             i += 1;
         }
         Port.cellsDrop(flts, 0);
-        if (fdir < 2) {
+        if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itGrid()) {
+            f = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, -1, mode, dir, 0, 0, forced);
+        } else if (fdir < 2) {
             f = blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, mode, dir, fdir, forced);
         } else {
             f = blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, -1, Breaks.bkTypePage(), mode, dir, fdir - 2, forced);
@@ -10767,7 +10849,7 @@ final class Blocklayout {
             int f = Port.cellsAt(kidbuf, kmark + (i * 3));
             int fb = Fragment.frAt(frags, f, Fragment.ffBox());
             int fnat = Port.cellsAt(kidbuf, nat + i);
-            if (blFlexRedo(boxes, facts, frags, fb, f, fnat) == 1) {
+            if (blRelayRedo(boxes, facts, model, frags, tokens, fb, f, fnat) == 1) {
                 need += 1;
             }
             i += 1;
@@ -10783,7 +10865,7 @@ final class Blocklayout {
             int f = Port.cellsAt(kidbuf, kmark + (s * 3));
             int kb = Fragment.frAt(frags, f, Fragment.ffBox());
             int snat = Port.cellsAt(kidbuf, nat + s);
-            int sredo = blFlexRedo(boxes, facts, frags, kb, f, snat);
+            int sredo = blRelayRedo(boxes, facts, model, frags, tokens, kb, f, snat);
             Port.cellsPush(kidbuf, kb);
             Port.cellsPush(kidbuf, Fragment.frAt(frags, f, Fragment.ffBlockSize()));
             Port.cellsPush(kidbuf, sredo);
@@ -10819,7 +10901,7 @@ final class Blocklayout {
             int f = Port.cellsAt(kidbuf, ibase + (i * 3));
             int fbox = Fragment.frAt(frags, f, Fragment.ffBox());
             int fnat = Port.cellsAt(kidbuf, nat + i);
-            if (blFlexRedo(boxes, facts, frags, fbox, f, fnat) == 1) {
+            if (blRelayRedo(boxes, facts, model, frags, tokens, fbox, f, fnat) == 1) {
                 need += 1;
             }
             i += 1;
@@ -11342,16 +11424,20 @@ final class Blocklayout {
         }
         return hi;
     }
-    public static int blGridMaximiseIn(Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int gtab, int gexp, int nrows, int vis, int rgap, int gspent) {
+    public static int blGridMaximiseIn(Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int gtab, int gexp, int nrows, int vis, int rgap, int gspent, int forced) {
         // D1846: 12.6 for grid `box` where its height is definite (and not
         // spent by a continuation): what it leaves past the rows' bases and
-        // the visible gaps, to `bl-grid-maximise-rows`.
+        // the visible gaps, to `bl-grid-maximise-rows`. D2056: `forced`, a
+        // stretched or flexed item's size (`bl-grid-own`), is definite.
         if (gspent == 1) {
             return 0;
         }
         int own = bmAt(model, box, bmBlockSize());
         if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) != 0) {
             own = Sizing.szAuto();
+        }
+        if (forced != Lu.luNone()) {
+            own = forced;
         }
         // D1857: AN `auto` HEIGHT UNDER A DEFINITE `max-height`: the free
         // space is infinite (an `auto` height is sized as under a
@@ -13017,7 +13103,7 @@ final class Blocklayout {
             Port.cellsPush(kidbuf, Port.cellsAt(cands, j));
             j += 1;
         }
-        int nu = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, Port.newCells(), intr, heights, box, avail, Lu.luNone(), -1, mode, dir, 0, 1);
+        int nu = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, Port.newCells(), intr, heights, box, avail, Lu.luNone(), -1, mode, dir, 0, 1, Lu.luNone());
         int jr = r0;
         while ((jr < gbend) && ((jr < nu) && (jr < nrows))) {
             if (jr == r0) {
@@ -13504,16 +13590,27 @@ final class Blocklayout {
         }
         return Lu.luClamp(size);
     }
+    public static int blGridOwn(Port.Cells facts, Port.Cells model, int box, int forced) {
+        // D2056: grid `box`'s definite content block size, or -1: `forced`
+        // where it is laid out at one (`bl-relay-redo`), else its `height`.
+        if (forced != Lu.luNone()) {
+            return forced;
+        }
+        return blGridDefinite(facts, model, box);
+    }
     public static int blGridSizeLeft(Port.Cells model, int box, int definite, int carried) {
         return Lu.luMax(0, Lu.luMax(definite, bmAt(model, box, bmMinBlock())) - carried);
     }
-    public static int blGridRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes) {
+    public static int blGridRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes, int forced) {
         // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
         // items wholly above the window and stops past the room or a
         // measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
         // sized cannot be shown to give the unbounded answer.
         // D1539: with `sizes` 1 it answers the row count once the rows are
         // sized, their sizes in `cands` (`bl-grid-full`).
+        // D2056: with `forced` (`lu-none`: none) a DEFINITE content block size
+        // it is laid out at, as its `height` were (`bl-grid-own`): a stretched
+        // or flexed item's (`bl-relay-redo`).
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -13720,10 +13817,8 @@ final class Blocklayout {
         Port.Cells grlist = Port.newCells();
         int gfdef = 0;
         int gfrac = 0;
-        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
-            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
-                gfdef = 1;
-            }
+        if (blGridOwn(facts, model, box, forced) >= 0) {
+            gfdef = 1;
         }
         // D1857: 2, an `auto` height under a definite `max-height`
         // (`bl-grid-maximise-in`): indefinite for the flexible rows, and
@@ -13797,21 +13892,19 @@ final class Blocklayout {
                 gi += 1;
             }
             // D1846: rows left out may have bases of their own (D1431).
-            if ((blGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1)) {
+            if ((blGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent, forced) > 0) && (partial == 1)) {
                 return -1;
             }
             if (fsum > 0) {
-                if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
-                    if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
-                        int gdefh = bmAt(model, box, bmBlockSize());
-                        int gshare = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
-                        blGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0);
-                    }
+                int gdefh = blGridOwn(facts, model, box, forced);
+                if (gdefh >= 0) {
+                    int gshare = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
+                    blGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0);
                 }
             }
         }
         if (gtab < 0) {
-            if ((blGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1)) {
+            if ((blGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent, forced) > 0) && (partial == 1)) {
                 return -1;
             }
         }
@@ -13828,9 +13921,14 @@ final class Blocklayout {
         int vr = 0;
         // D1531: not on a continuation that has spent it (`gspent`):
         // its rows are overflow, and the whole grid's rows passed it.
-        if ((Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) && (gspent == 0)) {
-            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
-                own = bmAt(model, box, bmBlockSize());
+        if (gspent == 0) {
+            int gdef = blGridOwn(facts, model, box, forced);
+            if (gdef >= 0) {
+                if (forced == Lu.luNone()) {
+                    own = bmAt(model, box, bmBlockSize());
+                } else {
+                    own = forced;
+                }
             }
         }
         while (ar < nrows) {
@@ -14325,9 +14423,7 @@ final class Blocklayout {
                     }
                     gr += 1;
                 }
-                if ((Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) && (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0)) {
-                    gown = Lu.luClamp(bmAt(model, box, bmBlockSize()));
-                }
+                gown = blGridOwn(facts, model, box, forced);
                 if ((gown < 0) && (blAutoCut(boxes, facts, model, box) == 1)) {
                     if (Aspectratio.arSizeContained(model, box) == 1) {
                         gown = blFlexAutoMain(model, box, 0);
@@ -14704,7 +14800,9 @@ final class Blocklayout {
         // fragment's to consume (ghx's last 20px were 300px again).
         if ((r0 == 0) && (ginside == 0)) {
             if (out == Fragment.frComplete()) {
-                if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                if (forced != Lu.luNone()) {
+                    content = forced;
+                } else if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
                     if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
                         content = bmAt(model, box, bmBlockSize());
                     }
@@ -14735,7 +14833,7 @@ final class Blocklayout {
         // (D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled
         // it): the grid container is a block-level box like any other,
         // and its own height was its rows' alone.
-        if ((r0 == 0) && (ginside == 0)) {
+        if (((r0 == 0) && (ginside == 0)) && (forced == Lu.luNone())) {
             if (out == Fragment.frComplete()) {
                 if ((Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 1) || (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1)) {
                     // D1439: an empty box's when SIZE-CONTAINED (css-contain-2
@@ -14747,7 +14845,7 @@ final class Blocklayout {
                 }
             }
         }
-        int definite = blGridDefinite(facts, model, box);
+        int definite = blGridOwn(facts, model, box, forced);
         int carried = blSizeCarried(tokens, boxes, box);
         int left = blGridSizeLeft(model, box, definite, carried);
         int took = 0;
@@ -15019,7 +15117,7 @@ final class Blocklayout {
             int gmarkR = Port.cellsLen(results);
             int gmarkK = Port.cellsLen(kidbuf);
             int gmarkS = Port.cellsLen(struts);
-            int gb = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1, 0);
+            int gb = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1, 0, Lu.luNone());
             if (gb >= 0) {
                 return gb;
             }
@@ -15029,7 +15127,7 @@ final class Blocklayout {
             Port.cellsDrop(kidbuf, gmarkK);
             Port.cellsDrop(struts, gmarkS);
         }
-        return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0, 0);
+        return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0, 0, Lu.luNone());
     }
     public static int blGrid(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, mode, dir);

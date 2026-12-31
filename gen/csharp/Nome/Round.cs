@@ -11684,13 +11684,18 @@ internal static class Round {
         // tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
         // containing block is not in that tree: the atomic does not hold the
         // box, and the static position must be carried through the atomic's
-        // flow placement. Horizontal pages only (a placement is physical).
-        if (Wm.WmVertical(mode) != 0) {
+        // flow placement. D2058: a placement is physical, read back to logical
+        // offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and
+        // `vertical-lr` pages, the parent in the page's mode; not a sideways one.
+        if ((mode == Wm.WmSidewaysRl()) || (mode == Wm.WmSidewaysLr())) {
             return 0;
         }
         int f0 = RdFirstIx(frags, fix, parent);
         int cb = Positioned.PoContainer(parents, posn, box);
         if (f0 < 0) {
+            return 0;
+        }
+        if (Fragment.FrAt(frags, f0, Fragment.FfMode()) != mode) {
             return 0;
         }
         if (Boxtree.BxAt(boxes, RdAtomicRoot(frags, links, pix, fix, parent), Boxtree.BfOuter()) != Display.OtInline()) {
@@ -11706,6 +11711,31 @@ internal static class Round {
             steps += 1;
         }
         return 1;
+    }
+    internal static int RdFpLogical(Port.Cells frags, Port.Cells flow, Port.Cells sizes, int next, int row, int mode, int block) {
+        // D2058: placement `row`'s fragment's logical inline (`block` 0) or
+        // block (1) offset on its page area, on a page of mode `mode`: a
+        // placement is the fragment's physical corner (`rd-place-descend`).
+        // `vertical-rl` measures the block axis from the area's right edge,
+        // the page's room wide, to the fragment's own.
+        int x = RdFpAt(flow, row, RdFpInline());
+        int y = RdFpAt(flow, row, RdFpBlock());
+        if (Wm.WmVertical(mode) == 0) {
+            if (block == 0) {
+                return x;
+            } else {
+                return y;
+            }
+        }
+        if (block == 0) {
+            return y;
+        }
+        if (mode == Wm.WmVerticalLr()) {
+            return x;
+        }
+        int f = RdFpAt(flow, row, RdFpFrag());
+        int fw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+        return RdPageRoom(sizes, RdFpAt(flow, row, RdFpPage()), next) - (x + fw);
     }
     internal static int RdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent, int mode) {
         // Row `i`'s static position re-read in the parent fragment it falls
@@ -11866,8 +11896,8 @@ internal static class Round {
             int ioff = RdCarryIx(frags, links, pix, fp, -1, 0);
             int q = 0;
             if (inatomic == 1) {
-                off = sb + RdFpAt(flow, fprow, RdFpBlock());
-                ioff = RdFpAt(flow, fprow, RdFpInline());
+                off = sb + RdFpLogical(frags, flow, sizes, next, fprow, mode, 1);
+                ioff = RdFpLogical(frags, flow, sizes, next, fprow, mode, 0);
             }
             while (q < fpage) {
                 off += RdPageRoom(sizes, q, next);
@@ -11921,8 +11951,8 @@ internal static class Round {
                     int ci = RdCarryIx(frags, links, pix, fp, cbk, 0);
                     int cbb = RdCarryIx(frags, links, pix, fp, cbk, 1);
                     if (inatomic == 1) {
-                        ci = RdFpAt(flow, fprow, RdFpInline()) - RdFpAt(flow, cbrow, RdFpInline());
-                        cbb = RdFpAt(flow, fprow, RdFpBlock()) - RdFpAt(flow, cbrow, RdFpBlock());
+                        ci = RdFpLogical(frags, flow, sizes, next, fprow, mode, 0) - RdFpLogical(frags, flow, sizes, next, cbrow, mode, 0);
+                        cbb = RdFpLogical(frags, flow, sizes, next, fprow, mode, 1) - RdFpLogical(frags, flow, sizes, next, cbrow, mode, 1);
                     }
                     if (ltr == 1) {
                         Port.CellsSet(rows, at + RdFxInlineHypo(), (si + ci) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart()));

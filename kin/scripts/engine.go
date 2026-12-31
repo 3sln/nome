@@ -4149,13 +4149,15 @@ func main() {
         // D1407: SUBGRID ROWS (css-grid-2 9). The subgrid spans the
         // parent's two auto rows; its 20px and 30px items sit in them beside
         // the parent's 50px and 10px ones, so the rows are 50px and 30px and
-        // the second item starts 50px down (its own rows put it at 20px). Its
+        // the second item starts 50px down (its own rows put it at 25px: D2056,
+        // stretched to its 60px area it is laid out at that definite height and
+        // its two auto rows share the 10px left, css-grid-2 12.8). Its
         // 40px padding is a margin on the first row's item (9.3), and a
         // stretched item is as tall as its row.
         sgr:=func(sub, kids string) string {return `<div style="display:grid;grid-template-columns:100px 100px"><div class=g style="grid-row:span 2;display:grid;grid-template-columns:100px;`+sub+`">`+kids+`</div><div style="height:50px"></div><div style="height:10px"></div></div>`}
         two:=`<div style="height:20px"></div><div style="height:30px"></div>`
         check("D1407 subgrid rows: its items sit in the parent's rows",blue(sgr("grid-template-rows:subgrid",two)),"[0,0,6400,1280 0,3200,6400,1920]")
-        check("D1407 subgrid rows: (control) its own rows without subgrid",blue(sgr("",two)),"[0,0,6400,1280 0,1280,6400,1920]")
+        check("D1407 subgrid rows: (control) its own rows without subgrid",blue(sgr("",two)),"[0,0,6400,1280 0,1600,6400,1920]")
         check("D1407 subgrid rows: its padding is a margin on the first row's item",blue(sgr("grid-template-rows:subgrid;padding-top:40px",two)),"[0,2560,6400,1280 0,3840,6400,1920]")
         check("D1407 subgrid rows: a stretched item is its row's height",blue(sgr("grid-template-rows:subgrid",`<div></div><div style="height:30px"></div>`)),"[0,0,6400,3200 0,3200,6400,1920]")
         check("D1407 subgrid rows: its items size the parent's rows",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px"><div style="grid-row:span 2;display:grid;grid-template-rows:subgrid"><div style="height:20px"></div><div style="height:30px"></div></div><div style="height:50px"></div><div style="height:10px"></div></div>`),"[0,0,6400,5120 6400,0,6400,3200 6400,3200,6400,640]")
@@ -13615,6 +13617,77 @@ func main() {
 			check("D2052 a grid that is a stretched row item or a column's flexed item holds its stretched item's percentage child at its laid-out size (a row, a column, a row in a flexed item, a row in a stretched item), as at the length",
 				gridHeld("", "flex:1", "height:50%")+" / "+gridHeld("height:40px", "height:40px;flex:none", "height:20px"),
 				"10,29 | 0,29 | 0,29 | 10,29 / 10,29 | 0,29 | 0,29 | 10,29")
+			// D2056 (note §68): A GRID THAT IS A STRETCHED OR FLEXED ITEM IS
+			// LAID OUT AT ITS FINAL SIZE, as a flex container is (D1255): its
+			// size is definite (css-flexbox-1 9.8, css-grid-2 11 and 6.6) and
+			// its `auto` rows stretch to it (12.8), its `fr` rows share it
+			// (12.7), `align-content` aligns in it. It was laid out at its
+			// content size and grown, so `z` at the end of a column flex item
+			// in it was at 9 (the row 12px) where `height: 40px` puts it at 37.
+			// Each against the grid at that explicit size: a column's flexed
+			// grid, a stretched row item, `align-content: end`, two `1fr`
+			// rows, a 10px row gap in a 60px column, a grid in a stretched
+			// grid, a grid stretched to a grid area; `align-content: start`
+			// does not stretch (9 both); and where the item is not stretched
+			// or flexed to a definite size (an `auto`-height column, a row
+			// `align-items: flex-start`) the grid stays at its content.
+			endZ := `<div style="display:flex;flex-direction:column;justify-content:flex-end">z</div>`
+			gridFinal := func(colG, rowG, gridG, inner string) string {
+				col := func(h, gs, in string) string {
+					return body(`<div style="display:flex;flex-direction:column;height:` + h + `"><div style="display:grid;` + gs + `">` + in + `</div></div>`)
+				}
+				return col("40px", colG, endZ) + " | " +
+					body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div style="display:grid;`+rowG+`">`+endZ+`</div></div>`) + " | " +
+					col("40px", colG+"align-content:end", `<div>z</div>`) + " | " +
+					col("40px", colG+"grid-template-rows:1fr 1fr", `<div>a</div><div>z</div>`) + " | " +
+					col("60px", strings.ReplaceAll(colG, "40px", "60px")+"row-gap:10px", `<div>a</div><div>z</div>`) + " | " +
+					body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div style="display:grid;`+rowG+`"><div style="display:grid;`+inner+`">`+endZ+`</div></div></div>`) + " | " +
+					body(`<div style="display:grid;grid-template-rows:40px"><div style="display:grid;`+gridG+`">`+endZ+`</div></div>`) + " | " +
+					col("40px", colG+"align-content:start", endZ)
+			}
+			check("D2056 a grid that is a stretched or flexed item is laid out at its final size (a column's flexed grid, a stretched row item, align-content:end, 1fr rows, a row gap, a grid in a stretched grid, a grid in a grid area, align-content:start), as at the explicit height",
+				gridFinal("flex:1;", "", "", "")+" / "+gridFinal("height:40px;flex:none;", "height:40px", "height:40px", "height:40px"),
+				"0,37 | 10,37 | 0,37 | 0,9 0,29 | 0,9 0,44 | 10,37 | 0,37 | 0,9 / 0,37 | 10,37 | 0,37 | 0,9 0,29 | 0,9 0,44 | 10,37 | 0,37 | 0,9")
+			check("D2056 a grid that is an item of an auto-height column or a row item that is not stretched stays at its content size, as a grid that is no item",
+				body(`<div style="display:flex;flex-direction:column"><div style="display:grid;flex:1">`+endZ+`</div></div>`)+" | "+
+					body(`<div style="display:flex;align-items:flex-start"><div style="height:40px;width:10px"></div><div style="display:grid">`+endZ+`</div></div>`)+" / "+
+					body(`<div style="display:grid">`+endZ+`</div>`)+" | "+
+					body(`<div style="display:flex;align-items:flex-start"><div style="height:40px;width:10px"></div><div style="display:block">`+endZ+`</div></div>`),
+				"0,9 | 10,9 / 0,9 | 10,9")
+			// D2057 (note §68): A `calc()` PERCENTAGE MINIMUM OR MAXIMUM UNDER A
+			// STRETCHED ROW ITEM OR A COLUMN'S FLEXED ITEM IS KEPT, as a bare
+			// one is (D2046): what it adds was in the limit's cell, so it was
+			// spent -- `min-height: calc(50% + 2px)` nought (`z` at 9),
+			// `max-height: calc(50% + 1px)` `none` (39). The item is 42px (its
+			// 30px child and `z`) for the maximum, 40px for the minimum. Each
+			// against the length: calc(50% + 2px) 22px, calc(50% + 1px) 22px,
+			// calc(50% - 4px) 16px, and a border-box one with 4px padding.
+			keptCalc := func(min22, max22, min16, bb22 string) string {
+				return keptCol(min22) + " | " + keptCol("height:30px;"+max22) + " | " + keptCol(min16) + " | " +
+					keptCol("box-sizing:border-box;padding-top:4px;"+bb22) + " | " +
+					keptRow(min22) + " | " + keptRow("height:30px;"+max22) + " | " + keptRow(min16) + " | " +
+					keptRow("box-sizing:border-box;padding-top:4px;"+bb22)
+			}
+			check("D2057 a calc() percentage min-height or max-height under a column's flexed item or a stretched row item is kept (plus, a maximum, minus, border-box), as at the length",
+				keptCalc("min-height:calc(50% + 2px)", "max-height:calc(50% + 1px)", "min-height:calc(50% - 4px)", "min-height:calc(50% + 2px)")+" / "+
+					keptCalc("min-height:22px", "max-height:22px", "min-height:16px", "min-height:22px"),
+				"0,31 | 0,31 | 0,25 | 0,31 | 10,31 | 10,31 | 10,25 | 10,31 / 0,31 | 0,31 | 0,25 | 0,31 | 10,31 | 10,31 | 10,25 | 10,31")
+			// D2058 (note §68): A STATIC BOX IN AN ATOMIC ON A VERTICAL PAGE is
+			// where the atomic is, as on a horizontal one (D2051): the flow
+			// placements are physical and were read as horizontal offsets, so
+			// on `vertical-rl` and `vertical-lr` pages `TT` after `x` in an
+			// inline-block sat in the first line's column (390,20; 2,20).
+			// Read back to logical offsets (`rd-fp-logical`), each against
+			// the same in a plain span: after `x`, and on a relative block.
+			vAbs := func(wmode, open, close string) string {
+				s := `<style>html{writing-mode:` + wmode + `;text-orientation:upright}</style>`
+				return lastRun(s+`q<br>q<br>ab`+open+`x<span style="position:absolute">TT</span>`+close+`b`) + " " +
+					lastRun(s+`<div style="position:relative">q<br>ab`+open+`x<span style="position:absolute">TT</span>`+close+`b</div>`)
+			}
+			check("D2058 a static box in an inline-block on a vertical-rl or vertical-lr page is at its place on the line (after x; a relative block), as in a span",
+				vAbs("vertical-rl", `<span style="display:inline-block">`, `</span>`)+" | "+vAbs("vertical-lr", `<span style="display:inline-block">`, `</span>`)+" / "+
+					vAbs("vertical-rl", `<span>`, `</span>`)+" | "+vAbs("vertical-lr", `<span>`, `</span>`),
+				"366,42 378,42 | 26,42 14,42 / 366,42 378,42 | 26,42 14,42")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

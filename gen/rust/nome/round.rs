@@ -11717,13 +11717,18 @@ pub(crate) fn rd_static_in_atomic(boxes: &mut crate::port::Cells, frags: &mut cr
     // tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
     // containing block is not in that tree: the atomic does not hold the
     // box, and the static position must be carried through the atomic's
-    // flow placement. Horizontal pages only (a placement is physical).
-    if wm_vertical(mode) != 0 {
+    // flow placement. D2058: a placement is physical, read back to logical
+    // offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and
+    // `vertical-lr` pages, the parent in the page's mode; not a sideways one.
+    if (mode == wm_sideways_rl()) || (mode == wm_sideways_lr()) {
         return 0;
     }
     let f0: i32 = rd_first_ix(frags, fix, parent);
     let cb: i32 = po_container(parents, posn, r#box);
     if f0 < 0 {
+        return 0;
+    }
+    if fr_at(frags, f0, ff_mode()) != mode {
         return 0;
     }
     if bx_at(boxes, rd_atomic_root(frags, links, pix, fix, parent), bf_outer()) != ot_inline() {
@@ -11739,6 +11744,31 @@ pub(crate) fn rd_static_in_atomic(boxes: &mut crate::port::Cells, frags: &mut cr
         steps += 1;
     }
     return 1;
+}
+pub(crate) fn rd_fp_logical(frags: &mut crate::port::Cells, flow: &mut crate::port::Cells, sizes: &mut crate::port::Cells, next: i32, row: i32, mode: i32, block: i32) -> i32 {
+    // D2058: placement `row`'s fragment's logical inline (`block` 0) or
+    // block (1) offset on its page area, on a page of mode `mode`: a
+    // placement is the fragment's physical corner (`rd-place-descend`).
+    // `vertical-rl` measures the block axis from the area's right edge,
+    // the page's room wide, to the fragment's own.
+    let x: i32 = rd_fp_at(flow, row, rd_fp_inline());
+    let y: i32 = rd_fp_at(flow, row, rd_fp_block());
+    if wm_vertical(mode) == 0 {
+        if block == 0 {
+            return x;
+        } else {
+            return y;
+        }
+    }
+    if block == 0 {
+        return y;
+    }
+    if mode == wm_vertical_lr() {
+        return x;
+    }
+    let f: i32 = rd_fp_at(flow, row, rd_fp_frag());
+    let fw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+    return rd_page_room(sizes, rd_fp_at(flow, row, rd_fp_page()), next) - (x + fw);
 }
 pub(crate) fn rd_static_later(boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, mut fix: &mut crate::port::Cells, fch: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, flow: &mut crate::port::Cells, sizes: &mut crate::port::Cells, next: i32, i: i32, r#box: i32, parent: i32, mode: i32) -> i32 {
     // Row `i`'s static position re-read in the parent fragment it falls
@@ -11899,8 +11929,8 @@ pub(crate) fn rd_static_later(boxes: &mut crate::port::Cells, frags: &mut crate:
         let mut ioff: i32 = rd_carry_ix(frags, links, pix, fp, -1, 0);
         let mut q: i32 = 0;
         if inatomic == 1 {
-            off = sb + rd_fp_at(flow, fprow, rd_fp_block());
-            ioff = rd_fp_at(flow, fprow, rd_fp_inline());
+            off = sb + rd_fp_logical(frags, flow, sizes, next, fprow, mode, 1);
+            ioff = rd_fp_logical(frags, flow, sizes, next, fprow, mode, 0);
         }
         while q < fpage {
             off += rd_page_room(sizes, q, next);
@@ -11954,8 +11984,8 @@ pub(crate) fn rd_static_later(boxes: &mut crate::port::Cells, frags: &mut crate:
                 let mut ci: i32 = rd_carry_ix(frags, links, pix, fp, cbk, 0);
                 let mut cbb: i32 = rd_carry_ix(frags, links, pix, fp, cbk, 1);
                 if inatomic == 1 {
-                    ci = rd_fp_at(flow, fprow, rd_fp_inline()) - rd_fp_at(flow, cbrow, rd_fp_inline());
-                    cbb = rd_fp_at(flow, fprow, rd_fp_block()) - rd_fp_at(flow, cbrow, rd_fp_block());
+                    ci = rd_fp_logical(frags, flow, sizes, next, fprow, mode, 0) - rd_fp_logical(frags, flow, sizes, next, cbrow, mode, 0);
+                    cbb = rd_fp_logical(frags, flow, sizes, next, fprow, mode, 1) - rd_fp_logical(frags, flow, sizes, next, cbrow, mode, 1);
                 }
                 if ltr == 1 {
                     crate::port::cells_set(rows, at + rd_fx_inline_hypo(), (si + ci) - bm_at(model, cb, bm_border_inline_start()));

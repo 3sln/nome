@@ -12357,13 +12357,18 @@ func rdStaticInAtomic(boxes *port.Cells, frags *port.Cells, links *port.Cells, p
 	// tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
 	// containing block is not in that tree: the atomic does not hold the
 	// box, and the static position must be carried through the atomic's
-	// flow placement. Horizontal pages only (a placement is physical).
-	if wm.WmVertical(mode) != 0 {
+	// flow placement. D2058: a placement is physical, read back to logical
+	// offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and
+	// `vertical-lr` pages, the parent in the page's mode; not a sideways one.
+	if (mode == wm.WmSidewaysRl()) || (mode == wm.WmSidewaysLr()) {
 		return 0
 	}
 	var f0 int32 = RdFirstIx(frags, fix, parent)
 	var cb int32 = positioned.PoContainer(parents, posn, box)
 	if f0 < 0 {
+		return 0
+	}
+	if fragment.FrAt(frags, f0, fragment.FfMode()) != mode {
 		return 0
 	}
 	if boxtree.BxAt(boxes, rdAtomicRoot(frags, links, pix, fix, parent), boxtree.BfOuter()) != display.OtInline() {
@@ -12379,6 +12384,32 @@ func rdStaticInAtomic(boxes *port.Cells, frags *port.Cells, links *port.Cells, p
 		steps += 1
 	}
 	return 1
+}
+
+func rdFpLogical(frags *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, row int32, mode int32, block int32) int32 {
+	// D2058: placement `row`'s fragment's logical inline (`block` 0) or
+	// block (1) offset on its page area, on a page of mode `mode`: a
+	// placement is the fragment's physical corner (`rd-place-descend`).
+	// `vertical-rl` measures the block axis from the area's right edge,
+	// the page's room wide, to the fragment's own.
+	var x int32 = RdFpAt(flow, row, RdFpInline())
+	var y int32 = RdFpAt(flow, row, RdFpBlock())
+	if wm.WmVertical(mode) == 0 {
+		if block == 0 {
+			return x
+		} else {
+			return y
+		}
+	}
+	if block == 0 {
+		return y
+	}
+	if mode == wm.WmVerticalLr() {
+		return x
+	}
+	var f int32 = RdFpAt(flow, row, RdFpFrag())
+	var fw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+	return RdPageRoom(sizes, RdFpAt(flow, row, RdFpPage()), next) - (x + fw)
 }
 
 func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32, mode int32) int32 {
@@ -12541,8 +12572,8 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 		var ioff int32 = rdCarryIx(frags, links, pix, fp, -1, 0)
 		var q int32 = 0
 		if inatomic == 1 {
-			off = sb + RdFpAt(flow, fprow, RdFpBlock())
-			ioff = RdFpAt(flow, fprow, RdFpInline())
+			off = sb + rdFpLogical(frags, flow, sizes, next, fprow, mode, 1)
+			ioff = rdFpLogical(frags, flow, sizes, next, fprow, mode, 0)
 		}
 		for q < fpage {
 			off += RdPageRoom(sizes, q, next)
@@ -12596,8 +12627,8 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				var ci int32 = rdCarryIx(frags, links, pix, fp, cbk, 0)
 				var cbb int32 = rdCarryIx(frags, links, pix, fp, cbk, 1)
 				if inatomic == 1 {
-					ci = RdFpAt(flow, fprow, RdFpInline()) - RdFpAt(flow, cbrow, RdFpInline())
-					cbb = RdFpAt(flow, fprow, RdFpBlock()) - RdFpAt(flow, cbrow, RdFpBlock())
+					ci = rdFpLogical(frags, flow, sizes, next, fprow, mode, 0) - rdFpLogical(frags, flow, sizes, next, cbrow, mode, 0)
+					cbb = rdFpLogical(frags, flow, sizes, next, fprow, mode, 1) - rdFpLogical(frags, flow, sizes, next, cbrow, mode, 1)
 				}
 				if ltr == 1 {
 					rowsV[at+RdFxInlineHypo()] = ((si + ci) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
