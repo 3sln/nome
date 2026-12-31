@@ -1846,7 +1846,18 @@ This stage owns:
   resolve against, a percentage of one of them too. The item keeps that
   size (it becomes its `max-height`): the line was sized with the
   percentages `auto`, so what they add overflows the item. A document with
-  no such percentage is not laid out the extra time. **A `display: table`
+  no such percentage is not laid out the extra time. **An item of a COLUMN
+  whose main size is definite is of its flexed height (§9.8: `a flex item's
+  post-flexing main size is treated as definite`, D2038)**, the column's
+  height a length, a resolved percentage or clamped, or itself such an item
+  or kept percentage: its children's percentage heights are kept the same
+  way and resolve against its laid-out size, whatever its `height` (an
+  orthogonal item excepted), and it keeps that size as its `min-height` and
+  `max-height` both, so what they add neither flexes it again nor raises its
+  automatic minimum; a column with no definite height leaves them `auto`.
+  **A kept percentage under a box that layout sizes from a percentage just
+  resolved is resolved after another such layout (D2039)**: a box below one
+  resolved in a pass waits for the next, at most four. **A `display: table`
   item is stretched (D1627, css-flexbox-1 4):** its wrapper is the item and
   takes the table's `align-self` and, in a flex container, its `flex-grow`,
   `flex-shrink` and `flex-basis` (D1838: `the flex longhands apply to the
@@ -5424,7 +5435,18 @@ are additions rather than rewrites.
   outermost atomic ancestor-or-self (D2033): an atomic is monolithic, so that
   line's page is the target's. A link to an inline target there, and its
   outline entry, land on the target's own line inside the atomic, which is
-  placed by the time links are written.
+  placed by the time links are written. A target at or in an ABSOLUTELY
+  POSITIONED or FIXED box laid out on its own -- in no in-flow atomic, or one
+  whose containing block (its nearest positioned ancestor) is outside that
+  atomic, which then does not hold it -- is on the page the box is placed on,
+  which the rounds read from CSS 2.1 10.6.4 (D2040): with `top` and `bottom`
+  both `auto`, its static position, the line holding the atomic around it or
+  its own placeholder's line; with `top` set, the first page of its
+  containing block (that block's line, for an inline one); with only
+  `bottom` set, the block's last page; a fixed box, or one of the initial
+  containing block, the first page. An offset that carries the box past its
+  containing block's first page is not followed. Its link and outline entry
+  are its placement's.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests

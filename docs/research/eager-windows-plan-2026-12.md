@@ -9254,3 +9254,198 @@ language), `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
   both flows apply (61.4).
 * (ac) 106802: not diagnosed.
 * (ai): `start`'s leading test and a block continued onto the page (61.2).
+
+## 62. §60.5's leftovers: a column's flexed item, a percentage below a stale size, a target in an absolutely positioned box (D2038-D2040)
+
+Two whole-render leftovers from §60.5, every host. Traced on main 540e9427f
+(rebased onto efe332d1a, D2035-D2037) with scratch Go probes over the
+generated Go: the engine rows' `glyphsOf` (each glyph run's first x,y in
+px, real face, 10px/12px lines, a 400x100px medium) and `ce`/`dests` (page
+references read by rendering the number back as a string; links' and
+outline entries' pages from the file).
+
+### 62.1 The spec reading
+
+css-flexbox-1 9.8: "If the flex container has a definite main size, a flex
+item's post-flexing main size is treated as definite, even though it can
+rely on the indefinite sizes of any flex items in the same line." In a
+column the main size is the height: an item of a column whose height is
+definite (a length, a percentage of a definite block, clamped by its
+limits, or itself such an item) is of a definite height once flexed, and
+its children's percentage heights resolve against that height -- whatever
+its own `height` (`height: 10px; flex: 1` in a 40px column is 40px, and
+its `height: 50%` child 20px). The flex base sizes and automatic minimums
+were found with those percentages indefinite, so resolving them does not
+flex the item again. A column with no definite height (an `auto` one, or
+`min-height` only, D2022's reading) leaves its items indefinite. An
+orthogonal item's height is the column's cross size, which 9.8's first
+item, not this one, answers.
+
+CSS 2.1 10.1/10.6.4 and css-gcpm-3: an element's page is that of its first
+box, and an absolutely positioned box is placed against its containing
+block (the nearest positioned ancestor's padding box, the initial
+containing block where there is none; the page area for a fixed box): with
+`top` and `bottom` both `auto`, at its static position; with `top`, from
+the block's start; with only `bottom`, from its end. An atomic inline holds
+what is laid out with it (D2033), which an absolutely positioned box inside
+it is only where its containing block is the atomic or inside it.
+
+### 62.2 The causes
+
+1. (D2038) The resolve walk handed a column's item its own height cell --
+   `auto` for `flex: 1`, the specified length otherwise -- so a `height:
+   50%` child of `flex: 1` in a 40px column was nought (`z` at 9; the length
+   form's 29), and of `height: 10px; flex: 1` 5px (14). No later pass
+   re-resolved it: D1457's kept percentages (`bm-resolve-blocks-keep`,
+   resolved by `rd-stretch-pcts` against an unpaginated layout's sizes)
+   were asked only for a stretched item of a row whose block size layout
+   decides (pend bit 2). Not 9.8 item 1's cause (D1414, rows).
+2. (D2039) `rd-stretch-pcts` laid out once. A kept percentage resolved
+   there can make a box below it definite whose own layout sizes ITS items
+   -- a `height: 100%` column inside a flexed item or a stretched row item
+   -- and the pass then resolved that column's item's kept child against
+   the same layout's size for it, taken with the column `auto` (its
+   content, 12px): 6px (`z` at 15, the length form's 29). The same in a
+   D1457 row on main.
+3. (D2040) The rounds do not lay out an absolutely positioned or fixed
+   box's subtree (it is placed after the loop), so neither the box nor
+   anything in it has a page there, and `xp-page-index` read the first box
+   after it: a page reference to the box in a paragraph, or to an
+   inline-block in it, named the paragraph's end (3) where its static
+   position's line, and its link, are on 2; `top: 0` in a `position:
+   relative` block from page one, 3 or 2 where its link is on 1; `bottom:
+   0`, 2 where the block's end is on 3; a fixed box 2, not 1. And D2033's
+   holder chain ran up through such a box: §60.5's form (an inline-block in
+   a `top: 0` box in an inline-block, the containing block outside both)
+   named the outer inline-block's line (2), not the box's page (1). Links
+   and outline entries were right everywhere (written after the box is
+   placed; `xp-inline-places` keeps an inline box's own line, and a block
+   target its own placement).
+
+### 62.3 The fix (kin)
+
+- `bm-pend-col` (blocklayout): pend bit 64 for a flex column's items where
+  its main size is definite (`inner`, already clamped, D2026) or will be
+  after layout (its children kept, `kpend` 5); only in a keeping walk.
+  `bm-flexed-item`: an in-flow, non-orthogonal item. Such an item's `inner`
+  is `sz-auto` for its children (its height cell, if any, is not the flexed
+  one), its `kpend` 5 (children's percentages kept), and it is marked
+  (`bm-set-flexed`, `bm-border-box` bit 524288, spare; bits up to 262144
+  were taken). `rd-stretch-pcts` resolves the kept percentages against its
+  first fragment's size, and `bm-resolve-stretched` holds a marked item at
+  that size as its `min-height` too (D1457 already made it the
+  `max-height`), so the second layout neither shrinks nor grows it (a
+  `height: 60px` item shrunk to 30px beside a 20px one: without the
+  minimum, 31px and the sibling moved, `y` at 36 not 39).
+- `rd-stretch-pcts` (round): each pass marks the subtree of every box it
+  resolved (`rd-sp-stale`); a box with kept children under a marked one is
+  not resolved from that pass's sizes and asks for another layout, at most
+  `rd-sp-passes` (4) in all; then what is kept is spent, as before. A
+  document whose kept percentages need one layout lays out once.
+- `xp-inline-mark` (pageref): with any absolutely positioned or fixed box,
+  the parents pass runs (it ran only with an atomic) and finds each box's
+  nearest SELF-PLACED out-of-flow ancestor-or-self (`xo`; `xp-self-placed`:
+  in no in-flow atomic, fixed, or its nearest positioned ancestor outside
+  that atomic). Such a box is a barrier to the atomic chain (`outer` -1
+  below it), and every box asked of at or in it (an `id`, a
+  `bookmark-level`) gets a PROXY pair after the others, a negative holder
+  (`xp-proxy-of`): static (`top` and `bottom` `auto`) -- the line of the
+  atomic around the box, or the box's own placeholder line; `top` set --
+  its containing block's first page; only `bottom` -- its last; fixed, or
+  no positioned ancestor -- the first page. A containing block in a line
+  (a relative span, an atomic) is listed too, for its line's page.
+- `xp-inline-anchors`: a line proxy reads its holder's line in its parent's
+  paragraph (`xp-holder-para` now takes an out-of-flow placeholder's
+  parent too); a page proxy, after every other record, reads its
+  containing block's record or first (last) fragment page in the round, or
+  its nearest ancestor's with one, else the first page. `xp-page-index`
+  lets the first record for a node stand, so a box's own record wins.
+  `xp-inline-places` skips proxy pairs (`xp-place-source` -1): the link is
+  the box's own placement, as before.
+
+Cost: none for a document with no flex column of definite height holding a
+percentage, and none without an out-of-flow box for the page references.
+With one: the walk reads each box's `position` once more (`xp-oof-box`) and
+climbs from each out-of-flow box to its containing block; a further
+unpaginated layout only where a kept percentage sits under a box sized in
+the same pass.
+
+### 62.4 Rows, mutants, gates
+
+Engine rows, each against an oracle the engine already trusts:
+"D2038 a flexed item of a column with a definite main size ..." (seventeen
+forms drawn with the percentages and with the items at the lengths their
+flexed sizes are; main (M1) `0,9 | 0,9 | 0,9 | 0,9 0,29 | 0,14 | 0,39 0,51 |
+0,9 | 0,19 | 0,19 | 0,9 | 0,9 | 0,9 | 0,9 | 0,9 | 395,29 | 0,9 | 0,9`, the
+indefinite and row-reverse forms alike); "D2039 a percentage column in a
+stretched row item ..." (`10,29`; main 15, the one pass); "D2040 a page
+reference to a target at or in an absolutely positioned box names the page
+its link lands on ..." (thirteen forms, each document's page reference
+against its own link's page: static, `top`, nested, held by a relative
+inline-block, `bottom`, fixed with and without `top`, a relative span's
+block).
+
+Mutants, each in a throwaway worktree off the code commit (removed after),
+emitted with the mutant confirmed in `gen/go`, run remotely (`engine:D203`,
+`engine:D2040`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `bm-pend-col` never fires (main for D2038) | 52950143328 | D2038 at main's values, D2039 (`10,9`) |
+| M2 only an `auto` height is a flexed item | 52950482154 | D2038's flexed height (14) and shrinking (`0,39 0,51`) |
+| M3 the item not held at its size (`min-height`) | 52950765914 | D2038's shrinking form (`0,24 0,36`) |
+| M4 a pending column's items not flexed items | 52950992486 | D2038's nested and inner-column forms (9), D2039 |
+| M5 one unpaginated layout | 52951312629 | D2038's inner column (9), D2039 (`10,9`) |
+| M6 no stale marking | 52951542959 | D2038's inner column (15), D2039 (`10,15`) |
+| M7 no barrier | 52951835426 | D2040's §60.5 form |
+| M8 no proxy pairs | 52952052981 | D2040, every form but the held one |
+| M9 a static box's atomic not its holder | 52952268316 | D2040's box in an inline-block |
+| M10 `bottom` reads the first page | 52952504672 | D2040's `bottom` form |
+| M11 a positioned ancestor inside the atomic does not hold | 52954619702 | D2040's block containing block in an inline-block (`1 2`) |
+| M12 an inline containing block not listed | 52953121063 | D2040's relative span |
+| M13 a fixed box read as absolute | 52953416955 | D2040's static fixed box |
+
+(M11 first ran, run 52952869830, against the row's held form alone, a
+relative inline-block: the self-placed reading names the same line there
+(the inline-block listed as the containing block), so it survived; the
+block-in-an-inline-block row was added for it.)
+
+Gates: run 52952428774 (base efe332d1a, main after D2035-D2037; this change
+rebased on it): `engine`, `unit`, `identity`, `limits`, the flex and grid
+modules (`flexline`, `flexcross`, `flexmain`, `gridplace`, `gridtrack`,
+`subgrid`, `gridline`, `gridgap`), the page-reference gates (`xref`,
+`outline`, `dest`, `link`, `annot`, `counters`, `footnote`, `stringset`),
+`positioned`, `absolute`, `fragassert`, `linebox`, `driverboxtree`,
+`driverrows`, `check`, `values`, `tables`, `running`, `pagebox`,
+`harnesses`, `driver`, all 8 `eagerwin:--loop` groups, `eagerwin:--fuzz`,
+and what `bb ci reach` names (`bg-stream`, `bglazy`, `cascade`,
+`computed`, `shape`): PASS, no FAIL. The D2040 block-in-an-inline-block
+row was added after that snapshot: `engine:D2040` on the final tree, run
+52954372020, PASS. The inventory (run 52952428774): 1,915 inputs, 0
+changed, the four hosts agree (expect identical; [data](data/d2038/inventory-summary.json)):
+no tracked input has a percentage under a flexed column item or a page
+reference into an absolutely positioned box. Locally (before the rebase,
+on 540e9427f): `bb unit` (1,963 laws a language), `bb limits`, `bb
+api-diff`; on the rebased tree `bb eagerwin`: exit 0, no FAIL. (A first
+run of the set on 540e9427f, 52949707461, was cancelled when main moved.)
+
+### 62.5 Left
+
+- A percentage `min-height`/`max-height` under a stretched row item (D1457)
+  or a column's flexed item is not kept, only `height`: `min-height: 50%`
+  there is spent `auto` (on main too, rows alike).
+- A grid inside a flexed or stretched item: its item's percentage child
+  reads the item's content size (`z` at 15, the length form's 29; D1457
+  rows the same on main). Not traced: the grid's `bm-grid-frozen` path.
+- A page reference to an absolutely positioned box whose offset carries it
+  past its containing block's first page (`top: 900px` in a block from
+  page one: placed, and linked, on page two) names the first page; the
+  rounds have no position for the box. A percentage inset reads the same.
+- Seen on the way, not traced: two absolutely positioned boxes inside an
+  atomic on page two's line are placed (and linked) on page one -- one with
+  a static position in an inline flex container, and one whose containing
+  block is a `position: relative` block inside an inline-block (so the
+  D2040 row for that form compares against the inline-block's own page,
+  not the link); and css-flexbox-1 4.5's automatic minimum is
+  not held for a column item with a `height` shorter than its content
+  (`height: 10px` beside a shrinking 80px item shrinks to 4px, on main too).
