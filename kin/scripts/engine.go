@@ -13312,7 +13312,8 @@ func main() {
 			// page area's top and bottom (50px: 59; 9), and the box's text
 			// beside an inline flex column at `height: 100%`, `justify-content:
 			// flex-end` (its `y` at the 40px foot, 37; 9); and a positioned
-			// block whose height is its content's (80px) on page two (29; 24).
+			// block whose height is its content's (80px) on page two (20px down
+			// it, 49; it was 29; this harness draws no page prefix).
 			// Each against the lengths.
 			padCB := func(abs, inner string) string {
 				return body(`<div style="height:60px;padding:10px;position:relative"><div style="position:absolute;top:0;` + abs + `">` + inner + `</div></div>`)
@@ -13339,8 +13340,8 @@ func main() {
 					"top:0;bottom:20px", "height:50%", "top:25%;bottom:0", "height:50%", "top:0;bottom:0", "height:50%", "top:0;bottom:40px")+" / "+
 					absForms("height:40px", "height:20px", "height:10px", "height:30px", "height:15px", "height:20px", "min-height:20px", "height:20px", "height:20px",
 						"top:0;height:40px", "height:20px", "top:20px;height:60px", "height:30px", "top:0;height:100px", "height:50px", "top:0;height:40px"),
-				"10,29 | 10,19 | 0,24 | 10,29 | 10,29 | 10,29 | 10,29 | 0,29 | 0,59 | 0,59 | 0,9 5,37 | p1:0,49 / "+
-					"10,29 | 10,19 | 0,24 | 10,29 | 10,29 | 10,29 | 10,29 | 0,29 | 0,59 | 0,59 | 0,9 5,37 | p1:0,49")
+				"10,29 | 10,19 | 0,24 | 10,29 | 10,29 | 10,29 | 10,29 | 0,29 | 0,59 | 0,59 | 0,9 5,37 | 0,49 / "+
+					"10,29 | 10,19 | 0,24 | 10,29 | 10,29 | 10,29 | 10,29 | 0,29 | 0,59 | 0,59 | 0,9 5,37 | 0,49")
 			// D2028 (note §58): A LINE TOTAL IS NOT A DEFINITE HEIGHT. The text
 			// pass writes an `auto` box's lines' height into its size cell
 			// (`bm-content-block`); D2027's re-walk runs after it, and read a
