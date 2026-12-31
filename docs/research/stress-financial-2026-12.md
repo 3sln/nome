@@ -2155,3 +2155,43 @@ cascade, computed, bglazy, `eagerwin:--loop` with 8 of 8 groups, the gates
 ([summary](data/d1977/inventory-summary.json)) found all 1,915 inputs
 byte-identical, and the four hosts agree. The law and its mutants are in the
 D1977 decisions row.
+
+## 24. The ledger through one slot at 75,758 pages (D2013, 2026-12-30)
+
+`financial.py --shadow slot` keeps the tables light and gives the
+`<x-ledger>` a declarative shadow root of one bare `<slot></slot>`: the rows
+reach the boxes through a `display: contents` slot, the way a wrapper
+component projects light content. Before D2011-D2013 (eager-windows plan
+note §53) it rendered whole, refused by the census (48). Now EW2's byte
+screen takes it (D2013) and EW5's census looks through the slot (D2011).
+Probes and scripts: [data/d2013](data/d2013/), one render at a time, each
+PDF streamed into SHA-256, `/usr/bin/time -l`, load 9-40.
+
+`--pages 50000`, 75,758 pages, one file for both forms and for §20's
+(`58114521b20984fd`), no decline:
+
+| Form | Host | CPU s | Instr G | Max RSS MiB | Go live heap MiB |
+|---|---|---:|---:|---:|---:|
+| slot | Rust | 904.8 | 13,555 | 1,461 | |
+| light | Rust | 902.5 | 13,376 | 1,463 | |
+| slot | Go | 1,628.4 | 25,814 | 1,646 | 2,018 |
+| light | Go | 1,630.4 | 25,452 | 1,760 | 2,026 |
+
+The slot costs 1.3% (Rust) and 1.4% (Go) more instructions, §20's DSD
+overhead: one more sheet and template in every window document. The CPU
+times are within 0.3% and the memory is the same.
+
+`--shadow slotted` adds a `::slotted(table)` rule to the shadow root, which
+EW2's screen refuses, so it measures EW5 over the slot. At `--pages 2000`
+(same hash for every row, `41105df6f4058795`):
+
+| Build | Host | Route | CPU s | Instr G | Max RSS MiB |
+|---|---|---|---:|---:|---:|
+| main 567abd873 | Rust | whole (refused 48) | 28.0 | 410 | 1,045 |
+| branch | Rust | EW5, 31 windows | 42.2 | 588 | 641 |
+| branch | Go | EW5, 31 windows | 73.0 | 1,108 | 794 (live heap 658) |
+| branch, light form | Rust | EW2 | 38.3 | 570 | 182 |
+
+EW5 windows it, using 61% of the whole render's RSS and 3.5 times EW2's,
+so the 75,758-page form was measured on EW2. EW5's `::slotted` form was not
+run at that size.

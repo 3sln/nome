@@ -7821,3 +7821,202 @@ limits`, `bb unit` (1,958 laws a language), `bb running` (20440 of 20440),
   box's percentage `min-height`/`max-height` is ignored (`position:absolute;
   bottom:0; min-height:50%` in a 60px positioned div is its content's 12px,
   `x` at 57, not 39). Parking lot (aa).
+
+## 53. A slot on the spine's path: the census looks through `display: contents` (D2011, D2012, D2013)
+
+Parking lot (q)(1), §37.5's first shape. Content projected through a slot
+into a shadow wrapper (`<x-page><template shadowrootmode="open">…<slot>
+</slot></template>light children</x-page>`) made one `ec-other` unit of the
+slot, so the spine stopped above it: the document was refused (48, kind 0)
+or its windows found no cut. On main 567abd873 the 200-page slot ledger
+(`financial.py --shadow slot`) is refused 48 (detail -2), and blockdoc's
+`slot` and `contents` documents decline 6 or 48.
+
+### 53.1 Box children (D2011)
+
+A `display: contents` element has no box. Its children's boxes are its
+parent's (css-display-3 §2.5), and HTML's UA sheet gives `slot` `display:
+contents`. So the census now finds the spine and its units among an
+element's BOX children: its flat children with every rendered contents
+element replaced by that element's own children, at any depth.
+
+* `ew-class` gives such an element `ec-contents` (9).
+* `ew-box-first` / `ew-box-next` walk the box children in preorder
+  arithmetic: into a contents element (`ew-looks-through`: class 9 and
+  live), else past the child's subtree. A contents element's last child's
+  end is its own, so the walk comes back out to its next sibling.
+* `ew-spine` and `ew-units` iterate that walk. A looked-through element
+  stays in the skeleton, so every window keeps it, its own styles and its
+  counter and string properties, as the spine's ancestors are kept. Text or
+  a `display: none` node a contents element opens with rides with no unit
+  (a unit is one range, and the contents element would be inside it).
+* The window documents need nothing new. ewslice already copies the shadow
+  root, the slot table and the flat parents with the nodes it keeps
+  (D1962), so the slot's inherited styles and `::slotted()` rules apply in
+  each window as in the whole.
+
+**EW8's forward table.** `xp-fwd-open` took the spine and walked its DOM
+parents to find the nodes whose content spans windows (a `target-text()`
+of one declines 17, D1944). A looked-through element is such a node too,
+and the slot above the spine is a flat ancestor, not a DOM one, so the walk
+missed both. Before the fix, blockdoc's `contents` with `target-text(#w2)`
+(a contents section) gave each window the text of its own units: unequal.
+`ew-spans` now lists the spine's census (flat) ancestors and every
+looked-through element under the spine, and the hosts pass it to
+`xp-fwd-open` (all four arms: Go `unitsWindows`, Rust `render_units`, Java
+and C# `unitsLoop`). Such a document declines 17.
+
+### 53.2 What the block windows decline (D2012)
+
+Two shapes the walk now reaches cannot be carried, and decline before a
+block window's layout (`pl-loose-check`, `nome.pull`, called from
+`projloop` before `pl-measure`, kind 2 only):
+
+* **93 `pl-units-order`: units out of node order.** Named slots
+  (`<slot name=b></slot><slot name=a></slot>`) or a shadow paragraph after
+  the slot put the flat tree's order apart from node order.
+  `pl-unit-boxes` finds the unit boxes by binary search over node ids, and
+  the whole render reads named strings in node order, so windows of such a
+  document were unequal (`string(chapter)` named another chapter). The
+  check needs the resident units' ids to ascend strictly.
+* **92 `pl-loose-run`: ink between units no unit owns.** Loose words or an
+  inline element straight in the spine, between two block units, make an
+  anonymous block of no unit. Main windows it already (no slot needed), and
+  its windows draw that block's glyphs in another ToUnicode order than the
+  whole: unequal at 1- and 2-page windows (blockdoc `loose-refused`, and
+  scratch `z-text-mid-big`, unequal even on the production route on main).
+  A box between two units' boxes that is no unit's and holds ink declines.
+  Whitespace-only anonymous blocks (`pl-blank-text`: spaces, tabs, line
+  feeds, carriage returns, form feeds) are not ink. Text before the first
+  unit or after the last still windows (it is skeleton), and equals whole.
+
+### 53.3 EW2's byte route takes one bare default slot (D2013)
+
+The 75,758-page ledger is past EW5's resident memory (31 windows at
+2,000 requested pages already peak at 641 MiB RSS on Rust, see 53.4), and
+EW2's screen refused the slot form (`pl-safe` refuses `<slot`). The
+narrow case is safe on the bytes alone: `pl-safe-head` now also skips
+`<slot></slot></template>` (ASCII case folded, tag 99 of `pl-tags`)
+right after the one accepted shadow root's start tag. Its shadow tree is
+then exactly one default slot with no fallback, so the host's light
+children, the table and its rows, are what it projects through a
+`display: contents` box. Every window parses the same frame, and its rows
+are light rows. A named slot, an attribute, fallback content, or any
+shadow node before or after the slot is still `<slot` and refuses (pulltest
+`test-a-shadow-root-of-one-default-slot-is-admitted`, seven laws).
+`financial.py --shadow slot` writes that form. `--shadow slotted` adds a
+`::slotted(table)` rule in the shadow root, which EW2 refuses (`::`), so it
+goes to EW5's census and measures D2011.
+
+### 53.4 Measurements
+
+Scratch probes (D1963's Rust `render_to` without the counting allocator;
+D1963's Go `gpeak` probe, `GOGC=20`), each PDF streamed into SHA-256,
+`/usr/bin/time -l` for CPU, instructions and RSS. Load 20-40 throughout,
+so wall time is noise. A4 (794 x 1123 px).
+
+200 pages, ewgo probe (loop at 1- and 2-page windows, and the routed
+render):
+
+| Form | main | branch |
+|---|---|---|
+| slot | refused 48 (-2) | EW2, windowed = whole `14c8c252e8fd6b6d` |
+| slotted | (refused 48 (-2) at 2,000) | EW5, 3 routed windows, 83 at 2 pages, = whole |
+| light | EW2 | EW2 (`14c8c252e8fd6b6d`) |
+
+`--pages 2000`:
+
+| Form | Build | Host | Route | CPU s | Instr G | Max RSS MiB | Decline | SHA-256 |
+|---|---|---|---|---:|---:|---:|---|---|
+| slotted | main | Rust | whole | 28.0 | 410 | 1,045 | 48 (-2) | `41105df6f4058795` |
+| slotted | branch | Rust | EW5, 31 windows | 42.2 | 588 | 641 | none | `41105df6f4058795` |
+| slotted | branch | Go | EW5, 31 windows | 73.0 | 1,108 | 794 (heap 658) | none | `41105df6f4058795` |
+| light | branch | Rust | EW2 | 38.3 | 570 | 182 | none | `41105df6f4058795` |
+
+EW5 over the slot costs what EW5 costs: its census and its resident
+document hold about 3.5 times EW2's RSS and 3% more instructions than EW2
+at this size, and more instructions than main's whole render of it (410 G).
+
+`--pages 50000` (75,758 pages, the ST44 size, §20's numbers on main
+1a2b5db56 + D1962 beside it):
+
+| Form | Host | Route | CPU s | Wall s | Instr G | Max RSS MiB | Go live heap MiB | SHA-256 |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| slot | Rust | EW2 | 904.8 | 1,040 | 13,555 | 1,461 | | `58114521b20984fd` |
+| light | Rust | EW2 | 902.5 | 1,171 | 13,376 | 1,463 | | `58114521b20984fd` |
+| slot | Go | EW2 | 1,628.4 | 1,785 | 25,814 | 1,646 | 2,018 | `58114521b20984fd` |
+| light | Go | EW2 | 1,630.4 | 1,919 | 25,452 | 1,760 | 2,026 | `58114521b20984fd` |
+| §20 shadow (dsd) | Rust | EW2 | 929.5 | 1,042 | 13,622 | 1,484 | | `58114521b20984fd` |
+| §20 shadow (dsd) | Go | EW2 | 1,623.9 | 1,919 | 25,768 | 2,242 | 1,992 | `58114521b20984fd` |
+
+75,758 pages, no decline, one file for every form. The slot form costs 1.3%
+(Rust) and 1.4% (Go) more instructions than the light one, as §20's DSD
+form did (1.2%, 1.3%): each window document cascades the shadow root and
+parses one more template. CPU s are within 0.3%. Memory is the same.
+Scripts and raw lines: [data/d2013](data/d2013/) (`build.sh` builds both
+probes from a tree, with D1963's [gpeak.go](data/d1963/gpeak.go); `run.sh`
+one render; `queue.sh` the order run; `results.txt`).
+
+### 53.5 Rows, mutants, gates
+
+Laws (each a language, Go, Rust, C#; `bb unit` 1,962 laws): eagerwintest
+`test-the-unit-finder-looks-through-display-contents` (a contents element
+against an `ec-other` one; the spine descends through the slot),
+`test-the-spans-are-the-spine-s-flat-ancestors-and-the-looked-through`;
+pulltest `test-a-block-window-declines-ink-between-units-and-units-out-of-order`
+(192, 0, 193, and 0 for a row cursor), `test-a-shadow-root-of-one-default-slot-is-admitted`.
+`bb eagerwin --loop` block documents (kin/scripts/blockdoc.py): `slot`
+(25 and 16 windows at 1 and 2 pages, = whole), `contents` (26, 17),
+`contents-target-refused` (17), `loose-refused` (92), `slot-named-refused`
+(93). fuzzdoc's `slot` feature (12%: wrap, named or contents variants;
+`fixed 4353` now pins its old `--only` list so its document is unchanged).
+
+Mutants, each in a throwaway worktree (removed), run remotely on `unit` and
+`eagerwin:--loop:--group:block`:
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| M1 no look-through (`ew-looks-through` 0) | RED | 52866879904 | both eagerwintest laws; blockdoc slot/contents 0 windows |
+| M2 `ew-spans` without the contents elements | RED | 52866921011 | the spans law; contents-target-refused windowed, not Render's |
+| M3 no 92 | RED | 52866972764 | the pulltest law; loose-refused windowed, not Render's |
+| M4 no 93 | RED | 52867016839 | the pulltest law only: the loop stays green, `slot-named-refused`, `i-named`, `n-after-unit` decline 6 (the binary search misses) |
+| M5 EW2 skips no slot | RED | 52867062899 | the EW2 slot law |
+
+M4 says 93 is not the only guard on these fixtures: a binary search over
+ids out of order misses and declines 6. It is not a guarantee (a search can
+land), so 93 stays, unconditional and named.
+
+Gates. Local: `bb limits`, `bb api-diff`, `bb unit`, `bb eagerwin` (exit 0,
+no FAIL). Remote on 01a86086c (main) + this branch: run 52874880004,
+engine, unit, identity, limits, driver, `eagerwin:--loop` (8 of 8 groups),
+`eagerwin:--fuzz`, bg-stream, bglazy (what `bb ci reach` names) all PASS;
+inventory 1,915 inputs byte-identical, the four hosts agreeing on every
+PDF. No change is expected: a document either windows equal to its whole or
+declines to it, and nothing whole moved. `harnesses` with these notes, run 52880650409, PASS. Hunt: run 52868145069, seeds 90000-90999 twice: `--with shadow` 128 seeds
+(27 windowed, 18 through EW2's bytes, 101 declined) and `--with slot` 114
+seeds (27 windowed, 87 declined), no failure, nothing known. Five whole
+renders failed and were not judged (rounds limit 8: 90102, 90204, 90428,
+90938; the 300 s stage limit: 90185). The whole render does not touch the
+census or EW2's screen, so they are not this change's; they are §36.4's
+budget class.
+
+### 53.6 Left
+
+* The five whole-render limit seeds of the slot and shadow hunts (53.5) are
+  not triaged.
+* A `display: contents` element's `::before`/`::after` are not generated at
+  all, even whole (scratch `m-before`, `a-before`): the census windows such
+  a document equal, but both renders drop the content. A whole-render gap.
+* A `bookmark-label` on a contents element emits no outline entry, and
+  `target-counter(…, page)` of one names the page of the next box in node
+  order. Whole-render gaps, windowed equal.
+* 93 is broad: a named slot that keeps node order across units would
+  window, but any unit out of order declines the document. Windowing named
+  slots would need `pl-unit-boxes` to search by flat order and the whole
+  render to read named strings in box order (§50.3's class).
+* 92 declines where main windowed loose ink between units unequal. The
+  ToUnicode order of such ink (production's 64-page windows too, on main)
+  is not fixed, only declined.
+* EW5 over a slot has EW5's memory: the 75,758-page slot ledger windows
+  through EW2's bytes, the `::slotted` form only through EW5, which was not
+  run at that size.

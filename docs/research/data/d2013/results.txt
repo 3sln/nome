@@ -1,0 +1,8 @@
+sd2k-rust-new rc=0 real=81.00 user=39.76 sys=2.41 maxrss_b=671760384 footprint_b=537250368 instr=587736506157 decline=0 detail=31   sha=41105df6f4058795 load=29.96 19.53 18.50
+l2k-rust-new rc=0 real=71.36 user=36.16 sys=2.16 maxrss_b=190644224 footprint_b=161679168 instr=569737417638 decline=0 detail=0   sha=41105df6f4058795 load=36.80 23.60 20.10
+sd2k-rust-main rc=0 real=49.81 user=26.82 sys=1.14 maxrss_b=1095811072 footprint_b=675237248 instr=409896276393 decline=48 detail=-2   sha=41105df6f4058795 load=40.30 26.40 21.33
+sd2k-go-new rc=0 real=114.00 user=71.38 sys=1.63 maxrss_b=832241664 footprint_b=809700352 instr=1107994531262 decline=0 detail=31  peak_heap_MiB=657.9 sha=41105df6f4058795 load=29.31 27.23 22.33
+s50k-rust-new rc=0 real=1039.57 user=851.22 sys=53.53 maxrss_b=1532231680 footprint_b=1757680448 instr=13555445918072 decline=0 detail=0   sha=58114521b20984fd load=23.21 19.95 20.27
+l50k-rust-new rc=0 real=1170.66 user=848.94 sys=53.60 maxrss_b=1534083072 footprint_b=1756975936 instr=13375908641256 decline=0 detail=0   sha=58114521b20984fd load=23.03 21.33 21.55
+s50k-go-new rc=0 real=1784.62 user=1606.12 sys=22.28 maxrss_b=1725480960 footprint_b=2365118400 instr=25813526856307  peak_heap_MiB=2017.8 sha=58114521b20984fd load=18.89 25.81 21.70
+l50k-go-new rc=0 real=1919.28 user=1604.85 sys=25.57 maxrss_b=1845641216 footprint_b=2441599168 instr=25451568347802  peak_heap_MiB=2026.3 sha=58114521b20984fd load=9.53 12.22 15.22
