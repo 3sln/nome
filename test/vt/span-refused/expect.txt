@@ -1,0 +1,7 @@
+diag error vt-span-op r1 /cues/0/dur 6 31 a `remove` cue cannot be a span: only insert, attr, class, style and text cues undo what they changed at their end
+diag error vt-span-op r2 /cues/1/dur 7 31 a `replace` cue cannot be a span: only insert, attr, class, style and text cues undo what they changed at their end
+diag error vt-span-dur z /cues/2/dur 8 37 `dur` must be longer than 0: a span is visible from `at` up to, not including, `at` + `dur`
+diag error vt-span-dur m /cues/3/dur 9 37 `dur` is a length of time and cannot name a mark
+diag error vt-fps-required f /cues/4/dur 10 37 `2f` counts frames, which needs the timeline's `fps`
+diag error vt-type n /cues/5/dur 11 37 `dur` must be a string
+refused vt-span-op: a `remove` cue cannot be a span: only insert, attr, class, style and text cues undo what they changed at their end

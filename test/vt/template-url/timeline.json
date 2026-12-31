@@ -1,0 +1,10 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    { "id": "card", "at": "1s", "dur": "2s", "target": "#box", "op": "insert", "template": "lib/parts.html#card" },
+    { "id": "title", "at": "2s", "target": "#box", "op": "insert", "position": "prepend", "template": "lib/parts.html#title" },
+    { "id": "no-id", "at": "3s", "target": "#box", "op": "insert", "template": "lib/parts.html#nope" },
+    { "id": "no-doc", "at": "3s", "target": "#box", "op": "insert", "template": "lib/gone.html#card" }
+  ]
+}

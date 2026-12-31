@@ -1,0 +1,12 @@
+{
+  "nome-timeline": 1,
+  "fps": 24,
+  "size": "240x160",
+  "cues": [
+    { "id": "s-class", "at": "1s", "dur": "2s", "target": "#n", "op": "class", "add": ["big"], "remove": ["a"] },
+    { "id": "s-attr", "at": "4s", "dur": "1s", "target": "#h", "op": "attr", "set": { "hidden": "" } },
+    { "id": "s-style", "at": "6s", "dur": "24f", "target": "#n", "op": "style", "set": { "color": "blue", "font-weight": "bold" } },
+    { "id": "s-text", "at": "8s", "dur": "1s", "target": "#n", "op": "text", "text": "replaced" },
+    { "id": "s-insert", "at": "10s", "dur": "500ms", "target": "#box", "op": "insert", "html": "<p class=\"hot\">clip</p>" }
+  ]
+}

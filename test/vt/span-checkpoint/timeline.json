@@ -1,0 +1,169 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    {
+      "id": "hold",
+      "at": "1s",
+      "dur": "30s",
+      "target": "#s",
+      "op": "class",
+      "add": "hot"
+    },
+    {
+      "id": "clip",
+      "at": "1.5s",
+      "dur": "28s",
+      "target": "#box",
+      "op": "insert",
+      "html": "<p class=\"big\">held clip</p>"
+    },
+    {
+      "id": "n2",
+      "at": "2s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 2"
+    },
+    {
+      "id": "n3",
+      "at": "3s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 3"
+    },
+    {
+      "id": "n4",
+      "at": "4s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 4"
+    },
+    {
+      "id": "n5",
+      "at": "5s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 5"
+    },
+    {
+      "id": "n6",
+      "at": "6s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 6"
+    },
+    {
+      "id": "n7",
+      "at": "7s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 7"
+    },
+    {
+      "id": "n8",
+      "at": "8s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 8"
+    },
+    {
+      "id": "n9",
+      "at": "9s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 9"
+    },
+    {
+      "id": "n10",
+      "at": "10s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 10"
+    },
+    {
+      "id": "n11",
+      "at": "11s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 11"
+    },
+    {
+      "id": "n12",
+      "at": "12s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 12"
+    },
+    {
+      "id": "n13",
+      "at": "13s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 13"
+    },
+    {
+      "id": "n14",
+      "at": "14s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 14"
+    },
+    {
+      "id": "n15",
+      "at": "15s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 15"
+    },
+    {
+      "id": "n16",
+      "at": "16s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 16"
+    },
+    {
+      "id": "n17",
+      "at": "17s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 17"
+    },
+    {
+      "id": "n18",
+      "at": "18s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 18"
+    },
+    {
+      "id": "n19",
+      "at": "19s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 19"
+    },
+    {
+      "id": "n20",
+      "at": "20s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 20"
+    },
+    {
+      "id": "n21",
+      "at": "21s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 21"
+    },
+    {
+      "id": "n22",
+      "at": "22s",
+      "target": "#n",
+      "op": "text",
+      "text": "step 22"
+    }
+  ]
+}

@@ -651,6 +651,24 @@ export class Nome {
     return new TreeBuilder(this, this.#x, this.#x.nome_tree_new(xml ? 1 : 0), xml);
   }
 
+  // An exact scene time from its text (`2.5s`, `1001/24000s`, `00:01:02.5`),
+  // the native SDKs' `Time.parse`; and frame `index`'s start at the rate
+  // `fps` says (`30`, `30000/1001`), their `Time.frames`.
+  time(text) {
+    const [p, n] = this.#send(String(text));
+    try { return new Time(this.#saidScene(this.#x.nome_time_parse(p, n))); } finally { this._free(p, n); }
+  }
+
+  frameTime(index, fps) {
+    const [p, n] = this.#send(String(fps));
+    try { return new Time(this.#saidScene(this.#x.nome_time_frames(index, p, n))); } finally { this._free(p, n); }
+  }
+
+  #saidScene(n) {
+    if (n === -2) throw sceneError(this, this.#x);
+    return this.#said(n);
+  }
+
   _guardCall(f) { return this._guard(f); }
   // `bb wasm`'s check of the threaded module's pool (D1498): `n` units,
   // two failing (-1: none) and one running a nested loop; answers how many
@@ -1065,6 +1083,38 @@ export class Engine {
   _checkStage(started) {
     const elapsed=BigInt(Math.max(1,Math.floor((performance.now()-started)*1000000)));
     this._nome._guardCall(()=>this._x.nome_stage_check(this._id,elapsed));
+  }
+
+  /**
+   * A scene: `source` and its timeline -- `timeline`'s JSON text, or the
+   * document's own `<script type="application/nome-timeline+json">` when
+   * omitted. What the timeline loads (its script's `src`, the documents its
+   * `template: "url#id"` cues name) is fetched through this engine's
+   * resolvers in rounds, as `resolve` fetches a document's resources.
+   */
+  async scene(source, timeline) {
+    const x = this._x, nome = this._nome;
+    const load = x.nome_scene_load();
+    const [sp, sn] = nome._send(source);
+    const [tp, tn] = nome._send(timeline ?? "");
+    try {
+      for (;;) {
+        const h = nome._guardCall(() => x.nome_scene(this._id, sp, sn, tp, tn, timeline == null ? 0 : 1, load));
+        if (h === -2) throw sceneError(nome, x);
+        if (h < 0) throw kinded("nome: no such engine", "internal");
+        // WHAT THIS ROUND WANTED IS SUPPLIED AND THE SCENE MADE AGAIN, until a
+        // round wants nothing: every wanted URL is answered (found or absent),
+        // so each round loads at least one more and the loop ends.
+        if (await supplyWanted(this, { _h: load }) === 0) return new Scene(this, h, load);
+        x.nome_scene_drop(h);
+      }
+    } finally {
+      nome._free(sp, sn);
+      nome._free(tp, tn);
+      // WHAT THE ROUNDS SUPPLIED IS FORGOTTEN: the scene has parsed it. The
+      // key stays the scene's, which fetches its frames' resources under it.
+      if (!nome.dead) x.nome_scene_load_drop(load);
+    }
   }
 
   async expand(source) { return this._expandWith(source, null); }
@@ -1944,6 +1994,170 @@ export class Document {
   // JavaScript object can reach: the handle table on the other side keeps it alive
   // until this says otherwise.
   drop() { this._x.nome_drop(this._h); }
+}
+
+// --- SCENES: A DOCUMENT AND ITS TIMELINE (VT1, VT2; SPEC-VT) -----------------
+//
+// The native SDKs' `Scene` over the module's `nome_scene*` handles. A scene's
+// errors come back as ANSWERS (-2 and `nome_scene_error`), never as traps, so
+// a bad time, a refused timeline or a wrong frame setting throws an ordinary
+// error with `kind` and `code` and the instance carries on.
+
+// The module's last scene error, thrown as every SDK error is (D1535).
+function sceneError(nome, x) {
+  const said = nome._said(x.nome_scene_error());
+  const [kind, code, ...rest] = said.split("\t");
+  return kinded(rest.join("\t"), kind || "internal", code ?? "");
+}
+
+// A string in, the module's answer (a length) checked, the result read.
+function sceneCall(nome, x, f) {
+  const n = nome._guardCall(f);
+  if (n === -2) throw sceneError(nome, x);
+  if (n === -1) throw kinded("nome: the scene has been dropped", "refused", "vt-dropped");
+  return n;
+}
+
+/**
+ * An exact scene time (VT-21): a rational number of seconds, kept as its
+ * canonical text (`2.5s`, `1001/24000s`). Made by `nome.time(text)` or
+ * `nome.frameTime(index, fps)`; the scene calls also take the text itself.
+ */
+export class Time {
+  #text;
+  constructor(text) { this.#text = text; Object.freeze(this); }
+  get text() { return this.#text; }
+  toString() { return this.text; }
+  toJSON() { return this.text; }
+}
+
+function timeText(nome, t) {
+  if (t instanceof Time) return t.text;
+  if (typeof t === "string" && t !== "" && !t.includes("\n")) return t;
+  throw nome._error("vt-time: a time is a Time or its text, such as `2.5s`");
+}
+
+function settingLines(nome, settings) {
+  let out = "";
+  for (const [k, v] of Object.entries(settings ?? {})) {
+    const value = String(v);
+    if (k.includes("=") || k.includes("\n") || value.includes("\n"))
+      throw nome._error(`setting-unknown: the frame setting \`${k}\` cannot carry \`=\` in its name or a line break`, "config");
+    out += `${k}=${value}\n`;
+  }
+  return out;
+}
+
+export class Scene {
+  constructor(engine, h, load) {
+    this._engine = engine;
+    this._nome = engine._nome;
+    this._x = engine._x;
+    this._h = h;
+    this._load = load;
+    this._busy = false;
+  }
+
+  _handle() {
+    if (this._h < 0) throw kinded("nome: the scene has been dropped", "refused", "vt-dropped");
+    return this._h;
+  }
+
+  // Every timeline diagnostic, errors first in file order, and after the
+  // first frame whose content ran past its page, `vt-frame-overflow`.
+  diagnostics() {
+    const h = this._handle();
+    return JSON.parse(this._nome._said(sceneCall(this._nome, this._x, () => this._x.nome_scene_diagnostics(h))) || "[]");
+  }
+
+  // The authored size in CSS px: the timeline's `size`, the `frame-size`
+  // setting, or 1920x1080.
+  size() {
+    const h = this._handle();
+    const [width, height] = this._nome._saidInts(sceneCall(this._nome, this._x, () => this._x.nome_scene_size(h)));
+    return { width, height };
+  }
+
+  // The timeline in canonical form, which `nome timeline fmt` writes; it
+  // refuses a timeline with errors.
+  canonical() {
+    const h = this._handle();
+    return this._nome._said(sceneCall(this._nome, this._x, () => this._x.nome_scene_canonical(h)));
+  }
+
+  /**
+   * The frames at `times` (Times or their text; any order, repeats allowed)
+   * under one settings record (`output-format`, `output-scale`, `raster-dpi`,
+   * ...), as an async iterator of `{ frame, indices }`: each distinct frame
+   * once, with the indices in `times` it answers. The first time comes first,
+   * then the rest in time order, walking the scene forward once; the scene
+   * keeps its live state for the next batch (VT-27). Leaving the loop, or
+   * `signal` aborting, cancels what was not yet rendered.
+   */
+  frames(times, settings = {}, options = {}) { return this._frames(times, settings, options); }
+
+  async *_frames(times, settings, { signal } = {}) {
+    const h = this._handle();
+    if (this._busy) throw kinded("vt-busy: a scene renders one batch at a time; finish or leave the other loop first", "refused", "vt-busy");
+    const [tp, tn] = this._nome._send(Array.from(times, (t) => timeText(this._nome, t)).join("\n"));
+    const [sp, sn] = this._nome._send(settingLines(this._nome, settings));
+    let batch;
+    try {
+      batch = sceneCall(this._nome, this._x, () => this._x.nome_scene_batch(h, tp, tn, sp, sn));
+    } finally {
+      this._nome._free(tp, tn);
+      this._nome._free(sp, sn);
+    }
+    this._busy = true;
+    try {
+      for (;;) {
+        signal?.throwIfAborted();
+        const n = this._nome._guardCall(() => this._x.nome_scene_batch_next(batch));
+        if (n === -3) return;
+        // THE FRAME WANTED SOMETHING (a bundled face, an image): supplied
+        // through the engine's resolvers, and the same frame made again.
+        if (n === -4) {
+          if (await supplyWanted(this._engine, { _h: this._load }) === 0)
+            throw kinded("nome: a frame wanted resources and named none", "internal");
+          continue;
+        }
+        if (n === -2) throw sceneError(this._nome, this._x);
+        if (n < 0) throw kinded("nome: the batch has been dropped", "internal");
+        const frame = new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
+        const indices = this._nome._saidInts(this._x.nome_scene_batch_indices(batch));
+        yield { frame, indices };
+      }
+    } finally {
+      this._busy = false;
+      if (!this._nome.dead) this._x.nome_scene_batch_drop(batch);
+    }
+  }
+
+  /**
+   * `frames` with a callback, the native SDKs' `renderFrames`: `each(index,
+   * frame)` for every time requested, a shared frame once per index; answering
+   * true cancels the rest. Resolves when the batch ends or is cancelled.
+   */
+  async renderFrames(times, settings, each, options = {}) {
+    for await (const { frame, indices } of this.frames(times, settings, options)) {
+      for (const i of indices) if (await each(i, frame)) return;
+    }
+  }
+
+  // Frame `at`: page 1 of the state at `at` on the frame medium.
+  async renderFrame(at, settings = {}) {
+    for await (const { frame } of this.frames([at], settings)) return frame;
+    throw kinded("nome: the batch answered no frame", "internal");
+  }
+
+  // A scene is dropped explicitly, as a document is.
+  drop() {
+    if (this._h >= 0 && !this._nome.dead) {
+      this._x.nome_scene_drop(this._h);
+      this._x.nome_scene_load_drop(this._load);
+    }
+    this._h = -1;
+  }
 }
 
 // --- PACK REQUESTS (B15, D1462) ------------------------------------------------

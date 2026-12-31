@@ -19,9 +19,9 @@
 ;; message is kin's sentence, so every host prints the same words; a value
 ;; the author wrote is echoed with tabs and line breaks made spaces.
 ;;
-;; WHAT VT1 ACCEPTS AND WHAT IT REFUSES AS "NOT YET" (`vt-not-yet`, an error):
-;; spans (`dur`, VT2), media commands (VT6), a template in another document
-;; (VT2). Everything else of design §2 is read and checked here.
+;; WHAT IT REFUSES AS "NOT YET" (`vt-not-yet`, an error): the media commands
+;; (VT6). Spans (`dur`, VT-8) and templates in another document (`url#id`,
+;; loaded by the scene, VT2) are read here; everything else of design §2 too.
 (ns nome.timeline
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-len
                                bytes-at bytes-push bytes-drop bytes-blob i64 i32]]
@@ -165,7 +165,7 @@
          " is not an operation: insert, replace, remove, attr, class, style, text, play, pause, seek, rate or volume"
          "needs exactly one of `html` and `template`"
          " is not a position: append, prepend, before or after"
-         " is not a template reference: write \"#id\" for a <template> of the document"
+         " is not a template reference: write \"#id\" for a <template> of the document, or \"file.html#id\" for one in another"
          " is not a selector nome can match"
          " names no cue of this timeline"
          " names a cue that inserts nothing (only insert and replace cues do)"
@@ -175,10 +175,10 @@
          " is not a property name"
          " is not one declaration's value: no top-level `;`, `!`, `{` or `}`, brackets balanced, strings closed; `important` says !important"
          " is listed in `important` but `set` gives it no value"
-         "spans (`dur`) arrive with slice VT2"
+         " cannot be a span: only insert, attr, class, style and text cues undo what they changed at their end"
          " is a media command, which arrives with slice VT6"
-         "a template in another document arrives with slice VT2"
-         "an in-document timeline loaded by `src` arrives with slice VT2"
+         " could not be loaded: "
+         "the timeline script's `src` "
          "cue "
          " at "
          " matched nothing"
@@ -191,7 +191,29 @@
          "`meta` must be an object"
          "#"
          "vt-fps-alias"
-         " is the exact 1001 rate, not the decimal; canonical form writes it as N/D"]
+         " is the exact 1001 rate, not the decimal; canonical form writes it as N/D"
+         "vt-span-op"
+         "vt-span-dur"
+         "vt-span-overlap"
+         "vt-frame-overflow"
+         "vt-timeline-load"
+         "`dur` must be longer than 0: a span is visible from `at` up to, not including, `at` + `dur`"
+         "`dur` is a length of time and cannot name a mark"
+         ": changes "
+         ", which span "
+         " also changed; the span's end restores what it found there, undoing this change"
+         "class "
+         "attribute "
+         "property "
+         "the children of an element"
+         "a frame's content runs past its first page; only page 1 is shown (first at "
+         "it is absent"
+         "it is denied"
+         "it failed to load"
+         "no resolver is registered for its scheme"
+         "it is not a URL"
+         "it is not loaded yet"
+         " has no <template> with the id "]
   :accessors {^I32 tl-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^:pub ^I32 tp-k-version [] (return 0))
@@ -324,7 +346,7 @@
 (defn ^:pub ^I32 tp-m-important [] (return 127))
 (defn ^:pub ^I32 tp-m-span [] (return 128))
 (defn ^:pub ^I32 tp-m-media [] (return 129))
-(defn ^:pub ^I32 tp-m-url-template [] (return 130))
+(defn ^:pub ^I32 tp-m-load-failed [] (return 130))
 (defn ^:pub ^I32 tp-m-script-src [] (return 131))
 (defn ^:pub ^I32 tp-m-cue-word [] (return 132))
 (defn ^:pub ^I32 tp-m-at-word [] (return 133))
@@ -339,6 +361,28 @@
 (defn ^:pub ^I32 tp-m-cue-index [] (return 142))
 (defn ^:pub ^I32 tp-n-fps-alias [] (return 143))
 (defn ^:pub ^I32 tp-m-fps-alias [] (return 144))
+(defn ^:pub ^I32 tp-n-span-op [] (return 145))
+(defn ^:pub ^I32 tp-n-span-dur [] (return 146))
+(defn ^:pub ^I32 tp-n-span-overlap [] (return 147))
+(defn ^:pub ^I32 tp-n-frame-overflow [] (return 148))
+(defn ^:pub ^I32 tp-n-timeline-load [] (return 149))
+(defn ^:pub ^I32 tp-m-span-dur [] (return 150))
+(defn ^:pub ^I32 tp-m-span-dur-mark [] (return 151))
+(defn ^:pub ^I32 tp-m-changes [] (return 152))
+(defn ^:pub ^I32 tp-m-which-span [] (return 153))
+(defn ^:pub ^I32 tp-m-overlap-end [] (return 154))
+(defn ^:pub ^I32 tp-m-w-class [] (return 155))
+(defn ^:pub ^I32 tp-m-w-attr [] (return 156))
+(defn ^:pub ^I32 tp-m-w-property [] (return 157))
+(defn ^:pub ^I32 tp-m-w-children [] (return 158))
+(defn ^:pub ^I32 tp-m-overflow [] (return 159))
+(defn ^:pub ^I32 tp-m-load-absent [] (return 160))
+(defn ^:pub ^I32 tp-m-load-denied [] (return 161))
+(defn ^:pub ^I32 tp-m-load-failed-word [] (return 162))
+(defn ^:pub ^I32 tp-m-load-no-resolver [] (return 163))
+(defn ^:pub ^I32 tp-m-load-bad-url [] (return 164))
+(defn ^:pub ^I32 tp-m-load-deferred [] (return 165))
+(defn ^:pub ^I32 tp-m-template-in [] (return 166))
 
 ;; ------------------------------------------------------------ tables
 
@@ -376,7 +420,16 @@
 ;; (`tp-k-id` 8 .. `tp-p-volume` 27): cell `tc-key + phrase - 8`.
 (defn ^:pub ^I32 tc-key [] (return 15))
 (defn ^:pub ^I32 tc-meta [] (return 35))
-(defn ^:pub ^I32 tc-stride [] (return 36))
+;; A span's end time, `at + dur` (three cells; `at` again for a cue that is
+;; not a span), and 1 when the cue is one.
+(defn ^:pub ^I32 tc-end [] (return 36))
+(defn ^:pub ^I32 tc-span [] (return 39))
+;; The template's document for a `template: "url#id"` cue, set by the scene's
+;; loader (`nome.morph`): the root of that document parsed into the scene's
+;; arenas, -1 for the scene's own document, or -2 - the outcome kind when it
+;; could not be loaded.
+(defn ^:pub ^I32 tc-ext [] (return 40))
+(defn ^:pub ^I32 tc-stride [] (return 41))
 
 (defn ^:pub ^I32 tt-selector [] (return 0))
 (defn ^:pub ^I32 tt-cue [] (return 1))
@@ -1193,15 +1246,54 @@
           (if (and (== ch 35) (< hash 0)) (set hash i))
           (if (or (== ch 32) (or (== ch 9) (or (== ch 10) (or (== ch 12) (== ch 13))))) (set space 1))
           (set i (+ i 1))))
-      (if (and (== hash 0) (and (> (bytes-len s) 1) (== space 0))) (return 1))
-      (if (and (> hash 0) (< hash (- (bytes-len s) 1)))
-        (do (dg diag hd b t tp 0 cue (tp-s-error) (tp-n-not-yet))
-            (tl-say diag (tp-m-url-template))
-            (return (tl-dg-end diag))))
+      ;; `#id` NAMES THE DOCUMENT'S OWN TEMPLATE, `url#id` ONE IN ANOTHER
+      ;; DOCUMENT, which the scene loads through the resolvers (VT2).
+      (if (and (>= hash 0) (and (< hash (- (bytes-len s) 1)) (== space 0))) (return 1))
       (dg diag hd b t tp 0 cue (tp-s-error) (tp-n-template))
       (say-ticked diag s)
       (tl-say diag (tp-m-template))
       (return (tl-dg-end diag)))))
+
+(defn ^:pub ^I32 tl-span-op-ok [^I32 op]
+  (comment "1 when op `op` may be a span: the ones whose start has one")
+  (comment "inverse (design §2.5; `play` arrives with the media commands).")
+  (if (or (== op (to-insert)) (or (== op (to-attr)) (or (== op (to-class))
+          (or (== op (to-style)) (== op (to-text))))))
+    (return 1))
+  (return 0))
+
+(defn ^I32 read-dur [^:mut ^Bytes diag ^:mut ^Cells hd ^Blob b ^Cells t ^Cells marks
+                     ^:mut ^Cells cues ^I32 c ^I32 durm ^I32 cue ^I32 op]
+  (comment "Cue `c`'s `dur`: a plain time longer than 0, read into the end")
+  (comment "as `at + dur`; answers 1, or 0 after its diagnostic.")
+  (if (== (kind-is t durm (jk-string)) 0)
+    (return (dg-type diag hd b t durm cue (tp-t-string))))
+  (if (and (>= op 0) (== (tl-span-op-ok op) 0))
+    (do (if (< op (to-play))
+          (do (dg diag hd b t durm 1 cue (tp-s-error) (tp-n-span-op))
+              (say-op-cue diag op)
+              (tl-say diag (tp-m-span))
+              (return (tl-dg-end diag))))
+        (return 0)))
+  (let [^Bytes s (new-bytes) ^Cells dlen (new-cells)]
+    (js-string-of b t durm s)
+    (let [^Blob v (bytes-blob s) ^I32 r (tl-time v (blob-len v) hd b t marks 0 dlen 0)]
+      (if (== r (tr-mark-ref))
+        (do (dg diag hd b t durm 0 cue (tp-s-error) (tp-n-span-dur))
+            (tl-say diag (tp-m-span-dur-mark))
+            (return (tl-dg-end diag))))
+      (if (!= r (tr-ok))
+        (return (time-dg diag hd b t durm cue r)))
+      (if (<= (vt-num dlen 0) (i64 0))
+        (do (dg diag hd b t durm 0 cue (tp-s-error) (tp-n-span-dur))
+            (tl-say diag (tp-m-span-dur))
+            (return (tl-dg-end diag))))
+      (let [^I32 at0 (+ (* c (tc-stride)) (tc-at)) ^I64 an (vt-num cues at0) ^I64 ad (vt-den cues at0)
+            ^I32 a (vt-add an ad (vt-num dlen 0) (vt-den dlen 0) cues (+ (* c (tc-stride)) (tc-end)))]
+        (if (!= a (vr-ok))
+          (return (time-dg diag hd b t durm cue (tr-range))))
+        (cue-put cues c (tc-span) 1)
+        (return 1)))))
 
 (defn ^I32 read-cue [^:mut ^Bytes diag ^:mut ^Cells hd ^Blob b ^Cells t ^Cells marks
                      ^:mut ^Cells cues ^I32 cue ^I32 index ^I32 lanes]
@@ -1285,11 +1377,14 @@
         (if (< atm 0)
           (missing diag hd b t cue -1 (tp-k-at))
           (read-time diag hd b t marks atm cue 1 cues (+ (* c (tc-stride)) (tc-at)))))
-      (let [^I32 durm (tl-cue-key cues c (tp-k-dur))]
+      ;; THE SPAN: `dur` a positive plain length, its end `at + dur`, and an
+      ;; op with one inverse (VT-8).
+      (let [^I32 at0 (+ (* c (tc-stride)) (tc-at)) ^I32 durm (tl-cue-key cues c (tp-k-dur))]
+        (let [^I64 an (vt-num cues at0) ^I64 ad (vt-den cues at0)]
+          (vt-put cues (+ (* c (tc-stride)) (tc-end)) an ad))
+        (cue-put cues c (tc-span) 0)
         (if (>= durm 0)
-          (do (dg diag hd b t durm 1 cue (tp-s-error) (tp-n-not-yet))
-              (tl-say diag (tp-m-span))
-              (tl-dg-end diag))))
+          (read-dur diag hd b t marks cues c durm cue op)))
       ;; THE LANE, THE FLAG, THE NOTES.
       (let [^I32 lanem (tl-cue-key cues c (tp-k-lane))]
         (if (>= lanem 0)
@@ -1505,6 +1600,63 @@
         (set i (+ i 1)))))
   (return (cells-len out)))
 
+;; THE EVENT LIST (VT-5). A cue gives a start event, written as its index
+;; `c`; a span also an end event, written `-1 - c`. Order: time; at equal
+;; time ends before starts; ends among themselves in reverse order of their
+;; starts (undo nests like a stack); starts in file order.
+
+(defn ^:pub ^I32 tl-ev-cue [^I32 e]
+  (comment "The cue event `e` belongs to.")
+  (if (< e 0) (return (- -1 e)))
+  (return e))
+
+(defn ^:pub ^I32 tl-ev-time [^I32 e]
+  (comment "The offset, in a cue's cells, of event `e`'s time.")
+  (if (< e 0) (return (tc-end)))
+  (return (tc-at)))
+
+(defn ^:pub ^I32 tl-ev-cmp [^Cells cues ^I32 x ^I32 y]
+  (comment "Events `x` and `y`'s times compared: -1, 0 or 1.")
+  (let [^I32 xa (+ (* (tl-ev-cue x) (tc-stride)) (tl-ev-time x))
+        ^I32 ya (+ (* (tl-ev-cue y) (tc-stride)) (tl-ev-time y))]
+    (return (vt-cmp (vt-num cues xa) (vt-den cues xa) (vt-num cues ya) (vt-den cues ya)))))
+
+(defn ^I32 ev-before [^Cells cues ^Cells rank ^I32 x ^I32 y]
+  (comment "1 when event `x` comes before event `y`.")
+  (let [^I32 r (tl-ev-cmp cues x y)]
+    (if (< r 0) (return 1))
+    (if (> r 0) (return 0))
+    (if (and (< x 0) (>= y 0)) (return 1))
+    (if (and (>= x 0) (< y 0)) (return 0))
+    (let [^I32 rx (cells-at rank (tl-ev-cue x)) ^I32 ry (cells-at rank (tl-ev-cue y))]
+      (if (< x 0)
+        (if (> rx ry) (return 1))
+        (if (< rx ry) (return 1)))
+      (return 0))))
+
+(defn ^:pub ^I32 tl-events [^Cells cues ^:mut ^Cells out]
+  (comment "Every event in event order (VT-5) into `out`; answers how many.")
+  (let [^Cells starts (new-cells) ^Cells rank (new-cells) ^:mut ^I32 i 0]
+    (tl-order cues starts)
+    (while (< i (cells-len starts)) (do (cells-push rank 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len starts))
+      (do (cells-set rank (cells-at starts i) i) (set i (+ i 1))))
+    (cells-drop out 0)
+    (set i 0)
+    (while (< i (* 2 (cells-len starts)))
+      (let [^I32 c (cells-at starts (quot i 2)) ^:mut ^I32 e c]
+        (if (== (rem i 2) 1) (set e (- -1 c)))
+        (if (or (== (rem i 2) 0) (== (tl-cue-at cues c (tc-span)) 1))
+          (let [^:mut ^I32 j (- (cells-len out) 1)]
+            (cells-push out e)
+            (while (and (>= j 0) (== (ev-before cues rank e (cells-at out j)) 1))
+              (do (cells-set out (+ j 1) (cells-at out j))
+                  (set j (- j 1))))
+            (cells-set out (+ j 1) e)))
+        (set i (+ i 1)))))
+  (return (cells-len out)))
+
 ;; ------------------------------------------------------------ canonical form
 
 (defn ^:pub ^I32 tl-norm-time [^Blob v ^I32 n ^:mut ^Bytes out]
@@ -1609,6 +1761,9 @@
     (jw-bytes-string out id)
     (w-key out 3 (tp-k-at) 0)
     (w-time out b t (tl-cue-key cues c (tp-k-at)))
+    (let [^I32 durm (tl-cue-key cues c (tp-k-dur))]
+      (if (>= durm 0)
+        (do (w-key out 3 (tp-k-dur) 0) (w-time out b t durm))))
     (let [^I32 lanem (tl-cue-key cues c (tp-k-lane))]
       (if (>= lanem 0)
         (do (w-key out 3 (tp-k-lane) 0) (jw-value b t lanem out 3 0))))

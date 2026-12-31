@@ -863,7 +863,7 @@ fn deferred_resource(u: &str) -> resources::Outcome {
                 panic!("bundled-font-integrity");
             }
             BUNDLED.with(|b| b.borrow_mut().insert(font, bytes.clone()));
-        } else if h < 0 {
+        } else if h == -1 {
             // A synchronous call cannot fetch an asset; callers must resolve first.
             panic!("bundled-fonts-require-resolve");
         }
@@ -1824,12 +1824,13 @@ pub unsafe extern "C" fn nome_pack_note(what: i32, ip: *const u8, in_: i32, dp: 
 // shared frames and the same kept walk state as the native `render_frames`.
 //
 // TIMES ARE THEIR CANONICAL TEXT (`2.5s`, `1001/24000s`), one a line; SETTINGS ARE
-// `name=value` LINES. A refusal is a trap here like every named error in this module
-// (a trapped module cannot be called again), so `nome_scene_refusal` answers the
-// timeline's own first error ahead of a render for the SDK to throw cleanly.
+// `name=value` LINES. A scene's error is an answer and not a trap (VT2,
+// `nome_scene_error` below), so a refused timeline or a bad time leaves the
+// instance usable.
 
 thread_local! {
-    static SCENES: RefCell<Vec<Option<nome_api::Scene>>> = RefCell::new(Vec::new());
+    // A scene and its load key: what its frames fetch is supplied under it.
+    static SCENES: RefCell<Vec<Option<(nome_api::Scene, i32)>>> = RefCell::new(Vec::new());
     static BATCHES: RefCell<Vec<Option<(i32, nome_api::FrameBatch, Vec<usize>)>>> = RefCell::new(Vec::new());
 }
 
@@ -1843,7 +1844,11 @@ fn slot<T>(v: &mut Vec<Option<T>>, value: T) -> i32 {
 }
 
 fn with_scene<R>(h: i32, f: impl FnOnce(&nome_api::Scene) -> R) -> Option<R> {
-    SCENES.with(|ss| ss.borrow().get(h as usize).and_then(|s| s.as_ref()).map(f))
+    SCENES.with(|ss| ss.borrow().get(h as usize).and_then(|s| s.as_ref()).map(|(s, _)| f(s)))
+}
+
+fn scene_load(h: i32) -> i32 {
+    SCENES.with(|ss| ss.borrow().get(h as usize).and_then(|s| s.as_ref()).map(|s| s.1).unwrap_or(-1))
 }
 
 fn json_str(s: &str, out: &mut String) {
@@ -1865,26 +1870,79 @@ fn json_str(s: &str, out: &mut String) {
 /// A time's canonical text; it traps on text that is not a time.
 #[no_mangle]
 pub unsafe extern "C" fn nome_time_parse(p: *const u8, n: i32) -> i32 {
-    said(ok(nome_api::Time::parse(&text(p, n))).to_string())
+    answer(nome_api::Time::parse(&text(p, n)).map(|t| t.to_string()))
+}
+
+/// A SCENE'S ERRORS ARE ANSWERS, NOT TRAPS (VT2): a time that does not parse,
+/// a refused timeline or a bad frame setting is an embedder's everyday input,
+/// and a trap would finish the instance. So the scene calls answer -2 and
+/// leave `kind\tname\tmessage` for `nome_scene_error`, which the SDK throws
+/// as an ordinary error with the kind and code every SDK gives one (D1535).
+thread_local! {
+    static SCENE_ERROR: std::cell::RefCell<String> = std::cell::RefCell::new(String::new());
+}
+
+fn scene_refused(e: nome_api::Error) -> i32 {
+    SCENE_ERROR.with(|s| *s.borrow_mut() = format!("{}\t{}\t{}", e.kind().as_str(), e.name(), e.message()));
+    -2
+}
+
+fn answer(r: Result<String, nome_api::Error>) -> i32 {
+    match r { Ok(v) => said(v), Err(e) => scene_refused(e) }
+}
+
+/// The last scene call's error as `kind\tname\tmessage`.
+#[no_mangle]
+pub extern "C" fn nome_scene_error() -> i32 {
+    said(SCENE_ERROR.with(|s| s.borrow().clone()))
 }
 
 /// Frame `index`'s start time at the rate `fps` says, as canonical text.
 #[no_mangle]
 pub unsafe extern "C" fn nome_time_frames(index: i32, p: *const u8, n: i32) -> i32 {
-    said(ok(nome_api::Time::frames(index, &text(p, n))).to_string())
+    answer(nome_api::Time::frames(index, &text(p, n)).map(|t| t.to_string()))
+}
+
+/// A LOAD IS WHAT A SCENE FETCHES BEFORE IT EXISTS (VT2): its timeline
+/// script's `src` and the documents its `template: "url#id"` cues name. They
+/// go through the config's deferring resolvers like a document's resources,
+/// keyed by a load rather than a document: the SDK makes a load, asks for the
+/// scene, reads `nome_wanted(load)`, supplies with `nome_supply(load, ...)`
+/// and asks for the scene again until nothing more is wanted, then forgets
+/// what it supplied. The scene keeps the key for its frames
+/// (`nome_scene_batch_next`'s -4), and the SDK drops it again with the scene. A load's key is below -1, so it never meets a document
+/// handle or the synchronous calls' -1.
+static NEXT_LOAD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-2);
+
+#[no_mangle]
+pub extern "C" fn nome_scene_load() -> i32 {
+    NEXT_LOAD.fetch_sub(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Forgets what a load was supplied and wanted: after its scene is made, or
+/// with the scene (which fetches its frames' resources under it).
+#[no_mangle]
+pub extern "C" fn nome_scene_load_drop(load: i32) {
+    if load >= -1 { return; }
+    SUPPLIED.with(|s| s.borrow_mut().retain(|(k, _), _| *k != load));
+    WANTED.with(|w| { w.borrow_mut().remove(&load); });
 }
 
 /// A scene from `src` and its timeline (`has_timeline` 1: `tp`'s text; 0: the
-/// document's own); a handle, or -1 for an engine that is not.
+/// document's own), its loads answered from what `load` was supplied (-1: no
+/// load); a handle, -1 for an engine that is not, or -2 (`nome_scene_error`).
 #[no_mangle]
 pub unsafe extern "C" fn nome_scene(eng: i32, p: *const u8, n: i32, tp: *const u8, tn: i32,
-                                    has_timeline: i32) -> i32 {
+                                    has_timeline: i32, load: i32) -> i32 {
     let (src, tl) = (text(p, n), text(tp, tn));
+    let was = RESOLVING.with(|c| c.replace(load));
     let made = ENGINES.with(|es| es.borrow().get(eng as usize)
-        .map(|e| ok(e.scene(&src, if has_timeline == 1 { Some(&tl) } else { None }))));
+        .map(|e| e.scene(&src, if has_timeline == 1 { Some(&tl) } else { None })));
+    RESOLVING.with(|c| c.set(was));
     match made {
         None => -1,
-        Some(s) => SCENES.with(|ss| slot(&mut ss.borrow_mut(), s)),
+        Some(Err(e)) => scene_refused(e),
+        Some(Ok(s)) => SCENES.with(|ss| slot(&mut ss.borrow_mut(), (s, load))),
     }
 }
 
@@ -1916,21 +1974,9 @@ pub extern "C" fn nome_scene_diagnostics(h: i32) -> i32 {
     }
 }
 
-/// The timeline's first error as `name: message` (0 bytes: the scene renders).
-#[no_mangle]
-pub extern "C" fn nome_scene_refusal(h: i32) -> i32 {
-    match with_scene(h, |s| s.refusal()) {
-        None => -1,
-        Some(r) => said(r.unwrap_or_default()),
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn nome_scene_canonical(h: i32) -> i32 {
-    match with_scene(h, |s| ok(s.canonical())) {
-        None => -1,
-        Some(c) => said(c),
-    }
+    with_scene(h, |s| answer(s.canonical())).unwrap_or(-1)
 }
 
 /// The authored size, as two little-endian i32s (width, height) in the result
@@ -1948,34 +1994,55 @@ pub extern "C" fn nome_scene_size(h: i32) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn nome_scene_batch(h: i32, tp: *const u8, tn: i32, sp: *const u8, sn: i32) -> i32 {
     let (times, set) = (text(tp, tn), text(sp, sn));
-    let times: Vec<nome_api::Time> = times.lines().filter(|l| !l.is_empty())
-        .map(|l| ok(nome_api::Time::parse(l))).collect();
+    let times: Result<Vec<nome_api::Time>, nome_api::Error> = times.lines().filter(|l| !l.is_empty())
+        .map(nome_api::Time::parse).collect();
+    let times = match times { Ok(t) => t, Err(e) => return scene_refused(e) };
     let mut settings = std::collections::HashMap::new();
     for l in set.lines() {
         if let Some((k, v)) = l.split_once('=') { settings.insert(k.to_string(), v.to_string()); }
     }
-    match with_scene(h, |s| ok(s.batch(&times, &settings))) {
+    match with_scene(h, |s| s.batch(&times, &settings)) {
         None => -1,
-        Some(b) => BATCHES.with(|bs| slot(&mut bs.borrow_mut(), (h, b, Vec::new()))),
+        Some(Err(e)) => scene_refused(e),
+        Some(Ok(b)) => BATCHES.with(|bs| slot(&mut bs.borrow_mut(), (h, b, Vec::new()))),
     }
 }
 
 /// Renders the batch's next frame into the result buffer and answers its
-/// length; -3 when the batch is done, -1 for a handle that is not one. The
+/// length; -3 when the batch is done, -4 when the frame wanted resources
+/// (`nome_wanted` of the scene's load: supply them and ask again), -2 for an
+/// error (`nome_scene_error`),
+/// -1 for a handle that is not one. The
 /// request indices that share the frame are `nome_scene_batch_indices`.
 #[no_mangle]
 pub extern "C" fn nome_scene_batch_next(batch: i32) -> i32 {
     let entry = BATCHES.with(|bs| bs.borrow_mut().get_mut(batch as usize).and_then(|b| b.take()));
     let Some((h, mut b, _)) = entry else { return -1 };
-    let step = with_scene(h, |s| ok(s.next_frame(&mut b)));
+    // THE FRAME FETCHES UNDER THE SCENE'S LOAD, and a frame that wanted
+    // something (a bundled face, an image the SDK's resolvers answer) is made
+    // again once the SDK has supplied it: -4, and nothing advances.
+    let load = scene_load(h);
+    let was = RESOLVING.with(|c| c.replace(load));
+    let step = with_scene(h, |s| s.next_frame(&mut b));
+    RESOLVING.with(|c| c.set(was));
+    let wanted = WANTED.with(|w| w.borrow().get(&load).map_or(false, |v| !v.is_empty()));
+    if wanted && matches!(step, Some(Ok(Some(_)))) {
+        b.again();
+        BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, Vec::new())));
+        return -4;
+    }
     match step {
-        Some(Some((indices, frame))) => {
+        Some(Err(e)) => {
+            BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, Vec::new())));
+            scene_refused(e)
+        }
+        Some(Ok(Some((indices, frame)))) => {
             let n = frame.len() as i32;
             RESULT.with(|r| *r.borrow_mut() = frame);
             BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, indices)));
             n
         }
-        Some(None) => {
+        Some(Ok(None)) => {
             BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, Vec::new())));
             -3
         }

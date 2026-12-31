@@ -19,9 +19,11 @@ public final class Scene {
     private static final int EVERY = 16;
     private static final java.nio.charset.Charset U = StandardCharsets.UTF_8;
 
+    /** The walk's tree: the arenas, the origin table (VT-6) and the undo log the spans' ends read (VT-8). */
     private static final class State {
         int count;
-        Port.Cells nodes = Port.newCells(), attrs = Port.newCells(), text = Port.newCells(), org = Port.newCells();
+        Port.Cells nodes = Port.newCells(), attrs = Port.newCells(), text = Port.newCells(), org = Port.newCells(),
+            undo = Port.newCells();
 
         State copy() {
             State c = new State();
@@ -30,8 +32,14 @@ public final class Scene {
             Morph.vtCopy(attrs, c.attrs);
             Morph.vtCopy(text, c.text);
             Morph.vtCopy(org, c.org);
+            Morph.vtCopy(undo, c.undo);
             return c;
         }
+    }
+
+    private boolean apply(State w, int to, Port.Bytes diag, Port.Bytes ref) {
+        return Morph.vtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
+            w.count, to, w.org, w.undo, diag, strict, ref) >= 0;
     }
 
     private static final class FrameEngine {
@@ -51,6 +59,9 @@ public final class Scene {
         order = Port.newCells(), marks = Port.newCells();
     private final List<Diagnostic> diags = new ArrayList<>();
     private String refusal = "";
+    // A frame's content has run past its first page, which diagnostics() then
+    // says once (`vt-frame-overflow`, VT-35).
+    private boolean overflowed;
     private final Object lock = new Object();
     // checkpoints, by event count, the first the base (count 0); work is the
     // walk's live state, kept across batches (VT-27).
@@ -70,8 +81,9 @@ public final class Scene {
         byte[] explicit = tl == null ? new byte[0] : tl.getBytes(U);
         Port.Bytes diag = Port.newBytes(), ref = Port.newBytes();
         Port.Cells facts = Port.newCells();
+        Object[] loaded = e.cfg.sceneLoads(tb, explicit, tl == null ? 0 : 1);
         int r = Morph.vtPrepare(tb.nodes, tb.attrs, tb.text, tb.doc, source.getBytes(U), explicit, tl == null ? 0 : 1,
-            diag, ref, facts, body, t, hd, marks, cue, order);
+            (Port.Bytes) loaded[0], (Port.Cells) loaded[1], diag, ref, facts, body, t, hd, marks, cue, order);
         State base = new State();
         base.nodes = tb.nodes; base.attrs = tb.attrs; base.text = tb.text;
         checkpoints.add(base);
@@ -86,8 +98,7 @@ public final class Scene {
             Morph.vtGroupEnds(cue, order, groups);
             for (int g = 0; g < Port.cellsLen(groups); g++) {
                 int to = Port.cellsAt(groups, g);
-                if (Morph.vtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
-                        w.count, to, w.org, diag, strict, ref) < 0) {
+                if (!apply(w, to, diag, ref)) {
                     r = -1;
                     break;
                 }
@@ -96,21 +107,30 @@ public final class Scene {
             }
         }
         if (r < 0) refusal = new String(Port.bytesBlob(ref), U);
+        parseDiagnostics(diag);
+        if (width <= 0 || height <= 0) { width = e.cfg.vtWidth; height = e.cfg.vtHeight; }
+        if (width <= 0 || height <= 0) { width = 1920; height = 1080; }
+    }
+
+    private void parseDiagnostics(Port.Bytes diag) {
         for (String line : new String(Port.bytesBlob(diag), U).split("\n", -1)) {
             String[] f = line.split("\t", 7);
             if (f.length < 7) continue;
             diags.add(new Diagnostic(f[1], f[0], f[6], f[2], f[3], atoi(f[4]), atoi(f[5])));
         }
-        if (width <= 0 || height <= 0) { width = e.cfg.vtWidth; height = e.cfg.vtHeight; }
-        if (width <= 0 || height <= 0) { width = 1920; height = 1080; }
     }
 
     private static int atoi(String s) {
         try { return Integer.parseInt(s); } catch (NumberFormatException x) { return 0; }
     }
 
-    /** Every timeline diagnostic, errors first in file order. */
-    public List<Diagnostic> diagnostics() { return new ArrayList<>(diags); }
+    /**
+     * Every timeline diagnostic, errors first in file order, and after the first
+     * frame whose content ran past its page, {@code vt-frame-overflow}.
+     */
+    public List<Diagnostic> diagnostics() {
+        synchronized (lock) { return new ArrayList<>(diags); }
+    }
 
     /** The scene's authored size in CSS px: the timeline's {@code size}, the {@code frame-size} setting, or 1920x1080. */
     public int[] size() { return new int[] {width, height}; }
@@ -141,8 +161,7 @@ public final class Scene {
         if (w == null || w.count > count || w.count < cp.count) w = cp.copy();
         if (w.count < count) {
             Port.Bytes diag = Port.newBytes(), ref = Port.newBytes();
-            if (Morph.vtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
-                    w.count, count, w.org, diag, strict, ref) < 0)
+            if (!apply(w, count, diag, ref))
                 throw new IllegalArgumentException(new String(Port.bytesBlob(ref), U));
             w.count = count;
         }
@@ -247,7 +266,7 @@ public final class Scene {
                 all.add(counts.get(0));
                 all.addAll(rest);
                 for (int c : all) {
-                    byte[] frame = frame(se, c);
+                    byte[] frame = frame(se, c, times.get(byCount.get(c).get(0)));
                     for (int i : byCount.get(c)) if (each.test(i, frame)) return null;
                 }
                 return null;
@@ -255,7 +274,7 @@ public final class Scene {
         });
     }
 
-    private byte[] frame(FrameEngine se, int count) {
+    private byte[] frame(FrameEngine se, int count, Time at) {
         TreeBuilder tb = stateAt(count);
         Engine fe = se.e;
         try (var scope = fe.scope()) {
@@ -264,7 +283,14 @@ public final class Scene {
             d.resolve(fe);
             Projection p = fe.project(d, se.m);
             byte[] out = fe.emit(p, d);
-            return Arrays.copyOf(out, Morph.vtPageOne(out));
+            int one = Morph.vtPageOne(out);
+            if (one < out.length && !overflowed) {
+                overflowed = true;
+                Port.Bytes line = Port.newBytes();
+                Morph.vtOverflow(at.text.getBytes(U), line);
+                parseDiagnostics(line);
+            }
+            return Arrays.copyOf(out, one);
         }
     }
 }

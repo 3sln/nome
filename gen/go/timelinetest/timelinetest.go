@@ -12,28 +12,50 @@ import (
 )
 
 func events(b []byte, out *port.Cells) int32 {
-	// The event list of timeline `b`: each event's time (three cells)
-	// and op, in event order; -1 when it does not read.
+	// The event list of timeline `b`, spans' ends included (VT2): each
+	// event's time (three cells), op and whether it is an end, in event
+	// order; -1 when it does not read.
 	var t *port.Cells = port.NewCells()
 	var hd *port.Cells = port.NewCells()
 	var marks *port.Cells = port.NewCells()
 	var cues *port.Cells = port.NewCells()
 	var diag *port.Bytes = port.NewBytes()
-	var order *port.Cells = port.NewCells()
+	var ev *port.Cells = port.NewCells()
 	if timeline.TlRead(b, t, hd, marks, cues, diag, 1, 1) > 0 {
 		return -1
 	}
-	timeline.TlOrder(cues, order)
+	timeline.TlEvents(cues, ev)
 	var i int32 = 0
-	for i < port.CellsLen(order) {
-		var c int32 = port.CellsAt(order, i)
-		port.CellsPush(out, port.CellsAt(cues, (c*timeline.TcStride())+timeline.TcAt()))
-		port.CellsPush(out, port.CellsAt(cues, ((c*timeline.TcStride())+timeline.TcAt())+1))
-		port.CellsPush(out, port.CellsAt(cues, ((c*timeline.TcStride())+timeline.TcAt())+2))
+	for i < port.CellsLen(ev) {
+		var e int32 = port.CellsAt(ev, i)
+		var c int32 = timeline.TlEvCue(e)
+		var at int32 = (c * timeline.TcStride()) + timeline.TlEvTime(e)
+		port.CellsPush(out, port.CellsAt(cues, at))
+		port.CellsPush(out, port.CellsAt(cues, at+1))
+		port.CellsPush(out, port.CellsAt(cues, at+2))
 		port.CellsPush(out, timeline.TlCueAt(cues, c, timeline.TcOp()))
+		if e < 0 {
+			port.CellsPush(out, 1)
+		} else {
+			port.CellsPush(out, 0)
+		}
 		i += 1
 	}
-	return port.CellsLen(order)
+	return port.CellsLen(ev)
+}
+
+func eventCodes(b []byte, out *port.Cells) int32 {
+	// The event list of `b` as its codes: cue `c`'s start is c, its end
+	// -1-c, cues numbered as written.
+	var t *port.Cells = port.NewCells()
+	var hd *port.Cells = port.NewCells()
+	var marks *port.Cells = port.NewCells()
+	var cues *port.Cells = port.NewCells()
+	var diag *port.Bytes = port.NewBytes()
+	if timeline.TlRead(b, t, hd, marks, cues, diag, 1, 1) > 0 {
+		return -1
+	}
+	return timeline.TlEvents(cues, out)
 }
 
 func sortedAlready(b []byte) int32 {
@@ -100,6 +122,12 @@ func sameCells(x *port.Cells, y *port.Cells) int32 {
 	return 1
 }
 
+func codesAre(b []byte, want *port.Cells) int32 {
+	var got *port.Cells = port.NewCells()
+	eventCodes(b, got)
+	return sameCells(got, want)
+}
+
 func fmtLaw(b []byte) int32 {
 	// 0 when `fmt` holds on `b`: 1 it did not read, 2 fmt of fmt
 	// differs, 3 the events differ, 4 fmt's own cues needed sorting.
@@ -149,6 +177,32 @@ func TestABrokenRuleIsAnError(t *testing.T) {
 	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"class\", \"target\": {\"cue\": \"later\"}, \"add\": \"a\"}, {\"id\": \"later\", \"at\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p></p>\"}]}")), 1, "a cue reference to a later cue")
 	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")), 1, "a media command is not yet")
 	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")), 1, "a selector that does not parse")
+}
+
+func TestSpanEventsUnwindInOrder(t *testing.T) {
+	// VT-5 for spans: at one time ends come before starts, ends unwind
+	// in reverse start order, and a span is visible on [start, end).
+	var w *port.Cells = port.NewCells()
+	port.CellsPush(w, 0)
+	port.CellsPush(w, 1)
+	port.CellsPush(w, -2)
+	port.CellsPush(w, -1)
+	port.CellsPush(w, 2)
+	port.AssertEq(t, codesAre(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"a\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"b\"}, {\"at\": \"3s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}"), w), 1, "two spans from 1s to 3s and a cue at 3s: start, start, the later end, the earlier end, the start")
+	var w2 *port.Cells = port.NewCells()
+	port.CellsPush(w2, 1)
+	port.CellsPush(w2, 0)
+	port.CellsPush(w2, -2)
+	port.CellsPush(w2, -1)
+	port.AssertEq(t, codesAre(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"2s\", \"dur\": \"3s\", \"op\": \"attr\", \"target\": \"p\", \"set\": {\"a\": \"1\"}}, {\"at\": \"1s\", \"dur\": \"1500ms\", \"op\": \"style\", \"target\": \"p\", \"set\": {\"color\": \"red\"}}]}"), w2), 1, "a span written second but starting first: its start, the other's start, its end at 2.5s, the other's at 5s")
+	port.AssertEq(t, fmtLaw(port.TextBlob("{\"nome-timeline\": 1, \"fps\": 24, \"cues\": [{\"at\": \"2s\", \"dur\": \"12f\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<i></i>\"}]}")), 0, "fmt keeps spans' ends")
+}
+
+func TestASpanIsRefusedWhereItCannotUndo(t *testing.T) {
+	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"remove\", \"target\": \"p\"}]}")), 1, "remove cannot be a span")
+	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"0s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")), 1, "a zero duration")
+	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"marks\": {\"m\": \"1s\"}, \"cues\": [{\"at\": \"1s\", \"dur\": \"m\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")), 1, "a mark is not a duration")
+	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")), 0, "a text span reads")
 }
 
 func TestMediaReadsTheSceneKindSettingsOwns(t *testing.T) {

@@ -7948,26 +7948,26 @@ pub struct Time { text: String }
 
 impl Time {
     /// Reads a plain time: `2.5s`, `250ms`, or the exact `N/Ds`.
+    ///
+    /// A SCENE'S REFUSALS ARE RETURNED, NOT UNWOUND (VT2): a bad time, a
+    /// refused timeline or a bad frame setting is everyday input, and the Wasm
+    /// binding, which cannot unwind, would otherwise trap on it.
     pub fn parse(s: &str) -> std::result::Result<Time, Error> {
-        guarded(|| {
-            let mut out = Vec::new();
-            if crate::nome::morph::vt_time_text(s.as_bytes(), &mut out) != 1 {
-                panic!("{}", String::from_utf8_lossy(&out));
-            }
-            Time { text: String::from_utf8_lossy(&out).into_owned() }
-        })
+        let mut out = Vec::new();
+        let ok = guarded(|| crate::nome::morph::vt_time_text(s.as_bytes(), &mut out))?;
+        let text = String::from_utf8_lossy(&out).into_owned();
+        if ok != 1 { return Err(Error::diagnosed(&text)); }
+        Ok(Time { text })
     }
 
     /// Frame `index`'s start time at rate `fps` (`24`, `24000/1001`,
     /// `29.97`), exactly: index * D / N seconds.
     pub fn frames(index: i32, fps: &str) -> std::result::Result<Time, Error> {
-        guarded(|| {
-            let mut out = Vec::new();
-            if crate::nome::morph::vt_frame_text(index, fps.as_bytes(), &mut out) != 1 {
-                panic!("vt-fps: frame {} at `{}` is not a time nome can say", index, fps);
-            }
-            Time { text: String::from_utf8_lossy(&out).into_owned() }
-        })
+        let mut out = Vec::new();
+        if guarded(|| crate::nome::morph::vt_frame_text(index, fps.as_bytes(), &mut out))? != 1 {
+            return Err(Error::diagnosed(&format!("vt-fps: frame {} at `{}` is not a time nome can say", index, fps)));
+        }
+        Ok(Time { text: String::from_utf8_lossy(&out).into_owned() })
     }
 
     /// The canonical text, which `parse` reads back to the same `Time`.
@@ -8010,23 +8010,75 @@ fn parse_diagnostics(b: &[u8]) -> Vec<Diagnostic> {
 /// How many event groups apart a scene keeps checkpoints (design §6.1).
 const SCENE_EVERY: usize = 16;
 
+/// The walk's tree: the arenas, the origin table (VT-6) and the undo log the
+/// spans' ends read (VT-8), all copied together.
 struct SceneState {
     count: i32,
     nodes: port::Cells,
     attrs: port::Cells,
     text: port::Cells,
     org: port::Cells,
+    undo: port::Cells,
 }
 
 impl SceneState {
     fn clone_state(&mut self) -> SceneState {
         let mut c = SceneState { count: self.count, nodes: port::Cells::new(), attrs: port::Cells::new(),
-                                 text: port::Cells::new(), org: port::Cells::new() };
+                                 text: port::Cells::new(), org: port::Cells::new(), undo: port::Cells::new() };
         crate::nome::morph::vt_copy(&mut self.nodes, &mut c.nodes);
         crate::nome::morph::vt_copy(&mut self.attrs, &mut c.attrs);
         crate::nome::morph::vt_copy(&mut self.text, &mut c.text);
         crate::nome::morph::vt_copy(&mut self.org, &mut c.org);
+        crate::nome::morph::vt_copy(&mut self.undo, &mut c.undo);
         c
+    }
+
+    fn apply(&mut self, doc: i32, g: &mut SceneWalk, to: i32, strict: i32, diag: &mut Vec<u8>,
+             refusal: &mut Vec<u8>) -> bool {
+        crate::nome::morph::vt_apply(&mut self.nodes, &mut self.attrs, &mut self.text, doc, &mut g.body,
+            &mut g.t, &mut g.hd, &mut g.cue, &mut g.order, self.count, to, &mut self.org, &mut self.undo,
+            diag, strict, refusal) >= 0
+    }
+}
+
+/// The timeline's tables, which every walk reads.
+struct SceneWalk {
+    body: Vec<u8>,
+    t: port::Cells,
+    hd: port::Cells,
+    cue: port::Cells,
+    order: port::Cells,
+}
+
+impl Config {
+    /// What a scene's timeline needs (VT2): the timeline script's `src` and
+    /// every document a `template: "url#id"` names, fetched through the
+    /// config's resolvers against the document's base (the `Resource` port,
+    /// SPEC 5.3), kin asked again until it wants nothing more. A deferred
+    /// answer (WebAssembly's) is left unloaded for the SDK to supply.
+    fn scene_loads(&self, t: &mut TreeBuilder, explicit: &[u8], has: i32) -> (Vec<u8>, port::Cells) {
+        use crate::nome::morph as mf;
+        let (mut pool, mut loads, mut base, mut want) = (Vec::new(), port::Cells::new(), Vec::new(), Vec::new());
+        mf::vt_base_url(&mut t.nodes, &mut t.attrs, &mut t.text, t.doc, self.base_url.as_bytes(), &mut base);
+        let mut res = resources::Resources::new(&String::from_utf8_lossy(&base));
+        for (scheme, f) in self.resolvers.clone().iter() {
+            let f = f.clone();
+            res.resolver(scheme, Box::new(move |u: &str| f(u)));
+        }
+        while mf::vt_wants(&mut t.nodes, &mut t.attrs, &mut t.text, t.doc, explicit, has, &mut pool,
+                           &mut loads, &mut want) > 0 {
+            let mut got = 0;
+            let refs = String::from_utf8_lossy(&want).into_owned();
+            for r in refs.lines().filter(|l| !l.is_empty()) {
+                let o = res.get(r);
+                if matches!(o, resources::Outcome::Deferred) { continue; }
+                let body: &[u8] = match &o { resources::Outcome::Found(b) => b, _ => &[] };
+                mf::vt_load_put(&mut pool, &mut loads, r.as_bytes(), o.kind(), body);
+                got += 1;
+            }
+            if got == 0 { break; }
+        }
+        (pool, loads)
     }
 }
 
@@ -8039,16 +8091,26 @@ struct SceneEngine {
 pub struct FrameBatch {
     se: Option<Rc<SceneEngine>>,
     plan: Vec<(i32, Vec<usize>)>,
+    times: Vec<Time>,
     next: usize,
+}
+
+impl FrameBatch {
+    /// Steps back over the last frame, so `next_frame` renders it again: for
+    /// the Wasm binding, whose deferring resolver can only fetch what a frame
+    /// wanted once the frame has been made without it.
+    pub(crate) fn again(&mut self) {
+        if self.next > 0 { self.next -= 1; }
+    }
 }
 
 /// The walk's mutable half, behind the scene's lock: batches run one at a time.
 struct SceneInner {
-    body: Vec<u8>,
-    t: port::Cells,
-    hd: port::Cells,
-    cue: port::Cells,
-    order: port::Cells,
+    walk: SceneWalk,
+    /// The scene's diagnostics, which a frame whose content ran past its page
+    /// extends once (`vt-frame-overflow`, VT-35).
+    diags: Vec<Diagnostic>,
+    overflowed: bool,
     /// By event count, the first the base (count 0); `work` is the walk's
     /// live state, kept across batches (VT-27).
     checkpoints: Vec<SceneState>,
@@ -8068,7 +8130,6 @@ pub struct Scene {
     has: bool,
     width: i32,
     height: i32,
-    diags: Vec<Diagnostic>,
     refusal: String,
     inner: std::sync::Mutex<SceneInner>,
 }
@@ -8087,22 +8148,26 @@ impl Engine {
         use crate::nome::morph as mf;
         let _scope = self.scope();
         let rc = self.registry_comment();
-        let t = compile_html(format!("{}{}", rc, source).as_bytes());
+        let mut t = compile_html(format!("{}{}", rc, source).as_bytes());
         let strict = if self.cfg.vt_strict { 1 } else { 0 };
         let (explicit, has): (&[u8], i32) = match (timeline, &self.cfg.vt_timeline) {
             (Some(x), _) => (x.as_bytes(), 1),
             (None, Some(x)) => (x.as_bytes(), 1),
             _ => (&[], 0),
         };
-        let mut base = SceneState { count: 0, nodes: t.nodes, attrs: t.attrs, text: t.text, org: port::Cells::new() };
+        let (mut pool, mut loads) = self.cfg.scene_loads(&mut t, explicit, has);
+        let doc = t.doc;
+        let mut base = SceneState { count: 0, nodes: t.nodes, attrs: t.attrs, text: t.text, org: port::Cells::new(),
+                                    undo: port::Cells::new() };
         let (mut diag, mut refusal, mut facts) = (Vec::new(), Vec::new(), port::Cells::new());
-        let mut inner = SceneInner { body: Vec::new(), t: port::Cells::new(), hd: port::Cells::new(),
-            cue: port::Cells::new(), order: port::Cells::new(), checkpoints: Vec::new(), work: None,
-            engines: HashMap::new() };
+        let mut inner = SceneInner { walk: SceneWalk { body: Vec::new(), t: port::Cells::new(), hd: port::Cells::new(),
+            cue: port::Cells::new(), order: port::Cells::new() }, diags: Vec::new(), overflowed: false,
+            checkpoints: Vec::new(), work: None, engines: HashMap::new() };
         let mut marks = port::Cells::new();
-        let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, t.doc, source.as_bytes(),
-            explicit, has, &mut diag, &mut refusal, &mut facts, &mut inner.body, &mut inner.t, &mut inner.hd,
-            &mut marks, &mut inner.cue, &mut inner.order);
+        let w = &mut inner.walk;
+        let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, doc, source.as_bytes(),
+            explicit, has, &mut pool, &mut loads, &mut diag, &mut refusal, &mut facts, &mut w.body, &mut w.t,
+            &mut w.hd, &mut marks, &mut w.cue, &mut w.order);
         let (mut width, mut height) = (0, 0);
         let mut checkpoints = Vec::new();
         let mut has_tl = false;
@@ -8114,12 +8179,10 @@ impl Engine {
             // applies them all, and keeps a checkpoint every SCENE_EVERY groups.
             let mut w = base.clone_state();
             let mut groups = port::Cells::new();
-            mf::vt_group_ends(&mut inner.cue, &mut inner.order, &mut groups);
+            mf::vt_group_ends(&mut inner.walk.cue, &mut inner.walk.order, &mut groups);
             for g in 0..port::cells_len(&groups) {
                 let to = port::cells_at(&groups, g);
-                if mf::vt_apply(&mut w.nodes, &mut w.attrs, &mut w.text, t.doc, &mut inner.body, &mut inner.t,
-                    &mut inner.hd, &mut inner.cue, &mut inner.order, w.count, to, &mut w.org, &mut diag,
-                    strict, &mut refusal) < 0 {
+                if !w.apply(doc, &mut inner.walk, to, strict, &mut diag, &mut refusal) {
                     r = -1;
                     break;
                 }
@@ -8134,9 +8197,9 @@ impl Engine {
         let refusal = if r < 0 { String::from_utf8_lossy(&refusal).into_owned() } else { String::new() };
         if width <= 0 || height <= 0 { width = self.cfg.vt_width; height = self.cfg.vt_height; }
         if width <= 0 || height <= 0 { width = 1920; height = 1080; }
-        Scene { cfg: self.cfg.clone(), doc: t.doc, quirks: t.quirks, prepended: !rc.is_empty(), strict,
-                has: has_tl, width, height, diags: parse_diagnostics(&diag), refusal,
-                inner: std::sync::Mutex::new(inner) }
+        inner.diags = parse_diagnostics(&diag);
+        Scene { cfg: self.cfg.clone(), doc, quirks: t.quirks, prepended: !rc.is_empty(), strict,
+                has: has_tl, width, height, refusal, inner: std::sync::Mutex::new(inner) }
     }
 }
 
@@ -8157,9 +8220,7 @@ impl SceneInner {
         };
         if w.count < count {
             let (mut diag, mut refusal) = (Vec::new(), Vec::new());
-            if crate::nome::morph::vt_apply(&mut w.nodes, &mut w.attrs, &mut w.text, sc.doc, &mut self.body,
-                &mut self.t, &mut self.hd, &mut self.cue, &mut self.order, w.count, count, &mut w.org,
-                &mut diag, sc.strict, &mut refusal) < 0 {
+            if !w.apply(sc.doc, &mut self.walk, count, sc.strict, &mut diag, &mut refusal) {
                 panic!("{}", String::from_utf8_lossy(&refusal));
             }
             w.count = count;
@@ -8172,8 +8233,9 @@ impl SceneInner {
 }
 
 impl Scene {
-    /// Every timeline diagnostic, errors first in file order.
-    pub fn diagnostics(&self) -> Vec<Diagnostic> { self.diags.clone() }
+    /// Every timeline diagnostic, errors first in file order, and after the
+    /// first frame whose content ran past its page, `vt-frame-overflow`.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> { self.lock().diags.clone() }
 
     /// The scene's authored size in CSS px: the timeline's `size`, the
     /// `frame-size` setting, or 1920x1080.
@@ -8183,39 +8245,39 @@ impl Scene {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn refused(&self) {
-        if !self.refusal.is_empty() { panic!("{}", self.refusal); }
+    fn refused(&self) -> std::result::Result<(), Error> {
+        if self.refusal.is_empty() { Ok(()) } else { Err(Error::diagnosed(&self.refusal)) }
     }
 
     /// The timeline in canonical form (design §6.6), which `nome timeline fmt`
     /// writes; it refuses a timeline with errors.
     pub fn canonical(&self) -> std::result::Result<String, Error> {
-        guarded(|| {
-            self.refused();
-            if !self.has { panic!("vt-json: the scene has no timeline"); }
+        self.refused()?;
+        if !self.has { return Err(Error::diagnosed("vt-json: the scene has no timeline")); }
+        let (mut b, mut refusal) = (Vec::new(), Vec::new());
+        let ok = guarded(|| {
             let g = self.lock();
-            let (mut b, mut refusal) = (Vec::new(), Vec::new());
-            if crate::nome::morph::vt_canonical(&g.body, &mut b, &mut refusal) != 1 {
-                panic!("{}", String::from_utf8_lossy(&refusal));
-            }
-            String::from_utf8_lossy(&b).into_owned()
-        })
+            crate::nome::morph::vt_canonical(&g.walk.body, &mut b, &mut refusal)
+        })?;
+        if ok != 1 { return Err(Error::diagnosed(&String::from_utf8_lossy(&refusal))); }
+        Ok(String::from_utf8_lossy(&b).into_owned())
     }
 
     fn due(&self, g: &mut SceneInner, t: &Time) -> i32 {
-        crate::nome::morph::vt_due(&mut g.cue, &mut g.order, t.text.as_bytes())
+        crate::nome::morph::vt_due(&mut g.walk.cue, &mut g.walk.order, t.text.as_bytes())
     }
 
     /// The frame engine for one batch's settings (VT-26): the scene's engine
     /// with those settings, the scene medium (`sk-scene`), the frame's page
     /// and the output scale.
-    fn engine_for(&self, g: &mut SceneInner, set: &HashMap<String, String>, format: bool) -> Rc<SceneEngine> {
+    fn engine_for(&self, g: &mut SceneInner, set: &HashMap<String, String>, format: bool)
+        -> std::result::Result<Rc<SceneEngine>, Error> {
         use crate::nome::settings as sk;
         let mut names: Vec<&String> = set.keys().collect();
         names.sort();
         let mut key = format!("{}", format);
         for n in &names { key.push('\0'); key.push_str(n); key.push('\0'); key.push_str(&set[*n]); }
-        if let Some(se) = g.engines.get(&key) { return se.clone(); }
+        if let Some(se) = g.engines.get(&key) { return Ok(se.clone()); }
         let mut c = self.cfg.clone();
         c.packs_answer = None;
         if format { c.put_setting(sk::sk_output_format(), 1); }
@@ -8225,7 +8287,7 @@ impl Scene {
         if !c.vt_scale.is_empty() {
             let mut refusal = Vec::new();
             let dpi = crate::nome::morph::vt_output_dpi(c.vt_scale.as_bytes(), self.width, self.height, &mut refusal);
-            if dpi < 0 { panic!("{}", String::from_utf8_lossy(&refusal)); }
+            if dpi < 0 { return Err(Error::diagnosed(&String::from_utf8_lossy(&refusal))); }
             c.put_setting(sk::sk_raster_dpi(), dpi);
         }
         c.put_setting(sk::sk_scene(), 1);
@@ -8234,23 +8296,23 @@ impl Scene {
             m: Medium { inline: self.width * 64, first_room: self.height * 64, next_room: self.height * 64,
                         mode: 0, dir: 0 } });
         g.engines.insert(key, se.clone());
-        se
+        Ok(se)
     }
 
     /// The morphed document at `t`, expanded and resolved under the scene
     /// medium: for inspection, or `project` and `emit` for a PDF of frame `t`.
     pub fn state_at(&self, t: &Time) -> std::result::Result<Document, Error> {
+        self.refused()?;
         guarded(|| {
-            self.refused();
             let mut g = self.lock();
-            let se = self.engine_for(&mut g, &HashMap::new(), false);
+            let se = self.engine_for(&mut g, &HashMap::new(), false)?;
             let count = self.due(&mut g, t);
             let tb = g.state_at(self, count);
             let _scope = se.e.scope();
             let mut d = se.e.expand_built_with(tb, self.prepended, GenMemo::default());
             d.resolve_unguarded(&se.e);
-            d
-        })
+            Ok(d)
+        })?
     }
 
     /// Frame `t`: page 1 of the state at `t` on the frame medium. `settings`
@@ -8287,19 +8349,19 @@ impl Scene {
     /// (the Wasm binding steps it). Dropping a batch cancels the rest.
     pub fn batch(&self, times: &[Time], settings: &HashMap<String, String>)
         -> std::result::Result<FrameBatch, Error> {
+        self.refused()?;
+        if times.iter().any(|t| t.text.is_empty()) {
+            return Err(Error::diagnosed("vt-time: a zero Time is not a time; make one with Time::parse"));
+        }
         guarded(|| {
-            self.refused();
             let mut g = self.lock();
             if times.is_empty() {
-                return FrameBatch { se: None, plan: Vec::new(), next: 0 };
+                return Ok(FrameBatch { se: None, plan: Vec::new(), times: Vec::new(), next: 0 });
             }
-            let se = self.engine_for(&mut g, settings, true);
+            let se = self.engine_for(&mut g, settings, true)?;
             let mut by_count: HashMap<i32, Vec<usize>> = HashMap::new();
             let mut counts: Vec<i32> = Vec::new();
             for (i, t) in times.iter().enumerate() {
-                if t.text.is_empty() {
-                    panic!("vt-time: a zero Time is not a time; make one with Time::parse");
-                }
                 let c = self.due(&mut g, t);
                 if !by_count.contains_key(&c) { counts.push(c); }
                 by_count.entry(c).or_default().push(i);
@@ -8309,33 +8371,28 @@ impl Scene {
             rest.sort();
             let plan = std::iter::once(first).chain(rest)
                 .map(|c| (c, by_count.remove(&c).unwrap_or_default())).collect();
-            FrameBatch { se: Some(se), plan, next: 0 }
-        })
+            Ok(FrameBatch { se: Some(se), plan, times: times.to_vec(), next: 0 })
+        })?
     }
 
     /// The batch's next frame and the indices (into its `times`) that share
     /// it, or `None` when it is done.
     pub fn next_frame(&self, b: &mut FrameBatch)
         -> std::result::Result<Option<(Vec<usize>, Vec<u8>)>, Error> {
+        self.refused()?;
         guarded(|| {
-            self.refused();
             if b.next >= b.plan.len() { return None; }
             let se = b.se.clone()?;
             let mut g = self.lock();
             let (count, indices) = (b.plan[b.next].0, b.plan[b.next].1.clone());
-            let frame = self.frame(&mut g, &se, count);
+            let at = b.times[indices[0]].clone();
+            let frame = self.frame(&mut g, &se, count, &at);
             b.next += 1;
             Some((indices, frame))
         })
     }
 
-    /// The timeline's first error as `name: message`, when the scene has one
-    /// (every render then refuses with it); for a host that cannot unwind.
-    pub fn refusal(&self) -> Option<String> {
-        if self.refusal.is_empty() { None } else { Some(self.refusal.clone()) }
-    }
-
-    fn frame(&self, g: &mut SceneInner, se: &SceneEngine, count: i32) -> Vec<u8> {
+    fn frame(&self, g: &mut SceneInner, se: &SceneEngine, count: i32, at: &Time) -> Vec<u8> {
         let tb = g.state_at(self, count);
         let e = &se.e;
         let _scope = e.scope();
@@ -8345,6 +8402,12 @@ impl Scene {
         let mut p = e.project_unguarded(&mut d, se.m);
         let out = e.emit_unguarded(&mut p, &mut d);
         let n = crate::nome::morph::vt_page_one(&out) as usize;
+        if n < out.len() && !g.overflowed {
+            g.overflowed = true;
+            let mut line = Vec::new();
+            crate::nome::morph::vt_overflow(at.text.as_bytes(), &mut line);
+            g.diags.extend(parse_diagnostics(&line));
+        }
         out[..n].to_vec()
     }
 }
@@ -8428,8 +8491,10 @@ impl Config {
             None => (&[], 0),
         };
         let (mut diag, mut refusal, mut facts, mut org) = (Vec::new(), Vec::new(), port::Cells::new(), port::Cells::new());
+        let (mut pool, mut loads) = self.scene_loads(t, explicit, has);
         if crate::nome::morph::vt_morph(&mut t.nodes, &mut t.attrs, &mut t.text, t.doc, &t.src, explicit, has,
-            self.vt_time.as_bytes(), strict, &mut diag, &mut refusal, &mut facts, &mut org) < 0 {
+            &mut pool, &mut loads, self.vt_time.as_bytes(), strict, &mut diag, &mut refusal, &mut facts,
+            &mut org) < 0 {
             panic!("{}", String::from_utf8_lossy(&refusal));
         }
     }

@@ -408,9 +408,15 @@ fn scene_stage(eng: &nome_api::Engine, src: &str, o: &Opts) {
         }
     };
     let sc = eng.scene(src, tl.as_deref()).unwrap_or_else(|e| die(&e.to_string()));
-    for d in sc.diagnostics() {
-        println!("diag {} {} {} {} {} {} {}", d.severity, d.name, d.cue, d.pointer, d.line, d.col, d.message);
-    }
+    let said = std::cell::Cell::new(0usize);
+    let diags = || {
+        let ds = sc.diagnostics();
+        for d in &ds[said.get()..] {
+            println!("diag {} {} {} {} {} {} {}", d.severity, d.name, d.cue, d.pointer, d.line, d.col, d.message);
+        }
+        said.set(ds.len());
+    };
+    diags();
     match sc.canonical() {
         Ok(c) => println!("canonical {} {}", c.len(), fnv64(c.as_bytes())),
         Err(e) => {
@@ -436,6 +442,8 @@ fn scene_stage(eng: &nome_api::Engine, src: &str, o: &Opts) {
         }
         println!("frame {} {} {}", t, one.len(), fnv64(&one));
     }
+    // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
+    diags();
 }
 
 // ------------------------------------------------------------------ main

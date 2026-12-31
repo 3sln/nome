@@ -6,28 +6,49 @@ namespace Nome;
 
 public static class Timelinetest {
     internal static int Events(byte[] b, Port.Cells @out) {
-        // The event list of timeline `b`: each event's time (three cells)
-        // and op, in event order; -1 when it does not read.
+        // The event list of timeline `b`, spans' ends included (VT2): each
+        // event's time (three cells), op and whether it is an end, in event
+        // order; -1 when it does not read.
         Port.Cells t = Port.NewCells();
         Port.Cells hd = Port.NewCells();
         Port.Cells marks = Port.NewCells();
         Port.Cells cues = Port.NewCells();
         Port.Bytes diag = Port.NewBytes();
-        Port.Cells order = Port.NewCells();
+        Port.Cells ev = Port.NewCells();
         if (Timeline.TlRead(b, t, hd, marks, cues, diag, 1, 1) > 0) {
             return -1;
         }
-        Timeline.TlOrder(cues, order);
+        Timeline.TlEvents(cues, ev);
         int i = 0;
-        while (i < Port.CellsLen(order)) {
-            int c = Port.CellsAt(order, i);
-            Port.CellsPush(@out, Port.CellsAt(cues, (c * Timeline.TcStride()) + Timeline.TcAt()));
-            Port.CellsPush(@out, Port.CellsAt(cues, ((c * Timeline.TcStride()) + Timeline.TcAt()) + 1));
-            Port.CellsPush(@out, Port.CellsAt(cues, ((c * Timeline.TcStride()) + Timeline.TcAt()) + 2));
+        while (i < Port.CellsLen(ev)) {
+            int e = Port.CellsAt(ev, i);
+            int c = Timeline.TlEvCue(e);
+            int at = (c * Timeline.TcStride()) + Timeline.TlEvTime(e);
+            Port.CellsPush(@out, Port.CellsAt(cues, at));
+            Port.CellsPush(@out, Port.CellsAt(cues, at + 1));
+            Port.CellsPush(@out, Port.CellsAt(cues, at + 2));
             Port.CellsPush(@out, Timeline.TlCueAt(cues, c, Timeline.TcOp()));
+            if (e < 0) {
+                Port.CellsPush(@out, 1);
+            } else {
+                Port.CellsPush(@out, 0);
+            }
             i += 1;
         }
-        return Port.CellsLen(order);
+        return Port.CellsLen(ev);
+    }
+    internal static int EventCodes(byte[] b, Port.Cells @out) {
+        // The event list of `b` as its codes: cue `c`'s start is c, its end
+        // -1-c, cues numbered as written.
+        Port.Cells t = Port.NewCells();
+        Port.Cells hd = Port.NewCells();
+        Port.Cells marks = Port.NewCells();
+        Port.Cells cues = Port.NewCells();
+        Port.Bytes diag = Port.NewBytes();
+        if (Timeline.TlRead(b, t, hd, marks, cues, diag, 1, 1) > 0) {
+            return -1;
+        }
+        return Timeline.TlEvents(cues, @out);
     }
     internal static int SortedAlready(byte[] b) {
         // 1 when `b`'s cues are in event order as written.
@@ -87,6 +108,11 @@ public static class Timelinetest {
         }
         return 1;
     }
+    internal static int CodesAre(byte[] b, Port.Cells want) {
+        Port.Cells got = Port.NewCells();
+        EventCodes(b, got);
+        return SameCells(got, want);
+    }
     internal static int FmtLaw(byte[] b) {
         // 0 when `fmt` holds on `b`: 1 it did not read, 2 fmt of fmt
         // differs, 3 the events differ, 4 fmt's own cues needed sorting.
@@ -135,6 +161,32 @@ public static class Timelinetest {
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"class\", \"target\": {\"cue\": \"later\"}, \"add\": \"a\"}, {\"id\": \"later\", \"at\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p></p>\"}]}")), 1, "a cue reference to a later cue");
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")), 1, "a media command is not yet");
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")), 1, "a selector that does not parse");
+    }
+    [Xunit.Fact]
+    public static void TestSpanEventsUnwindInOrder() {
+        // VT-5 for spans: at one time ends come before starts, ends unwind
+        // in reverse start order, and a span is visible on [start, end).
+        Port.Cells w = Port.NewCells();
+        Port.CellsPush(w, 0);
+        Port.CellsPush(w, 1);
+        Port.CellsPush(w, -2);
+        Port.CellsPush(w, -1);
+        Port.CellsPush(w, 2);
+        Port.AssertEq(CodesAre(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"a\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"b\"}, {\"at\": \"3s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}"), w), 1, "two spans from 1s to 3s and a cue at 3s: start, start, the later end, the earlier end, the start");
+        Port.Cells w2 = Port.NewCells();
+        Port.CellsPush(w2, 1);
+        Port.CellsPush(w2, 0);
+        Port.CellsPush(w2, -2);
+        Port.CellsPush(w2, -1);
+        Port.AssertEq(CodesAre(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"2s\", \"dur\": \"3s\", \"op\": \"attr\", \"target\": \"p\", \"set\": {\"a\": \"1\"}}, {\"at\": \"1s\", \"dur\": \"1500ms\", \"op\": \"style\", \"target\": \"p\", \"set\": {\"color\": \"red\"}}]}"), w2), 1, "a span written second but starting first: its start, the other's start, its end at 2.5s, the other's at 5s");
+        Port.AssertEq(FmtLaw(Port.TextBlob("{\"nome-timeline\": 1, \"fps\": 24, \"cues\": [{\"at\": \"2s\", \"dur\": \"12f\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<i></i>\"}]}")), 0, "fmt keeps spans' ends");
+    }
+    [Xunit.Fact]
+    public static void TestASpanIsRefusedWhereItCannotUndo() {
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"remove\", \"target\": \"p\"}]}")), 1, "remove cannot be a span");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"0s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")), 1, "a zero duration");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"marks\": {\"m\": \"1s\"}, \"cues\": [{\"at\": \"1s\", \"dur\": \"m\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")), 1, "a mark is not a duration");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")), 0, "a text span reads");
     }
     [Xunit.Fact]
     public static void TestMediaReadsTheSceneKindSettingsOwns() {

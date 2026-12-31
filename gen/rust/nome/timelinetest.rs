@@ -6,28 +6,49 @@ use crate::nome::settings::*;
 use crate::nome::timeline::*;
 
 pub(crate) fn events(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
-    // The event list of timeline `b`: each event's time (three cells)
-    // and op, in event order; -1 when it does not read.
+    // The event list of timeline `b`, spans' ends included (VT2): each
+    // event's time (three cells), op and whether it is an end, in event
+    // order; -1 when it does not read.
     let t: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cues: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let diag: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ev: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if tl_read(b, t, hd, marks, cues, diag, 1, 1) > 0 {
         return -1;
     }
-    tl_order(cues, order);
+    tl_events(cues, ev);
     let mut i: i32 = 0;
-    while i < crate::port::cells_len(order) {
-        let c: i32 = crate::port::cells_at(order, i);
-        crate::port::cells_push(out, crate::port::cells_at(cues, (c * tc_stride()) + tc_at()));
-        crate::port::cells_push(out, crate::port::cells_at(cues, ((c * tc_stride()) + tc_at()) + 1));
-        crate::port::cells_push(out, crate::port::cells_at(cues, ((c * tc_stride()) + tc_at()) + 2));
+    while i < crate::port::cells_len(ev) {
+        let e: i32 = crate::port::cells_at(ev, i);
+        let c: i32 = tl_ev_cue(e);
+        let at: i32 = (c * tc_stride()) + tl_ev_time(e);
+        crate::port::cells_push(out, crate::port::cells_at(cues, at));
+        crate::port::cells_push(out, crate::port::cells_at(cues, at + 1));
+        crate::port::cells_push(out, crate::port::cells_at(cues, at + 2));
         crate::port::cells_push(out, tl_cue_at(cues, c, tc_op()));
+        if e < 0 {
+            crate::port::cells_push(out, 1);
+        } else {
+            crate::port::cells_push(out, 0);
+        }
         i += 1;
     }
-    return crate::port::cells_len(order);
+    return crate::port::cells_len(ev);
+}
+pub(crate) fn event_codes(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    // The event list of `b` as its codes: cue `c`'s start is c, its end
+    // -1-c, cues numbered as written.
+    let t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cues: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let diag: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if tl_read(b, t, hd, marks, cues, diag, 1, 1) > 0 {
+        return -1;
+    }
+    return tl_events(cues, out);
 }
 pub(crate) fn sorted_already(b: &[u8]) -> i32 {
     // 1 when `b`'s cues are in event order as written.
@@ -87,6 +108,11 @@ pub(crate) fn same_cells(x: &mut crate::port::Cells, y: &mut crate::port::Cells)
     }
     return 1;
 }
+pub(crate) fn codes_are(b: &[u8], want: &mut crate::port::Cells) -> i32 {
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    event_codes(b, got);
+    return same_cells(got, want);
+}
 pub(crate) fn fmt_law(b: &[u8]) -> i32 {
     // 0 when `fmt` holds on `b`: 1 it did not read, 2 fmt of fmt
     // differs, 3 the events differ, 4 fmt's own cues needed sorting.
@@ -135,6 +161,32 @@ fn test_a_broken_rule_is_an_error() {
     crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"class\", \"target\": {\"cue\": \"later\"}, \"add\": \"a\"}, {\"id\": \"later\", \"at\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p></p>\"}]}")[..]), 1, "a cue reference to a later cue");
     crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")[..]), 1, "a media command is not yet");
     crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")[..]), 1, "a selector that does not parse");
+}
+#[test]
+fn test_span_events_unwind_in_order() {
+    // VT-5 for spans: at one time ends come before starts, ends unwind
+    // in reverse start order, and a span is visible on [start, end).
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(w, 0);
+    crate::port::cells_push(w, 1);
+    crate::port::cells_push(w, -2);
+    crate::port::cells_push(w, -1);
+    crate::port::cells_push(w, 2);
+    crate::port::assert_eq(codes_are(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"a\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"b\"}, {\"at\": \"3s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")[..], w), 1, "two spans from 1s to 3s and a cue at 3s: start, start, the later end, the earlier end, the start");
+    let w2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(w2, 1);
+    crate::port::cells_push(w2, 0);
+    crate::port::cells_push(w2, -2);
+    crate::port::cells_push(w2, -1);
+    crate::port::assert_eq(codes_are(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"2s\", \"dur\": \"3s\", \"op\": \"attr\", \"target\": \"p\", \"set\": {\"a\": \"1\"}}, {\"at\": \"1s\", \"dur\": \"1500ms\", \"op\": \"style\", \"target\": \"p\", \"set\": {\"color\": \"red\"}}]}")[..], w2), 1, "a span written second but starting first: its start, the other's start, its end at 2.5s, the other's at 5s");
+    crate::port::assert_eq(fmt_law(&crate::port::text_blob("{\"nome-timeline\": 1, \"fps\": 24, \"cues\": [{\"at\": \"2s\", \"dur\": \"12f\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<i></i>\"}]}")[..]), 0, "fmt keeps spans' ends");
+}
+#[test]
+fn test_a_span_is_refused_where_it_cannot_undo() {
+    crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"remove\", \"target\": \"p\"}]}")[..]), 1, "remove cannot be a span");
+    crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"0s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")[..]), 1, "a zero duration");
+    crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"marks\": {\"m\": \"1s\"}, \"cues\": [{\"at\": \"1s\", \"dur\": \"m\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")[..]), 1, "a mark is not a duration");
+    crate::port::assert_eq(errors_of(&crate::port::text_blob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")[..]), 0, "a text span reads");
 }
 #[test]
 fn test_media_reads_the_scene_kind_settings_owns() {

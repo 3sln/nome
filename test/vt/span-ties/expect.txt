@@ -1,0 +1,10 @@
+diag warning vt-span-overlap short /cues/3/target 8 57 cue short at 6s: changes property `color`, which span `long` also changed; the span's end restores what it found there, undoing this change
+canonical 946 8429074e49400b21
+frame 1s 2272 be1a4ab7c6cba81a
+frame 2s 2302 470d5b80ea8362ae
+frame 4s 1603 7f57c3a2431fe806
+frame 5s 1624 b30044ea01e65974
+frame 6s 1623 dca4102f787c9ebd
+frame 7s 1603 7f57c3a2431fe806
+frame 8.5s 1858 dccc0100b314bd44
+frame 9s 1858 dccc0100b314bd44

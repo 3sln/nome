@@ -416,6 +416,21 @@ else
   bad=1
 fi
 
+# --- scenes (VT2) ---------------------------------------------------------------
+#
+# THE FIFTH HOST `bb vt` HOLDS IDENTICAL: every test/vt fixture through the
+# JavaScript SDK's `Scene`, its text equal to expect.txt to the byte, then the
+# SDK's own surface (kin/scripts/wasm-scenes.mjs says what).
+if guarded 600 "$work/scenes.out" "$work/scenes.err" "$NODE" "$repo/kin/scripts/wasm-scenes.mjs" \
+     "$repo/sdk/js/nome.mjs" "$work/wasm/nome.wasm" "$repo/test/vt"; then
+  cat "$work/scenes.out"
+else
+  cat "$work/scenes.out"
+  grep -q FAIL "$work/scenes.out" || echo "  FAIL the JavaScript scenes did not finish:"
+  sed 's/^/    /' < "$work/scenes.err" | head -20
+  bad=1
+fi
+
 # --- the XHTML compiler (D1468) ------------------------------------------------
 #
 # D1534: COMPILED FOR AN ENGINE (`engine.compileXhtml`, the native SDKs'

@@ -2,12 +2,14 @@
 // source: nome.morph
 
 use crate::nome::csstokens::*;
+use crate::nome::docurl::*;
 use crate::nome::dom::*;
 use crate::nome::json::*;
 use crate::nome::selectors::*;
 use crate::nome::tags::*;
 use crate::nome::timeline::*;
 use crate::nome::tree::*;
+use crate::nome::url::*;
 use crate::nome::vtime::*;
 
 pub(crate) static MO_PHRASES: [i32; 315] = [
@@ -440,6 +442,179 @@ pub(crate) fn place_roots(mut nodes: &mut crate::port::Cells, mut org: &mut crat
     }
     return 0;
 }
+pub fn mu_stride() -> i32 {
+    return 9;
+}
+pub(crate) fn mu_cue() -> i32 {
+    return 0;
+}
+pub(crate) fn mu_kind() -> i32 {
+    return 1;
+}
+pub(crate) fn mu_el() -> i32 {
+    return 2;
+}
+pub(crate) fn mu_name() -> i32 {
+    return 3;
+}
+pub(crate) fn mu_name_span() -> i32 {
+    return 4;
+}
+pub(crate) fn mu_had() -> i32 {
+    return 5;
+}
+pub(crate) fn mu_val() -> i32 {
+    return 6;
+}
+pub(crate) fn mu_val_span() -> i32 {
+    return 7;
+}
+pub(crate) fn mu_open() -> i32 {
+    return 8;
+}
+pub(crate) fn uk_attr() -> i32 {
+    return 1;
+}
+pub(crate) fn uk_style() -> i32 {
+    return 2;
+}
+pub(crate) fn uk_class() -> i32 {
+    return 3;
+}
+pub(crate) fn uk_text() -> i32 {
+    return 4;
+}
+pub(crate) fn uk_presence() -> i32 {
+    return 5;
+}
+pub(crate) fn mu_at(undo: &mut crate::port::Cells, r: i32, f: i32) -> i32 {
+    return crate::port::cells_at(undo, (r * mu_stride()) + f);
+}
+pub(crate) fn undo_push(mut undo: &mut crate::port::Cells, mut text: &mut crate::port::Cells, c: i32, kind: i32, el: i32, name: &mut Vec<u8>, had: i32, val: i32, val_span: i32) -> i32 {
+    // One record: cue `c` changed `name` (kind `uk-...`) on `el`, which
+    // had `had` and the value at `val` (a text run, -1 none).
+    let nv: &[u8] = &(name)[..];
+    let mut nat: i32 = -1;
+    let mut nspan: i32 = 0;
+    if crate::port::blob_len(nv) > 0 {
+        nat = text_span(text, nv, 0, crate::port::blob_len(nv), 0);
+        nspan = text_len(text, nat);
+    }
+    crate::port::cells_push(undo, c);
+    crate::port::cells_push(undo, kind);
+    crate::port::cells_push(undo, el);
+    crate::port::cells_push(undo, nat);
+    crate::port::cells_push(undo, nspan);
+    crate::port::cells_push(undo, had);
+    crate::port::cells_push(undo, val);
+    crate::port::cells_push(undo, val_span);
+    crate::port::cells_push(undo, 1);
+    return (crate::port::cells_len(undo) / mu_stride()) - 1;
+}
+pub(crate) fn run_is(text: &mut crate::port::Cells, at: i32, span: i32, name: &mut Vec<u8>) -> i32 {
+    // 1 when the text run is `name` (UTF-8).
+    if at < 0 {
+        if ((name).len() as i32) == 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    let k: &mut Vec<u8> = &mut Vec::<u8>::new();
+    run_utf8(text, at, span, k);
+    return token_same(k, name);
+}
+pub(crate) fn held_by(text: &mut crate::port::Cells, undo: &mut crate::port::Cells, el: i32, kind: i32, name: &mut Vec<u8>, c: i32) -> i32 {
+    // The cue of an open span, not `c`, that recorded changing `name`
+    // (kind `kind`) on `el`, or -1. The `class` and `style` attributes
+    // are what class tokens and declarations are, so an `attr` cue
+    // naming one meets every token or declaration a span holds.
+    let mut r: i32 = 0;
+    let n: i32 = crate::port::cells_len(undo) / mu_stride();
+    let cls: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let sty: &mut Vec<u8> = &mut Vec::<u8>::new();
+    phrase_bytes(mp_class(), cls);
+    phrase_bytes(mp_style(), sty);
+    while r < n {
+        let k: i32 = mu_at(undo, r, mu_kind());
+        let rc: i32 = mu_at(undo, r, mu_cue());
+        if (mu_at(undo, r, mu_open()) == 1) && ((rc != c) && (mu_at(undo, r, mu_el()) == el)) {
+            let na: i32 = mu_at(undo, r, mu_name());
+            let ns: i32 = mu_at(undo, r, mu_name_span());
+            if (k == kind) && ((k == uk_text()) || (run_is(text, na, ns, name) == 1)) {
+                return rc;
+            }
+            if kind == uk_attr() {
+                if ((k == uk_class()) && (token_same(name, cls) == 1)) || ((k == uk_style()) && (token_same(name, sty) == 1)) {
+                    return rc;
+                }
+            }
+            if k == uk_attr() {
+                if ((kind == uk_class()) && (run_is(text, na, ns, cls) == 1)) || ((kind == uk_style()) && (run_is(text, na, ns, sty) == 1)) {
+                    return rc;
+                }
+            }
+        }
+        r += 1;
+    }
+    return -1;
+}
+pub(crate) fn overlap(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, undo: &mut crate::port::Cells, el: i32, kind: i32, name: &mut Vec<u8>, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut warn: &mut crate::port::Cells, mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells) -> i32 {
+    // `vt-span-overlap` (design §2.5), once an event: cue `c` changes
+    // what an open span of another cue changed on the same element, so
+    // that span's end will restore what it found and undo this change.
+    if crate::port::cells_at(warn, 0) > 0 {
+        return 0;
+    }
+    let h: i32 = held_by(text, undo, el, kind, name, c);
+    if h < 0 {
+        return 0;
+    }
+    crate::port::cells_set(warn, 0, 1);
+    event_dg(diag, hd, b, t, cues, c, tp_s_warning(), tp_n_span_overlap());
+    tl_say(diag, tp_m_changes());
+    if kind == uk_text() {
+        tl_say(diag, tp_m_w_children());
+    } else {
+        if kind == uk_class() {
+            tl_say(diag, tp_m_w_class());
+        }
+        if kind == uk_attr() {
+            tl_say(diag, tp_m_w_attr());
+        }
+        if kind == uk_style() {
+            tl_say(diag, tp_m_w_property());
+        }
+        tl_say(diag, tp_m_tick());
+        tl_say_bytes(diag, name);
+        tl_say(diag, tp_m_tick());
+    }
+    tl_say(diag, tp_m_which_span());
+    tl_say(diag, tp_m_tick());
+    let idm: i32 = tl_cue_at(cues, h, tc_id());
+    let id: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if idm >= 0 {
+        js_string_of(b, t, idm, id);
+        tl_say_bytes(diag, id);
+    } else {
+        crate::port::bytes_push(diag, 35);
+        tl_say_int(diag, tl_cue_at(cues, h, 1));
+    }
+    tl_say(diag, tp_m_tick());
+    tl_say(diag, tp_m_overlap_end());
+    return tl_dg_end(diag);
+}
+pub(crate) fn connected(nodes: &mut crate::port::Cells, doc: i32, n: i32) -> i32 {
+    // 1 when `n` is in the document's light tree.
+    let mut x: i32 = n;
+    while x >= 0 {
+        if x == doc {
+            return 1;
+        }
+        x = node_at(nodes, x, nf_parent());
+    }
+    return 0;
+}
 pub(crate) fn is_space(c: i32) -> i32 {
     if (c == 32) || ((c == 9) || ((c == 10) || ((c == 12) || (c == 13)))) {
         return 1;
@@ -572,24 +747,30 @@ pub(crate) fn class_step(mut list: &mut Vec<u8>, token: &mut Vec<u8>, how: i32) 
     copy_bytes(out, list);
     return 0;
 }
-pub(crate) fn class_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32) -> i32 {
+pub(crate) fn class_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut undo: &mut crate::port::Cells, mut warn: &mut crate::port::Cells, mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells) -> i32 {
+    // `classList` add, remove and toggle on `el`, in that order. A
+    // span records each token whose state it changed (VT-8).
     let name: &mut Vec<u8> = &mut Vec::<u8>::new();
     let list: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let before: &mut Vec<u8> = &mut Vec::<u8>::new();
     phrase_bytes(mp_class(), name);
     let had: i32 = attr_value(nodes, attrs, text, el, name, list);
     let mut p: i32 = tp_p_add();
+    copy_bytes(list, before);
     while p <= tp_p_toggle() {
         let m: i32 = tl_cue_key(cues, c, p);
         if m >= 0 {
             if js_at(t, m, jf_kind()) == jk_string() {
                 let tok: &mut Vec<u8> = &mut Vec::<u8>::new();
                 js_string_of(b, t, m, tok);
+                overlap(nodes, text, undo, el, uk_class(), tok, b, t, cues, c, warn, diag, hd);
                 class_step(list, tok, p - tp_p_add());
             } else {
                 let mut e: i32 = js_at(t, m, jf_first());
                 while e >= 0 {
                     let tok2: &mut Vec<u8> = &mut Vec::<u8>::new();
                     js_string_of(b, t, e, tok2);
+                    overlap(nodes, text, undo, el, uk_class(), tok2, b, t, cues, c, warn, diag, hd);
                     class_step(list, tok2, p - tp_p_add());
                     e = js_at(t, e, jf_next());
                 }
@@ -600,8 +781,42 @@ pub(crate) fn class_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
     if (had == 0) && (((list).len() as i32) == 0) {
         return 0;
     }
+    if tl_cue_at(cues, c, tc_span()) == 1 {
+        let was_set: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let now_set: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut q: i32 = 0;
+        undo_push(undo, text, c, uk_presence(), el, name, had, -1, 0);
+        tokens_of(before, was_set);
+        tokens_of(list, now_set);
+        while q < (crate::port::cells_len(now_set) / 2) {
+            let tk: &mut Vec<u8> = &mut Vec::<u8>::new();
+            slice_bytes(list, crate::port::cells_at(now_set, q * 2), crate::port::cells_at(now_set, (q * 2) + 1), tk);
+            if token_index(before, was_set, tk) < 0 {
+                undo_push(undo, text, c, uk_class(), el, tk, 1, -1, 0);
+            }
+            q += 1;
+        }
+        q = 0;
+        while q < (crate::port::cells_len(was_set) / 2) {
+            let tk2: &mut Vec<u8> = &mut Vec::<u8>::new();
+            slice_bytes(before, crate::port::cells_at(was_set, q * 2), crate::port::cells_at(was_set, (q * 2) + 1), tk2);
+            if token_index(list, now_set, tk2) < 0 {
+                undo_push(undo, text, c, uk_class(), el, tk2, 2, -1, 0);
+            }
+            q += 1;
+        }
+    }
     attr_set(nodes, attrs, text, el, name, list);
     return 1;
+}
+pub(crate) fn slice_bytes(s: &mut Vec<u8>, at: i32, n: i32, mut out: &mut Vec<u8>) -> i32 {
+    crate::port::bytes_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::bytes_push(out, (s)[(at + i) as usize] as i32);
+        i += 1;
+    }
+    return n;
 }
 pub(crate) fn trim_range(s: &mut Vec<u8>, from: i32, to: i32, mut out: &mut Vec<u8>) -> i32 {
     crate::port::bytes_drop(out, 0);
@@ -791,19 +1006,60 @@ pub(crate) fn put_decl(mut pool: &mut Vec<u8>, mut decls: &mut crate::port::Cell
     crate::port::cells_push(decls, imp);
     return (crate::port::cells_len(decls) / 5) - 1;
 }
-pub(crate) fn style_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32) -> i32 {
+pub(crate) fn style_write(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, pool: &mut Vec<u8>, decls: &mut crate::port::Cells) -> i32 {
+    // The declarations re-serialised into `el`'s `style`: `name:
+    // value;` (or `name: value !important;`) joined by one space, the
+    // order the declarations first appeared in.
+    let aname: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut q2: i32 = 0;
+    phrase_bytes(mp_style(), aname);
+    while q2 < (crate::port::cells_len(decls) / 5) {
+        let na: i32 = crate::port::cells_at(decls, q2 * 5);
+        if na >= 0 {
+            let nn: i32 = crate::port::cells_at(decls, (q2 * 5) + 1);
+            let va: i32 = crate::port::cells_at(decls, (q2 * 5) + 2);
+            let vn: i32 = crate::port::cells_at(decls, (q2 * 5) + 3);
+            let mut x: i32 = 0;
+            if ((out).len() as i32) > 0 {
+                crate::port::bytes_push(out, 32);
+            }
+            while x < nn {
+                crate::port::bytes_push(out, (pool)[(na + x) as usize] as i32);
+                x += 1;
+            }
+            mp_say(out, mp_colon());
+            x = 0;
+            while x < vn {
+                crate::port::bytes_push(out, (pool)[(va + x) as usize] as i32);
+                x += 1;
+            }
+            if crate::port::cells_at(decls, (q2 * 5) + 4) == 1 {
+                mp_say(out, mp_important_suffix());
+            }
+            crate::port::bytes_push(out, 59);
+        }
+        q2 += 1;
+    }
+    attr_set(nodes, attrs, text, el, aname, out);
+    return (out).len() as i32;
+}
+pub(crate) fn style_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut undo: &mut crate::port::Cells, mut warn: &mut crate::port::Cells, mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells) -> i32 {
     // CSSOM `style.setProperty`/`removeProperty` per `set` member, in
-    // order, then the attribute re-serialised: `name: value;` (or
-    // `name: value !important;`) joined by one space, the order the
-    // declarations first appeared in.
+    // order, then the attribute re-serialised. A span records each
+    // property's declaration as it found it (VT-8).
     let aname: &mut Vec<u8> = &mut Vec::<u8>::new();
     let old: &mut Vec<u8> = &mut Vec::<u8>::new();
     let pool: &mut Vec<u8> = &mut Vec::<u8>::new();
     let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let setm: i32 = tl_cue_key(cues, c, tp_p_set());
     let impm: i32 = tl_cue_key(cues, c, tp_p_important());
+    let span: i32 = tl_cue_at(cues, c, tc_span());
     phrase_bytes(mp_style(), aname);
-    attr_value(nodes, attrs, text, el, aname, old);
+    let had: i32 = attr_value(nodes, attrs, text, el, aname, old);
+    if span == 1 {
+        undo_push(undo, text, c, uk_presence(), el, aname, had, -1, 0);
+    }
     declarations(old, pool, decls);
     let mut m: i32 = js_at(t, setm, jf_first());
     while m >= 0 {
@@ -811,6 +1067,20 @@ pub(crate) fn style_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         js_key_of(b, t, m, name);
         if (((name).len() as i32) < 2) || ((((name)[(0) as usize] as i32) != 45) || (((name)[(1) as usize] as i32) != 45)) {
             lower_name(name);
+        }
+        overlap(nodes, text, undo, el, uk_style(), name, b, t, cues, c, warn, diag, hd);
+        if span == 1 {
+            let q0: i32 = decl_named(pool, decls, name);
+            if (q0 >= 0) && (crate::port::cells_at(decls, q0 * 5) >= 0) {
+                let was: &mut Vec<u8> = &mut Vec::<u8>::new();
+                slice_bytes(pool, crate::port::cells_at(decls, (q0 * 5) + 2), crate::port::cells_at(decls, (q0 * 5) + 3), was);
+                let wv: &[u8] = &(was)[..];
+                let wat: i32 = text_span(text, wv, 0, crate::port::blob_len(wv), 0);
+                let wspan: i32 = text_len(text, wat);
+                undo_push(undo, text, c, uk_style(), el, name, 1 + crate::port::cells_at(decls, (q0 * 5) + 4), wat, wspan);
+            } else {
+                undo_push(undo, text, c, uk_style(), el, name, 0, -1, 0);
+            }
         }
         if js_at(t, m, jf_kind()) == jk_null() {
             let q: i32 = decl_named(pool, decls, name);
@@ -841,36 +1111,7 @@ pub(crate) fn style_op(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         }
         m = js_at(t, m, jf_next());
     }
-    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let mut q2: i32 = 0;
-    while q2 < (crate::port::cells_len(decls) / 5) {
-        let na: i32 = crate::port::cells_at(decls, q2 * 5);
-        if na >= 0 {
-            let nn: i32 = crate::port::cells_at(decls, (q2 * 5) + 1);
-            let va: i32 = crate::port::cells_at(decls, (q2 * 5) + 2);
-            let vn: i32 = crate::port::cells_at(decls, (q2 * 5) + 3);
-            let mut x: i32 = 0;
-            if ((out).len() as i32) > 0 {
-                crate::port::bytes_push(out, 32);
-            }
-            while x < nn {
-                crate::port::bytes_push(out, (pool)[(na + x) as usize] as i32);
-                x += 1;
-            }
-            mp_say(out, mp_colon());
-            x = 0;
-            while x < vn {
-                crate::port::bytes_push(out, (pool)[(va + x) as usize] as i32);
-                x += 1;
-            }
-            if crate::port::cells_at(decls, (q2 * 5) + 4) == 1 {
-                mp_say(out, mp_important_suffix());
-            }
-            crate::port::bytes_push(out, 59);
-        }
-        q2 += 1;
-    }
-    attr_set(nodes, attrs, text, el, aname, out);
+    style_write(nodes, attrs, text, el, pool, decls);
     return 1;
 }
 pub(crate) fn token_same(x: &mut Vec<u8>, y: &mut Vec<u8>) -> i32 {
@@ -890,11 +1131,15 @@ pub(crate) fn say_time(mut out: &mut Vec<u8>, cues: &mut crate::port::Cells, c: 
     return vt_format(vt_num(cues, (c * tc_stride()) + tc_at()), vt_den(cues, (c * tc_stride()) + tc_at()), out);
 }
 pub(crate) fn event_dg(mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, sev: i32, name: i32) -> i32 {
-    // A diagnostic about cue `c`'s event: at its `target`, then
-    // `cue ID at T`.
+    // A diagnostic about cue `c`'s event at its `target`.
+    let tgm: i32 = tl_cue_at(cues, c, tc_target());
+    return event_dg_at(diag, hd, b, t, cues, c, tgm, sev, name);
+}
+pub(crate) fn event_dg_at(mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, tgm: i32, sev: i32, name: i32) -> i32 {
+    // A diagnostic about cue `c`'s event, at member `tgm` of the cue,
+    // then `cue ID at T`.
     let ptr: &mut Vec<u8> = &mut Vec::<u8>::new();
     let id: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let tgm: i32 = tl_cue_at(cues, c, tc_target());
     let idm: i32 = tl_cue_at(cues, c, tc_id());
     tl_pointer(b, t, tgm, ptr);
     if idm >= 0 {
@@ -939,9 +1184,21 @@ pub(crate) fn say_target(mut diag: &mut Vec<u8>, b: &[u8], t: &mut crate::port::
     }
     return 0;
 }
+pub(crate) fn hash_at(s: &mut Vec<u8>) -> i32 {
+    // Where a template reference's `#` is (its URL is what precedes it).
+    let mut i: i32 = 0;
+    while i < ((s).len() as i32) {
+        if ((s)[(i) as usize] as i32) == 35 {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
 pub(crate) fn source_roots(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, ctx: i32, mut roots: &mut crate::port::Cells) -> i32 {
     // Cue `c`'s source parsed or cloned as detached roots, in order;
-    // answers how many, or -1 for a template the document lacks.
+    // answers how many, -1 for a template its document lacks, or -2 for
+    // a template document that could not be loaded.
     crate::port::cells_drop(roots, 0);
     let s: &mut Vec<u8> = &mut Vec::<u8>::new();
     let src: i32 = tl_cue_at(cues, c, tc_src());
@@ -964,12 +1221,21 @@ pub(crate) fn source_roots(mut nodes: &mut crate::port::Cells, mut attrs: &mut c
         return crate::port::cells_len(roots);
     }
     let id: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let mut i3: i32 = 1;
+    let hash: i32 = hash_at(s);
+    let mut i3: i32 = hash + 1;
+    let ext: i32 = tl_cue_at(cues, c, tc_ext());
+    let mut home: i32 = doc;
     while i3 < ((s).len() as i32) {
         crate::port::bytes_push(id, (s)[(i3) as usize] as i32);
         i3 += 1;
     }
-    let tpl: i32 = template_by_id(nodes, attrs, text, doc, id);
+    if hash > 0 {
+        if ext < -1 {
+            return -2;
+        }
+        home = ext;
+    }
+    let tpl: i32 = template_by_id(nodes, attrs, text, home, id);
     if tpl < 0 {
         return -1;
     }
@@ -1006,10 +1272,49 @@ pub(crate) fn kind_dg(mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells, b
     tl_say(diag, tp_m_close());
     return tl_dg_end(diag);
 }
-pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, b: &[u8], t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut org: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32) -> i32 {
-    // Cue `c`'s start event on the tree as it is now.
+pub(crate) fn missing_dg(mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells, b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, got: i32) -> i32 {
+    // `vt-template-missing`, at the cue's `template`: its document has
+    // no such template (`got` -1), or could not be loaded (-2).
+    let s: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let src: i32 = tl_cue_at(cues, c, tc_src());
+    js_string_of(b, t, src, s);
+    event_dg_at(diag, hd, b, t, cues, c, src, tp_s_warning(), tp_n_template_missing());
+    let hash: i32 = hash_at(s);
+    if hash == 0 {
+        tl_say(diag, tp_m_template_missing());
+        tl_say(diag, tp_m_tick());
+        tl_say_bytes(diag, s);
+        tl_say(diag, tp_m_tick());
+    } else {
+        let url: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let id: &mut Vec<u8> = &mut Vec::<u8>::new();
+        slice_bytes(s, 0, hash, url);
+        slice_bytes(s, hash + 1, ((s).len() as i32) - (hash + 1), id);
+        crate::port::bytes_push(diag, 58);
+        crate::port::bytes_push(diag, 32);
+        tl_say(diag, tp_m_tick());
+        tl_say_bytes(diag, url);
+        tl_say(diag, tp_m_tick());
+        if got == -2 {
+            tl_say(diag, tp_m_load_failed());
+            tl_say(diag, tp_m_load_absent() + ((-2 - tl_cue_at(cues, c, tc_ext())) - 1));
+        } else {
+            tl_say(diag, tp_m_template_in());
+            tl_say(diag, tp_m_tick());
+            tl_say_bytes(diag, id);
+            tl_say(diag, tp_m_tick());
+        }
+    }
+    return tl_dg_end(diag);
+}
+pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, b: &[u8], t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut org: &mut crate::port::Cells, mut undo: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32) -> i32 {
+    // Cue `c`'s start event on the tree as it is now. A span's start
+    // writes what it changes into the undo log.
     let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let op: i32 = tl_cue_at(cues, c, tc_op());
+    let span: i32 = tl_cue_at(cues, c, tc_span());
+    let warn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(warn, 0);
     org_grow(org, nodes);
     targets(nodes, attrs, text, doc, b, t, cues, c, org, found);
     if crate::port::cells_len(found) == 0 {
@@ -1046,7 +1351,7 @@ pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crat
                 let roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let got: i32 = source_roots(nodes, attrs, text, doc, b, t, cues, c, ctx, roots);
                 if got < 0 {
-                    missing = 1;
+                    missing = got;
                 } else {
                     place_roots(nodes, org, roots, el, position, c, k);
                     if op == to_replace() {
@@ -1066,6 +1371,15 @@ pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crat
                 if node_at(nodes, el, nf_ns()) == ns_html() {
                     lower_name(name);
                 }
+                overlap(nodes, text, undo, el, uk_attr(), name, b, t, cues, c, warn, diag, hd);
+                if span == 1 {
+                    let a: i32 = attr_find(nodes, attrs, text, el, name);
+                    if a >= 0 {
+                        undo_push(undo, text, c, uk_attr(), el, name, 1, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()));
+                    } else {
+                        undo_push(undo, text, c, uk_attr(), el, name, 0, -1, 0);
+                    }
+                }
                 if js_at(t, m, jf_kind()) == jk_null() {
                     attr_remove(nodes, attrs, text, el, name);
                 } else {
@@ -1077,10 +1391,10 @@ pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crat
             }
         }
         if op == to_class() {
-            class_op(nodes, attrs, text, el, b, t, cues, c);
+            class_op(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd);
         }
         if op == to_style() {
-            style_op(nodes, attrs, text, el, b, t, cues, c);
+            style_op(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd);
         }
         if op == to_text() {
             if can_hold(nodes, el) == 0 {
@@ -1088,36 +1402,170 @@ pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crat
             } else {
                 let s: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let mut more: i32 = 1;
+                let gone: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut tn: i32 = -1;
+                let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+                overlap(nodes, text, undo, el, uk_text(), none, b, t, cues, c, warn, diag, hd);
                 js_string_of(b, t, tl_cue_key(cues, c, tp_p_text()), s);
                 while more == 1 {
                     let ch: i32 = first_child(nodes, el);
                     if ch < 0 {
                         more = 0;
                     } else {
+                        crate::port::cells_push(gone, ch);
                         detach(nodes, ch);
                     }
                 }
                 if ((s).len() as i32) > 0 {
                     let v: &[u8] = &(s)[..];
                     let at: i32 = text_span(text, v, 0, crate::port::blob_len(v), 0);
-                    let tn: i32 = new_node(nodes, nk_text(), at, text_len(text, at));
+                    tn = new_node(nodes, nk_text(), at, text_len(text, at));
                     append_child(nodes, el, tn);
+                }
+                if span == 1 {
+                    let mut g: i32 = 0;
+                    if crate::port::cells_len(gone) == 0 {
+                        undo_push(undo, text, c, uk_text(), el, none, -1, tn, 0);
+                    }
+                    while g < crate::port::cells_len(gone) {
+                        undo_push(undo, text, c, uk_text(), el, none, crate::port::cells_at(gone, g), tn, 0);
+                        g += 1;
+                    }
                 }
             }
         }
         k += 1;
     }
-    if missing == 1 {
-        let s2: &mut Vec<u8> = &mut Vec::<u8>::new();
-        event_dg(diag, hd, b, t, cues, c, tp_s_warning(), tp_n_template_missing());
-        tl_say(diag, tp_m_template_missing());
-        js_string_of(b, t, tl_cue_at(cues, c, tc_src()), s2);
-        tl_say(diag, tp_m_tick());
-        tl_say_bytes(diag, s2);
-        tl_say(diag, tp_m_tick());
-        tl_dg_end(diag);
+    if missing < 0 {
+        missing_dg(diag, hd, b, t, cues, c, missing);
     }
     return crate::port::cells_len(found);
+}
+pub(crate) fn restore_run(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, undo: &mut crate::port::Cells, r: i32, mut name: &mut Vec<u8>, mut value: &mut Vec<u8>) -> i32 {
+    // Record `r`'s name and value as UTF-8.
+    crate::port::bytes_drop(name, 0);
+    crate::port::bytes_drop(value, 0);
+    if mu_at(undo, r, mu_name()) >= 0 {
+        run_utf8(text, mu_at(undo, r, mu_name()), mu_at(undo, r, mu_name_span()), name);
+    }
+    if mu_at(undo, r, mu_val()) >= 0 {
+        run_utf8(text, mu_at(undo, r, mu_val()), mu_at(undo, r, mu_val_span()), value);
+    }
+    return 0;
+}
+pub(crate) fn undo_one(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, undo: &mut crate::port::Cells, r: i32) -> i32 {
+    // Record `r` undone on its element.
+    let k: i32 = mu_at(undo, r, mu_kind());
+    let el: i32 = mu_at(undo, r, mu_el());
+    let had: i32 = mu_at(undo, r, mu_had());
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let value: &mut Vec<u8> = &mut Vec::<u8>::new();
+    restore_run(nodes, attrs, text, undo, r, name, value);
+    if k == uk_attr() {
+        if had == 1 {
+            attr_set(nodes, attrs, text, el, name, value);
+        } else {
+            attr_remove(nodes, attrs, text, el, name);
+        }
+    }
+    if k == uk_style() {
+        let aname: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let old: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let pool: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        phrase_bytes(mp_style(), aname);
+        attr_value(nodes, attrs, text, el, aname, old);
+        declarations(old, pool, decls);
+        if had == 0 {
+            let q: i32 = decl_named(pool, decls, name);
+            if q >= 0 {
+                crate::port::cells_set(decls, q * 5, -1);
+            }
+        } else {
+            put_decl(pool, decls, name, value, had - 1);
+        }
+        style_write(nodes, attrs, text, el, pool, decls);
+    }
+    if k == uk_class() {
+        let cname: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let list: &mut Vec<u8> = &mut Vec::<u8>::new();
+        phrase_bytes(mp_class(), cname);
+        attr_value(nodes, attrs, text, el, cname, list);
+        if had == 1 {
+            class_step(list, name, 1);
+        } else {
+            class_step(list, name, 0);
+        }
+        attr_set(nodes, attrs, text, el, cname, list);
+    }
+    if (k == uk_presence()) && (had == 0) {
+        let now: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if attr_value(nodes, attrs, text, el, name, now) == 1 {
+            if ((now).len() as i32) == 0 {
+                attr_remove(nodes, attrs, text, el, name);
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn end_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, cues: &mut crate::port::Cells, c: i32, org: &mut crate::port::Cells, mut undo: &mut crate::port::Cells) -> i32 {
+    // Span `c`'s end event: what its start changed, undone on the
+    // nodes it changed that are still connected (VT-8); an `insert`
+    // span's own roots removed.
+    let op: i32 = tl_cue_at(cues, c, tc_op());
+    let n: i32 = crate::port::cells_len(undo) / mu_stride();
+    if op == to_insert() {
+        let roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 0;
+        walk(nodes, attrs, text, doc, &(&mut Vec::<u8>::new())[..], toks, prog, bounds, -1, org, c, -1, roots);
+        while i < crate::port::cells_len(roots) {
+            detach(nodes, crate::port::cells_at(roots, i));
+            i += 1;
+        }
+        return 0;
+    }
+    if op == to_text() {
+        let mut r: i32 = 0;
+        while r < n {
+            if (mu_at(undo, r, mu_cue()) == c) && (mu_at(undo, r, mu_open()) == 1) {
+                let el: i32 = mu_at(undo, r, mu_el());
+                let tn: i32 = mu_at(undo, r, mu_val());
+                let child: i32 = mu_at(undo, r, mu_had());
+                let live: i32 = connected(nodes, doc, el);
+                crate::port::cells_set(undo, (r * mu_stride()) + mu_open(), 0);
+                if live == 1 {
+                    if child >= 0 {
+                        if (tn >= 0) && (node_at(nodes, tn, nf_parent()) == el) {
+                            insert_before(nodes, el, child, tn);
+                        } else {
+                            append_child(nodes, el, child);
+                        }
+                    }
+                    if ((r + 1) == n) || ((mu_at(undo, r + 1, mu_cue()) != c) || (mu_at(undo, r + 1, mu_el()) != el)) {
+                        if (tn >= 0) && (node_at(nodes, tn, nf_parent()) == el) {
+                            detach(nodes, tn);
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    let mut r2: i32 = n - 1;
+    while r2 >= 0 {
+        if (mu_at(undo, r2, mu_cue()) == c) && (mu_at(undo, r2, mu_open()) == 1) {
+            crate::port::cells_set(undo, (r2 * mu_stride()) + mu_open(), 0);
+            if connected(nodes, doc, mu_at(undo, r2, mu_el())) == 1 {
+                undo_one(nodes, attrs, text, undo, r2);
+            }
+        }
+        r2 -= 1;
+    }
+    return 0;
 }
 pub(crate) fn type_is_timeline(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // 1 when `el`'s `type`, white space trimmed and ASCII-lowercased,
@@ -1261,13 +1709,230 @@ pub fn mf_height() -> i32 {
 pub fn mf_events() -> i32 {
     return 3;
 }
-pub fn vt_prepare(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, doc: i32, source: &[u8], explicit: &[u8], has_explicit: i32, mut diag: &mut Vec<u8>, mut refusal: &mut Vec<u8>, mut facts: &mut crate::port::Cells, mut body: &mut Vec<u8>, mut t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut cues: &mut crate::port::Cells, mut order: &mut crate::port::Cells) -> i32 {
+pub fn ml_stride() -> i32 {
+    return 5;
+}
+pub fn vt_load_put(mut pool: &mut Vec<u8>, mut loads: &mut crate::port::Cells, r#ref: &[u8], kind: i32, body: &[u8]) -> i32 {
+    // Records that loading `ref` had outcome `kind` (0 found, with
+    // `body`). Answers the load's number.
+    let ra: i32 = (pool).len() as i32;
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(r#ref) {
+        crate::port::bytes_push(pool, crate::port::blob_u8(r#ref, i));
+        i += 1;
+    }
+    let ba: i32 = (pool).len() as i32;
+    i = 0;
+    if kind == 0 {
+        while i < crate::port::blob_len(body) {
+            crate::port::bytes_push(pool, crate::port::blob_u8(body, i));
+            i += 1;
+        }
+    }
+    crate::port::cells_push(loads, ra);
+    crate::port::cells_push(loads, crate::port::blob_len(r#ref));
+    let mut k: i32 = kind;
+    if (k < 0) || (k > 6) {
+        k = 3;
+    }
+    crate::port::cells_push(loads, k);
+    crate::port::cells_push(loads, ba);
+    crate::port::cells_push(loads, ((pool).len() as i32) - ba);
+    return (crate::port::cells_len(loads) / ml_stride()) - 1;
+}
+pub(crate) fn load_find(pool: &mut Vec<u8>, loads: &mut crate::port::Cells, r#ref: &mut Vec<u8>) -> i32 {
+    // The load of reference `ref`, or -1.
+    let mut q: i32 = 0;
+    let n: i32 = crate::port::cells_len(loads) / ml_stride();
+    while q < n {
+        let ra: i32 = crate::port::cells_at(loads, q * ml_stride());
+        let rn: i32 = crate::port::cells_at(loads, (q * ml_stride()) + 1);
+        if rn == ((r#ref).len() as i32) {
+            let mut same: i32 = 1;
+            let mut i: i32 = 0;
+            while i < rn {
+                if ((pool)[(ra + i) as usize] as i32) != ((r#ref)[(i) as usize] as i32) {
+                    same = 0;
+                }
+                i += 1;
+            }
+            if same == 1 {
+                return q;
+            }
+        }
+        q += 1;
+    }
+    return -1;
+}
+pub(crate) fn load_kind(loads: &mut crate::port::Cells, q: i32) -> i32 {
+    // Load `q`'s outcome kind; `Deferred` (6, not loaded) for none.
+    if q < 0 {
+        return 6;
+    }
+    return crate::port::cells_at(loads, (q * ml_stride()) + 2);
+}
+pub(crate) fn load_body(pool: &mut Vec<u8>, loads: &mut crate::port::Cells, q: i32, mut out: &mut Vec<u8>) -> i32 {
+    crate::port::bytes_drop(out, 0);
+    return slice_bytes(pool, crate::port::cells_at(loads, (q * ml_stride()) + 3), crate::port::cells_at(loads, (q * ml_stride()) + 4), out);
+}
+pub(crate) fn script_src(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut Vec<u8>) -> i32 {
+    // The timeline script's `src`, white space trimmed; 1, or 0 none.
+    let k: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    phrase_bytes(mp_src(), k);
+    if attr_value(nodes, attrs, text, el, k, v) == 0 {
+        return 0;
+    }
+    trim_range(v, 0, (v).len() as i32, out);
+    return 1;
+}
+pub(crate) fn template_doc(b: &[u8], t: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut out: &mut Vec<u8>) -> i32 {
+    // The document part of cue `c`'s `template: url#id`; 1, or 0 for
+    // a cue with none.
+    crate::port::bytes_drop(out, 0);
+    if (tl_cue_at(cues, c, tc_op()) < 0) || (tl_cue_at(cues, c, tc_op()) > to_replace()) {
+        return 0;
+    }
+    if tl_cue_at(cues, c, tc_src_kind()) != ts_template() {
+        return 0;
+    }
+    let s: &mut Vec<u8> = &mut Vec::<u8>::new();
+    js_string_of(b, t, tl_cue_at(cues, c, tc_src()), s);
+    let hash: i32 = hash_at(s);
+    if hash <= 0 {
+        return 0;
+    }
+    slice_bytes(s, 0, hash, out);
+    return 1;
+}
+pub(crate) fn want(mut out: &mut Vec<u8>, r#ref: &mut Vec<u8>) -> i32 {
+    // `ref` onto the LF-separated `out` unless it is there.
+    let mut i: i32 = 0;
+    let n: i32 = (out).len() as i32;
+    while i < n {
+        let mut j: i32 = i;
+        while (j < n) && (((out)[(j) as usize] as i32) != 10) {
+            j += 1;
+        }
+        if (j - i) == ((r#ref).len() as i32) {
+            let mut same: i32 = 1;
+            let mut x: i32 = 0;
+            while x < ((r#ref).len() as i32) {
+                if ((out)[(i + x) as usize] as i32) != ((r#ref)[(x) as usize] as i32) {
+                    same = 0;
+                }
+                x += 1;
+            }
+            if same == 1 {
+                return 0;
+            }
+        }
+        i = j + 1;
+    }
+    let mut y: i32 = 0;
+    while y < ((r#ref).len() as i32) {
+        crate::port::bytes_push(out, (r#ref)[(y) as usize] as i32);
+        y += 1;
+    }
+    crate::port::bytes_push(out, 10);
+    return 1;
+}
+pub fn vt_wants(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, doc: i32, explicit: &[u8], has_explicit: i32, pool: &mut Vec<u8>, loads: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // The references the scene must still load, one a line onto `out`
+    // (as written: the host resolves them against the document's
+    // base, `vt-base-url`); answers how many. The `src` of the timeline
+    // script first: what the timeline names is known once it is read.
+    crate::port::bytes_drop(out, 0);
+    let body: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if has_explicit == 1 {
+        let mut i: i32 = 0;
+        while i < crate::port::blob_len(explicit) {
+            crate::port::bytes_push(body, crate::port::blob_u8(explicit, i));
+            i += 1;
+        }
+    } else {
+        scripts(nodes, attrs, text, doc, found);
+        if crate::port::cells_len(found) != 1 {
+            return 0;
+        }
+        let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if script_src(nodes, attrs, text, crate::port::cells_at(found, 0), src) == 1 {
+            let q: i32 = load_find(pool, loads, src);
+            if q < 0 {
+                return want(out, src);
+            }
+            if load_kind(loads, q) != 0 {
+                return 0;
+            }
+            load_body(pool, loads, q, body);
+        } else {
+            mo_script_text(nodes, attrs, text, doc, body);
+        }
+    }
+    let t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cues: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let diag: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let tl: &[u8] = &(body)[..];
+    let mut n: i32 = 0;
+    let mut c: i32 = 0;
+    tl_read(tl, t, hd, marks, cues, diag, 1, 1);
+    while c < tl_cue_count(cues) {
+        let r#ref: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if template_doc(tl, t, cues, c, r#ref) == 1 {
+            if load_find(pool, loads, r#ref) < 0 {
+                n += want(out, r#ref);
+            }
+        }
+        c += 1;
+    }
+    return n;
+}
+pub(crate) fn load_templates(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, tl: &[u8], t: &mut crate::port::Cells, mut cues: &mut crate::port::Cells, pool: &mut Vec<u8>, loads: &mut crate::port::Cells) -> i32 {
+    // Every `template: url#id` cue's document: each loaded one parsed,
+    // once, into the scene's arenas as a detached fragment (its
+    // templates are cloned from there like the document's own), its
+    // root in `tc-ext`; a load that failed as -2 - its outcome kind.
+    let roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    let mut c: i32 = 0;
+    while q < (crate::port::cells_len(loads) / ml_stride()) {
+        crate::port::cells_push(roots, -1);
+        q += 1;
+    }
+    while c < tl_cue_count(cues) {
+        let r#ref: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if template_doc(tl, t, cues, c, r#ref) == 1 {
+            let l: i32 = load_find(pool, loads, r#ref);
+            let kind: i32 = load_kind(loads, l);
+            if kind != 0 {
+                crate::port::cells_set(cues, (c * tc_stride()) + tc_ext(), -2 - kind);
+            } else {
+                if crate::port::cells_at(roots, l) < 0 {
+                    let body: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    load_body(pool, loads, l, body);
+                    let root: i32 = build(&(body)[..], nodes, attrs, text, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+                    node_put(nodes, root, nf_kind(), nk_fragment());
+                    crate::port::cells_set(roots, l, root);
+                }
+                crate::port::cells_set(cues, (c * tc_stride()) + tc_ext(), crate::port::cells_at(roots, l));
+            }
+        }
+        c += 1;
+    }
+    return 0;
+}
+pub fn vt_prepare(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, source: &[u8], explicit: &[u8], has_explicit: i32, pool: &mut Vec<u8>, loads: &mut crate::port::Cells, mut diag: &mut Vec<u8>, mut refusal: &mut Vec<u8>, mut facts: &mut crate::port::Cells, mut body: &mut Vec<u8>, mut t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut cues: &mut crate::port::Cells, mut order: &mut crate::port::Cells) -> i32 {
     // The timeline given (`has-explicit` 1) or the one the document
-    // carries, read into `body` (its text), `t`, `hd`, `marks`, `cues`
-    // and `order` (event order). Answers 0, 1 no timeline, or -1
-    // refused with `refusal` the first error as `name: message`.
-    // `facts` is `mf-...`; `source` is the HTML the tree was parsed
-    // from, for positions.
+    // carries -- inline, or by `src` from `loads` -- read into `body`
+    // (its text), `t`, `hd`, `marks`, `cues` and `order` (the event
+    // list, `tl-events`), with every loaded template document parsed
+    // into the arenas. Answers 0, 1 no timeline, or -1 refused with
+    // `refusal` the first error as `name: message`. `facts` is
+    // `mf-...`; `source` is the HTML the tree was parsed from, for
+    // positions.
     crate::port::cells_drop(facts, 0);
     crate::port::cells_push(facts, 0);
     crate::port::cells_push(facts, -1);
@@ -1311,18 +1976,27 @@ pub fn vt_prepare(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
             first_error(diag, refusal);
             return -1;
         }
-        let srcname: &mut Vec<u8> = &mut Vec::<u8>::new();
-        let srcval: &mut Vec<u8> = &mut Vec::<u8>::new();
-        phrase_bytes(mp_src(), srcname);
-        if attr_value(nodes, attrs, text, crate::port::cells_at(found, 0), srcname, srcval) == 1 {
-            tl_dg_at(diag, hd, tp_s_error(), tp_n_not_yet(), none, ptr, 0, 0);
-            tl_say(diag, tp_m_script_src());
-            tl_dg_end(diag);
-            first_error(diag, refusal);
-            return -1;
+        let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if script_src(nodes, attrs, text, crate::port::cells_at(found, 0), src) == 1 {
+            let q: i32 = load_find(pool, loads, src);
+            let kind: i32 = load_kind(loads, q);
+            if kind != 0 {
+                tl_dg_at(diag, hd, tp_s_error(), tp_n_timeline_load(), none, ptr, 0, 0);
+                tl_say(diag, tp_m_script_src());
+                tl_say(diag, tp_m_tick());
+                tl_say_bytes(diag, src);
+                tl_say(diag, tp_m_tick());
+                tl_say(diag, tp_m_load_failed());
+                tl_say(diag, tp_m_load_absent() + (kind - 1));
+                tl_dg_end(diag);
+                first_error(diag, refusal);
+                return -1;
+            }
+            load_body(pool, loads, q, body);
+        } else {
+            mo_script_text(nodes, attrs, text, doc, body);
+            locate(source, body, base);
         }
-        mo_script_text(nodes, attrs, text, doc, body);
-        locate(source, body, base);
     }
     crate::port::cells_set(facts, mf_has(), 1);
     let tl: &[u8] = &(body)[..];
@@ -1335,14 +2009,16 @@ pub fn vt_prepare(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     }
     crate::port::cells_set(facts, mf_width(), crate::port::cells_at(hd, th_width()));
     crate::port::cells_set(facts, mf_height(), crate::port::cells_at(hd, th_height()));
-    tl_order(cues, order);
+    load_templates(nodes, attrs, text, tl, t, cues, pool, loads);
+    tl_events(cues, order);
     crate::port::cells_set(facts, mf_events(), crate::port::cells_len(order));
     return 0;
 }
 pub fn vt_due(cues: &mut crate::port::Cells, order: &mut crate::port::Cells, at: &[u8]) -> i32 {
     // How many events, in event order, are at or before time `at` (a
     // plain time; empty: every one). An event at exactly `at` is in:
-    // the state at t includes what starts at t (VT-5).
+    // the state at t includes what starts at t and not what ends at t
+    // (VT-5, a span is visible on [at, at + dur)).
     let upto: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if crate::port::blob_len(at) == 0 {
         return crate::port::cells_len(order);
@@ -1352,26 +2028,32 @@ pub fn vt_due(cues: &mut crate::port::Cells, order: &mut crate::port::Cells, at:
     }
     let mut n: i32 = 0;
     while n < crate::port::cells_len(order) {
-        let c: i32 = crate::port::cells_at(order, n);
-        if vt_cmp(vt_num(cues, (c * tc_stride()) + tc_at()), vt_den(cues, (c * tc_stride()) + tc_at()), vt_num(upto, 0), vt_den(upto, 0)) > 0 {
+        let e: i32 = crate::port::cells_at(order, n);
+        let ea: i32 = (tl_ev_cue(e) * tc_stride()) + tl_ev_time(e);
+        if vt_cmp(vt_num(cues, ea), vt_den(cues, ea), vt_num(upto, 0), vt_den(upto, 0)) > 0 {
             return n;
         }
         n += 1;
     }
     return n;
 }
-pub fn vt_apply(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, body: &mut Vec<u8>, t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, order: &mut crate::port::Cells, from: i32, to: i32, mut org: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32, mut refusal: &mut Vec<u8>) -> i32 {
+pub fn vt_apply(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, body: &mut Vec<u8>, t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, order: &mut crate::port::Cells, from: i32, to: i32, mut org: &mut crate::port::Cells, mut undo: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32, mut refusal: &mut Vec<u8>) -> i32 {
     // Events `from..to` of `order` applied to a tree that has the
-    // first `from`. Answers 0, or -1 when `strict` made a missing target
-    // an error (`refusal` names it).
+    // first `from`; `org` is the origin table (VT-6) and `undo` the
+    // undo log, both part of the tree's state. Answers 0, or -1 when
+    // `strict` made a missing target an error (`refusal` names it).
     let tl: &[u8] = &(body)[..];
     let before: i32 = crate::port::cells_at(hd, th_errors());
     let mine: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut i: i32 = from;
     org_grow(org, nodes);
     while i < to {
-        let c: i32 = crate::port::cells_at(order, i);
-        apply_cue(nodes, attrs, text, doc, tl, t, hd, cues, c, org, mine, strict);
+        let e: i32 = crate::port::cells_at(order, i);
+        if e >= 0 {
+            apply_cue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict);
+        } else {
+            end_cue(nodes, attrs, text, doc, cues, tl_ev_cue(e), org, undo);
+        }
         i += 1;
     }
     let mut k: i32 = 0;
@@ -1385,10 +2067,11 @@ pub fn vt_apply(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port:
     }
     return 0;
 }
-pub fn vt_morph(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, source: &[u8], explicit: &[u8], has_explicit: i32, at: &[u8], strict: i32, mut diag: &mut Vec<u8>, mut refusal: &mut Vec<u8>, mut facts: &mut crate::port::Cells, mut org: &mut crate::port::Cells) -> i32 {
+pub fn vt_morph(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, source: &[u8], explicit: &[u8], has_explicit: i32, pool: &mut Vec<u8>, loads: &mut crate::port::Cells, at: &[u8], strict: i32, mut diag: &mut Vec<u8>, mut refusal: &mut Vec<u8>, mut facts: &mut crate::port::Cells, mut org: &mut crate::port::Cells) -> i32 {
     // THE `time` SETTING'S ONE CALL: the document at time `at` (empty:
-    // after every event). Answers 0 morphed, 1 no timeline (nothing
-    // done), or -1 refused. `org` is the origin table (VT-6).
+    // after every event), with what `vt-wants` named in `loads`.
+    // Answers 0 morphed, 1 no timeline (nothing done), or -1 refused.
+    // `org` is the origin table (VT-6).
     crate::port::cells_drop(org, 0);
     let body: &mut Vec<u8> = &mut Vec::<u8>::new();
     let t: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1396,13 +2079,76 @@ pub fn vt_morph(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port:
     let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cues: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let r: i32 = vt_prepare(nodes, attrs, text, doc, source, explicit, has_explicit, diag, refusal, facts, body, t, hd, marks, cues, order);
+    let undo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: i32 = vt_prepare(nodes, attrs, text, doc, source, explicit, has_explicit, pool, loads, diag, refusal, facts, body, t, hd, marks, cues, order);
     if r != 0 {
         return r;
     }
     let due: i32 = vt_due(cues, order, at);
     crate::port::cells_set(facts, mf_events(), due);
-    return vt_apply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, diag, strict, refusal);
+    return vt_apply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, undo, diag, strict, refusal);
+}
+pub fn vt_base_url(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, doc: i32, config: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // What a scene's references resolve against: the document's
+    // `<base href>` over the config's base URL (SPEC 5.3 rule 3, HTML's
+    // rule through `nome.docurl`), or the config's when neither parses.
+    crate::port::bytes_drop(out, 0);
+    let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let recs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r#in: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut cfg: i32 = -1;
+    let mut i: i32 = 0;
+    if crate::port::blob_len(config) > 0 {
+        while i < crate::port::blob_len(config) {
+            crate::port::cells_push(r#in, crate::port::blob_u8(config, i));
+            i += 1;
+        }
+        cfg = parse(u, recs, tmp, r#in, 0, crate::port::cells_len(r#in), -1, i1, i2, i3, i4, i5);
+        if crate::port::cells_at(recs, cfg + uf_valid()) != 1 {
+            cfg = -1;
+        }
+    }
+    let r: i32 = document_base(u, recs, tmp, r#in, nodes, attrs, text, doc, cfg, i1, i2, i3, i4, i5);
+    if (r < 0) || (crate::port::cells_at(recs, r + uf_valid()) != 1) {
+        i = 0;
+        while i < crate::port::blob_len(config) {
+            crate::port::bytes_push(out, crate::port::blob_u8(config, i));
+            i += 1;
+        }
+        return 0;
+    }
+    let sink: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut j: i32 = 0;
+    serialize(sink, u, recs, r);
+    while j < crate::port::cells_len(sink) {
+        crate::port::bytes_push(out, crate::port::cells_at(sink, j));
+        j += 1;
+    }
+    return 1;
+}
+pub fn vt_overflow(at: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // The scene's `vt-frame-overflow` warning (VT-35), as a diagnostic
+    // line onto `out`: a frame's content ran past its first page, first
+    // seen in the frame at time `at` (canonical text).
+    let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let nowhere: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut z: i32 = 0;
+    while z < th_size() {
+        crate::port::cells_push(hd, 0);
+        z += 1;
+    }
+    tl_dg_at(out, hd, tp_s_warning(), tp_n_frame_overflow(), none, nowhere, 0, 0);
+    tl_say(out, tp_m_overflow());
+    tl_say_run(out, at, 0, crate::port::blob_len(at));
+    tl_say(out, tp_m_close());
+    return tl_dg_end(out);
 }
 pub fn vt_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
     // `to` made a copy of `from` -- a scene's checkpoint of an arena.
@@ -1500,20 +2246,17 @@ pub fn vt_frame_text(index: i32, fps: &[u8], mut out: &mut Vec<u8>) -> i32 {
     return 1;
 }
 pub fn vt_group_ends(cues: &mut crate::port::Cells, order: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // The event GROUPS (VT-5: the events of one time), as the event
-    // count after each: a scene checkpoints at these, every 16th.
+    // The event GROUPS (VT-5: the events of one time, ends and starts
+    // alike), as the event count after each: a scene checkpoints at
+    // these, every 16th.
     crate::port::cells_drop(out, 0);
     let mut i: i32 = 1;
     let n: i32 = crate::port::cells_len(order);
     while i <= n {
         if i == n {
             crate::port::cells_push(out, i);
-        } else {
-            let a: i32 = crate::port::cells_at(order, i - 1);
-            let c: i32 = crate::port::cells_at(order, i);
-            if vt_cmp(vt_num(cues, (a * tc_stride()) + tc_at()), vt_den(cues, (a * tc_stride()) + tc_at()), vt_num(cues, (c * tc_stride()) + tc_at()), vt_den(cues, (c * tc_stride()) + tc_at())) != 0 {
-                crate::port::cells_push(out, i);
-            }
+        } else if tl_ev_cmp(cues, crate::port::cells_at(order, i - 1), crate::port::cells_at(order, i)) != 0 {
+            crate::port::cells_push(out, i);
         }
         i += 1;
     }

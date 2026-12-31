@@ -1,0 +1,12 @@
+diag warning vt-span-overlap b /cues/1/target 6 53 cue b at 2s: changes class `hot`, which span `a` also changed; the span's end restores what it found there, undoing this change
+diag warning vt-span-overlap inner /cues/3/target 8 57 cue inner at 6s: changes property `color`, which span `outer` also changed; the span's end restores what it found there, undoing this change
+canonical 647 4def04319a718e10
+frame 0s 2032 743a0386d541542e
+frame 1s 2036 8772c5c9b13eafbc
+frame 2.5s 2036 8772c5c9b13eafbc
+frame 3s 2032 743a0386d541542e
+frame 4s 2032 743a0386d541542e
+frame 5s 2054 b4aa49d277b2b9ff
+frame 7s 2268 c1b898dc26b7d93e
+frame 8s 2054 b4aa49d277b2b9ff
+frame 9s 2032 743a0386d541542e

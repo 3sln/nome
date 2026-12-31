@@ -435,6 +435,179 @@ final class Morph {
         }
         return 0;
     }
+    public static int muStride() {
+        return 9;
+    }
+    public static int muCue() {
+        return 0;
+    }
+    public static int muKind() {
+        return 1;
+    }
+    public static int muEl() {
+        return 2;
+    }
+    public static int muName() {
+        return 3;
+    }
+    public static int muNameSpan() {
+        return 4;
+    }
+    public static int muHad() {
+        return 5;
+    }
+    public static int muVal() {
+        return 6;
+    }
+    public static int muValSpan() {
+        return 7;
+    }
+    public static int muOpen() {
+        return 8;
+    }
+    public static int ukAttr() {
+        return 1;
+    }
+    public static int ukStyle() {
+        return 2;
+    }
+    public static int ukClass() {
+        return 3;
+    }
+    public static int ukText() {
+        return 4;
+    }
+    public static int ukPresence() {
+        return 5;
+    }
+    public static int muAt(Port.Cells undo, int r, int f) {
+        return Port.cellsAt(undo, (r * muStride()) + f);
+    }
+    public static int undoPush(Port.Cells undo, Port.Cells text, int c, int kind, int el, Port.Bytes name, int had, int val, int valSpan) {
+        // One record: cue `c` changed `name` (kind `uk-...`) on `el`, which
+        // had `had` and the value at `val` (a text run, -1 none).
+        byte[] nv = Port.bytesBlob(name);
+        int nat = -1;
+        int nspan = 0;
+        if (Port.blobLen(nv) > 0) {
+            nat = Dom.textSpan(text, nv, 0, Port.blobLen(nv), 0);
+            nspan = Dom.textLen(text, nat);
+        }
+        Port.cellsPush(undo, c);
+        Port.cellsPush(undo, kind);
+        Port.cellsPush(undo, el);
+        Port.cellsPush(undo, nat);
+        Port.cellsPush(undo, nspan);
+        Port.cellsPush(undo, had);
+        Port.cellsPush(undo, val);
+        Port.cellsPush(undo, valSpan);
+        Port.cellsPush(undo, 1);
+        return (Port.cellsLen(undo) / muStride()) - 1;
+    }
+    public static int runIs(Port.Cells text, int at, int span, Port.Bytes name) {
+        // 1 when the text run is `name` (UTF-8).
+        if (at < 0) {
+            if (Port.bytesLen(name) == 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        Port.Bytes k = Port.newBytes();
+        runUtf8(text, at, span, k);
+        return tokenSame(k, name);
+    }
+    public static int heldBy(Port.Cells text, Port.Cells undo, int el, int kind, Port.Bytes name, int c) {
+        // The cue of an open span, not `c`, that recorded changing `name`
+        // (kind `kind`) on `el`, or -1. The `class` and `style` attributes
+        // are what class tokens and declarations are, so an `attr` cue
+        // naming one meets every token or declaration a span holds.
+        int r = 0;
+        int n = Port.cellsLen(undo) / muStride();
+        Port.Bytes cls = Port.newBytes();
+        Port.Bytes sty = Port.newBytes();
+        phraseBytes(mpClass(), cls);
+        phraseBytes(mpStyle(), sty);
+        while (r < n) {
+            int k = muAt(undo, r, muKind());
+            int rc = muAt(undo, r, muCue());
+            if ((muAt(undo, r, muOpen()) == 1) && ((rc != c) && (muAt(undo, r, muEl()) == el))) {
+                int na = muAt(undo, r, muName());
+                int ns = muAt(undo, r, muNameSpan());
+                if ((k == kind) && ((k == ukText()) || (runIs(text, na, ns, name) == 1))) {
+                    return rc;
+                }
+                if (kind == ukAttr()) {
+                    if (((k == ukClass()) && (tokenSame(name, cls) == 1)) || ((k == ukStyle()) && (tokenSame(name, sty) == 1))) {
+                        return rc;
+                    }
+                }
+                if (k == ukAttr()) {
+                    if (((kind == ukClass()) && (runIs(text, na, ns, cls) == 1)) || ((kind == ukStyle()) && (runIs(text, na, ns, sty) == 1))) {
+                        return rc;
+                    }
+                }
+            }
+            r += 1;
+        }
+        return -1;
+    }
+    public static int overlap(Port.Cells nodes, Port.Cells text, Port.Cells undo, int el, int kind, Port.Bytes name, byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Cells warn, Port.Bytes diag, Port.Cells hd) {
+        // `vt-span-overlap` (design §2.5), once an event: cue `c` changes
+        // what an open span of another cue changed on the same element, so
+        // that span's end will restore what it found and undo this change.
+        if (Port.cellsAt(warn, 0) > 0) {
+            return 0;
+        }
+        int h = heldBy(text, undo, el, kind, name, c);
+        if (h < 0) {
+            return 0;
+        }
+        Port.cellsSet(warn, 0, 1);
+        eventDg(diag, hd, b, t, cues, c, Timeline.tpSWarning(), Timeline.tpNSpanOverlap());
+        Timeline.tlSay(diag, Timeline.tpMChanges());
+        if (kind == ukText()) {
+            Timeline.tlSay(diag, Timeline.tpMWChildren());
+        } else {
+            if (kind == ukClass()) {
+                Timeline.tlSay(diag, Timeline.tpMWClass());
+            }
+            if (kind == ukAttr()) {
+                Timeline.tlSay(diag, Timeline.tpMWAttr());
+            }
+            if (kind == ukStyle()) {
+                Timeline.tlSay(diag, Timeline.tpMWProperty());
+            }
+            Timeline.tlSay(diag, Timeline.tpMTick());
+            Timeline.tlSayBytes(diag, name);
+            Timeline.tlSay(diag, Timeline.tpMTick());
+        }
+        Timeline.tlSay(diag, Timeline.tpMWhichSpan());
+        Timeline.tlSay(diag, Timeline.tpMTick());
+        int idm = Timeline.tlCueAt(cues, h, Timeline.tcId());
+        Port.Bytes id = Port.newBytes();
+        if (idm >= 0) {
+            Json.jsStringOf(b, t, idm, id);
+            Timeline.tlSayBytes(diag, id);
+        } else {
+            Port.bytesPush(diag, 35);
+            Timeline.tlSayInt(diag, Timeline.tlCueAt(cues, h, 1));
+        }
+        Timeline.tlSay(diag, Timeline.tpMTick());
+        Timeline.tlSay(diag, Timeline.tpMOverlapEnd());
+        return Timeline.tlDgEnd(diag);
+    }
+    public static int connected(Port.Cells nodes, int doc, int n) {
+        // 1 when `n` is in the document's light tree.
+        int x = n;
+        while (x >= 0) {
+            if (x == doc) {
+                return 1;
+            }
+            x = Dom.nodeAt(nodes, x, Dom.nfParent());
+        }
+        return 0;
+    }
     public static int isSpace(int c) {
         if ((c == 32) || ((c == 9) || ((c == 10) || ((c == 12) || (c == 13))))) {
             return 1;
@@ -567,24 +740,30 @@ final class Morph {
         copyBytes(out, list);
         return 0;
     }
-    public static int classOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c) {
+    public static int classOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Cells undo, Port.Cells warn, Port.Bytes diag, Port.Cells hd) {
+        // `classList` add, remove and toggle on `el`, in that order. A
+        // span records each token whose state it changed (VT-8).
         Port.Bytes name = Port.newBytes();
         Port.Bytes list = Port.newBytes();
+        Port.Bytes before = Port.newBytes();
         phraseBytes(mpClass(), name);
         int had = attrValue(nodes, attrs, text, el, name, list);
         int p = Timeline.tpPAdd();
+        copyBytes(list, before);
         while (p <= Timeline.tpPToggle()) {
             int m = Timeline.tlCueKey(cues, c, p);
             if (m >= 0) {
                 if (Json.jsAt(t, m, Json.jfKind()) == Json.jkString()) {
                     Port.Bytes tok = Port.newBytes();
                     Json.jsStringOf(b, t, m, tok);
+                    overlap(nodes, text, undo, el, ukClass(), tok, b, t, cues, c, warn, diag, hd);
                     classStep(list, tok, p - Timeline.tpPAdd());
                 } else {
                     int e = Json.jsAt(t, m, Json.jfFirst());
                     while (e >= 0) {
                         Port.Bytes tok2 = Port.newBytes();
                         Json.jsStringOf(b, t, e, tok2);
+                        overlap(nodes, text, undo, el, ukClass(), tok2, b, t, cues, c, warn, diag, hd);
                         classStep(list, tok2, p - Timeline.tpPAdd());
                         e = Json.jsAt(t, e, Json.jfNext());
                     }
@@ -595,8 +774,42 @@ final class Morph {
         if ((had == 0) && (Port.bytesLen(list) == 0)) {
             return 0;
         }
+        if (Timeline.tlCueAt(cues, c, Timeline.tcSpan()) == 1) {
+            Port.Cells wasSet = Port.newCells();
+            Port.Cells nowSet = Port.newCells();
+            int q = 0;
+            undoPush(undo, text, c, ukPresence(), el, name, had, -1, 0);
+            tokensOf(before, wasSet);
+            tokensOf(list, nowSet);
+            while (q < (Port.cellsLen(nowSet) / 2)) {
+                Port.Bytes tk = Port.newBytes();
+                sliceBytes(list, Port.cellsAt(nowSet, q * 2), Port.cellsAt(nowSet, (q * 2) + 1), tk);
+                if (tokenIndex(before, wasSet, tk) < 0) {
+                    undoPush(undo, text, c, ukClass(), el, tk, 1, -1, 0);
+                }
+                q += 1;
+            }
+            q = 0;
+            while (q < (Port.cellsLen(wasSet) / 2)) {
+                Port.Bytes tk2 = Port.newBytes();
+                sliceBytes(before, Port.cellsAt(wasSet, q * 2), Port.cellsAt(wasSet, (q * 2) + 1), tk2);
+                if (tokenIndex(list, nowSet, tk2) < 0) {
+                    undoPush(undo, text, c, ukClass(), el, tk2, 2, -1, 0);
+                }
+                q += 1;
+            }
+        }
         attrSet(nodes, attrs, text, el, name, list);
         return 1;
+    }
+    public static int sliceBytes(Port.Bytes s, int at, int n, Port.Bytes out) {
+        Port.bytesDrop(out, 0);
+        int i = 0;
+        while (i < n) {
+            Port.bytesPush(out, Port.bytesAt(s, at + i));
+            i += 1;
+        }
+        return n;
     }
     public static int trimRange(Port.Bytes s, int from, int to, Port.Bytes out) {
         Port.bytesDrop(out, 0);
@@ -786,19 +999,60 @@ final class Morph {
         Port.cellsPush(decls, imp);
         return (Port.cellsLen(decls) / 5) - 1;
     }
-    public static int styleOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c) {
+    public static int styleWrite(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Bytes pool, Port.Cells decls) {
+        // The declarations re-serialised into `el`'s `style`: `name:
+        // value;` (or `name: value !important;`) joined by one space, the
+        // order the declarations first appeared in.
+        Port.Bytes aname = Port.newBytes();
+        Port.Bytes out = Port.newBytes();
+        int q2 = 0;
+        phraseBytes(mpStyle(), aname);
+        while (q2 < (Port.cellsLen(decls) / 5)) {
+            int na = Port.cellsAt(decls, q2 * 5);
+            if (na >= 0) {
+                int nn = Port.cellsAt(decls, (q2 * 5) + 1);
+                int va = Port.cellsAt(decls, (q2 * 5) + 2);
+                int vn = Port.cellsAt(decls, (q2 * 5) + 3);
+                int x = 0;
+                if (Port.bytesLen(out) > 0) {
+                    Port.bytesPush(out, 32);
+                }
+                while (x < nn) {
+                    Port.bytesPush(out, Port.bytesAt(pool, na + x));
+                    x += 1;
+                }
+                mpSay(out, mpColon());
+                x = 0;
+                while (x < vn) {
+                    Port.bytesPush(out, Port.bytesAt(pool, va + x));
+                    x += 1;
+                }
+                if (Port.cellsAt(decls, (q2 * 5) + 4) == 1) {
+                    mpSay(out, mpImportantSuffix());
+                }
+                Port.bytesPush(out, 59);
+            }
+            q2 += 1;
+        }
+        attrSet(nodes, attrs, text, el, aname, out);
+        return Port.bytesLen(out);
+    }
+    public static int styleOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Cells undo, Port.Cells warn, Port.Bytes diag, Port.Cells hd) {
         // CSSOM `style.setProperty`/`removeProperty` per `set` member, in
-        // order, then the attribute re-serialised: `name: value;` (or
-        // `name: value !important;`) joined by one space, the order the
-        // declarations first appeared in.
+        // order, then the attribute re-serialised. A span records each
+        // property's declaration as it found it (VT-8).
         Port.Bytes aname = Port.newBytes();
         Port.Bytes old = Port.newBytes();
         Port.Bytes pool = Port.newBytes();
         Port.Cells decls = Port.newCells();
         int setm = Timeline.tlCueKey(cues, c, Timeline.tpPSet());
         int impm = Timeline.tlCueKey(cues, c, Timeline.tpPImportant());
+        int span = Timeline.tlCueAt(cues, c, Timeline.tcSpan());
         phraseBytes(mpStyle(), aname);
-        attrValue(nodes, attrs, text, el, aname, old);
+        int had = attrValue(nodes, attrs, text, el, aname, old);
+        if (span == 1) {
+            undoPush(undo, text, c, ukPresence(), el, aname, had, -1, 0);
+        }
         declarations(old, pool, decls);
         int m = Json.jsAt(t, setm, Json.jfFirst());
         while (m >= 0) {
@@ -806,6 +1060,20 @@ final class Morph {
             Json.jsKeyOf(b, t, m, name);
             if ((Port.bytesLen(name) < 2) || ((Port.bytesAt(name, 0) != 45) || (Port.bytesAt(name, 1) != 45))) {
                 lowerName(name);
+            }
+            overlap(nodes, text, undo, el, ukStyle(), name, b, t, cues, c, warn, diag, hd);
+            if (span == 1) {
+                int q0 = declNamed(pool, decls, name);
+                if ((q0 >= 0) && (Port.cellsAt(decls, q0 * 5) >= 0)) {
+                    Port.Bytes was = Port.newBytes();
+                    sliceBytes(pool, Port.cellsAt(decls, (q0 * 5) + 2), Port.cellsAt(decls, (q0 * 5) + 3), was);
+                    byte[] wv = Port.bytesBlob(was);
+                    int wat = Dom.textSpan(text, wv, 0, Port.blobLen(wv), 0);
+                    int wspan = Dom.textLen(text, wat);
+                    undoPush(undo, text, c, ukStyle(), el, name, 1 + Port.cellsAt(decls, (q0 * 5) + 4), wat, wspan);
+                } else {
+                    undoPush(undo, text, c, ukStyle(), el, name, 0, -1, 0);
+                }
             }
             if (Json.jsAt(t, m, Json.jfKind()) == Json.jkNull()) {
                 int q = declNamed(pool, decls, name);
@@ -836,36 +1104,7 @@ final class Morph {
             }
             m = Json.jsAt(t, m, Json.jfNext());
         }
-        Port.Bytes out = Port.newBytes();
-        int q2 = 0;
-        while (q2 < (Port.cellsLen(decls) / 5)) {
-            int na = Port.cellsAt(decls, q2 * 5);
-            if (na >= 0) {
-                int nn = Port.cellsAt(decls, (q2 * 5) + 1);
-                int va = Port.cellsAt(decls, (q2 * 5) + 2);
-                int vn = Port.cellsAt(decls, (q2 * 5) + 3);
-                int x = 0;
-                if (Port.bytesLen(out) > 0) {
-                    Port.bytesPush(out, 32);
-                }
-                while (x < nn) {
-                    Port.bytesPush(out, Port.bytesAt(pool, na + x));
-                    x += 1;
-                }
-                mpSay(out, mpColon());
-                x = 0;
-                while (x < vn) {
-                    Port.bytesPush(out, Port.bytesAt(pool, va + x));
-                    x += 1;
-                }
-                if (Port.cellsAt(decls, (q2 * 5) + 4) == 1) {
-                    mpSay(out, mpImportantSuffix());
-                }
-                Port.bytesPush(out, 59);
-            }
-            q2 += 1;
-        }
-        attrSet(nodes, attrs, text, el, aname, out);
+        styleWrite(nodes, attrs, text, el, pool, decls);
         return 1;
     }
     public static int tokenSame(Port.Bytes x, Port.Bytes y) {
@@ -885,11 +1124,15 @@ final class Morph {
         return Vtime.vtFormat(Vtime.vtNum(cues, (c * Timeline.tcStride()) + Timeline.tcAt()), Vtime.vtDen(cues, (c * Timeline.tcStride()) + Timeline.tcAt()), out);
     }
     public static int eventDg(Port.Bytes diag, Port.Cells hd, byte[] b, Port.Cells t, Port.Cells cues, int c, int sev, int name) {
-        // A diagnostic about cue `c`'s event: at its `target`, then
-        // `cue ID at T`.
+        // A diagnostic about cue `c`'s event at its `target`.
+        int tgm = Timeline.tlCueAt(cues, c, Timeline.tcTarget());
+        return eventDgAt(diag, hd, b, t, cues, c, tgm, sev, name);
+    }
+    public static int eventDgAt(Port.Bytes diag, Port.Cells hd, byte[] b, Port.Cells t, Port.Cells cues, int c, int tgm, int sev, int name) {
+        // A diagnostic about cue `c`'s event, at member `tgm` of the cue,
+        // then `cue ID at T`.
         Port.Bytes ptr = Port.newBytes();
         Port.Bytes id = Port.newBytes();
-        int tgm = Timeline.tlCueAt(cues, c, Timeline.tcTarget());
         int idm = Timeline.tlCueAt(cues, c, Timeline.tcId());
         Timeline.tlPointer(b, t, tgm, ptr);
         if (idm >= 0) {
@@ -934,9 +1177,21 @@ final class Morph {
         }
         return 0;
     }
+    public static int hashAt(Port.Bytes s) {
+        // Where a template reference's `#` is (its URL is what precedes it).
+        int i = 0;
+        while (i < Port.bytesLen(s)) {
+            if (Port.bytesAt(s, i) == 35) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
     public static int sourceRoots(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells cues, int c, int ctx, Port.Cells roots) {
         // Cue `c`'s source parsed or cloned as detached roots, in order;
-        // answers how many, or -1 for a template the document lacks.
+        // answers how many, -1 for a template its document lacks, or -2 for
+        // a template document that could not be loaded.
         Port.cellsDrop(roots, 0);
         Port.Bytes s = Port.newBytes();
         int src = Timeline.tlCueAt(cues, c, Timeline.tcSrc());
@@ -959,12 +1214,21 @@ final class Morph {
             return Port.cellsLen(roots);
         }
         Port.Bytes id = Port.newBytes();
-        int i3 = 1;
+        int hash = hashAt(s);
+        int i3 = hash + 1;
+        int ext = Timeline.tlCueAt(cues, c, Timeline.tcExt());
+        int home = doc;
         while (i3 < Port.bytesLen(s)) {
             Port.bytesPush(id, Port.bytesAt(s, i3));
             i3 += 1;
         }
-        int tpl = templateById(nodes, attrs, text, doc, id);
+        if (hash > 0) {
+            if (ext < -1) {
+                return -2;
+            }
+            home = ext;
+        }
+        int tpl = templateById(nodes, attrs, text, home, id);
         if (tpl < 0) {
             return -1;
         }
@@ -1001,10 +1265,49 @@ final class Morph {
         Timeline.tlSay(diag, Timeline.tpMClose());
         return Timeline.tlDgEnd(diag);
     }
-    public static int applyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Bytes diag, int strict) {
-        // Cue `c`'s start event on the tree as it is now.
+    public static int missingDg(Port.Bytes diag, Port.Cells hd, byte[] b, Port.Cells t, Port.Cells cues, int c, int got) {
+        // `vt-template-missing`, at the cue's `template`: its document has
+        // no such template (`got` -1), or could not be loaded (-2).
+        Port.Bytes s = Port.newBytes();
+        int src = Timeline.tlCueAt(cues, c, Timeline.tcSrc());
+        Json.jsStringOf(b, t, src, s);
+        eventDgAt(diag, hd, b, t, cues, c, src, Timeline.tpSWarning(), Timeline.tpNTemplateMissing());
+        int hash = hashAt(s);
+        if (hash == 0) {
+            Timeline.tlSay(diag, Timeline.tpMTemplateMissing());
+            Timeline.tlSay(diag, Timeline.tpMTick());
+            Timeline.tlSayBytes(diag, s);
+            Timeline.tlSay(diag, Timeline.tpMTick());
+        } else {
+            Port.Bytes url = Port.newBytes();
+            Port.Bytes id = Port.newBytes();
+            sliceBytes(s, 0, hash, url);
+            sliceBytes(s, hash + 1, Port.bytesLen(s) - (hash + 1), id);
+            Port.bytesPush(diag, 58);
+            Port.bytesPush(diag, 32);
+            Timeline.tlSay(diag, Timeline.tpMTick());
+            Timeline.tlSayBytes(diag, url);
+            Timeline.tlSay(diag, Timeline.tpMTick());
+            if (got == -2) {
+                Timeline.tlSay(diag, Timeline.tpMLoadFailed());
+                Timeline.tlSay(diag, Timeline.tpMLoadAbsent() + ((-2 - Timeline.tlCueAt(cues, c, Timeline.tcExt())) - 1));
+            } else {
+                Timeline.tlSay(diag, Timeline.tpMTemplateIn());
+                Timeline.tlSay(diag, Timeline.tpMTick());
+                Timeline.tlSayBytes(diag, id);
+                Timeline.tlSay(diag, Timeline.tpMTick());
+            }
+        }
+        return Timeline.tlDgEnd(diag);
+    }
+    public static int applyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict) {
+        // Cue `c`'s start event on the tree as it is now. A span's start
+        // writes what it changes into the undo log.
         Port.Cells found = Port.newCells();
         int op = Timeline.tlCueAt(cues, c, Timeline.tcOp());
+        int span = Timeline.tlCueAt(cues, c, Timeline.tcSpan());
+        Port.Cells warn = Port.newCells();
+        Port.cellsPush(warn, 0);
         orgGrow(org, nodes);
         targets(nodes, attrs, text, doc, b, t, cues, c, org, found);
         if (Port.cellsLen(found) == 0) {
@@ -1041,7 +1344,7 @@ final class Morph {
                     Port.Cells roots = Port.newCells();
                     int got = sourceRoots(nodes, attrs, text, doc, b, t, cues, c, ctx, roots);
                     if (got < 0) {
-                        missing = 1;
+                        missing = got;
                     } else {
                         placeRoots(nodes, org, roots, el, position, c, k);
                         if (op == Timeline.toReplace()) {
@@ -1061,6 +1364,15 @@ final class Morph {
                     if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
                         lowerName(name);
                     }
+                    overlap(nodes, text, undo, el, ukAttr(), name, b, t, cues, c, warn, diag, hd);
+                    if (span == 1) {
+                        int a = attrFind(nodes, attrs, text, el, name);
+                        if (a >= 0) {
+                            undoPush(undo, text, c, ukAttr(), el, name, 1, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()));
+                        } else {
+                            undoPush(undo, text, c, ukAttr(), el, name, 0, -1, 0);
+                        }
+                    }
                     if (Json.jsAt(t, m, Json.jfKind()) == Json.jkNull()) {
                         attrRemove(nodes, attrs, text, el, name);
                     } else {
@@ -1072,10 +1384,10 @@ final class Morph {
                 }
             }
             if (op == Timeline.toClass()) {
-                classOp(nodes, attrs, text, el, b, t, cues, c);
+                classOp(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd);
             }
             if (op == Timeline.toStyle()) {
-                styleOp(nodes, attrs, text, el, b, t, cues, c);
+                styleOp(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd);
             }
             if (op == Timeline.toText()) {
                 if (canHold(nodes, el) == 0) {
@@ -1083,36 +1395,170 @@ final class Morph {
                 } else {
                     Port.Bytes s = Port.newBytes();
                     int more = 1;
+                    Port.Cells gone = Port.newCells();
+                    int tn = -1;
+                    Port.Bytes none = Port.newBytes();
+                    overlap(nodes, text, undo, el, ukText(), none, b, t, cues, c, warn, diag, hd);
                     Json.jsStringOf(b, t, Timeline.tlCueKey(cues, c, Timeline.tpPText()), s);
                     while (more == 1) {
                         int ch = Dom.firstChild(nodes, el);
                         if (ch < 0) {
                             more = 0;
                         } else {
+                            Port.cellsPush(gone, ch);
                             Dom.detach(nodes, ch);
                         }
                     }
                     if (Port.bytesLen(s) > 0) {
                         byte[] v = Port.bytesBlob(s);
                         int at = Dom.textSpan(text, v, 0, Port.blobLen(v), 0);
-                        int tn = Dom.newNode(nodes, Dom.nkText(), at, Dom.textLen(text, at));
+                        tn = Dom.newNode(nodes, Dom.nkText(), at, Dom.textLen(text, at));
                         Dom.appendChild(nodes, el, tn);
+                    }
+                    if (span == 1) {
+                        int g = 0;
+                        if (Port.cellsLen(gone) == 0) {
+                            undoPush(undo, text, c, ukText(), el, none, -1, tn, 0);
+                        }
+                        while (g < Port.cellsLen(gone)) {
+                            undoPush(undo, text, c, ukText(), el, none, Port.cellsAt(gone, g), tn, 0);
+                            g += 1;
+                        }
                     }
                 }
             }
             k += 1;
         }
-        if (missing == 1) {
-            Port.Bytes s2 = Port.newBytes();
-            eventDg(diag, hd, b, t, cues, c, Timeline.tpSWarning(), Timeline.tpNTemplateMissing());
-            Timeline.tlSay(diag, Timeline.tpMTemplateMissing());
-            Json.jsStringOf(b, t, Timeline.tlCueAt(cues, c, Timeline.tcSrc()), s2);
-            Timeline.tlSay(diag, Timeline.tpMTick());
-            Timeline.tlSayBytes(diag, s2);
-            Timeline.tlSay(diag, Timeline.tpMTick());
-            Timeline.tlDgEnd(diag);
+        if (missing < 0) {
+            missingDg(diag, hd, b, t, cues, c, missing);
         }
         return Port.cellsLen(found);
+    }
+    public static int restoreRun(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells undo, int r, Port.Bytes name, Port.Bytes value) {
+        // Record `r`'s name and value as UTF-8.
+        Port.bytesDrop(name, 0);
+        Port.bytesDrop(value, 0);
+        if (muAt(undo, r, muName()) >= 0) {
+            runUtf8(text, muAt(undo, r, muName()), muAt(undo, r, muNameSpan()), name);
+        }
+        if (muAt(undo, r, muVal()) >= 0) {
+            runUtf8(text, muAt(undo, r, muVal()), muAt(undo, r, muValSpan()), value);
+        }
+        return 0;
+    }
+    public static int undoOne(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells undo, int r) {
+        // Record `r` undone on its element.
+        int k = muAt(undo, r, muKind());
+        int el = muAt(undo, r, muEl());
+        int had = muAt(undo, r, muHad());
+        Port.Bytes name = Port.newBytes();
+        Port.Bytes value = Port.newBytes();
+        restoreRun(nodes, attrs, text, undo, r, name, value);
+        if (k == ukAttr()) {
+            if (had == 1) {
+                attrSet(nodes, attrs, text, el, name, value);
+            } else {
+                attrRemove(nodes, attrs, text, el, name);
+            }
+        }
+        if (k == ukStyle()) {
+            Port.Bytes aname = Port.newBytes();
+            Port.Bytes old = Port.newBytes();
+            Port.Bytes pool = Port.newBytes();
+            Port.Cells decls = Port.newCells();
+            phraseBytes(mpStyle(), aname);
+            attrValue(nodes, attrs, text, el, aname, old);
+            declarations(old, pool, decls);
+            if (had == 0) {
+                int q = declNamed(pool, decls, name);
+                if (q >= 0) {
+                    Port.cellsSet(decls, q * 5, -1);
+                }
+            } else {
+                putDecl(pool, decls, name, value, had - 1);
+            }
+            styleWrite(nodes, attrs, text, el, pool, decls);
+        }
+        if (k == ukClass()) {
+            Port.Bytes cname = Port.newBytes();
+            Port.Bytes list = Port.newBytes();
+            phraseBytes(mpClass(), cname);
+            attrValue(nodes, attrs, text, el, cname, list);
+            if (had == 1) {
+                classStep(list, name, 1);
+            } else {
+                classStep(list, name, 0);
+            }
+            attrSet(nodes, attrs, text, el, cname, list);
+        }
+        if ((k == ukPresence()) && (had == 0)) {
+            Port.Bytes now = Port.newBytes();
+            if (attrValue(nodes, attrs, text, el, name, now) == 1) {
+                if (Port.bytesLen(now) == 0) {
+                    attrRemove(nodes, attrs, text, el, name);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int endCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Cells cues, int c, Port.Cells org, Port.Cells undo) {
+        // Span `c`'s end event: what its start changed, undone on the
+        // nodes it changed that are still connected (VT-8); an `insert`
+        // span's own roots removed.
+        int op = Timeline.tlCueAt(cues, c, Timeline.tcOp());
+        int n = Port.cellsLen(undo) / muStride();
+        if (op == Timeline.toInsert()) {
+            Port.Cells roots = Port.newCells();
+            Port.Cells toks = Port.newCells();
+            Port.Cells prog = Port.newCells();
+            Port.Cells bounds = Port.newCells();
+            int i = 0;
+            walk(nodes, attrs, text, doc, Port.bytesBlob(Port.newBytes()), toks, prog, bounds, -1, org, c, -1, roots);
+            while (i < Port.cellsLen(roots)) {
+                Dom.detach(nodes, Port.cellsAt(roots, i));
+                i += 1;
+            }
+            return 0;
+        }
+        if (op == Timeline.toText()) {
+            int r = 0;
+            while (r < n) {
+                if ((muAt(undo, r, muCue()) == c) && (muAt(undo, r, muOpen()) == 1)) {
+                    int el = muAt(undo, r, muEl());
+                    int tn = muAt(undo, r, muVal());
+                    int child = muAt(undo, r, muHad());
+                    int live = connected(nodes, doc, el);
+                    Port.cellsSet(undo, (r * muStride()) + muOpen(), 0);
+                    if (live == 1) {
+                        if (child >= 0) {
+                            if ((tn >= 0) && (Dom.nodeAt(nodes, tn, Dom.nfParent()) == el)) {
+                                Dom.insertBefore(nodes, el, child, tn);
+                            } else {
+                                Dom.appendChild(nodes, el, child);
+                            }
+                        }
+                        if (((r + 1) == n) || ((muAt(undo, r + 1, muCue()) != c) || (muAt(undo, r + 1, muEl()) != el))) {
+                            if ((tn >= 0) && (Dom.nodeAt(nodes, tn, Dom.nfParent()) == el)) {
+                                Dom.detach(nodes, tn);
+                            }
+                        }
+                    }
+                }
+                r += 1;
+            }
+            return 0;
+        }
+        int r2 = n - 1;
+        while (r2 >= 0) {
+            if ((muAt(undo, r2, muCue()) == c) && (muAt(undo, r2, muOpen()) == 1)) {
+                Port.cellsSet(undo, (r2 * muStride()) + muOpen(), 0);
+                if (connected(nodes, doc, muAt(undo, r2, muEl())) == 1) {
+                    undoOne(nodes, attrs, text, undo, r2);
+                }
+            }
+            r2 -= 1;
+        }
+        return 0;
     }
     public static int typeIsTimeline(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el) {
         // 1 when `el`'s `type`, white space trimmed and ASCII-lowercased,
@@ -1256,13 +1702,230 @@ final class Morph {
     public static int mfEvents() {
         return 3;
     }
-    public static int vtPrepare(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] explicit, int hasExplicit, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells marks, Port.Cells cues, Port.Cells order) {
+    public static int mlStride() {
+        return 5;
+    }
+    public static int vtLoadPut(Port.Bytes pool, Port.Cells loads, byte[] ref, int kind, byte[] body) {
+        // Records that loading `ref` had outcome `kind` (0 found, with
+        // `body`). Answers the load's number.
+        int ra = Port.bytesLen(pool);
+        int i = 0;
+        while (i < Port.blobLen(ref)) {
+            Port.bytesPush(pool, Port.blobU8(ref, i));
+            i += 1;
+        }
+        int ba = Port.bytesLen(pool);
+        i = 0;
+        if (kind == 0) {
+            while (i < Port.blobLen(body)) {
+                Port.bytesPush(pool, Port.blobU8(body, i));
+                i += 1;
+            }
+        }
+        Port.cellsPush(loads, ra);
+        Port.cellsPush(loads, Port.blobLen(ref));
+        int k = kind;
+        if ((k < 0) || (k > 6)) {
+            k = 3;
+        }
+        Port.cellsPush(loads, k);
+        Port.cellsPush(loads, ba);
+        Port.cellsPush(loads, Port.bytesLen(pool) - ba);
+        return (Port.cellsLen(loads) / mlStride()) - 1;
+    }
+    public static int loadFind(Port.Bytes pool, Port.Cells loads, Port.Bytes ref) {
+        // The load of reference `ref`, or -1.
+        int q = 0;
+        int n = Port.cellsLen(loads) / mlStride();
+        while (q < n) {
+            int ra = Port.cellsAt(loads, q * mlStride());
+            int rn = Port.cellsAt(loads, (q * mlStride()) + 1);
+            if (rn == Port.bytesLen(ref)) {
+                int same = 1;
+                int i = 0;
+                while (i < rn) {
+                    if (Port.bytesAt(pool, ra + i) != Port.bytesAt(ref, i)) {
+                        same = 0;
+                    }
+                    i += 1;
+                }
+                if (same == 1) {
+                    return q;
+                }
+            }
+            q += 1;
+        }
+        return -1;
+    }
+    public static int loadKind(Port.Cells loads, int q) {
+        // Load `q`'s outcome kind; `Deferred` (6, not loaded) for none.
+        if (q < 0) {
+            return 6;
+        }
+        return Port.cellsAt(loads, (q * mlStride()) + 2);
+    }
+    public static int loadBody(Port.Bytes pool, Port.Cells loads, int q, Port.Bytes out) {
+        Port.bytesDrop(out, 0);
+        return sliceBytes(pool, Port.cellsAt(loads, (q * mlStride()) + 3), Port.cellsAt(loads, (q * mlStride()) + 4), out);
+    }
+    public static int scriptSrc(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Bytes out) {
+        // The timeline script's `src`, white space trimmed; 1, or 0 none.
+        Port.Bytes k = Port.newBytes();
+        Port.Bytes v = Port.newBytes();
+        phraseBytes(mpSrc(), k);
+        if (attrValue(nodes, attrs, text, el, k, v) == 0) {
+            return 0;
+        }
+        trimRange(v, 0, Port.bytesLen(v), out);
+        return 1;
+    }
+    public static int templateDoc(byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Bytes out) {
+        // The document part of cue `c`'s `template: url#id`; 1, or 0 for
+        // a cue with none.
+        Port.bytesDrop(out, 0);
+        if ((Timeline.tlCueAt(cues, c, Timeline.tcOp()) < 0) || (Timeline.tlCueAt(cues, c, Timeline.tcOp()) > Timeline.toReplace())) {
+            return 0;
+        }
+        if (Timeline.tlCueAt(cues, c, Timeline.tcSrcKind()) != Timeline.tsTemplate()) {
+            return 0;
+        }
+        Port.Bytes s = Port.newBytes();
+        Json.jsStringOf(b, t, Timeline.tlCueAt(cues, c, Timeline.tcSrc()), s);
+        int hash = hashAt(s);
+        if (hash <= 0) {
+            return 0;
+        }
+        sliceBytes(s, 0, hash, out);
+        return 1;
+    }
+    public static int want(Port.Bytes out, Port.Bytes ref) {
+        // `ref` onto the LF-separated `out` unless it is there.
+        int i = 0;
+        int n = Port.bytesLen(out);
+        while (i < n) {
+            int j = i;
+            while ((j < n) && (Port.bytesAt(out, j) != 10)) {
+                j += 1;
+            }
+            if ((j - i) == Port.bytesLen(ref)) {
+                int same = 1;
+                int x = 0;
+                while (x < Port.bytesLen(ref)) {
+                    if (Port.bytesAt(out, i + x) != Port.bytesAt(ref, x)) {
+                        same = 0;
+                    }
+                    x += 1;
+                }
+                if (same == 1) {
+                    return 0;
+                }
+            }
+            i = j + 1;
+        }
+        int y = 0;
+        while (y < Port.bytesLen(ref)) {
+            Port.bytesPush(out, Port.bytesAt(ref, y));
+            y += 1;
+        }
+        Port.bytesPush(out, 10);
+        return 1;
+    }
+    public static int vtWants(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] explicit, int hasExplicit, Port.Bytes pool, Port.Cells loads, Port.Bytes out) {
+        // The references the scene must still load, one a line onto `out`
+        // (as written: the host resolves them against the document's
+        // base, `vt-base-url`); answers how many. The `src` of the timeline
+        // script first: what the timeline names is known once it is read.
+        Port.bytesDrop(out, 0);
+        Port.Bytes body = Port.newBytes();
+        Port.Cells found = Port.newCells();
+        if (hasExplicit == 1) {
+            int i = 0;
+            while (i < Port.blobLen(explicit)) {
+                Port.bytesPush(body, Port.blobU8(explicit, i));
+                i += 1;
+            }
+        } else {
+            scripts(nodes, attrs, text, doc, found);
+            if (Port.cellsLen(found) != 1) {
+                return 0;
+            }
+            Port.Bytes src = Port.newBytes();
+            if (scriptSrc(nodes, attrs, text, Port.cellsAt(found, 0), src) == 1) {
+                int q = loadFind(pool, loads, src);
+                if (q < 0) {
+                    return want(out, src);
+                }
+                if (loadKind(loads, q) != 0) {
+                    return 0;
+                }
+                loadBody(pool, loads, q, body);
+            } else {
+                moScriptText(nodes, attrs, text, doc, body);
+            }
+        }
+        Port.Cells t = Port.newCells();
+        Port.Cells hd = Port.newCells();
+        Port.Cells marks = Port.newCells();
+        Port.Cells cues = Port.newCells();
+        Port.Bytes diag = Port.newBytes();
+        byte[] tl = Port.bytesBlob(body);
+        int n = 0;
+        int c = 0;
+        Timeline.tlRead(tl, t, hd, marks, cues, diag, 1, 1);
+        while (c < Timeline.tlCueCount(cues)) {
+            Port.Bytes ref = Port.newBytes();
+            if (templateDoc(tl, t, cues, c, ref) == 1) {
+                if (loadFind(pool, loads, ref) < 0) {
+                    n += want(out, ref);
+                }
+            }
+            c += 1;
+        }
+        return n;
+    }
+    public static int loadTemplates(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] tl, Port.Cells t, Port.Cells cues, Port.Bytes pool, Port.Cells loads) {
+        // Every `template: url#id` cue's document: each loaded one parsed,
+        // once, into the scene's arenas as a detached fragment (its
+        // templates are cloned from there like the document's own), its
+        // root in `tc-ext`; a load that failed as -2 - its outcome kind.
+        Port.Cells roots = Port.newCells();
+        int q = 0;
+        int c = 0;
+        while (q < (Port.cellsLen(loads) / mlStride())) {
+            Port.cellsPush(roots, -1);
+            q += 1;
+        }
+        while (c < Timeline.tlCueCount(cues)) {
+            Port.Bytes ref = Port.newBytes();
+            if (templateDoc(tl, t, cues, c, ref) == 1) {
+                int l = loadFind(pool, loads, ref);
+                int kind = loadKind(loads, l);
+                if (kind != 0) {
+                    Port.cellsSet(cues, (c * Timeline.tcStride()) + Timeline.tcExt(), -2 - kind);
+                } else {
+                    if (Port.cellsAt(roots, l) < 0) {
+                        Port.Bytes body = Port.newBytes();
+                        loadBody(pool, loads, l, body);
+                        int root = Tree.build(Port.bytesBlob(body), nodes, attrs, text, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
+                        Dom.nodePut(nodes, root, Dom.nfKind(), Dom.nkFragment());
+                        Port.cellsSet(roots, l, root);
+                    }
+                    Port.cellsSet(cues, (c * Timeline.tcStride()) + Timeline.tcExt(), Port.cellsAt(roots, l));
+                }
+            }
+            c += 1;
+        }
+        return 0;
+    }
+    public static int vtPrepare(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] explicit, int hasExplicit, Port.Bytes pool, Port.Cells loads, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells marks, Port.Cells cues, Port.Cells order) {
         // The timeline given (`has-explicit` 1) or the one the document
-        // carries, read into `body` (its text), `t`, `hd`, `marks`, `cues`
-        // and `order` (event order). Answers 0, 1 no timeline, or -1
-        // refused with `refusal` the first error as `name: message`.
-        // `facts` is `mf-...`; `source` is the HTML the tree was parsed
-        // from, for positions.
+        // carries -- inline, or by `src` from `loads` -- read into `body`
+        // (its text), `t`, `hd`, `marks`, `cues` and `order` (the event
+        // list, `tl-events`), with every loaded template document parsed
+        // into the arenas. Answers 0, 1 no timeline, or -1 refused with
+        // `refusal` the first error as `name: message`. `facts` is
+        // `mf-...`; `source` is the HTML the tree was parsed from, for
+        // positions.
         Port.cellsDrop(facts, 0);
         Port.cellsPush(facts, 0);
         Port.cellsPush(facts, -1);
@@ -1306,18 +1969,27 @@ final class Morph {
                 firstError(diag, refusal);
                 return -1;
             }
-            Port.Bytes srcname = Port.newBytes();
-            Port.Bytes srcval = Port.newBytes();
-            phraseBytes(mpSrc(), srcname);
-            if (attrValue(nodes, attrs, text, Port.cellsAt(found, 0), srcname, srcval) == 1) {
-                Timeline.tlDgAt(diag, hd, Timeline.tpSError(), Timeline.tpNNotYet(), none, ptr, 0, 0);
-                Timeline.tlSay(diag, Timeline.tpMScriptSrc());
-                Timeline.tlDgEnd(diag);
-                firstError(diag, refusal);
-                return -1;
+            Port.Bytes src = Port.newBytes();
+            if (scriptSrc(nodes, attrs, text, Port.cellsAt(found, 0), src) == 1) {
+                int q = loadFind(pool, loads, src);
+                int kind = loadKind(loads, q);
+                if (kind != 0) {
+                    Timeline.tlDgAt(diag, hd, Timeline.tpSError(), Timeline.tpNTimelineLoad(), none, ptr, 0, 0);
+                    Timeline.tlSay(diag, Timeline.tpMScriptSrc());
+                    Timeline.tlSay(diag, Timeline.tpMTick());
+                    Timeline.tlSayBytes(diag, src);
+                    Timeline.tlSay(diag, Timeline.tpMTick());
+                    Timeline.tlSay(diag, Timeline.tpMLoadFailed());
+                    Timeline.tlSay(diag, Timeline.tpMLoadAbsent() + (kind - 1));
+                    Timeline.tlDgEnd(diag);
+                    firstError(diag, refusal);
+                    return -1;
+                }
+                loadBody(pool, loads, q, body);
+            } else {
+                moScriptText(nodes, attrs, text, doc, body);
+                locate(source, body, base);
             }
-            moScriptText(nodes, attrs, text, doc, body);
-            locate(source, body, base);
         }
         Port.cellsSet(facts, mfHas(), 1);
         byte[] tl = Port.bytesBlob(body);
@@ -1330,14 +2002,16 @@ final class Morph {
         }
         Port.cellsSet(facts, mfWidth(), Port.cellsAt(hd, Timeline.thWidth()));
         Port.cellsSet(facts, mfHeight(), Port.cellsAt(hd, Timeline.thHeight()));
-        Timeline.tlOrder(cues, order);
+        loadTemplates(nodes, attrs, text, tl, t, cues, pool, loads);
+        Timeline.tlEvents(cues, order);
         Port.cellsSet(facts, mfEvents(), Port.cellsLen(order));
         return 0;
     }
     public static int vtDue(Port.Cells cues, Port.Cells order, byte[] at) {
         // How many events, in event order, are at or before time `at` (a
         // plain time; empty: every one). An event at exactly `at` is in:
-        // the state at t includes what starts at t (VT-5).
+        // the state at t includes what starts at t and not what ends at t
+        // (VT-5, a span is visible on [at, at + dur)).
         Port.Cells upto = Port.newCells();
         if (Port.blobLen(at) == 0) {
             return Port.cellsLen(order);
@@ -1347,26 +2021,32 @@ final class Morph {
         }
         int n = 0;
         while (n < Port.cellsLen(order)) {
-            int c = Port.cellsAt(order, n);
-            if (Vtime.vtCmp(Vtime.vtNum(cues, (c * Timeline.tcStride()) + Timeline.tcAt()), Vtime.vtDen(cues, (c * Timeline.tcStride()) + Timeline.tcAt()), Vtime.vtNum(upto, 0), Vtime.vtDen(upto, 0)) > 0) {
+            int e = Port.cellsAt(order, n);
+            int ea = (Timeline.tlEvCue(e) * Timeline.tcStride()) + Timeline.tlEvTime(e);
+            if (Vtime.vtCmp(Vtime.vtNum(cues, ea), Vtime.vtDen(cues, ea), Vtime.vtNum(upto, 0), Vtime.vtDen(upto, 0)) > 0) {
                 return n;
             }
             n += 1;
         }
         return n;
     }
-    public static int vtApply(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells cues, Port.Cells order, int from, int to, Port.Cells org, Port.Bytes diag, int strict, Port.Bytes refusal) {
+    public static int vtApply(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells cues, Port.Cells order, int from, int to, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict, Port.Bytes refusal) {
         // Events `from..to` of `order` applied to a tree that has the
-        // first `from`. Answers 0, or -1 when `strict` made a missing target
-        // an error (`refusal` names it).
+        // first `from`; `org` is the origin table (VT-6) and `undo` the
+        // undo log, both part of the tree's state. Answers 0, or -1 when
+        // `strict` made a missing target an error (`refusal` names it).
         byte[] tl = Port.bytesBlob(body);
         int before = Port.cellsAt(hd, Timeline.thErrors());
         Port.Bytes mine = Port.newBytes();
         int i = from;
         orgGrow(org, nodes);
         while (i < to) {
-            int c = Port.cellsAt(order, i);
-            applyCue(nodes, attrs, text, doc, tl, t, hd, cues, c, org, mine, strict);
+            int e = Port.cellsAt(order, i);
+            if (e >= 0) {
+                applyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict);
+            } else {
+                endCue(nodes, attrs, text, doc, cues, Timeline.tlEvCue(e), org, undo);
+            }
             i += 1;
         }
         int k = 0;
@@ -1380,10 +2060,11 @@ final class Morph {
         }
         return 0;
     }
-    public static int vtMorph(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] explicit, int hasExplicit, byte[] at, int strict, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Cells org) {
+    public static int vtMorph(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] explicit, int hasExplicit, Port.Bytes pool, Port.Cells loads, byte[] at, int strict, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Cells org) {
         // THE `time` SETTING'S ONE CALL: the document at time `at` (empty:
-        // after every event). Answers 0 morphed, 1 no timeline (nothing
-        // done), or -1 refused. `org` is the origin table (VT-6).
+        // after every event), with what `vt-wants` named in `loads`.
+        // Answers 0 morphed, 1 no timeline (nothing done), or -1 refused.
+        // `org` is the origin table (VT-6).
         Port.cellsDrop(org, 0);
         Port.Bytes body = Port.newBytes();
         Port.Cells t = Port.newCells();
@@ -1391,13 +2072,76 @@ final class Morph {
         Port.Cells marks = Port.newCells();
         Port.Cells cues = Port.newCells();
         Port.Cells order = Port.newCells();
-        int r = vtPrepare(nodes, attrs, text, doc, source, explicit, hasExplicit, diag, refusal, facts, body, t, hd, marks, cues, order);
+        Port.Cells undo = Port.newCells();
+        int r = vtPrepare(nodes, attrs, text, doc, source, explicit, hasExplicit, pool, loads, diag, refusal, facts, body, t, hd, marks, cues, order);
         if (r != 0) {
             return r;
         }
         int due = vtDue(cues, order, at);
         Port.cellsSet(facts, mfEvents(), due);
-        return vtApply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, diag, strict, refusal);
+        return vtApply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, undo, diag, strict, refusal);
+    }
+    public static int vtBaseUrl(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] config, Port.Bytes out) {
+        // What a scene's references resolve against: the document's
+        // `<base href>` over the config's base URL (SPEC 5.3 rule 3, HTML's
+        // rule through `nome.docurl`), or the config's when neither parses.
+        Port.bytesDrop(out, 0);
+        Port.Cells u = Port.newCells();
+        Port.Cells recs = Port.newCells();
+        Port.Cells tmp = Port.newCells();
+        Port.Cells in = Port.newCells();
+        Port.Cells i1 = Port.newCells();
+        Port.Cells i2 = Port.newCells();
+        Port.Cells i3 = Port.newCells();
+        Port.Cells i4 = Port.newCells();
+        Port.Cells i5 = Port.newCells();
+        int cfg = -1;
+        int i = 0;
+        if (Port.blobLen(config) > 0) {
+            while (i < Port.blobLen(config)) {
+                Port.cellsPush(in, Port.blobU8(config, i));
+                i += 1;
+            }
+            cfg = Url.parse(u, recs, tmp, in, 0, Port.cellsLen(in), -1, i1, i2, i3, i4, i5);
+            if (Port.cellsAt(recs, cfg + Url.ufValid()) != 1) {
+                cfg = -1;
+            }
+        }
+        int r = Docurl.documentBase(u, recs, tmp, in, nodes, attrs, text, doc, cfg, i1, i2, i3, i4, i5);
+        if ((r < 0) || (Port.cellsAt(recs, r + Url.ufValid()) != 1)) {
+            i = 0;
+            while (i < Port.blobLen(config)) {
+                Port.bytesPush(out, Port.blobU8(config, i));
+                i += 1;
+            }
+            return 0;
+        }
+        Port.Cells sink = Port.newCells();
+        int j = 0;
+        Url.serialize(sink, u, recs, r);
+        while (j < Port.cellsLen(sink)) {
+            Port.bytesPush(out, Port.cellsAt(sink, j));
+            j += 1;
+        }
+        return 1;
+    }
+    public static int vtOverflow(byte[] at, Port.Bytes out) {
+        // The scene's `vt-frame-overflow` warning (VT-35), as a diagnostic
+        // line onto `out`: a frame's content ran past its first page, first
+        // seen in the frame at time `at` (canonical text).
+        Port.Cells hd = Port.newCells();
+        Port.Bytes none = Port.newBytes();
+        Port.Bytes nowhere = Port.newBytes();
+        int z = 0;
+        while (z < Timeline.thSize()) {
+            Port.cellsPush(hd, 0);
+            z += 1;
+        }
+        Timeline.tlDgAt(out, hd, Timeline.tpSWarning(), Timeline.tpNFrameOverflow(), none, nowhere, 0, 0);
+        Timeline.tlSay(out, Timeline.tpMOverflow());
+        Timeline.tlSayRun(out, at, 0, Port.blobLen(at));
+        Timeline.tlSay(out, Timeline.tpMClose());
+        return Timeline.tlDgEnd(out);
     }
     public static int vtCopy(Port.Cells from, Port.Cells to) {
         // `to` made a copy of `from` -- a scene's checkpoint of an arena.
@@ -1495,20 +2239,17 @@ final class Morph {
         return 1;
     }
     public static int vtGroupEnds(Port.Cells cues, Port.Cells order, Port.Cells out) {
-        // The event GROUPS (VT-5: the events of one time), as the event
-        // count after each: a scene checkpoints at these, every 16th.
+        // The event GROUPS (VT-5: the events of one time, ends and starts
+        // alike), as the event count after each: a scene checkpoints at
+        // these, every 16th.
         Port.cellsDrop(out, 0);
         int i = 1;
         int n = Port.cellsLen(order);
         while (i <= n) {
             if (i == n) {
                 Port.cellsPush(out, i);
-            } else {
-                int a = Port.cellsAt(order, i - 1);
-                int c = Port.cellsAt(order, i);
-                if (Vtime.vtCmp(Vtime.vtNum(cues, (a * Timeline.tcStride()) + Timeline.tcAt()), Vtime.vtDen(cues, (a * Timeline.tcStride()) + Timeline.tcAt()), Vtime.vtNum(cues, (c * Timeline.tcStride()) + Timeline.tcAt()), Vtime.vtDen(cues, (c * Timeline.tcStride()) + Timeline.tcAt())) != 0) {
-                    Port.cellsPush(out, i);
-                }
+            } else if (Timeline.tlEvCmp(cues, Port.cellsAt(order, i - 1), Port.cellsAt(order, i)) != 0) {
+                Port.cellsPush(out, i);
             }
             i += 1;
         }

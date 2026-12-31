@@ -1,0 +1,8 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    { "id": "warm", "at": "1s", "dur": "1s", "target": "#n", "op": "class", "add": "hot" },
+    { "id": "card", "at": "2s", "target": "body", "op": "insert", "template": "parts.html#card" }
+  ]
+}

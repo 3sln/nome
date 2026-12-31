@@ -7,27 +7,38 @@
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-at cells-len cells-push blob-len blob-u8]]
             [nome.timeline :refer [tl-read tl-order tl-canonical tl-cue-at tc-stride tc-at
-                                   tc-op]]
+                                   tc-op tl-events tl-ev-cue tl-ev-time]]
             [nome.media :refer [md-scene-kind]]
             [nome.settings :refer [sk-scene]]
             [kin.lang :refer [defn comment return let set while if do + - * < > == !=]]))
 
 (defn ^I32 events [^Blob b ^:mut ^Cells out]
-  (comment "The event list of timeline `b`: each event's time (three cells)")
-  (comment "and op, in event order; -1 when it does not read.")
+  (comment "The event list of timeline `b`, spans' ends included (VT2): each")
+  (comment "event's time (three cells), op and whether it is an end, in event")
+  (comment "order; -1 when it does not read.")
   (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
-        ^Cells cues (new-cells) ^Bytes diag (new-bytes) ^Cells order (new-cells)]
+        ^Cells cues (new-cells) ^Bytes diag (new-bytes) ^Cells ev (new-cells)]
     (if (> (tl-read b t hd marks cues diag 1 1) 0) (return -1))
-    (tl-order cues order)
+    (tl-events cues ev)
     (let [^:mut ^I32 i 0]
-      (while (< i (cells-len order))
-        (let [^I32 c (cells-at order i)]
-          (cells-push out (cells-at cues (+ (* c (tc-stride)) (tc-at))))
-          (cells-push out (cells-at cues (+ (+ (* c (tc-stride)) (tc-at)) 1)))
-          (cells-push out (cells-at cues (+ (+ (* c (tc-stride)) (tc-at)) 2)))
+      (while (< i (cells-len ev))
+        (let [^I32 e (cells-at ev i) ^I32 c (tl-ev-cue e)
+              ^I32 at (+ (* c (tc-stride)) (tl-ev-time e))]
+          (cells-push out (cells-at cues at))
+          (cells-push out (cells-at cues (+ at 1)))
+          (cells-push out (cells-at cues (+ at 2)))
           (cells-push out (tl-cue-at cues c (tc-op)))
+          (if (< e 0) (cells-push out 1) (cells-push out 0))
           (set i (+ i 1)))))
-    (return (cells-len order))))
+    (return (cells-len ev))))
+
+(defn ^I32 event-codes [^Blob b ^:mut ^Cells out]
+  (comment "The event list of `b` as its codes: cue `c`'s start is c, its end")
+  (comment "-1-c, cues numbered as written.")
+  (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
+        ^Cells cues (new-cells) ^Bytes diag (new-bytes)]
+    (if (> (tl-read b t hd marks cues diag 1 1) 0) (return -1))
+    (return (tl-events cues out))))
 
 (defn ^I32 sorted-already [^Blob b]
   (comment "1 when `b`'s cues are in event order as written.")
@@ -63,6 +74,11 @@
       (do (if (!= (cells-at x i) (cells-at y i)) (return 0))
           (set i (+ i 1)))))
   (return 1))
+
+(defn ^I32 codes-are [^Blob b ^Cells want]
+  (let [^Cells got (new-cells)]
+    (event-codes b got)
+    (return (same-cells got want))))
 
 (defn ^I32 fmt-law [^Blob b]
   (comment "0 when `fmt` holds on `b`: 1 it did not read, 2 fmt of fmt")
@@ -104,6 +120,30 @@
              "a media command is not yet")
   (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")) 1
              "a selector that does not parse"))
+
+(deftest test-span-events-unwind-in-order
+  (comment "VT-5 for spans: at one time ends come before starts, ends unwind")
+  (comment "in reverse start order, and a span is visible on [start, end).")
+  (let [^Cells w (new-cells)]
+    (cells-push w 0) (cells-push w 1) (cells-push w -2) (cells-push w -1) (cells-push w 2)
+    (assert-eq (codes-are (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"a\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"class\", \"target\": \"p\", \"add\": \"b\"}, {\"at\": \"3s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}") w) 1
+               "two spans from 1s to 3s and a cue at 3s: start, start, the later end, the earlier end, the start"))
+  (let [^Cells w2 (new-cells)]
+    (cells-push w2 1) (cells-push w2 0) (cells-push w2 -2) (cells-push w2 -1)
+    (assert-eq (codes-are (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"2s\", \"dur\": \"3s\", \"op\": \"attr\", \"target\": \"p\", \"set\": {\"a\": \"1\"}}, {\"at\": \"1s\", \"dur\": \"1500ms\", \"op\": \"style\", \"target\": \"p\", \"set\": {\"color\": \"red\"}}]}") w2) 1
+               "a span written second but starting first: its start, the other's start, its end at 2.5s, the other's at 5s"))
+  (assert-eq (fmt-law (text-blob "{\"nome-timeline\": 1, \"fps\": 24, \"cues\": [{\"at\": \"2s\", \"dur\": \"12f\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}, {\"at\": \"1s\", \"dur\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<i></i>\"}]}")) 0
+             "fmt keeps spans' ends"))
+
+(deftest test-a-span-is-refused-where-it-cannot-undo
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"remove\", \"target\": \"p\"}]}")) 1
+             "remove cannot be a span")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"0s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")) 1
+             "a zero duration")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"marks\": {\"m\": \"1s\"}, \"cues\": [{\"at\": \"1s\", \"dur\": \"m\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")) 1
+             "a mark is not a duration")
+  (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"text\", \"target\": \"p\", \"text\": \"x\"}]}")) 0
+             "a text span reads"))
 
 (deftest test-media-reads-the-scene-kind-settings-owns
   (assert-eq (md-scene-kind) (sk-scene)

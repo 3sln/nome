@@ -1,0 +1,12 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    { "id": "clip-a", "at": "0s", "dur": "2s", "target": "#stage", "op": "insert", "html": "<p>clip A</p>" },
+    { "id": "clip-b", "at": "2s", "dur": "2s", "target": "#stage", "op": "insert", "html": "<p class=\"hot\">clip B</p>" },
+    { "id": "long", "at": "5s", "dur": "2s", "target": "#n", "op": "style", "set": { "color": "red" } },
+    { "id": "short", "at": "6s", "dur": "1s", "target": "#n", "op": "style", "set": { "color": "blue" } },
+    { "id": "flash", "at": "8s", "dur": "1s", "target": "#n", "op": "class", "add": "big" },
+    { "id": "keep", "at": "9s", "target": "#n", "op": "class", "add": "big" }
+  ]
+}

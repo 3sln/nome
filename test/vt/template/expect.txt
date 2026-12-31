@@ -1,4 +1,4 @@
-diag warning vt-template-missing miss /cues/2/target 23 17 cue miss at 3s: the document has no <template> with the id `#nope`
+diag warning vt-template-missing miss /cues/2/template 24 19 cue miss at 3s: the document has no <template> with the id `#nope`
 canonical 426 cc31f491f2a9b80c
 frame 0s 1135 2ebfb10a72485089
 frame 1s 2275 26f5551118d42c9d

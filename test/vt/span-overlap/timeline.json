@@ -1,0 +1,10 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "cues": [
+    { "id": "a", "at": "1s", "dur": "2s", "target": "#n", "op": "class", "add": "hot" },
+    { "id": "b", "at": "2s", "dur": "2s", "target": "#n", "op": "class", "add": "hot" },
+    { "id": "outer", "at": "5s", "dur": "4s", "target": "#n", "op": "style", "set": { "color": "blue" } },
+    { "id": "inner", "at": "6s", "dur": "2s", "target": "#n", "op": "style", "set": { "color": "green" } }
+  ]
+}

@@ -282,8 +282,14 @@ public class Render {
     static void sceneStage(Engine eng, String src, String timelinePath, String at, java.util.Map<String, String> set) throws Exception {
         String tl = timelinePath.isEmpty() ? null : new String(Files.readAllBytes(Path.of(timelinePath)), java.nio.charset.StandardCharsets.UTF_8);
         Scene sc = eng.scene(src, tl);
-        for (Diagnostic d : sc.diagnostics())
-            System.out.println("diag " + d.severity + " " + d.name + " " + d.cue + " " + d.pointer + " " + d.line + " " + d.col + " " + d.message);
+        int[] said = {0};
+        Runnable diags = () -> {
+            java.util.List<Diagnostic> ds = sc.diagnostics();
+            for (Diagnostic d : ds.subList(said[0], ds.size()))
+                System.out.println("diag " + d.severity + " " + d.name + " " + d.cue + " " + d.pointer + " " + d.line + " " + d.col + " " + d.message);
+            said[0] = ds.size();
+        };
+        diags.run();
         try {
             String c = sc.canonical();
             byte[] cb = c.getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -307,6 +313,8 @@ public class Render {
                 throw new IllegalStateException("the batch's frame at " + times.get(i) + " is not render_frame's");
             System.out.println("frame " + times.get(i) + " " + one.length + " " + fnv64(one));
         }
+        // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
+        diags.run();
     }
 
     /** D1462's knobs (see the Go driver), or null. */

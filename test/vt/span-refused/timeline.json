@@ -1,0 +1,13 @@
+{
+  "nome-timeline": 1,
+  "size": "240x160",
+  "marks": { "mid": "1s" },
+  "cues": [
+    { "id": "r1", "at": "1s", "dur": "1s", "target": "#n", "op": "remove" },
+    { "id": "r2", "at": "1s", "dur": "1s", "target": "#n", "op": "replace", "html": "<p>y</p>" },
+    { "id": "z", "at": "1s", "dur": "0s", "target": "#n", "op": "class", "add": "hot" },
+    { "id": "m", "at": "1s", "dur": "mid", "target": "#n", "op": "class", "add": "hot" },
+    { "id": "f", "at": "1s", "dur": "2f", "target": "#n", "op": "class", "add": "hot" },
+    { "id": "n", "at": "1s", "dur": 2, "target": "#n", "op": "class", "add": "hot" }
+  ]
+}

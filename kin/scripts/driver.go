@@ -3387,9 +3387,17 @@ func sceneStage(eng *nomeapi.Engine, src string, o opts) {
 		tl = &s
 	}
 	sc := mustNome(eng.Scene(src, tl))
-	for _, d := range sc.Diagnostics() {
-		fmt.Printf("diag %s %s %s %s %d %d %s\n", d.Severity, d.Name, d.Cue, d.Pointer, d.Line, d.Col, d.Message)
+	said := 0
+	diags := func() {
+		ds := sc.Diagnostics()
+		for _, d := range ds[said:] {
+			fmt.Printf("diag %s %s %s %s %d %d %s\n", d.Severity, d.Name, d.Cue, d.Pointer, d.Line, d.Col, d.Message)
+		}
+		said = len(ds)
 	}
+	diags()
+	// AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
+	defer diags()
 	if c, err := sc.Canonical(); err == nil {
 		fmt.Printf("canonical %d %s\n", len(c), fnv64([]byte(c)))
 	} else {

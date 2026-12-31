@@ -5,6 +5,7 @@ package morph
 
 import (
 	"nome/csstokens"
+	"nome/docurl"
 	"nome/dom"
 	"nome/json"
 	"nome/port"
@@ -12,6 +13,7 @@ import (
 	"nome/tags"
 	"nome/timeline"
 	"nome/tree"
+	"nome/url"
 	"nome/vtime"
 )
 
@@ -484,6 +486,203 @@ func placeRoots(nodes *port.Cells, org *port.Cells, roots *port.Cells, el int32,
 	return 0
 }
 
+func MuStride() int32 {
+	return 9
+}
+
+func muCue() int32 {
+	return 0
+}
+
+func muKind() int32 {
+	return 1
+}
+
+func muEl() int32 {
+	return 2
+}
+
+func muName() int32 {
+	return 3
+}
+
+func muNameSpan() int32 {
+	return 4
+}
+
+func muHad() int32 {
+	return 5
+}
+
+func muVal() int32 {
+	return 6
+}
+
+func muValSpan() int32 {
+	return 7
+}
+
+func muOpen() int32 {
+	return 8
+}
+
+func ukAttr() int32 {
+	return 1
+}
+
+func ukStyle() int32 {
+	return 2
+}
+
+func ukClass() int32 {
+	return 3
+}
+
+func ukText() int32 {
+	return 4
+}
+
+func ukPresence() int32 {
+	return 5
+}
+
+func muAt(undo *port.Cells, r int32, f int32) int32 {
+	undoV := undo.V
+	return undoV[(r*MuStride())+f]
+}
+
+func undoPush(undo *port.Cells, text *port.Cells, c int32, kind int32, el int32, name *port.Bytes, had int32, val int32, valSpan int32) int32 {
+	// One record: cue `c` changed `name` (kind `uk-...`) on `el`, which
+	// had `had` and the value at `val` (a text run, -1 none).
+	var nv []byte = port.BytesBlob(name)
+	var nat int32 = -1
+	var nspan int32 = 0
+	if port.BlobLen(nv) > 0 {
+		nat = dom.TextSpan(text, nv, 0, port.BlobLen(nv), 0)
+		nspan = dom.TextLen(text, nat)
+	}
+	port.CellsPush(undo, c)
+	port.CellsPush(undo, kind)
+	port.CellsPush(undo, el)
+	port.CellsPush(undo, nat)
+	port.CellsPush(undo, nspan)
+	port.CellsPush(undo, had)
+	port.CellsPush(undo, val)
+	port.CellsPush(undo, valSpan)
+	port.CellsPush(undo, 1)
+	return (port.CellsLen(undo) / MuStride()) - 1
+}
+
+func runIs(text *port.Cells, at int32, span int32, name *port.Bytes) int32 {
+	// 1 when the text run is `name` (UTF-8).
+	if at < 0 {
+		if port.BytesLen(name) == 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	var k *port.Bytes = port.NewBytes()
+	runUtf8(text, at, span, k)
+	return tokenSame(k, name)
+}
+
+func heldBy(text *port.Cells, undo *port.Cells, el int32, kind int32, name *port.Bytes, c int32) int32 {
+	undoV := undo.V
+	// The cue of an open span, not `c`, that recorded changing `name`
+	// (kind `kind`) on `el`, or -1. The `class` and `style` attributes
+	// are what class tokens and declarations are, so an `attr` cue
+	// naming one meets every token or declaration a span holds.
+	var r int32 = 0
+	var n int32 = int32(len(undoV)) / MuStride()
+	var cls *port.Bytes = port.NewBytes()
+	var sty *port.Bytes = port.NewBytes()
+	phraseBytes(mpClass(), cls)
+	phraseBytes(mpStyle(), sty)
+	for r < n {
+		var k int32 = muAt(undo, r, muKind())
+		var rc int32 = muAt(undo, r, muCue())
+		if (muAt(undo, r, muOpen()) == 1) && ((rc != c) && (muAt(undo, r, muEl()) == el)) {
+			var na int32 = muAt(undo, r, muName())
+			var ns int32 = muAt(undo, r, muNameSpan())
+			if (k == kind) && ((k == ukText()) || (runIs(text, na, ns, name) == 1)) {
+				return rc
+			}
+			if kind == ukAttr() {
+				if ((k == ukClass()) && (tokenSame(name, cls) == 1)) || ((k == ukStyle()) && (tokenSame(name, sty) == 1)) {
+					return rc
+				}
+			}
+			if k == ukAttr() {
+				if ((kind == ukClass()) && (runIs(text, na, ns, cls) == 1)) || ((kind == ukStyle()) && (runIs(text, na, ns, sty) == 1)) {
+					return rc
+				}
+			}
+		}
+		r += 1
+	}
+	return -1
+}
+
+func overlap(nodes *port.Cells, text *port.Cells, undo *port.Cells, el int32, kind int32, name *port.Bytes, b []byte, t *port.Cells, cues *port.Cells, c int32, warn *port.Cells, diag *port.Bytes, hd *port.Cells) int32 {
+	warnV := warn.V
+	// `vt-span-overlap` (design §2.5), once an event: cue `c` changes
+	// what an open span of another cue changed on the same element, so
+	// that span's end will restore what it found and undo this change.
+	if warnV[0] > 0 {
+		return 0
+	}
+	var h int32 = heldBy(text, undo, el, kind, name, c)
+	if h < 0 {
+		return 0
+	}
+	warnV[0] = 1
+	eventDg(diag, hd, b, t, cues, c, timeline.TpSWarning(), timeline.TpNSpanOverlap())
+	timeline.TlSay(diag, timeline.TpMChanges())
+	if kind == ukText() {
+		timeline.TlSay(diag, timeline.TpMWChildren())
+	} else {
+		if kind == ukClass() {
+			timeline.TlSay(diag, timeline.TpMWClass())
+		}
+		if kind == ukAttr() {
+			timeline.TlSay(diag, timeline.TpMWAttr())
+		}
+		if kind == ukStyle() {
+			timeline.TlSay(diag, timeline.TpMWProperty())
+		}
+		timeline.TlSay(diag, timeline.TpMTick())
+		timeline.TlSayBytes(diag, name)
+		timeline.TlSay(diag, timeline.TpMTick())
+	}
+	timeline.TlSay(diag, timeline.TpMWhichSpan())
+	timeline.TlSay(diag, timeline.TpMTick())
+	var idm int32 = timeline.TlCueAt(cues, h, timeline.TcId())
+	var id *port.Bytes = port.NewBytes()
+	if idm >= 0 {
+		json.JsStringOf(b, t, idm, id)
+		timeline.TlSayBytes(diag, id)
+	} else {
+		port.BytesPush(diag, 35)
+		timeline.TlSayInt(diag, timeline.TlCueAt(cues, h, 1))
+	}
+	timeline.TlSay(diag, timeline.TpMTick())
+	timeline.TlSay(diag, timeline.TpMOverlapEnd())
+	return timeline.TlDgEnd(diag)
+}
+
+func connected(nodes *port.Cells, doc int32, n int32) int32 {
+	// 1 when `n` is in the document's light tree.
+	var x int32 = n
+	for x >= 0 {
+		if x == doc {
+			return 1
+		}
+		x = dom.NodeAt(nodes, x, dom.NfParent())
+	}
+	return 0
+}
+
 func isSpace(c int32) int32 {
 	if (c == 32) || ((c == 9) || ((c == 10) || ((c == 12) || (c == 13)))) {
 		return 1
@@ -624,24 +823,30 @@ func classStep(list *port.Bytes, token *port.Bytes, how int32) int32 {
 	return 0
 }
 
-func classOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b []byte, t *port.Cells, cues *port.Cells, c int32) int32 {
+func classOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b []byte, t *port.Cells, cues *port.Cells, c int32, undo *port.Cells, warn *port.Cells, diag *port.Bytes, hd *port.Cells) int32 {
+	// `classList` add, remove and toggle on `el`, in that order. A
+	// span records each token whose state it changed (VT-8).
 	var name *port.Bytes = port.NewBytes()
 	var list *port.Bytes = port.NewBytes()
+	var before *port.Bytes = port.NewBytes()
 	phraseBytes(mpClass(), name)
 	var had int32 = attrValue(nodes, attrs, text, el, name, list)
 	var p int32 = timeline.TpPAdd()
+	copyBytes(list, before)
 	for p <= timeline.TpPToggle() {
 		var m int32 = timeline.TlCueKey(cues, c, p)
 		if m >= 0 {
 			if json.JsAt(t, m, json.JfKind()) == json.JkString() {
 				var tok *port.Bytes = port.NewBytes()
 				json.JsStringOf(b, t, m, tok)
+				overlap(nodes, text, undo, el, ukClass(), tok, b, t, cues, c, warn, diag, hd)
 				classStep(list, tok, p-timeline.TpPAdd())
 			} else {
 				var e int32 = json.JsAt(t, m, json.JfFirst())
 				for e >= 0 {
 					var tok2 *port.Bytes = port.NewBytes()
 					json.JsStringOf(b, t, e, tok2)
+					overlap(nodes, text, undo, el, ukClass(), tok2, b, t, cues, c, warn, diag, hd)
 					classStep(list, tok2, p-timeline.TpPAdd())
 					e = json.JsAt(t, e, json.JfNext())
 				}
@@ -652,8 +857,43 @@ func classOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b
 	if (had == 0) && (port.BytesLen(list) == 0) {
 		return 0
 	}
+	if timeline.TlCueAt(cues, c, timeline.TcSpan()) == 1 {
+		var wasSet *port.Cells = port.NewCells()
+		var nowSet *port.Cells = port.NewCells()
+		var q int32 = 0
+		undoPush(undo, text, c, ukPresence(), el, name, had, -1, 0)
+		tokensOf(before, wasSet)
+		tokensOf(list, nowSet)
+		for q < (port.CellsLen(nowSet) / 2) {
+			var tk *port.Bytes = port.NewBytes()
+			sliceBytes(list, port.CellsAt(nowSet, q*2), port.CellsAt(nowSet, (q*2)+1), tk)
+			if tokenIndex(before, wasSet, tk) < 0 {
+				undoPush(undo, text, c, ukClass(), el, tk, 1, -1, 0)
+			}
+			q += 1
+		}
+		q = 0
+		for q < (port.CellsLen(wasSet) / 2) {
+			var tk2 *port.Bytes = port.NewBytes()
+			sliceBytes(before, port.CellsAt(wasSet, q*2), port.CellsAt(wasSet, (q*2)+1), tk2)
+			if tokenIndex(list, nowSet, tk2) < 0 {
+				undoPush(undo, text, c, ukClass(), el, tk2, 2, -1, 0)
+			}
+			q += 1
+		}
+	}
 	attrSet(nodes, attrs, text, el, name, list)
 	return 1
+}
+
+func sliceBytes(s *port.Bytes, at int32, n int32, out *port.Bytes) int32 {
+	port.BytesDrop(out, 0)
+	var i int32 = 0
+	for i < n {
+		port.BytesPush(out, port.BytesAt(s, at+i))
+		i += 1
+	}
+	return n
 }
 
 func trimRange(s *port.Bytes, from int32, to int32, out *port.Bytes) int32 {
@@ -851,19 +1091,62 @@ func putDecl(pool *port.Bytes, decls *port.Cells, name *port.Bytes, value *port.
 	return (port.CellsLen(decls) / 5) - 1
 }
 
-func styleOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b []byte, t *port.Cells, cues *port.Cells, c int32) int32 {
+func styleWrite(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, pool *port.Bytes, decls *port.Cells) int32 {
+	declsV := decls.V
+	// The declarations re-serialised into `el`'s `style`: `name:
+	// value;` (or `name: value !important;`) joined by one space, the
+	// order the declarations first appeared in.
+	var aname *port.Bytes = port.NewBytes()
+	var out *port.Bytes = port.NewBytes()
+	var q2 int32 = 0
+	phraseBytes(mpStyle(), aname)
+	for q2 < (int32(len(declsV)) / 5) {
+		var na int32 = declsV[q2*5]
+		if na >= 0 {
+			var nn int32 = declsV[(q2*5)+1]
+			var va int32 = declsV[(q2*5)+2]
+			var vn int32 = declsV[(q2*5)+3]
+			var x int32 = 0
+			if port.BytesLen(out) > 0 {
+				port.BytesPush(out, 32)
+			}
+			for x < nn {
+				port.BytesPush(out, port.BytesAt(pool, na+x))
+				x += 1
+			}
+			mpSay(out, mpColon())
+			x = 0
+			for x < vn {
+				port.BytesPush(out, port.BytesAt(pool, va+x))
+				x += 1
+			}
+			if declsV[(q2*5)+4] == 1 {
+				mpSay(out, mpImportantSuffix())
+			}
+			port.BytesPush(out, 59)
+		}
+		q2 += 1
+	}
+	attrSet(nodes, attrs, text, el, aname, out)
+	return port.BytesLen(out)
+}
+
+func styleOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b []byte, t *port.Cells, cues *port.Cells, c int32, undo *port.Cells, warn *port.Cells, diag *port.Bytes, hd *port.Cells) int32 {
 	// CSSOM `style.setProperty`/`removeProperty` per `set` member, in
-	// order, then the attribute re-serialised: `name: value;` (or
-	// `name: value !important;`) joined by one space, the order the
-	// declarations first appeared in.
+	// order, then the attribute re-serialised. A span records each
+	// property's declaration as it found it (VT-8).
 	var aname *port.Bytes = port.NewBytes()
 	var old *port.Bytes = port.NewBytes()
 	var pool *port.Bytes = port.NewBytes()
 	var decls *port.Cells = port.NewCells()
 	var setm int32 = timeline.TlCueKey(cues, c, timeline.TpPSet())
 	var impm int32 = timeline.TlCueKey(cues, c, timeline.TpPImportant())
+	var span int32 = timeline.TlCueAt(cues, c, timeline.TcSpan())
 	phraseBytes(mpStyle(), aname)
-	attrValue(nodes, attrs, text, el, aname, old)
+	var had int32 = attrValue(nodes, attrs, text, el, aname, old)
+	if span == 1 {
+		undoPush(undo, text, c, ukPresence(), el, aname, had, -1, 0)
+	}
 	declarations(old, pool, decls)
 	var m int32 = json.JsAt(t, setm, json.JfFirst())
 	for m >= 0 {
@@ -871,6 +1154,20 @@ func styleOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b
 		json.JsKeyOf(b, t, m, name)
 		if (port.BytesLen(name) < 2) || ((port.BytesAt(name, 0) != 45) || (port.BytesAt(name, 1) != 45)) {
 			lowerName(name)
+		}
+		overlap(nodes, text, undo, el, ukStyle(), name, b, t, cues, c, warn, diag, hd)
+		if span == 1 {
+			var q0 int32 = declNamed(pool, decls, name)
+			if (q0 >= 0) && (port.CellsAt(decls, q0*5) >= 0) {
+				var was *port.Bytes = port.NewBytes()
+				sliceBytes(pool, port.CellsAt(decls, (q0*5)+2), port.CellsAt(decls, (q0*5)+3), was)
+				var wv []byte = port.BytesBlob(was)
+				var wat int32 = dom.TextSpan(text, wv, 0, port.BlobLen(wv), 0)
+				var wspan int32 = dom.TextLen(text, wat)
+				undoPush(undo, text, c, ukStyle(), el, name, 1+port.CellsAt(decls, (q0*5)+4), wat, wspan)
+			} else {
+				undoPush(undo, text, c, ukStyle(), el, name, 0, -1, 0)
+			}
 		}
 		if json.JsAt(t, m, json.JfKind()) == json.JkNull() {
 			var q int32 = declNamed(pool, decls, name)
@@ -901,36 +1198,7 @@ func styleOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b
 		}
 		m = json.JsAt(t, m, json.JfNext())
 	}
-	var out *port.Bytes = port.NewBytes()
-	var q2 int32 = 0
-	for q2 < (port.CellsLen(decls) / 5) {
-		var na int32 = port.CellsAt(decls, q2*5)
-		if na >= 0 {
-			var nn int32 = port.CellsAt(decls, (q2*5)+1)
-			var va int32 = port.CellsAt(decls, (q2*5)+2)
-			var vn int32 = port.CellsAt(decls, (q2*5)+3)
-			var x int32 = 0
-			if port.BytesLen(out) > 0 {
-				port.BytesPush(out, 32)
-			}
-			for x < nn {
-				port.BytesPush(out, port.BytesAt(pool, na+x))
-				x += 1
-			}
-			mpSay(out, mpColon())
-			x = 0
-			for x < vn {
-				port.BytesPush(out, port.BytesAt(pool, va+x))
-				x += 1
-			}
-			if port.CellsAt(decls, (q2*5)+4) == 1 {
-				mpSay(out, mpImportantSuffix())
-			}
-			port.BytesPush(out, 59)
-		}
-		q2 += 1
-	}
-	attrSet(nodes, attrs, text, el, aname, out)
+	styleWrite(nodes, attrs, text, el, pool, decls)
 	return 1
 }
 
@@ -953,12 +1221,17 @@ func sayTime(out *port.Bytes, cues *port.Cells, c int32) int32 {
 }
 
 func eventDg(diag *port.Bytes, hd *port.Cells, b []byte, t *port.Cells, cues *port.Cells, c int32, sev int32, name int32) int32 {
+	// A diagnostic about cue `c`'s event at its `target`.
+	var tgm int32 = timeline.TlCueAt(cues, c, timeline.TcTarget())
+	return eventDgAt(diag, hd, b, t, cues, c, tgm, sev, name)
+}
+
+func eventDgAt(diag *port.Bytes, hd *port.Cells, b []byte, t *port.Cells, cues *port.Cells, c int32, tgm int32, sev int32, name int32) int32 {
 	hdV := hd.V
-	// A diagnostic about cue `c`'s event: at its `target`, then
-	// `cue ID at T`.
+	// A diagnostic about cue `c`'s event, at member `tgm` of the cue,
+	// then `cue ID at T`.
 	var ptr *port.Bytes = port.NewBytes()
 	var id *port.Bytes = port.NewBytes()
-	var tgm int32 = timeline.TlCueAt(cues, c, timeline.TcTarget())
 	var idm int32 = timeline.TlCueAt(cues, c, timeline.TcId())
 	timeline.TlPointer(b, t, tgm, ptr)
 	if idm >= 0 {
@@ -1005,9 +1278,22 @@ func sayTarget(diag *port.Bytes, b []byte, t *port.Cells, cues *port.Cells, c in
 	return 0
 }
 
+func hashAt(s *port.Bytes) int32 {
+	// Where a template reference's `#` is (its URL is what precedes it).
+	var i int32 = 0
+	for i < port.BytesLen(s) {
+		if port.BytesAt(s, i) == 35 {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
 func sourceRoots(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, b []byte, t *port.Cells, cues *port.Cells, c int32, ctx int32, roots *port.Cells) int32 {
 	// Cue `c`'s source parsed or cloned as detached roots, in order;
-	// answers how many, or -1 for a template the document lacks.
+	// answers how many, -1 for a template its document lacks, or -2 for
+	// a template document that could not be loaded.
 	port.CellsDrop(roots, 0)
 	var s *port.Bytes = port.NewBytes()
 	var src int32 = timeline.TlCueAt(cues, c, timeline.TcSrc())
@@ -1030,12 +1316,21 @@ func sourceRoots(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int
 		return port.CellsLen(roots)
 	}
 	var id *port.Bytes = port.NewBytes()
-	var i3 int32 = 1
+	var hash int32 = hashAt(s)
+	var i3 int32 = hash + 1
+	var ext int32 = timeline.TlCueAt(cues, c, timeline.TcExt())
+	var home int32 = doc
 	for i3 < port.BytesLen(s) {
 		port.BytesPush(id, port.BytesAt(s, i3))
 		i3 += 1
 	}
-	var tpl int32 = templateById(nodes, attrs, text, doc, id)
+	if hash > 0 {
+		if ext < -1 {
+			return -2
+		}
+		home = ext
+	}
+	var tpl int32 = templateById(nodes, attrs, text, home, id)
 	if tpl < 0 {
 		return -1
 	}
@@ -1075,10 +1370,50 @@ func kindDg(diag *port.Bytes, hd *port.Cells, b []byte, t *port.Cells, cues *por
 	return timeline.TlDgEnd(diag)
 }
 
-func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, b []byte, t *port.Cells, hd *port.Cells, cues *port.Cells, c int32, org *port.Cells, diag *port.Bytes, strict int32) int32 {
-	// Cue `c`'s start event on the tree as it is now.
+func missingDg(diag *port.Bytes, hd *port.Cells, b []byte, t *port.Cells, cues *port.Cells, c int32, got int32) int32 {
+	// `vt-template-missing`, at the cue's `template`: its document has
+	// no such template (`got` -1), or could not be loaded (-2).
+	var s *port.Bytes = port.NewBytes()
+	var src int32 = timeline.TlCueAt(cues, c, timeline.TcSrc())
+	json.JsStringOf(b, t, src, s)
+	eventDgAt(diag, hd, b, t, cues, c, src, timeline.TpSWarning(), timeline.TpNTemplateMissing())
+	var hash int32 = hashAt(s)
+	if hash == 0 {
+		timeline.TlSay(diag, timeline.TpMTemplateMissing())
+		timeline.TlSay(diag, timeline.TpMTick())
+		timeline.TlSayBytes(diag, s)
+		timeline.TlSay(diag, timeline.TpMTick())
+	} else {
+		var url *port.Bytes = port.NewBytes()
+		var id *port.Bytes = port.NewBytes()
+		sliceBytes(s, 0, hash, url)
+		sliceBytes(s, hash+1, port.BytesLen(s)-(hash+1), id)
+		port.BytesPush(diag, 58)
+		port.BytesPush(diag, 32)
+		timeline.TlSay(diag, timeline.TpMTick())
+		timeline.TlSayBytes(diag, url)
+		timeline.TlSay(diag, timeline.TpMTick())
+		if got == -2 {
+			timeline.TlSay(diag, timeline.TpMLoadFailed())
+			timeline.TlSay(diag, timeline.TpMLoadAbsent()+((-2-timeline.TlCueAt(cues, c, timeline.TcExt()))-1))
+		} else {
+			timeline.TlSay(diag, timeline.TpMTemplateIn())
+			timeline.TlSay(diag, timeline.TpMTick())
+			timeline.TlSayBytes(diag, id)
+			timeline.TlSay(diag, timeline.TpMTick())
+		}
+	}
+	return timeline.TlDgEnd(diag)
+}
+
+func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, b []byte, t *port.Cells, hd *port.Cells, cues *port.Cells, c int32, org *port.Cells, undo *port.Cells, diag *port.Bytes, strict int32) int32 {
+	// Cue `c`'s start event on the tree as it is now. A span's start
+	// writes what it changes into the undo log.
 	var found *port.Cells = port.NewCells()
 	var op int32 = timeline.TlCueAt(cues, c, timeline.TcOp())
+	var span int32 = timeline.TlCueAt(cues, c, timeline.TcSpan())
+	var warn *port.Cells = port.NewCells()
+	port.CellsPush(warn, 0)
 	orgGrow(org, nodes)
 	targets(nodes, attrs, text, doc, b, t, cues, c, org, found)
 	if port.CellsLen(found) == 0 {
@@ -1115,7 +1450,7 @@ func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32,
 				var roots *port.Cells = port.NewCells()
 				var got int32 = sourceRoots(nodes, attrs, text, doc, b, t, cues, c, ctx, roots)
 				if got < 0 {
-					missing = 1
+					missing = got
 				} else {
 					placeRoots(nodes, org, roots, el, position, c, k)
 					if op == timeline.ToReplace() {
@@ -1135,6 +1470,15 @@ func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32,
 				if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
 					lowerName(name)
 				}
+				overlap(nodes, text, undo, el, ukAttr(), name, b, t, cues, c, warn, diag, hd)
+				if span == 1 {
+					var a int32 = attrFind(nodes, attrs, text, el, name)
+					if a >= 0 {
+						undoPush(undo, text, c, ukAttr(), el, name, 1, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()))
+					} else {
+						undoPush(undo, text, c, ukAttr(), el, name, 0, -1, 0)
+					}
+				}
 				if json.JsAt(t, m, json.JfKind()) == json.JkNull() {
 					attrRemove(nodes, attrs, text, el, name)
 				} else {
@@ -1146,10 +1490,10 @@ func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32,
 			}
 		}
 		if op == timeline.ToClass() {
-			classOp(nodes, attrs, text, el, b, t, cues, c)
+			classOp(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd)
 		}
 		if op == timeline.ToStyle() {
-			styleOp(nodes, attrs, text, el, b, t, cues, c)
+			styleOp(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd)
 		}
 		if op == timeline.ToText() {
 			if canHold(nodes, el) == 0 {
@@ -1157,36 +1501,174 @@ func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32,
 			} else {
 				var s *port.Bytes = port.NewBytes()
 				var more int32 = 1
+				var gone *port.Cells = port.NewCells()
+				var tn int32 = -1
+				var none *port.Bytes = port.NewBytes()
+				overlap(nodes, text, undo, el, ukText(), none, b, t, cues, c, warn, diag, hd)
 				json.JsStringOf(b, t, timeline.TlCueKey(cues, c, timeline.TpPText()), s)
 				for more == 1 {
 					var ch int32 = dom.FirstChild(nodes, el)
 					if ch < 0 {
 						more = 0
 					} else {
+						port.CellsPush(gone, ch)
 						dom.Detach(nodes, ch)
 					}
 				}
 				if port.BytesLen(s) > 0 {
 					var v []byte = port.BytesBlob(s)
 					var at int32 = dom.TextSpan(text, v, 0, port.BlobLen(v), 0)
-					var tn int32 = dom.NewNode(nodes, dom.NkText(), at, dom.TextLen(text, at))
+					tn = dom.NewNode(nodes, dom.NkText(), at, dom.TextLen(text, at))
 					dom.AppendChild(nodes, el, tn)
+				}
+				if span == 1 {
+					var g int32 = 0
+					if port.CellsLen(gone) == 0 {
+						undoPush(undo, text, c, ukText(), el, none, -1, tn, 0)
+					}
+					for g < port.CellsLen(gone) {
+						undoPush(undo, text, c, ukText(), el, none, port.CellsAt(gone, g), tn, 0)
+						g += 1
+					}
 				}
 			}
 		}
 		k += 1
 	}
-	if missing == 1 {
-		var s2 *port.Bytes = port.NewBytes()
-		eventDg(diag, hd, b, t, cues, c, timeline.TpSWarning(), timeline.TpNTemplateMissing())
-		timeline.TlSay(diag, timeline.TpMTemplateMissing())
-		json.JsStringOf(b, t, timeline.TlCueAt(cues, c, timeline.TcSrc()), s2)
-		timeline.TlSay(diag, timeline.TpMTick())
-		timeline.TlSayBytes(diag, s2)
-		timeline.TlSay(diag, timeline.TpMTick())
-		timeline.TlDgEnd(diag)
+	if missing < 0 {
+		missingDg(diag, hd, b, t, cues, c, missing)
 	}
 	return port.CellsLen(found)
+}
+
+func restoreRun(nodes *port.Cells, attrs *port.Cells, text *port.Cells, undo *port.Cells, r int32, name *port.Bytes, value *port.Bytes) int32 {
+	// Record `r`'s name and value as UTF-8.
+	port.BytesDrop(name, 0)
+	port.BytesDrop(value, 0)
+	if muAt(undo, r, muName()) >= 0 {
+		runUtf8(text, muAt(undo, r, muName()), muAt(undo, r, muNameSpan()), name)
+	}
+	if muAt(undo, r, muVal()) >= 0 {
+		runUtf8(text, muAt(undo, r, muVal()), muAt(undo, r, muValSpan()), value)
+	}
+	return 0
+}
+
+func undoOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, undo *port.Cells, r int32) int32 {
+	// Record `r` undone on its element.
+	var k int32 = muAt(undo, r, muKind())
+	var el int32 = muAt(undo, r, muEl())
+	var had int32 = muAt(undo, r, muHad())
+	var name *port.Bytes = port.NewBytes()
+	var value *port.Bytes = port.NewBytes()
+	restoreRun(nodes, attrs, text, undo, r, name, value)
+	if k == ukAttr() {
+		if had == 1 {
+			attrSet(nodes, attrs, text, el, name, value)
+		} else {
+			attrRemove(nodes, attrs, text, el, name)
+		}
+	}
+	if k == ukStyle() {
+		var aname *port.Bytes = port.NewBytes()
+		var old *port.Bytes = port.NewBytes()
+		var pool *port.Bytes = port.NewBytes()
+		var decls *port.Cells = port.NewCells()
+		phraseBytes(mpStyle(), aname)
+		attrValue(nodes, attrs, text, el, aname, old)
+		declarations(old, pool, decls)
+		if had == 0 {
+			var q int32 = declNamed(pool, decls, name)
+			if q >= 0 {
+				port.CellsSet(decls, q*5, -1)
+			}
+		} else {
+			putDecl(pool, decls, name, value, had-1)
+		}
+		styleWrite(nodes, attrs, text, el, pool, decls)
+	}
+	if k == ukClass() {
+		var cname *port.Bytes = port.NewBytes()
+		var list *port.Bytes = port.NewBytes()
+		phraseBytes(mpClass(), cname)
+		attrValue(nodes, attrs, text, el, cname, list)
+		if had == 1 {
+			classStep(list, name, 1)
+		} else {
+			classStep(list, name, 0)
+		}
+		attrSet(nodes, attrs, text, el, cname, list)
+	}
+	if (k == ukPresence()) && (had == 0) {
+		var now *port.Bytes = port.NewBytes()
+		if attrValue(nodes, attrs, text, el, name, now) == 1 {
+			if port.BytesLen(now) == 0 {
+				attrRemove(nodes, attrs, text, el, name)
+			}
+		}
+	}
+	return 0
+}
+
+func endCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, cues *port.Cells, c int32, org *port.Cells, undo *port.Cells) int32 {
+	undoV := undo.V
+	// Span `c`'s end event: what its start changed, undone on the
+	// nodes it changed that are still connected (VT-8); an `insert`
+	// span's own roots removed.
+	var op int32 = timeline.TlCueAt(cues, c, timeline.TcOp())
+	var n int32 = int32(len(undoV)) / MuStride()
+	if op == timeline.ToInsert() {
+		var roots *port.Cells = port.NewCells()
+		var toks *port.Cells = port.NewCells()
+		var prog *port.Cells = port.NewCells()
+		var bounds *port.Cells = port.NewCells()
+		var i int32 = 0
+		walk(nodes, attrs, text, doc, port.BytesBlob(port.NewBytes()), toks, prog, bounds, -1, org, c, -1, roots)
+		for i < port.CellsLen(roots) {
+			dom.Detach(nodes, port.CellsAt(roots, i))
+			i += 1
+		}
+		return 0
+	}
+	if op == timeline.ToText() {
+		var r int32 = 0
+		for r < n {
+			if (muAt(undo, r, muCue()) == c) && (muAt(undo, r, muOpen()) == 1) {
+				var el int32 = muAt(undo, r, muEl())
+				var tn int32 = muAt(undo, r, muVal())
+				var child int32 = muAt(undo, r, muHad())
+				var live int32 = connected(nodes, doc, el)
+				undoV[(r*MuStride())+muOpen()] = 0
+				if live == 1 {
+					if child >= 0 {
+						if (tn >= 0) && (dom.NodeAt(nodes, tn, dom.NfParent()) == el) {
+							dom.InsertBefore(nodes, el, child, tn)
+						} else {
+							dom.AppendChild(nodes, el, child)
+						}
+					}
+					if ((r + 1) == n) || ((muAt(undo, r+1, muCue()) != c) || (muAt(undo, r+1, muEl()) != el)) {
+						if (tn >= 0) && (dom.NodeAt(nodes, tn, dom.NfParent()) == el) {
+							dom.Detach(nodes, tn)
+						}
+					}
+				}
+			}
+			r += 1
+		}
+		return 0
+	}
+	var r2 int32 = n - 1
+	for r2 >= 0 {
+		if (muAt(undo, r2, muCue()) == c) && (muAt(undo, r2, muOpen()) == 1) {
+			undoV[(r2*MuStride())+muOpen()] = 0
+			if connected(nodes, doc, muAt(undo, r2, muEl())) == 1 {
+				undoOne(nodes, attrs, text, undo, r2)
+			}
+		}
+		r2 -= 1
+	}
+	return 0
 }
 
 func typeIsTimeline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
@@ -1341,13 +1823,245 @@ func MfEvents() int32 {
 	return 3
 }
 
-func VtPrepare(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, source []byte, explicit []byte, hasExplicit int32, diag *port.Bytes, refusal *port.Bytes, facts *port.Cells, body *port.Bytes, t *port.Cells, hd *port.Cells, marks *port.Cells, cues *port.Cells, order *port.Cells) int32 {
+func MlStride() int32 {
+	return 5
+}
+
+func VtLoadPut(pool *port.Bytes, loads *port.Cells, ref []byte, kind int32, body []byte) int32 {
+	// Records that loading `ref` had outcome `kind` (0 found, with
+	// `body`). Answers the load's number.
+	var ra int32 = port.BytesLen(pool)
+	var i int32 = 0
+	for i < port.BlobLen(ref) {
+		port.BytesPush(pool, port.BlobU8(ref, i))
+		i += 1
+	}
+	var ba int32 = port.BytesLen(pool)
+	i = 0
+	if kind == 0 {
+		for i < port.BlobLen(body) {
+			port.BytesPush(pool, port.BlobU8(body, i))
+			i += 1
+		}
+	}
+	port.CellsPush(loads, ra)
+	port.CellsPush(loads, port.BlobLen(ref))
+	var k int32 = kind
+	if (k < 0) || (k > 6) {
+		k = 3
+	}
+	port.CellsPush(loads, k)
+	port.CellsPush(loads, ba)
+	port.CellsPush(loads, port.BytesLen(pool)-ba)
+	return (port.CellsLen(loads) / MlStride()) - 1
+}
+
+func loadFind(pool *port.Bytes, loads *port.Cells, ref *port.Bytes) int32 {
+	loadsV := loads.V
+	// The load of reference `ref`, or -1.
+	var q int32 = 0
+	var n int32 = int32(len(loadsV)) / MlStride()
+	for q < n {
+		var ra int32 = loadsV[q*MlStride()]
+		var rn int32 = loadsV[(q*MlStride())+1]
+		if rn == port.BytesLen(ref) {
+			var same int32 = 1
+			var i int32 = 0
+			for i < rn {
+				if port.BytesAt(pool, ra+i) != port.BytesAt(ref, i) {
+					same = 0
+				}
+				i += 1
+			}
+			if same == 1 {
+				return q
+			}
+		}
+		q += 1
+	}
+	return -1
+}
+
+func loadKind(loads *port.Cells, q int32) int32 {
+	loadsV := loads.V
+	// Load `q`'s outcome kind; `Deferred` (6, not loaded) for none.
+	if q < 0 {
+		return 6
+	}
+	return loadsV[(q*MlStride())+2]
+}
+
+func loadBody(pool *port.Bytes, loads *port.Cells, q int32, out *port.Bytes) int32 {
+	loadsV := loads.V
+	port.BytesDrop(out, 0)
+	return sliceBytes(pool, loadsV[(q*MlStride())+3], loadsV[(q*MlStride())+4], out)
+}
+
+func scriptSrc(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Bytes) int32 {
+	// The timeline script's `src`, white space trimmed; 1, or 0 none.
+	var k *port.Bytes = port.NewBytes()
+	var v *port.Bytes = port.NewBytes()
+	phraseBytes(mpSrc(), k)
+	if attrValue(nodes, attrs, text, el, k, v) == 0 {
+		return 0
+	}
+	trimRange(v, 0, port.BytesLen(v), out)
+	return 1
+}
+
+func templateDoc(b []byte, t *port.Cells, cues *port.Cells, c int32, out *port.Bytes) int32 {
+	// The document part of cue `c`'s `template: url#id`; 1, or 0 for
+	// a cue with none.
+	port.BytesDrop(out, 0)
+	if (timeline.TlCueAt(cues, c, timeline.TcOp()) < 0) || (timeline.TlCueAt(cues, c, timeline.TcOp()) > timeline.ToReplace()) {
+		return 0
+	}
+	if timeline.TlCueAt(cues, c, timeline.TcSrcKind()) != timeline.TsTemplate() {
+		return 0
+	}
+	var s *port.Bytes = port.NewBytes()
+	json.JsStringOf(b, t, timeline.TlCueAt(cues, c, timeline.TcSrc()), s)
+	var hash int32 = hashAt(s)
+	if hash <= 0 {
+		return 0
+	}
+	sliceBytes(s, 0, hash, out)
+	return 1
+}
+
+func want(out *port.Bytes, ref *port.Bytes) int32 {
+	// `ref` onto the LF-separated `out` unless it is there.
+	var i int32 = 0
+	var n int32 = port.BytesLen(out)
+	for i < n {
+		var j int32 = i
+		for (j < n) && (port.BytesAt(out, j) != 10) {
+			j += 1
+		}
+		if (j - i) == port.BytesLen(ref) {
+			var same int32 = 1
+			var x int32 = 0
+			for x < port.BytesLen(ref) {
+				if port.BytesAt(out, i+x) != port.BytesAt(ref, x) {
+					same = 0
+				}
+				x += 1
+			}
+			if same == 1 {
+				return 0
+			}
+		}
+		i = j + 1
+	}
+	var y int32 = 0
+	for y < port.BytesLen(ref) {
+		port.BytesPush(out, port.BytesAt(ref, y))
+		y += 1
+	}
+	port.BytesPush(out, 10)
+	return 1
+}
+
+func VtWants(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, explicit []byte, hasExplicit int32, pool *port.Bytes, loads *port.Cells, out *port.Bytes) int32 {
+	// The references the scene must still load, one a line onto `out`
+	// (as written: the host resolves them against the document's
+	// base, `vt-base-url`); answers how many. The `src` of the timeline
+	// script first: what the timeline names is known once it is read.
+	port.BytesDrop(out, 0)
+	var body *port.Bytes = port.NewBytes()
+	var found *port.Cells = port.NewCells()
+	if hasExplicit == 1 {
+		var i int32 = 0
+		for i < port.BlobLen(explicit) {
+			port.BytesPush(body, port.BlobU8(explicit, i))
+			i += 1
+		}
+	} else {
+		scripts(nodes, attrs, text, doc, found)
+		if port.CellsLen(found) != 1 {
+			return 0
+		}
+		var src *port.Bytes = port.NewBytes()
+		if scriptSrc(nodes, attrs, text, port.CellsAt(found, 0), src) == 1 {
+			var q int32 = loadFind(pool, loads, src)
+			if q < 0 {
+				return want(out, src)
+			}
+			if loadKind(loads, q) != 0 {
+				return 0
+			}
+			loadBody(pool, loads, q, body)
+		} else {
+			MoScriptText(nodes, attrs, text, doc, body)
+		}
+	}
+	var t *port.Cells = port.NewCells()
+	var hd *port.Cells = port.NewCells()
+	var marks *port.Cells = port.NewCells()
+	var cues *port.Cells = port.NewCells()
+	var diag *port.Bytes = port.NewBytes()
+	var tl []byte = port.BytesBlob(body)
+	var n int32 = 0
+	var c int32 = 0
+	timeline.TlRead(tl, t, hd, marks, cues, diag, 1, 1)
+	for c < timeline.TlCueCount(cues) {
+		var ref *port.Bytes = port.NewBytes()
+		if templateDoc(tl, t, cues, c, ref) == 1 {
+			if loadFind(pool, loads, ref) < 0 {
+				n += want(out, ref)
+			}
+		}
+		c += 1
+	}
+	return n
+}
+
+func loadTemplates(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tl []byte, t *port.Cells, cues *port.Cells, pool *port.Bytes, loads *port.Cells) int32 {
+	cuesV := cues.V
+	loadsV := loads.V
+	// Every `template: url#id` cue's document: each loaded one parsed,
+	// once, into the scene's arenas as a detached fragment (its
+	// templates are cloned from there like the document's own), its
+	// root in `tc-ext`; a load that failed as -2 - its outcome kind.
+	var roots *port.Cells = port.NewCells()
+	var q int32 = 0
+	var c int32 = 0
+	for q < (int32(len(loadsV)) / MlStride()) {
+		port.CellsPush(roots, -1)
+		q += 1
+	}
+	for c < timeline.TlCueCount(cues) {
+		var ref *port.Bytes = port.NewBytes()
+		if templateDoc(tl, t, cues, c, ref) == 1 {
+			var l int32 = loadFind(pool, loads, ref)
+			var kind int32 = loadKind(loads, l)
+			if kind != 0 {
+				cuesV[(c*timeline.TcStride())+timeline.TcExt()] = (-2 - kind)
+			} else {
+				if port.CellsAt(roots, l) < 0 {
+					var body *port.Bytes = port.NewBytes()
+					loadBody(pool, loads, l, body)
+					var root int32 = tree.Build(port.BytesBlob(body), nodes, attrs, text, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+					dom.NodePut(nodes, root, dom.NfKind(), dom.NkFragment())
+					port.CellsSet(roots, l, root)
+				}
+				cuesV[(c*timeline.TcStride())+timeline.TcExt()] = port.CellsAt(roots, l)
+			}
+		}
+		c += 1
+	}
+	return 0
+}
+
+func VtPrepare(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, source []byte, explicit []byte, hasExplicit int32, pool *port.Bytes, loads *port.Cells, diag *port.Bytes, refusal *port.Bytes, facts *port.Cells, body *port.Bytes, t *port.Cells, hd *port.Cells, marks *port.Cells, cues *port.Cells, order *port.Cells) int32 {
 	// The timeline given (`has-explicit` 1) or the one the document
-	// carries, read into `body` (its text), `t`, `hd`, `marks`, `cues`
-	// and `order` (event order). Answers 0, 1 no timeline, or -1
-	// refused with `refusal` the first error as `name: message`.
-	// `facts` is `mf-...`; `source` is the HTML the tree was parsed
-	// from, for positions.
+	// carries -- inline, or by `src` from `loads` -- read into `body`
+	// (its text), `t`, `hd`, `marks`, `cues` and `order` (the event
+	// list, `tl-events`), with every loaded template document parsed
+	// into the arenas. Answers 0, 1 no timeline, or -1 refused with
+	// `refusal` the first error as `name: message`. `facts` is
+	// `mf-...`; `source` is the HTML the tree was parsed from, for
+	// positions.
 	port.CellsDrop(facts, 0)
 	port.CellsPush(facts, 0)
 	port.CellsPush(facts, -1)
@@ -1391,18 +2105,27 @@ func VtPrepare(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32
 			firstError(diag, refusal)
 			return -1
 		}
-		var srcname *port.Bytes = port.NewBytes()
-		var srcval *port.Bytes = port.NewBytes()
-		phraseBytes(mpSrc(), srcname)
-		if attrValue(nodes, attrs, text, port.CellsAt(found, 0), srcname, srcval) == 1 {
-			timeline.TlDgAt(diag, hd, timeline.TpSError(), timeline.TpNNotYet(), none, ptr, 0, 0)
-			timeline.TlSay(diag, timeline.TpMScriptSrc())
-			timeline.TlDgEnd(diag)
-			firstError(diag, refusal)
-			return -1
+		var src *port.Bytes = port.NewBytes()
+		if scriptSrc(nodes, attrs, text, port.CellsAt(found, 0), src) == 1 {
+			var q int32 = loadFind(pool, loads, src)
+			var kind int32 = loadKind(loads, q)
+			if kind != 0 {
+				timeline.TlDgAt(diag, hd, timeline.TpSError(), timeline.TpNTimelineLoad(), none, ptr, 0, 0)
+				timeline.TlSay(diag, timeline.TpMScriptSrc())
+				timeline.TlSay(diag, timeline.TpMTick())
+				timeline.TlSayBytes(diag, src)
+				timeline.TlSay(diag, timeline.TpMTick())
+				timeline.TlSay(diag, timeline.TpMLoadFailed())
+				timeline.TlSay(diag, timeline.TpMLoadAbsent()+(kind-1))
+				timeline.TlDgEnd(diag)
+				firstError(diag, refusal)
+				return -1
+			}
+			loadBody(pool, loads, q, body)
+		} else {
+			MoScriptText(nodes, attrs, text, doc, body)
+			locate(source, body, base)
 		}
-		MoScriptText(nodes, attrs, text, doc, body)
-		locate(source, body, base)
 	}
 	port.CellsSet(facts, MfHas(), 1)
 	var tl []byte = port.BytesBlob(body)
@@ -1415,7 +2138,8 @@ func VtPrepare(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32
 	}
 	port.CellsSet(facts, MfWidth(), port.CellsAt(hd, timeline.ThWidth()))
 	port.CellsSet(facts, MfHeight(), port.CellsAt(hd, timeline.ThHeight()))
-	timeline.TlOrder(cues, order)
+	loadTemplates(nodes, attrs, text, tl, t, cues, pool, loads)
+	timeline.TlEvents(cues, order)
 	port.CellsSet(facts, MfEvents(), port.CellsLen(order))
 	return 0
 }
@@ -1424,7 +2148,8 @@ func VtDue(cues *port.Cells, order *port.Cells, at []byte) int32 {
 	orderV := order.V
 	// How many events, in event order, are at or before time `at` (a
 	// plain time; empty: every one). An event at exactly `at` is in:
-	// the state at t includes what starts at t (VT-5).
+	// the state at t includes what starts at t and not what ends at t
+	// (VT-5, a span is visible on [at, at + dur)).
 	var upto *port.Cells = port.NewCells()
 	if port.BlobLen(at) == 0 {
 		return int32(len(orderV))
@@ -1434,8 +2159,9 @@ func VtDue(cues *port.Cells, order *port.Cells, at []byte) int32 {
 	}
 	var n int32 = 0
 	for n < int32(len(orderV)) {
-		var c int32 = orderV[n]
-		if vtime.VtCmp(vtime.VtNum(cues, (c*timeline.TcStride())+timeline.TcAt()), vtime.VtDen(cues, (c*timeline.TcStride())+timeline.TcAt()), vtime.VtNum(upto, 0), vtime.VtDen(upto, 0)) > 0 {
+		var e int32 = orderV[n]
+		var ea int32 = (timeline.TlEvCue(e) * timeline.TcStride()) + timeline.TlEvTime(e)
+		if vtime.VtCmp(vtime.VtNum(cues, ea), vtime.VtDen(cues, ea), vtime.VtNum(upto, 0), vtime.VtDen(upto, 0)) > 0 {
 			return n
 		}
 		n += 1
@@ -1443,20 +2169,24 @@ func VtDue(cues *port.Cells, order *port.Cells, at []byte) int32 {
 	return n
 }
 
-func VtApply(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, body *port.Bytes, t *port.Cells, hd *port.Cells, cues *port.Cells, order *port.Cells, from int32, to int32, org *port.Cells, diag *port.Bytes, strict int32, refusal *port.Bytes) int32 {
-	hdV := hd.V
+func VtApply(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, body *port.Bytes, t *port.Cells, hd *port.Cells, cues *port.Cells, order *port.Cells, from int32, to int32, org *port.Cells, undo *port.Cells, diag *port.Bytes, strict int32, refusal *port.Bytes) int32 {
 	orderV := order.V
 	// Events `from..to` of `order` applied to a tree that has the
-	// first `from`. Answers 0, or -1 when `strict` made a missing target
-	// an error (`refusal` names it).
+	// first `from`; `org` is the origin table (VT-6) and `undo` the
+	// undo log, both part of the tree's state. Answers 0, or -1 when
+	// `strict` made a missing target an error (`refusal` names it).
 	var tl []byte = port.BytesBlob(body)
-	var before int32 = hdV[timeline.ThErrors()]
+	var before int32 = port.CellsAt(hd, timeline.ThErrors())
 	var mine *port.Bytes = port.NewBytes()
 	var i int32 = from
 	orgGrow(org, nodes)
 	for i < to {
-		var c int32 = orderV[i]
-		applyCue(nodes, attrs, text, doc, tl, t, hd, cues, c, org, mine, strict)
+		var e int32 = orderV[i]
+		if e >= 0 {
+			applyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict)
+		} else {
+			endCue(nodes, attrs, text, doc, cues, timeline.TlEvCue(e), org, undo)
+		}
 		i += 1
 	}
 	var k int32 = 0
@@ -1464,17 +2194,18 @@ func VtApply(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, 
 		port.BytesPush(diag, port.BytesAt(mine, k))
 		k += 1
 	}
-	if hdV[timeline.ThErrors()] > before {
+	if port.CellsAt(hd, timeline.ThErrors()) > before {
 		firstError(mine, refusal)
 		return -1
 	}
 	return 0
 }
 
-func VtMorph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, source []byte, explicit []byte, hasExplicit int32, at []byte, strict int32, diag *port.Bytes, refusal *port.Bytes, facts *port.Cells, org *port.Cells) int32 {
+func VtMorph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, source []byte, explicit []byte, hasExplicit int32, pool *port.Bytes, loads *port.Cells, at []byte, strict int32, diag *port.Bytes, refusal *port.Bytes, facts *port.Cells, org *port.Cells) int32 {
 	// THE `time` SETTING'S ONE CALL: the document at time `at` (empty:
-	// after every event). Answers 0 morphed, 1 no timeline (nothing
-	// done), or -1 refused. `org` is the origin table (VT-6).
+	// after every event), with what `vt-wants` named in `loads`.
+	// Answers 0 morphed, 1 no timeline (nothing done), or -1 refused.
+	// `org` is the origin table (VT-6).
 	port.CellsDrop(org, 0)
 	var body *port.Bytes = port.NewBytes()
 	var t *port.Cells = port.NewCells()
@@ -1482,13 +2213,78 @@ func VtMorph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, 
 	var marks *port.Cells = port.NewCells()
 	var cues *port.Cells = port.NewCells()
 	var order *port.Cells = port.NewCells()
-	var r int32 = VtPrepare(nodes, attrs, text, doc, source, explicit, hasExplicit, diag, refusal, facts, body, t, hd, marks, cues, order)
+	var undo *port.Cells = port.NewCells()
+	var r int32 = VtPrepare(nodes, attrs, text, doc, source, explicit, hasExplicit, pool, loads, diag, refusal, facts, body, t, hd, marks, cues, order)
 	if r != 0 {
 		return r
 	}
 	var due int32 = VtDue(cues, order, at)
 	port.CellsSet(facts, MfEvents(), due)
-	return VtApply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, diag, strict, refusal)
+	return VtApply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, undo, diag, strict, refusal)
+}
+
+func VtBaseUrl(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, config []byte, out *port.Bytes) int32 {
+	// What a scene's references resolve against: the document's
+	// `<base href>` over the config's base URL (SPEC 5.3 rule 3, HTML's
+	// rule through `nome.docurl`), or the config's when neither parses.
+	port.BytesDrop(out, 0)
+	var u *port.Cells = port.NewCells()
+	var recs *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var in *port.Cells = port.NewCells()
+	var i1 *port.Cells = port.NewCells()
+	var i2 *port.Cells = port.NewCells()
+	var i3 *port.Cells = port.NewCells()
+	var i4 *port.Cells = port.NewCells()
+	var i5 *port.Cells = port.NewCells()
+	var cfg int32 = -1
+	var i int32 = 0
+	if port.BlobLen(config) > 0 {
+		for i < port.BlobLen(config) {
+			port.CellsPush(in, port.BlobU8(config, i))
+			i += 1
+		}
+		cfg = url.Parse(u, recs, tmp, in, 0, port.CellsLen(in), -1, i1, i2, i3, i4, i5)
+		if port.CellsAt(recs, cfg+url.UfValid()) != 1 {
+			cfg = -1
+		}
+	}
+	var r int32 = docurl.DocumentBase(u, recs, tmp, in, nodes, attrs, text, doc, cfg, i1, i2, i3, i4, i5)
+	if (r < 0) || (port.CellsAt(recs, r+url.UfValid()) != 1) {
+		i = 0
+		for i < port.BlobLen(config) {
+			port.BytesPush(out, port.BlobU8(config, i))
+			i += 1
+		}
+		return 0
+	}
+	var sink *port.Cells = port.NewCells()
+	var j int32 = 0
+	url.Serialize(sink, u, recs, r)
+	for j < port.CellsLen(sink) {
+		port.BytesPush(out, port.CellsAt(sink, j))
+		j += 1
+	}
+	return 1
+}
+
+func VtOverflow(at []byte, out *port.Bytes) int32 {
+	// The scene's `vt-frame-overflow` warning (VT-35), as a diagnostic
+	// line onto `out`: a frame's content ran past its first page, first
+	// seen in the frame at time `at` (canonical text).
+	var hd *port.Cells = port.NewCells()
+	var none *port.Bytes = port.NewBytes()
+	var nowhere *port.Bytes = port.NewBytes()
+	var z int32 = 0
+	for z < timeline.ThSize() {
+		port.CellsPush(hd, 0)
+		z += 1
+	}
+	timeline.TlDgAt(out, hd, timeline.TpSWarning(), timeline.TpNFrameOverflow(), none, nowhere, 0, 0)
+	timeline.TlSay(out, timeline.TpMOverflow())
+	timeline.TlSayRun(out, at, 0, port.BlobLen(at))
+	timeline.TlSay(out, timeline.TpMClose())
+	return timeline.TlDgEnd(out)
 }
 
 func VtCopy(from *port.Cells, to *port.Cells) int32 {
@@ -1595,20 +2391,17 @@ func VtFrameText(index int32, fps []byte, out *port.Bytes) int32 {
 
 func VtGroupEnds(cues *port.Cells, order *port.Cells, out *port.Cells) int32 {
 	orderV := order.V
-	// The event GROUPS (VT-5: the events of one time), as the event
-	// count after each: a scene checkpoints at these, every 16th.
+	// The event GROUPS (VT-5: the events of one time, ends and starts
+	// alike), as the event count after each: a scene checkpoints at
+	// these, every 16th.
 	port.CellsDrop(out, 0)
 	var i int32 = 1
 	var n int32 = int32(len(orderV))
 	for i <= n {
 		if i == n {
 			port.CellsPush(out, i)
-		} else {
-			var a int32 = orderV[i-1]
-			var c int32 = orderV[i]
-			if vtime.VtCmp(vtime.VtNum(cues, (a*timeline.TcStride())+timeline.TcAt()), vtime.VtDen(cues, (a*timeline.TcStride())+timeline.TcAt()), vtime.VtNum(cues, (c*timeline.TcStride())+timeline.TcAt()), vtime.VtDen(cues, (c*timeline.TcStride())+timeline.TcAt())) != 0 {
-				port.CellsPush(out, i)
-			}
+		} else if timeline.TlEvCmp(cues, orderV[i-1], orderV[i]) != 0 {
+			port.CellsPush(out, i)
 		}
 		i += 1
 	}

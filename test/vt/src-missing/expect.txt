@@ -1,0 +1,2 @@
+diag error vt-timeline-load   0 0 the timeline script's `src` `gone.timeline.json` could not be loaded: it is absent
+refused vt-timeline-load: the timeline script's `src` `gone.timeline.json` could not be loaded: it is absent

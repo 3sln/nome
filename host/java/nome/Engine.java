@@ -212,6 +212,34 @@ public final class Engine {
         }
 
         /**
+         * What a scene's timeline needs (VT2): the timeline script's {@code src}
+         * and every document a {@code template: "url#id"} names, fetched through
+         * the config's resolvers against the document's base (the Resource port,
+         * SPEC 5.3), kin asked again until it wants nothing more. Answers the
+         * loads' byte pool and their cells.
+         */
+        Object[] sceneLoads(TreeBuilder t, byte[] explicit, int has) {
+            java.nio.charset.Charset u = java.nio.charset.StandardCharsets.UTF_8;
+            Port.Bytes pool = Port.newBytes(), base = Port.newBytes(), want = Port.newBytes();
+            Port.Cells loads = Port.newCells();
+            Morph.vtBaseUrl(t.nodes, t.attrs, t.text, t.doc, (baseURL == null ? "" : baseURL).getBytes(u), base);
+            Resources res = new Resources(new String(Port.bytesBlob(base), u));
+            for (int i = 0; i < resolverScheme.size(); i++) res.resolver(resolverScheme.get(i), resolverFn.get(i));
+            while (Morph.vtWants(t.nodes, t.attrs, t.text, t.doc, explicit, has, pool, loads, want) > 0) {
+                int got = 0;
+                for (String r : new String(Port.bytesBlob(want), u).split("\n")) {
+                    if (r.isEmpty()) continue;
+                    Resources.Outcome o = res.get(r);
+                    if (o.kind == Resources.DEFERRED) continue;
+                    Morph.vtLoadPut(pool, loads, r.getBytes(u), o.kind, o.kind == Resources.FOUND ? o.bytes : new byte[0]);
+                    got++;
+                }
+                if (got == 0) break;
+            }
+            return new Object[] {pool, loads};
+        }
+
+        /**
          * Applies the {@code time} setting's morph to a built tree (VT-22): the
          * document's own timeline at {@code vtTime}, before stage 0. A tree with
          * no timeline is left alone; a refusal throws its {@code name: message}.
@@ -221,8 +249,10 @@ public final class Engine {
             byte[] explicit = vtTimeline == null ? new byte[0] : vtTimeline.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             Port.Bytes diag = Port.newBytes(), refusal = Port.newBytes();
             Port.Cells facts = Port.newCells(), org = Port.newCells();
+            Object[] loaded = sceneLoads(t, explicit, vtTimeline == null ? 0 : 1);
             if (Morph.vtMorph(t.nodes, t.attrs, t.text, t.doc, t.src == null ? new byte[0] : t.src, explicit,
-                    vtTimeline == null ? 0 : 1, vtTime.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    vtTimeline == null ? 0 : 1, (Port.Bytes) loaded[0], (Port.Cells) loaded[1],
+                    vtTime.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                     vtStrict ? 1 : 0, diag, refusal, facts, org) < 0)
                 throw new IllegalArgumentException(new String(Port.bytesBlob(refusal), java.nio.charset.StandardCharsets.UTF_8));
         }

@@ -435,6 +435,179 @@ internal static class Morph {
         }
         return 0;
     }
+    public static int MuStride() {
+        return 9;
+    }
+    internal static int MuCue() {
+        return 0;
+    }
+    internal static int MuKind() {
+        return 1;
+    }
+    internal static int MuEl() {
+        return 2;
+    }
+    internal static int MuName() {
+        return 3;
+    }
+    internal static int MuNameSpan() {
+        return 4;
+    }
+    internal static int MuHad() {
+        return 5;
+    }
+    internal static int MuVal() {
+        return 6;
+    }
+    internal static int MuValSpan() {
+        return 7;
+    }
+    internal static int MuOpen() {
+        return 8;
+    }
+    internal static int UkAttr() {
+        return 1;
+    }
+    internal static int UkStyle() {
+        return 2;
+    }
+    internal static int UkClass() {
+        return 3;
+    }
+    internal static int UkText() {
+        return 4;
+    }
+    internal static int UkPresence() {
+        return 5;
+    }
+    internal static int MuAt(Port.Cells undo, int r, int f) {
+        return Port.CellsAt(undo, (r * MuStride()) + f);
+    }
+    internal static int UndoPush(Port.Cells undo, Port.Cells text, int c, int kind, int el, Port.Bytes name, int had, int val, int valSpan) {
+        // One record: cue `c` changed `name` (kind `uk-...`) on `el`, which
+        // had `had` and the value at `val` (a text run, -1 none).
+        byte[] nv = Port.BytesBlob(name);
+        int nat = -1;
+        int nspan = 0;
+        if (Port.BlobLen(nv) > 0) {
+            nat = Dom.TextSpan(text, nv, 0, Port.BlobLen(nv), 0);
+            nspan = Dom.TextLen(text, nat);
+        }
+        Port.CellsPush(undo, c);
+        Port.CellsPush(undo, kind);
+        Port.CellsPush(undo, el);
+        Port.CellsPush(undo, nat);
+        Port.CellsPush(undo, nspan);
+        Port.CellsPush(undo, had);
+        Port.CellsPush(undo, val);
+        Port.CellsPush(undo, valSpan);
+        Port.CellsPush(undo, 1);
+        return (Port.CellsLen(undo) / MuStride()) - 1;
+    }
+    internal static int RunIs(Port.Cells text, int at, int span, Port.Bytes name) {
+        // 1 when the text run is `name` (UTF-8).
+        if (at < 0) {
+            if (Port.BytesLen(name) == 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        Port.Bytes k = Port.NewBytes();
+        RunUtf8(text, at, span, k);
+        return TokenSame(k, name);
+    }
+    internal static int HeldBy(Port.Cells text, Port.Cells undo, int el, int kind, Port.Bytes name, int c) {
+        // The cue of an open span, not `c`, that recorded changing `name`
+        // (kind `kind`) on `el`, or -1. The `class` and `style` attributes
+        // are what class tokens and declarations are, so an `attr` cue
+        // naming one meets every token or declaration a span holds.
+        int r = 0;
+        int n = Port.CellsLen(undo) / MuStride();
+        Port.Bytes cls = Port.NewBytes();
+        Port.Bytes sty = Port.NewBytes();
+        PhraseBytes(MpClass(), cls);
+        PhraseBytes(MpStyle(), sty);
+        while (r < n) {
+            int k = MuAt(undo, r, MuKind());
+            int rc = MuAt(undo, r, MuCue());
+            if ((MuAt(undo, r, MuOpen()) == 1) && ((rc != c) && (MuAt(undo, r, MuEl()) == el))) {
+                int na = MuAt(undo, r, MuName());
+                int ns = MuAt(undo, r, MuNameSpan());
+                if ((k == kind) && ((k == UkText()) || (RunIs(text, na, ns, name) == 1))) {
+                    return rc;
+                }
+                if (kind == UkAttr()) {
+                    if (((k == UkClass()) && (TokenSame(name, cls) == 1)) || ((k == UkStyle()) && (TokenSame(name, sty) == 1))) {
+                        return rc;
+                    }
+                }
+                if (k == UkAttr()) {
+                    if (((kind == UkClass()) && (RunIs(text, na, ns, cls) == 1)) || ((kind == UkStyle()) && (RunIs(text, na, ns, sty) == 1))) {
+                        return rc;
+                    }
+                }
+            }
+            r += 1;
+        }
+        return -1;
+    }
+    internal static int Overlap(Port.Cells nodes, Port.Cells text, Port.Cells undo, int el, int kind, Port.Bytes name, byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Cells warn, Port.Bytes diag, Port.Cells hd) {
+        // `vt-span-overlap` (design §2.5), once an event: cue `c` changes
+        // what an open span of another cue changed on the same element, so
+        // that span's end will restore what it found and undo this change.
+        if (Port.CellsAt(warn, 0) > 0) {
+            return 0;
+        }
+        int h = HeldBy(text, undo, el, kind, name, c);
+        if (h < 0) {
+            return 0;
+        }
+        Port.CellsSet(warn, 0, 1);
+        EventDg(diag, hd, b, t, cues, c, Timeline.TpSWarning(), Timeline.TpNSpanOverlap());
+        Timeline.TlSay(diag, Timeline.TpMChanges());
+        if (kind == UkText()) {
+            Timeline.TlSay(diag, Timeline.TpMWChildren());
+        } else {
+            if (kind == UkClass()) {
+                Timeline.TlSay(diag, Timeline.TpMWClass());
+            }
+            if (kind == UkAttr()) {
+                Timeline.TlSay(diag, Timeline.TpMWAttr());
+            }
+            if (kind == UkStyle()) {
+                Timeline.TlSay(diag, Timeline.TpMWProperty());
+            }
+            Timeline.TlSay(diag, Timeline.TpMTick());
+            Timeline.TlSayBytes(diag, name);
+            Timeline.TlSay(diag, Timeline.TpMTick());
+        }
+        Timeline.TlSay(diag, Timeline.TpMWhichSpan());
+        Timeline.TlSay(diag, Timeline.TpMTick());
+        int idm = Timeline.TlCueAt(cues, h, Timeline.TcId());
+        Port.Bytes id = Port.NewBytes();
+        if (idm >= 0) {
+            Json.JsStringOf(b, t, idm, id);
+            Timeline.TlSayBytes(diag, id);
+        } else {
+            Port.BytesPush(diag, 35);
+            Timeline.TlSayInt(diag, Timeline.TlCueAt(cues, h, 1));
+        }
+        Timeline.TlSay(diag, Timeline.TpMTick());
+        Timeline.TlSay(diag, Timeline.TpMOverlapEnd());
+        return Timeline.TlDgEnd(diag);
+    }
+    internal static int Connected(Port.Cells nodes, int doc, int n) {
+        // 1 when `n` is in the document's light tree.
+        int x = n;
+        while (x >= 0) {
+            if (x == doc) {
+                return 1;
+            }
+            x = Dom.NodeAt(nodes, x, Dom.NfParent());
+        }
+        return 0;
+    }
     internal static int IsSpace(int c) {
         if ((c == 32) || ((c == 9) || ((c == 10) || ((c == 12) || (c == 13))))) {
             return 1;
@@ -567,24 +740,30 @@ internal static class Morph {
         CopyBytes(@out, list);
         return 0;
     }
-    internal static int ClassOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c) {
+    internal static int ClassOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Cells undo, Port.Cells warn, Port.Bytes diag, Port.Cells hd) {
+        // `classList` add, remove and toggle on `el`, in that order. A
+        // span records each token whose state it changed (VT-8).
         Port.Bytes name = Port.NewBytes();
         Port.Bytes list = Port.NewBytes();
+        Port.Bytes before = Port.NewBytes();
         PhraseBytes(MpClass(), name);
         int had = AttrValue(nodes, attrs, text, el, name, list);
         int p = Timeline.TpPAdd();
+        CopyBytes(list, before);
         while (p <= Timeline.TpPToggle()) {
             int m = Timeline.TlCueKey(cues, c, p);
             if (m >= 0) {
                 if (Json.JsAt(t, m, Json.JfKind()) == Json.JkString()) {
                     Port.Bytes tok = Port.NewBytes();
                     Json.JsStringOf(b, t, m, tok);
+                    Overlap(nodes, text, undo, el, UkClass(), tok, b, t, cues, c, warn, diag, hd);
                     ClassStep(list, tok, p - Timeline.TpPAdd());
                 } else {
                     int e = Json.JsAt(t, m, Json.JfFirst());
                     while (e >= 0) {
                         Port.Bytes tok2 = Port.NewBytes();
                         Json.JsStringOf(b, t, e, tok2);
+                        Overlap(nodes, text, undo, el, UkClass(), tok2, b, t, cues, c, warn, diag, hd);
                         ClassStep(list, tok2, p - Timeline.TpPAdd());
                         e = Json.JsAt(t, e, Json.JfNext());
                     }
@@ -595,8 +774,42 @@ internal static class Morph {
         if ((had == 0) && (Port.BytesLen(list) == 0)) {
             return 0;
         }
+        if (Timeline.TlCueAt(cues, c, Timeline.TcSpan()) == 1) {
+            Port.Cells wasSet = Port.NewCells();
+            Port.Cells nowSet = Port.NewCells();
+            int q = 0;
+            UndoPush(undo, text, c, UkPresence(), el, name, had, -1, 0);
+            TokensOf(before, wasSet);
+            TokensOf(list, nowSet);
+            while (q < (Port.CellsLen(nowSet) / 2)) {
+                Port.Bytes tk = Port.NewBytes();
+                SliceBytes(list, Port.CellsAt(nowSet, q * 2), Port.CellsAt(nowSet, (q * 2) + 1), tk);
+                if (TokenIndex(before, wasSet, tk) < 0) {
+                    UndoPush(undo, text, c, UkClass(), el, tk, 1, -1, 0);
+                }
+                q += 1;
+            }
+            q = 0;
+            while (q < (Port.CellsLen(wasSet) / 2)) {
+                Port.Bytes tk2 = Port.NewBytes();
+                SliceBytes(before, Port.CellsAt(wasSet, q * 2), Port.CellsAt(wasSet, (q * 2) + 1), tk2);
+                if (TokenIndex(list, nowSet, tk2) < 0) {
+                    UndoPush(undo, text, c, UkClass(), el, tk2, 2, -1, 0);
+                }
+                q += 1;
+            }
+        }
         AttrSet(nodes, attrs, text, el, name, list);
         return 1;
+    }
+    internal static int SliceBytes(Port.Bytes s, int at, int n, Port.Bytes @out) {
+        Port.BytesDrop(@out, 0);
+        int i = 0;
+        while (i < n) {
+            Port.BytesPush(@out, Port.BytesAt(s, at + i));
+            i += 1;
+        }
+        return n;
     }
     internal static int TrimRange(Port.Bytes s, int from, int to, Port.Bytes @out) {
         Port.BytesDrop(@out, 0);
@@ -786,19 +999,60 @@ internal static class Morph {
         Port.CellsPush(decls, imp);
         return (Port.CellsLen(decls) / 5) - 1;
     }
-    internal static int StyleOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c) {
+    internal static int StyleWrite(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Bytes pool, Port.Cells decls) {
+        // The declarations re-serialised into `el`'s `style`: `name:
+        // value;` (or `name: value !important;`) joined by one space, the
+        // order the declarations first appeared in.
+        Port.Bytes aname = Port.NewBytes();
+        Port.Bytes @out = Port.NewBytes();
+        int q2 = 0;
+        PhraseBytes(MpStyle(), aname);
+        while (q2 < (Port.CellsLen(decls) / 5)) {
+            int na = Port.CellsAt(decls, q2 * 5);
+            if (na >= 0) {
+                int nn = Port.CellsAt(decls, (q2 * 5) + 1);
+                int va = Port.CellsAt(decls, (q2 * 5) + 2);
+                int vn = Port.CellsAt(decls, (q2 * 5) + 3);
+                int x = 0;
+                if (Port.BytesLen(@out) > 0) {
+                    Port.BytesPush(@out, 32);
+                }
+                while (x < nn) {
+                    Port.BytesPush(@out, Port.BytesAt(pool, na + x));
+                    x += 1;
+                }
+                MpSay(@out, MpColon());
+                x = 0;
+                while (x < vn) {
+                    Port.BytesPush(@out, Port.BytesAt(pool, va + x));
+                    x += 1;
+                }
+                if (Port.CellsAt(decls, (q2 * 5) + 4) == 1) {
+                    MpSay(@out, MpImportantSuffix());
+                }
+                Port.BytesPush(@out, 59);
+            }
+            q2 += 1;
+        }
+        AttrSet(nodes, attrs, text, el, aname, @out);
+        return Port.BytesLen(@out);
+    }
+    internal static int StyleOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Cells undo, Port.Cells warn, Port.Bytes diag, Port.Cells hd) {
         // CSSOM `style.setProperty`/`removeProperty` per `set` member, in
-        // order, then the attribute re-serialised: `name: value;` (or
-        // `name: value !important;`) joined by one space, the order the
-        // declarations first appeared in.
+        // order, then the attribute re-serialised. A span records each
+        // property's declaration as it found it (VT-8).
         Port.Bytes aname = Port.NewBytes();
         Port.Bytes old = Port.NewBytes();
         Port.Bytes pool = Port.NewBytes();
         Port.Cells decls = Port.NewCells();
         int setm = Timeline.TlCueKey(cues, c, Timeline.TpPSet());
         int impm = Timeline.TlCueKey(cues, c, Timeline.TpPImportant());
+        int span = Timeline.TlCueAt(cues, c, Timeline.TcSpan());
         PhraseBytes(MpStyle(), aname);
-        AttrValue(nodes, attrs, text, el, aname, old);
+        int had = AttrValue(nodes, attrs, text, el, aname, old);
+        if (span == 1) {
+            UndoPush(undo, text, c, UkPresence(), el, aname, had, -1, 0);
+        }
         Declarations(old, pool, decls);
         int m = Json.JsAt(t, setm, Json.JfFirst());
         while (m >= 0) {
@@ -806,6 +1060,20 @@ internal static class Morph {
             Json.JsKeyOf(b, t, m, name);
             if ((Port.BytesLen(name) < 2) || ((Port.BytesAt(name, 0) != 45) || (Port.BytesAt(name, 1) != 45))) {
                 LowerName(name);
+            }
+            Overlap(nodes, text, undo, el, UkStyle(), name, b, t, cues, c, warn, diag, hd);
+            if (span == 1) {
+                int q0 = DeclNamed(pool, decls, name);
+                if ((q0 >= 0) && (Port.CellsAt(decls, q0 * 5) >= 0)) {
+                    Port.Bytes was = Port.NewBytes();
+                    SliceBytes(pool, Port.CellsAt(decls, (q0 * 5) + 2), Port.CellsAt(decls, (q0 * 5) + 3), was);
+                    byte[] wv = Port.BytesBlob(was);
+                    int wat = Dom.TextSpan(text, wv, 0, Port.BlobLen(wv), 0);
+                    int wspan = Dom.TextLen(text, wat);
+                    UndoPush(undo, text, c, UkStyle(), el, name, 1 + Port.CellsAt(decls, (q0 * 5) + 4), wat, wspan);
+                } else {
+                    UndoPush(undo, text, c, UkStyle(), el, name, 0, -1, 0);
+                }
             }
             if (Json.JsAt(t, m, Json.JfKind()) == Json.JkNull()) {
                 int q = DeclNamed(pool, decls, name);
@@ -836,36 +1104,7 @@ internal static class Morph {
             }
             m = Json.JsAt(t, m, Json.JfNext());
         }
-        Port.Bytes @out = Port.NewBytes();
-        int q2 = 0;
-        while (q2 < (Port.CellsLen(decls) / 5)) {
-            int na = Port.CellsAt(decls, q2 * 5);
-            if (na >= 0) {
-                int nn = Port.CellsAt(decls, (q2 * 5) + 1);
-                int va = Port.CellsAt(decls, (q2 * 5) + 2);
-                int vn = Port.CellsAt(decls, (q2 * 5) + 3);
-                int x = 0;
-                if (Port.BytesLen(@out) > 0) {
-                    Port.BytesPush(@out, 32);
-                }
-                while (x < nn) {
-                    Port.BytesPush(@out, Port.BytesAt(pool, na + x));
-                    x += 1;
-                }
-                MpSay(@out, MpColon());
-                x = 0;
-                while (x < vn) {
-                    Port.BytesPush(@out, Port.BytesAt(pool, va + x));
-                    x += 1;
-                }
-                if (Port.CellsAt(decls, (q2 * 5) + 4) == 1) {
-                    MpSay(@out, MpImportantSuffix());
-                }
-                Port.BytesPush(@out, 59);
-            }
-            q2 += 1;
-        }
-        AttrSet(nodes, attrs, text, el, aname, @out);
+        StyleWrite(nodes, attrs, text, el, pool, decls);
         return 1;
     }
     internal static int TokenSame(Port.Bytes x, Port.Bytes y) {
@@ -885,11 +1124,15 @@ internal static class Morph {
         return Vtime.VtFormat(Vtime.VtNum(cues, (c * Timeline.TcStride()) + Timeline.TcAt()), Vtime.VtDen(cues, (c * Timeline.TcStride()) + Timeline.TcAt()), @out);
     }
     internal static int EventDg(Port.Bytes diag, Port.Cells hd, byte[] b, Port.Cells t, Port.Cells cues, int c, int sev, int name) {
-        // A diagnostic about cue `c`'s event: at its `target`, then
-        // `cue ID at T`.
+        // A diagnostic about cue `c`'s event at its `target`.
+        int tgm = Timeline.TlCueAt(cues, c, Timeline.TcTarget());
+        return EventDgAt(diag, hd, b, t, cues, c, tgm, sev, name);
+    }
+    internal static int EventDgAt(Port.Bytes diag, Port.Cells hd, byte[] b, Port.Cells t, Port.Cells cues, int c, int tgm, int sev, int name) {
+        // A diagnostic about cue `c`'s event, at member `tgm` of the cue,
+        // then `cue ID at T`.
         Port.Bytes ptr = Port.NewBytes();
         Port.Bytes id = Port.NewBytes();
-        int tgm = Timeline.TlCueAt(cues, c, Timeline.TcTarget());
         int idm = Timeline.TlCueAt(cues, c, Timeline.TcId());
         Timeline.TlPointer(b, t, tgm, ptr);
         if (idm >= 0) {
@@ -934,9 +1177,21 @@ internal static class Morph {
         }
         return 0;
     }
+    internal static int HashAt(Port.Bytes s) {
+        // Where a template reference's `#` is (its URL is what precedes it).
+        int i = 0;
+        while (i < Port.BytesLen(s)) {
+            if (Port.BytesAt(s, i) == 35) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
     internal static int SourceRoots(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells cues, int c, int ctx, Port.Cells roots) {
         // Cue `c`'s source parsed or cloned as detached roots, in order;
-        // answers how many, or -1 for a template the document lacks.
+        // answers how many, -1 for a template its document lacks, or -2 for
+        // a template document that could not be loaded.
         Port.CellsDrop(roots, 0);
         Port.Bytes s = Port.NewBytes();
         int src = Timeline.TlCueAt(cues, c, Timeline.TcSrc());
@@ -959,12 +1214,21 @@ internal static class Morph {
             return Port.CellsLen(roots);
         }
         Port.Bytes id = Port.NewBytes();
-        int i3 = 1;
+        int hash = HashAt(s);
+        int i3 = hash + 1;
+        int ext = Timeline.TlCueAt(cues, c, Timeline.TcExt());
+        int home = doc;
         while (i3 < Port.BytesLen(s)) {
             Port.BytesPush(id, Port.BytesAt(s, i3));
             i3 += 1;
         }
-        int tpl = TemplateById(nodes, attrs, text, doc, id);
+        if (hash > 0) {
+            if (ext < -1) {
+                return -2;
+            }
+            home = ext;
+        }
+        int tpl = TemplateById(nodes, attrs, text, home, id);
         if (tpl < 0) {
             return -1;
         }
@@ -1001,10 +1265,49 @@ internal static class Morph {
         Timeline.TlSay(diag, Timeline.TpMClose());
         return Timeline.TlDgEnd(diag);
     }
-    internal static int ApplyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Bytes diag, int strict) {
-        // Cue `c`'s start event on the tree as it is now.
+    internal static int MissingDg(Port.Bytes diag, Port.Cells hd, byte[] b, Port.Cells t, Port.Cells cues, int c, int got) {
+        // `vt-template-missing`, at the cue's `template`: its document has
+        // no such template (`got` -1), or could not be loaded (-2).
+        Port.Bytes s = Port.NewBytes();
+        int src = Timeline.TlCueAt(cues, c, Timeline.TcSrc());
+        Json.JsStringOf(b, t, src, s);
+        EventDgAt(diag, hd, b, t, cues, c, src, Timeline.TpSWarning(), Timeline.TpNTemplateMissing());
+        int hash = HashAt(s);
+        if (hash == 0) {
+            Timeline.TlSay(diag, Timeline.TpMTemplateMissing());
+            Timeline.TlSay(diag, Timeline.TpMTick());
+            Timeline.TlSayBytes(diag, s);
+            Timeline.TlSay(diag, Timeline.TpMTick());
+        } else {
+            Port.Bytes url = Port.NewBytes();
+            Port.Bytes id = Port.NewBytes();
+            SliceBytes(s, 0, hash, url);
+            SliceBytes(s, hash + 1, Port.BytesLen(s) - (hash + 1), id);
+            Port.BytesPush(diag, 58);
+            Port.BytesPush(diag, 32);
+            Timeline.TlSay(diag, Timeline.TpMTick());
+            Timeline.TlSayBytes(diag, url);
+            Timeline.TlSay(diag, Timeline.TpMTick());
+            if (got == -2) {
+                Timeline.TlSay(diag, Timeline.TpMLoadFailed());
+                Timeline.TlSay(diag, Timeline.TpMLoadAbsent() + ((-2 - Timeline.TlCueAt(cues, c, Timeline.TcExt())) - 1));
+            } else {
+                Timeline.TlSay(diag, Timeline.TpMTemplateIn());
+                Timeline.TlSay(diag, Timeline.TpMTick());
+                Timeline.TlSayBytes(diag, id);
+                Timeline.TlSay(diag, Timeline.TpMTick());
+            }
+        }
+        return Timeline.TlDgEnd(diag);
+    }
+    internal static int ApplyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict) {
+        // Cue `c`'s start event on the tree as it is now. A span's start
+        // writes what it changes into the undo log.
         Port.Cells found = Port.NewCells();
         int op = Timeline.TlCueAt(cues, c, Timeline.TcOp());
+        int span = Timeline.TlCueAt(cues, c, Timeline.TcSpan());
+        Port.Cells warn = Port.NewCells();
+        Port.CellsPush(warn, 0);
         OrgGrow(org, nodes);
         Targets(nodes, attrs, text, doc, b, t, cues, c, org, found);
         if (Port.CellsLen(found) == 0) {
@@ -1041,7 +1344,7 @@ internal static class Morph {
                     Port.Cells roots = Port.NewCells();
                     int got = SourceRoots(nodes, attrs, text, doc, b, t, cues, c, ctx, roots);
                     if (got < 0) {
-                        missing = 1;
+                        missing = got;
                     } else {
                         PlaceRoots(nodes, org, roots, el, position, c, k);
                         if (op == Timeline.ToReplace()) {
@@ -1061,6 +1364,15 @@ internal static class Morph {
                     if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
                         LowerName(name);
                     }
+                    Overlap(nodes, text, undo, el, UkAttr(), name, b, t, cues, c, warn, diag, hd);
+                    if (span == 1) {
+                        int a = AttrFind(nodes, attrs, text, el, name);
+                        if (a >= 0) {
+                            UndoPush(undo, text, c, UkAttr(), el, name, 1, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()));
+                        } else {
+                            UndoPush(undo, text, c, UkAttr(), el, name, 0, -1, 0);
+                        }
+                    }
                     if (Json.JsAt(t, m, Json.JfKind()) == Json.JkNull()) {
                         AttrRemove(nodes, attrs, text, el, name);
                     } else {
@@ -1072,10 +1384,10 @@ internal static class Morph {
                 }
             }
             if (op == Timeline.ToClass()) {
-                ClassOp(nodes, attrs, text, el, b, t, cues, c);
+                ClassOp(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd);
             }
             if (op == Timeline.ToStyle()) {
-                StyleOp(nodes, attrs, text, el, b, t, cues, c);
+                StyleOp(nodes, attrs, text, el, b, t, cues, c, undo, warn, diag, hd);
             }
             if (op == Timeline.ToText()) {
                 if (CanHold(nodes, el) == 0) {
@@ -1083,36 +1395,170 @@ internal static class Morph {
                 } else {
                     Port.Bytes s = Port.NewBytes();
                     int more = 1;
+                    Port.Cells gone = Port.NewCells();
+                    int tn = -1;
+                    Port.Bytes none = Port.NewBytes();
+                    Overlap(nodes, text, undo, el, UkText(), none, b, t, cues, c, warn, diag, hd);
                     Json.JsStringOf(b, t, Timeline.TlCueKey(cues, c, Timeline.TpPText()), s);
                     while (more == 1) {
                         int ch = Dom.FirstChild(nodes, el);
                         if (ch < 0) {
                             more = 0;
                         } else {
+                            Port.CellsPush(gone, ch);
                             Dom.Detach(nodes, ch);
                         }
                     }
                     if (Port.BytesLen(s) > 0) {
                         byte[] v = Port.BytesBlob(s);
                         int at = Dom.TextSpan(text, v, 0, Port.BlobLen(v), 0);
-                        int tn = Dom.NewNode(nodes, Dom.NkText(), at, Dom.TextLen(text, at));
+                        tn = Dom.NewNode(nodes, Dom.NkText(), at, Dom.TextLen(text, at));
                         Dom.AppendChild(nodes, el, tn);
+                    }
+                    if (span == 1) {
+                        int g = 0;
+                        if (Port.CellsLen(gone) == 0) {
+                            UndoPush(undo, text, c, UkText(), el, none, -1, tn, 0);
+                        }
+                        while (g < Port.CellsLen(gone)) {
+                            UndoPush(undo, text, c, UkText(), el, none, Port.CellsAt(gone, g), tn, 0);
+                            g += 1;
+                        }
                     }
                 }
             }
             k += 1;
         }
-        if (missing == 1) {
-            Port.Bytes s2 = Port.NewBytes();
-            EventDg(diag, hd, b, t, cues, c, Timeline.TpSWarning(), Timeline.TpNTemplateMissing());
-            Timeline.TlSay(diag, Timeline.TpMTemplateMissing());
-            Json.JsStringOf(b, t, Timeline.TlCueAt(cues, c, Timeline.TcSrc()), s2);
-            Timeline.TlSay(diag, Timeline.TpMTick());
-            Timeline.TlSayBytes(diag, s2);
-            Timeline.TlSay(diag, Timeline.TpMTick());
-            Timeline.TlDgEnd(diag);
+        if (missing < 0) {
+            MissingDg(diag, hd, b, t, cues, c, missing);
         }
         return Port.CellsLen(found);
+    }
+    internal static int RestoreRun(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells undo, int r, Port.Bytes name, Port.Bytes value) {
+        // Record `r`'s name and value as UTF-8.
+        Port.BytesDrop(name, 0);
+        Port.BytesDrop(value, 0);
+        if (MuAt(undo, r, MuName()) >= 0) {
+            RunUtf8(text, MuAt(undo, r, MuName()), MuAt(undo, r, MuNameSpan()), name);
+        }
+        if (MuAt(undo, r, MuVal()) >= 0) {
+            RunUtf8(text, MuAt(undo, r, MuVal()), MuAt(undo, r, MuValSpan()), value);
+        }
+        return 0;
+    }
+    internal static int UndoOne(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells undo, int r) {
+        // Record `r` undone on its element.
+        int k = MuAt(undo, r, MuKind());
+        int el = MuAt(undo, r, MuEl());
+        int had = MuAt(undo, r, MuHad());
+        Port.Bytes name = Port.NewBytes();
+        Port.Bytes value = Port.NewBytes();
+        RestoreRun(nodes, attrs, text, undo, r, name, value);
+        if (k == UkAttr()) {
+            if (had == 1) {
+                AttrSet(nodes, attrs, text, el, name, value);
+            } else {
+                AttrRemove(nodes, attrs, text, el, name);
+            }
+        }
+        if (k == UkStyle()) {
+            Port.Bytes aname = Port.NewBytes();
+            Port.Bytes old = Port.NewBytes();
+            Port.Bytes pool = Port.NewBytes();
+            Port.Cells decls = Port.NewCells();
+            PhraseBytes(MpStyle(), aname);
+            AttrValue(nodes, attrs, text, el, aname, old);
+            Declarations(old, pool, decls);
+            if (had == 0) {
+                int q = DeclNamed(pool, decls, name);
+                if (q >= 0) {
+                    Port.CellsSet(decls, q * 5, -1);
+                }
+            } else {
+                PutDecl(pool, decls, name, value, had - 1);
+            }
+            StyleWrite(nodes, attrs, text, el, pool, decls);
+        }
+        if (k == UkClass()) {
+            Port.Bytes cname = Port.NewBytes();
+            Port.Bytes list = Port.NewBytes();
+            PhraseBytes(MpClass(), cname);
+            AttrValue(nodes, attrs, text, el, cname, list);
+            if (had == 1) {
+                ClassStep(list, name, 1);
+            } else {
+                ClassStep(list, name, 0);
+            }
+            AttrSet(nodes, attrs, text, el, cname, list);
+        }
+        if ((k == UkPresence()) && (had == 0)) {
+            Port.Bytes now = Port.NewBytes();
+            if (AttrValue(nodes, attrs, text, el, name, now) == 1) {
+                if (Port.BytesLen(now) == 0) {
+                    AttrRemove(nodes, attrs, text, el, name);
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int EndCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Cells cues, int c, Port.Cells org, Port.Cells undo) {
+        // Span `c`'s end event: what its start changed, undone on the
+        // nodes it changed that are still connected (VT-8); an `insert`
+        // span's own roots removed.
+        int op = Timeline.TlCueAt(cues, c, Timeline.TcOp());
+        int n = Port.CellsLen(undo) / MuStride();
+        if (op == Timeline.ToInsert()) {
+            Port.Cells roots = Port.NewCells();
+            Port.Cells toks = Port.NewCells();
+            Port.Cells prog = Port.NewCells();
+            Port.Cells bounds = Port.NewCells();
+            int i = 0;
+            Walk(nodes, attrs, text, doc, Port.BytesBlob(Port.NewBytes()), toks, prog, bounds, -1, org, c, -1, roots);
+            while (i < Port.CellsLen(roots)) {
+                Dom.Detach(nodes, Port.CellsAt(roots, i));
+                i += 1;
+            }
+            return 0;
+        }
+        if (op == Timeline.ToText()) {
+            int r = 0;
+            while (r < n) {
+                if ((MuAt(undo, r, MuCue()) == c) && (MuAt(undo, r, MuOpen()) == 1)) {
+                    int el = MuAt(undo, r, MuEl());
+                    int tn = MuAt(undo, r, MuVal());
+                    int child = MuAt(undo, r, MuHad());
+                    int live = Connected(nodes, doc, el);
+                    Port.CellsSet(undo, (r * MuStride()) + MuOpen(), 0);
+                    if (live == 1) {
+                        if (child >= 0) {
+                            if ((tn >= 0) && (Dom.NodeAt(nodes, tn, Dom.NfParent()) == el)) {
+                                Dom.InsertBefore(nodes, el, child, tn);
+                            } else {
+                                Dom.AppendChild(nodes, el, child);
+                            }
+                        }
+                        if (((r + 1) == n) || ((MuAt(undo, r + 1, MuCue()) != c) || (MuAt(undo, r + 1, MuEl()) != el))) {
+                            if ((tn >= 0) && (Dom.NodeAt(nodes, tn, Dom.NfParent()) == el)) {
+                                Dom.Detach(nodes, tn);
+                            }
+                        }
+                    }
+                }
+                r += 1;
+            }
+            return 0;
+        }
+        int r2 = n - 1;
+        while (r2 >= 0) {
+            if ((MuAt(undo, r2, MuCue()) == c) && (MuAt(undo, r2, MuOpen()) == 1)) {
+                Port.CellsSet(undo, (r2 * MuStride()) + MuOpen(), 0);
+                if (Connected(nodes, doc, MuAt(undo, r2, MuEl())) == 1) {
+                    UndoOne(nodes, attrs, text, undo, r2);
+                }
+            }
+            r2 -= 1;
+        }
+        return 0;
     }
     internal static int TypeIsTimeline(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el) {
         // 1 when `el`'s `type`, white space trimmed and ASCII-lowercased,
@@ -1256,13 +1702,230 @@ internal static class Morph {
     public static int MfEvents() {
         return 3;
     }
-    public static int VtPrepare(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] @explicit, int hasExplicit, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells marks, Port.Cells cues, Port.Cells order) {
+    public static int MlStride() {
+        return 5;
+    }
+    public static int VtLoadPut(Port.Bytes pool, Port.Cells loads, byte[] @ref, int kind, byte[] body) {
+        // Records that loading `ref` had outcome `kind` (0 found, with
+        // `body`). Answers the load's number.
+        int ra = Port.BytesLen(pool);
+        int i = 0;
+        while (i < Port.BlobLen(@ref)) {
+            Port.BytesPush(pool, Port.BlobU8(@ref, i));
+            i += 1;
+        }
+        int ba = Port.BytesLen(pool);
+        i = 0;
+        if (kind == 0) {
+            while (i < Port.BlobLen(body)) {
+                Port.BytesPush(pool, Port.BlobU8(body, i));
+                i += 1;
+            }
+        }
+        Port.CellsPush(loads, ra);
+        Port.CellsPush(loads, Port.BlobLen(@ref));
+        int k = kind;
+        if ((k < 0) || (k > 6)) {
+            k = 3;
+        }
+        Port.CellsPush(loads, k);
+        Port.CellsPush(loads, ba);
+        Port.CellsPush(loads, Port.BytesLen(pool) - ba);
+        return (Port.CellsLen(loads) / MlStride()) - 1;
+    }
+    internal static int LoadFind(Port.Bytes pool, Port.Cells loads, Port.Bytes @ref) {
+        // The load of reference `ref`, or -1.
+        int q = 0;
+        int n = Port.CellsLen(loads) / MlStride();
+        while (q < n) {
+            int ra = Port.CellsAt(loads, q * MlStride());
+            int rn = Port.CellsAt(loads, (q * MlStride()) + 1);
+            if (rn == Port.BytesLen(@ref)) {
+                int same = 1;
+                int i = 0;
+                while (i < rn) {
+                    if (Port.BytesAt(pool, ra + i) != Port.BytesAt(@ref, i)) {
+                        same = 0;
+                    }
+                    i += 1;
+                }
+                if (same == 1) {
+                    return q;
+                }
+            }
+            q += 1;
+        }
+        return -1;
+    }
+    internal static int LoadKind(Port.Cells loads, int q) {
+        // Load `q`'s outcome kind; `Deferred` (6, not loaded) for none.
+        if (q < 0) {
+            return 6;
+        }
+        return Port.CellsAt(loads, (q * MlStride()) + 2);
+    }
+    internal static int LoadBody(Port.Bytes pool, Port.Cells loads, int q, Port.Bytes @out) {
+        Port.BytesDrop(@out, 0);
+        return SliceBytes(pool, Port.CellsAt(loads, (q * MlStride()) + 3), Port.CellsAt(loads, (q * MlStride()) + 4), @out);
+    }
+    internal static int ScriptSrc(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Bytes @out) {
+        // The timeline script's `src`, white space trimmed; 1, or 0 none.
+        Port.Bytes k = Port.NewBytes();
+        Port.Bytes v = Port.NewBytes();
+        PhraseBytes(MpSrc(), k);
+        if (AttrValue(nodes, attrs, text, el, k, v) == 0) {
+            return 0;
+        }
+        TrimRange(v, 0, Port.BytesLen(v), @out);
+        return 1;
+    }
+    internal static int TemplateDoc(byte[] b, Port.Cells t, Port.Cells cues, int c, Port.Bytes @out) {
+        // The document part of cue `c`'s `template: url#id`; 1, or 0 for
+        // a cue with none.
+        Port.BytesDrop(@out, 0);
+        if ((Timeline.TlCueAt(cues, c, Timeline.TcOp()) < 0) || (Timeline.TlCueAt(cues, c, Timeline.TcOp()) > Timeline.ToReplace())) {
+            return 0;
+        }
+        if (Timeline.TlCueAt(cues, c, Timeline.TcSrcKind()) != Timeline.TsTemplate()) {
+            return 0;
+        }
+        Port.Bytes s = Port.NewBytes();
+        Json.JsStringOf(b, t, Timeline.TlCueAt(cues, c, Timeline.TcSrc()), s);
+        int hash = HashAt(s);
+        if (hash <= 0) {
+            return 0;
+        }
+        SliceBytes(s, 0, hash, @out);
+        return 1;
+    }
+    internal static int Want(Port.Bytes @out, Port.Bytes @ref) {
+        // `ref` onto the LF-separated `out` unless it is there.
+        int i = 0;
+        int n = Port.BytesLen(@out);
+        while (i < n) {
+            int j = i;
+            while ((j < n) && (Port.BytesAt(@out, j) != 10)) {
+                j += 1;
+            }
+            if ((j - i) == Port.BytesLen(@ref)) {
+                int same = 1;
+                int x = 0;
+                while (x < Port.BytesLen(@ref)) {
+                    if (Port.BytesAt(@out, i + x) != Port.BytesAt(@ref, x)) {
+                        same = 0;
+                    }
+                    x += 1;
+                }
+                if (same == 1) {
+                    return 0;
+                }
+            }
+            i = j + 1;
+        }
+        int y = 0;
+        while (y < Port.BytesLen(@ref)) {
+            Port.BytesPush(@out, Port.BytesAt(@ref, y));
+            y += 1;
+        }
+        Port.BytesPush(@out, 10);
+        return 1;
+    }
+    public static int VtWants(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] @explicit, int hasExplicit, Port.Bytes pool, Port.Cells loads, Port.Bytes @out) {
+        // The references the scene must still load, one a line onto `out`
+        // (as written: the host resolves them against the document's
+        // base, `vt-base-url`); answers how many. The `src` of the timeline
+        // script first: what the timeline names is known once it is read.
+        Port.BytesDrop(@out, 0);
+        Port.Bytes body = Port.NewBytes();
+        Port.Cells found = Port.NewCells();
+        if (hasExplicit == 1) {
+            int i = 0;
+            while (i < Port.BlobLen(@explicit)) {
+                Port.BytesPush(body, Port.BlobU8(@explicit, i));
+                i += 1;
+            }
+        } else {
+            Scripts(nodes, attrs, text, doc, found);
+            if (Port.CellsLen(found) != 1) {
+                return 0;
+            }
+            Port.Bytes src = Port.NewBytes();
+            if (ScriptSrc(nodes, attrs, text, Port.CellsAt(found, 0), src) == 1) {
+                int q = LoadFind(pool, loads, src);
+                if (q < 0) {
+                    return Want(@out, src);
+                }
+                if (LoadKind(loads, q) != 0) {
+                    return 0;
+                }
+                LoadBody(pool, loads, q, body);
+            } else {
+                MoScriptText(nodes, attrs, text, doc, body);
+            }
+        }
+        Port.Cells t = Port.NewCells();
+        Port.Cells hd = Port.NewCells();
+        Port.Cells marks = Port.NewCells();
+        Port.Cells cues = Port.NewCells();
+        Port.Bytes diag = Port.NewBytes();
+        byte[] tl = Port.BytesBlob(body);
+        int n = 0;
+        int c = 0;
+        Timeline.TlRead(tl, t, hd, marks, cues, diag, 1, 1);
+        while (c < Timeline.TlCueCount(cues)) {
+            Port.Bytes @ref = Port.NewBytes();
+            if (TemplateDoc(tl, t, cues, c, @ref) == 1) {
+                if (LoadFind(pool, loads, @ref) < 0) {
+                    n += Want(@out, @ref);
+                }
+            }
+            c += 1;
+        }
+        return n;
+    }
+    internal static int LoadTemplates(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] tl, Port.Cells t, Port.Cells cues, Port.Bytes pool, Port.Cells loads) {
+        // Every `template: url#id` cue's document: each loaded one parsed,
+        // once, into the scene's arenas as a detached fragment (its
+        // templates are cloned from there like the document's own), its
+        // root in `tc-ext`; a load that failed as -2 - its outcome kind.
+        Port.Cells roots = Port.NewCells();
+        int q = 0;
+        int c = 0;
+        while (q < (Port.CellsLen(loads) / MlStride())) {
+            Port.CellsPush(roots, -1);
+            q += 1;
+        }
+        while (c < Timeline.TlCueCount(cues)) {
+            Port.Bytes @ref = Port.NewBytes();
+            if (TemplateDoc(tl, t, cues, c, @ref) == 1) {
+                int l = LoadFind(pool, loads, @ref);
+                int kind = LoadKind(loads, l);
+                if (kind != 0) {
+                    Port.CellsSet(cues, (c * Timeline.TcStride()) + Timeline.TcExt(), -2 - kind);
+                } else {
+                    if (Port.CellsAt(roots, l) < 0) {
+                        Port.Bytes body = Port.NewBytes();
+                        LoadBody(pool, loads, l, body);
+                        int root = Tree.Build(Port.BytesBlob(body), nodes, attrs, text, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+                        Dom.NodePut(nodes, root, Dom.NfKind(), Dom.NkFragment());
+                        Port.CellsSet(roots, l, root);
+                    }
+                    Port.CellsSet(cues, (c * Timeline.TcStride()) + Timeline.TcExt(), Port.CellsAt(roots, l));
+                }
+            }
+            c += 1;
+        }
+        return 0;
+    }
+    public static int VtPrepare(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] @explicit, int hasExplicit, Port.Bytes pool, Port.Cells loads, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells marks, Port.Cells cues, Port.Cells order) {
         // The timeline given (`has-explicit` 1) or the one the document
-        // carries, read into `body` (its text), `t`, `hd`, `marks`, `cues`
-        // and `order` (event order). Answers 0, 1 no timeline, or -1
-        // refused with `refusal` the first error as `name: message`.
-        // `facts` is `mf-...`; `source` is the HTML the tree was parsed
-        // from, for positions.
+        // carries -- inline, or by `src` from `loads` -- read into `body`
+        // (its text), `t`, `hd`, `marks`, `cues` and `order` (the event
+        // list, `tl-events`), with every loaded template document parsed
+        // into the arenas. Answers 0, 1 no timeline, or -1 refused with
+        // `refusal` the first error as `name: message`. `facts` is
+        // `mf-...`; `source` is the HTML the tree was parsed from, for
+        // positions.
         Port.CellsDrop(facts, 0);
         Port.CellsPush(facts, 0);
         Port.CellsPush(facts, -1);
@@ -1306,18 +1969,27 @@ internal static class Morph {
                 FirstError(diag, refusal);
                 return -1;
             }
-            Port.Bytes srcname = Port.NewBytes();
-            Port.Bytes srcval = Port.NewBytes();
-            PhraseBytes(MpSrc(), srcname);
-            if (AttrValue(nodes, attrs, text, Port.CellsAt(found, 0), srcname, srcval) == 1) {
-                Timeline.TlDgAt(diag, hd, Timeline.TpSError(), Timeline.TpNNotYet(), none, ptr, 0, 0);
-                Timeline.TlSay(diag, Timeline.TpMScriptSrc());
-                Timeline.TlDgEnd(diag);
-                FirstError(diag, refusal);
-                return -1;
+            Port.Bytes src = Port.NewBytes();
+            if (ScriptSrc(nodes, attrs, text, Port.CellsAt(found, 0), src) == 1) {
+                int q = LoadFind(pool, loads, src);
+                int kind = LoadKind(loads, q);
+                if (kind != 0) {
+                    Timeline.TlDgAt(diag, hd, Timeline.TpSError(), Timeline.TpNTimelineLoad(), none, ptr, 0, 0);
+                    Timeline.TlSay(diag, Timeline.TpMScriptSrc());
+                    Timeline.TlSay(diag, Timeline.TpMTick());
+                    Timeline.TlSayBytes(diag, src);
+                    Timeline.TlSay(diag, Timeline.TpMTick());
+                    Timeline.TlSay(diag, Timeline.TpMLoadFailed());
+                    Timeline.TlSay(diag, Timeline.TpMLoadAbsent() + (kind - 1));
+                    Timeline.TlDgEnd(diag);
+                    FirstError(diag, refusal);
+                    return -1;
+                }
+                LoadBody(pool, loads, q, body);
+            } else {
+                MoScriptText(nodes, attrs, text, doc, body);
+                Locate(source, body, @base);
             }
-            MoScriptText(nodes, attrs, text, doc, body);
-            Locate(source, body, @base);
         }
         Port.CellsSet(facts, MfHas(), 1);
         byte[] tl = Port.BytesBlob(body);
@@ -1330,14 +2002,16 @@ internal static class Morph {
         }
         Port.CellsSet(facts, MfWidth(), Port.CellsAt(hd, Timeline.ThWidth()));
         Port.CellsSet(facts, MfHeight(), Port.CellsAt(hd, Timeline.ThHeight()));
-        Timeline.TlOrder(cues, order);
+        LoadTemplates(nodes, attrs, text, tl, t, cues, pool, loads);
+        Timeline.TlEvents(cues, order);
         Port.CellsSet(facts, MfEvents(), Port.CellsLen(order));
         return 0;
     }
     public static int VtDue(Port.Cells cues, Port.Cells order, byte[] at) {
         // How many events, in event order, are at or before time `at` (a
         // plain time; empty: every one). An event at exactly `at` is in:
-        // the state at t includes what starts at t (VT-5).
+        // the state at t includes what starts at t and not what ends at t
+        // (VT-5, a span is visible on [at, at + dur)).
         Port.Cells upto = Port.NewCells();
         if (Port.BlobLen(at) == 0) {
             return Port.CellsLen(order);
@@ -1347,26 +2021,32 @@ internal static class Morph {
         }
         int n = 0;
         while (n < Port.CellsLen(order)) {
-            int c = Port.CellsAt(order, n);
-            if (Vtime.VtCmp(Vtime.VtNum(cues, (c * Timeline.TcStride()) + Timeline.TcAt()), Vtime.VtDen(cues, (c * Timeline.TcStride()) + Timeline.TcAt()), Vtime.VtNum(upto, 0), Vtime.VtDen(upto, 0)) > 0) {
+            int e = Port.CellsAt(order, n);
+            int ea = (Timeline.TlEvCue(e) * Timeline.TcStride()) + Timeline.TlEvTime(e);
+            if (Vtime.VtCmp(Vtime.VtNum(cues, ea), Vtime.VtDen(cues, ea), Vtime.VtNum(upto, 0), Vtime.VtDen(upto, 0)) > 0) {
                 return n;
             }
             n += 1;
         }
         return n;
     }
-    public static int VtApply(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells cues, Port.Cells order, int from, int to, Port.Cells org, Port.Bytes diag, int strict, Port.Bytes refusal) {
+    public static int VtApply(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells cues, Port.Cells order, int from, int to, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict, Port.Bytes refusal) {
         // Events `from..to` of `order` applied to a tree that has the
-        // first `from`. Answers 0, or -1 when `strict` made a missing target
-        // an error (`refusal` names it).
+        // first `from`; `org` is the origin table (VT-6) and `undo` the
+        // undo log, both part of the tree's state. Answers 0, or -1 when
+        // `strict` made a missing target an error (`refusal` names it).
         byte[] tl = Port.BytesBlob(body);
         int before = Port.CellsAt(hd, Timeline.ThErrors());
         Port.Bytes mine = Port.NewBytes();
         int i = from;
         OrgGrow(org, nodes);
         while (i < to) {
-            int c = Port.CellsAt(order, i);
-            ApplyCue(nodes, attrs, text, doc, tl, t, hd, cues, c, org, mine, strict);
+            int e = Port.CellsAt(order, i);
+            if (e >= 0) {
+                ApplyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict);
+            } else {
+                EndCue(nodes, attrs, text, doc, cues, Timeline.TlEvCue(e), org, undo);
+            }
             i += 1;
         }
         int k = 0;
@@ -1380,10 +2060,11 @@ internal static class Morph {
         }
         return 0;
     }
-    public static int VtMorph(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] @explicit, int hasExplicit, byte[] at, int strict, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Cells org) {
+    public static int VtMorph(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] source, byte[] @explicit, int hasExplicit, Port.Bytes pool, Port.Cells loads, byte[] at, int strict, Port.Bytes diag, Port.Bytes refusal, Port.Cells facts, Port.Cells org) {
         // THE `time` SETTING'S ONE CALL: the document at time `at` (empty:
-        // after every event). Answers 0 morphed, 1 no timeline (nothing
-        // done), or -1 refused. `org` is the origin table (VT-6).
+        // after every event), with what `vt-wants` named in `loads`.
+        // Answers 0 morphed, 1 no timeline (nothing done), or -1 refused.
+        // `org` is the origin table (VT-6).
         Port.CellsDrop(org, 0);
         Port.Bytes body = Port.NewBytes();
         Port.Cells t = Port.NewCells();
@@ -1391,13 +2072,76 @@ internal static class Morph {
         Port.Cells marks = Port.NewCells();
         Port.Cells cues = Port.NewCells();
         Port.Cells order = Port.NewCells();
-        int r = VtPrepare(nodes, attrs, text, doc, source, @explicit, hasExplicit, diag, refusal, facts, body, t, hd, marks, cues, order);
+        Port.Cells undo = Port.NewCells();
+        int r = VtPrepare(nodes, attrs, text, doc, source, @explicit, hasExplicit, pool, loads, diag, refusal, facts, body, t, hd, marks, cues, order);
         if (r != 0) {
             return r;
         }
         int due = VtDue(cues, order, at);
         Port.CellsSet(facts, MfEvents(), due);
-        return VtApply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, diag, strict, refusal);
+        return VtApply(nodes, attrs, text, doc, body, t, hd, cues, order, 0, due, org, undo, diag, strict, refusal);
+    }
+    public static int VtBaseUrl(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] config, Port.Bytes @out) {
+        // What a scene's references resolve against: the document's
+        // `<base href>` over the config's base URL (SPEC 5.3 rule 3, HTML's
+        // rule through `nome.docurl`), or the config's when neither parses.
+        Port.BytesDrop(@out, 0);
+        Port.Cells u = Port.NewCells();
+        Port.Cells recs = Port.NewCells();
+        Port.Cells tmp = Port.NewCells();
+        Port.Cells @in = Port.NewCells();
+        Port.Cells i1 = Port.NewCells();
+        Port.Cells i2 = Port.NewCells();
+        Port.Cells i3 = Port.NewCells();
+        Port.Cells i4 = Port.NewCells();
+        Port.Cells i5 = Port.NewCells();
+        int cfg = -1;
+        int i = 0;
+        if (Port.BlobLen(config) > 0) {
+            while (i < Port.BlobLen(config)) {
+                Port.CellsPush(@in, Port.BlobU8(config, i));
+                i += 1;
+            }
+            cfg = Url.Parse(u, recs, tmp, @in, 0, Port.CellsLen(@in), -1, i1, i2, i3, i4, i5);
+            if (Port.CellsAt(recs, cfg + Url.UfValid()) != 1) {
+                cfg = -1;
+            }
+        }
+        int r = Docurl.DocumentBase(u, recs, tmp, @in, nodes, attrs, text, doc, cfg, i1, i2, i3, i4, i5);
+        if ((r < 0) || (Port.CellsAt(recs, r + Url.UfValid()) != 1)) {
+            i = 0;
+            while (i < Port.BlobLen(config)) {
+                Port.BytesPush(@out, Port.BlobU8(config, i));
+                i += 1;
+            }
+            return 0;
+        }
+        Port.Cells sink = Port.NewCells();
+        int j = 0;
+        Url.Serialize(sink, u, recs, r);
+        while (j < Port.CellsLen(sink)) {
+            Port.BytesPush(@out, Port.CellsAt(sink, j));
+            j += 1;
+        }
+        return 1;
+    }
+    public static int VtOverflow(byte[] at, Port.Bytes @out) {
+        // The scene's `vt-frame-overflow` warning (VT-35), as a diagnostic
+        // line onto `out`: a frame's content ran past its first page, first
+        // seen in the frame at time `at` (canonical text).
+        Port.Cells hd = Port.NewCells();
+        Port.Bytes none = Port.NewBytes();
+        Port.Bytes nowhere = Port.NewBytes();
+        int z = 0;
+        while (z < Timeline.ThSize()) {
+            Port.CellsPush(hd, 0);
+            z += 1;
+        }
+        Timeline.TlDgAt(@out, hd, Timeline.TpSWarning(), Timeline.TpNFrameOverflow(), none, nowhere, 0, 0);
+        Timeline.TlSay(@out, Timeline.TpMOverflow());
+        Timeline.TlSayRun(@out, at, 0, Port.BlobLen(at));
+        Timeline.TlSay(@out, Timeline.TpMClose());
+        return Timeline.TlDgEnd(@out);
     }
     public static int VtCopy(Port.Cells from, Port.Cells to) {
         // `to` made a copy of `from` -- a scene's checkpoint of an arena.
@@ -1495,20 +2239,17 @@ internal static class Morph {
         return 1;
     }
     public static int VtGroupEnds(Port.Cells cues, Port.Cells order, Port.Cells @out) {
-        // The event GROUPS (VT-5: the events of one time), as the event
-        // count after each: a scene checkpoints at these, every 16th.
+        // The event GROUPS (VT-5: the events of one time, ends and starts
+        // alike), as the event count after each: a scene checkpoints at
+        // these, every 16th.
         Port.CellsDrop(@out, 0);
         int i = 1;
         int n = Port.CellsLen(order);
         while (i <= n) {
             if (i == n) {
                 Port.CellsPush(@out, i);
-            } else {
-                int a = Port.CellsAt(order, i - 1);
-                int c = Port.CellsAt(order, i);
-                if (Vtime.VtCmp(Vtime.VtNum(cues, (a * Timeline.TcStride()) + Timeline.TcAt()), Vtime.VtDen(cues, (a * Timeline.TcStride()) + Timeline.TcAt()), Vtime.VtNum(cues, (c * Timeline.TcStride()) + Timeline.TcAt()), Vtime.VtDen(cues, (c * Timeline.TcStride()) + Timeline.TcAt())) != 0) {
-                    Port.CellsPush(@out, i);
-                }
+            } else if (Timeline.TlEvCmp(cues, Port.CellsAt(order, i - 1), Port.CellsAt(order, i)) != 0) {
+                Port.CellsPush(@out, i);
             }
             i += 1;
         }

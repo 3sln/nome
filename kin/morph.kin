@@ -1,10 +1,12 @@
-;; VT1: `nome.morph`, the document at time t (design VT §3; SPEC-VT §3).
+;; VT1, VT2: `nome.morph`, the document at time t (design VT §3; SPEC-VT §3).
 ;;
-;; THE STATE AT `t` IS A PURE FUNCTION of (base, timeline, t): every cue whose
-;; `at` is at or before `t`, in event order (`tl-order`: time, then file
-;; order, VT-5), applied to the base's DOM arenas. A start event matches its
-;; target against the tree AS THE EARLIER EVENTS LEFT IT -- light tree only,
-;; tree order, each element once -- and applies its op to each match.
+;; THE STATE AT `t` IS A PURE FUNCTION of (base, timeline, t): every event at
+;; or before `t`, in event order (`tl-events`: time, ends before starts, ends
+;; in reverse start order, starts in file order, VT-5), applied to the base's
+;; DOM arenas. A start event matches its target against the tree AS THE
+;; EARLIER EVENTS LEFT IT -- light tree only, tree order, each element once --
+;; and applies its op to each match; a span's end event (VT2) undoes what its
+;; start recorded in the undo log, on the nodes it changed.
 ;;
 ;; THE MORPH RUNS ON THE COMPILED TREE, BEFORE STAGE 0 (VT-22). The design
 ;; says inserted subtrees are expanded "exactly as the base was"; morphing
@@ -30,7 +32,9 @@
                               attr-at attr-put af-name af-name-span af-value af-value-span
                               af-next af-ns text-span text-len node-stride]]
             [nome.tags :refer [tag-has flag-void tag-template tag-script]]
-            [nome.tree :refer [build-fragment]]
+            [nome.tree :refer [build-fragment build]]
+            [nome.url :refer [parse serialize uf-valid]]
+            [nome.docurl :refer [document-base]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.selectors :refer [parse-selector matches]]
             [nome.json :refer [js-at jf-kind jf-first jf-next jf-start jk-string jk-null
@@ -38,8 +42,8 @@
                                js-col]]
             [nome.vtime :refer [vt-num vt-den vt-cmp vt-put vt-parse vt-format vr-ok vt-parse-rate vt-in-range
                                 vt-is-number]]
-            [nome.timeline :refer [tl-read tl-order tl-cue-at tl-cue-key tl-cue-count
-                                   tl-dg-at tl-dg-end tl-say tl-say-bytes tl-say-int tl-is
+            [nome.timeline :refer [tl-read tl-cue-at tl-cue-key tl-cue-count
+                                   tl-dg-at tl-dg-end tl-say tl-say-bytes tl-say-run tl-say-int tl-is
                                    tl-pointer tc-stride tc-at tc-op tc-target-kind tc-select
                                    tc-ref tc-id tc-src-kind tc-src tc-position tc-optional
                                    tc-target tc-rec th-fps-n th-fps-d th-width th-height
@@ -49,10 +53,15 @@
                                    tp-s-error tp-s-warning tp-p-set tp-p-important tp-p-add
                                    tp-p-remove tp-p-toggle tp-p-text tp-k-target
                                    tp-n-target-missing tp-n-target-kind tp-n-template-missing
-                                   tp-n-timeline-shadowed tp-n-timeline-duplicate tp-n-not-yet
+                                   tp-n-timeline-shadowed tp-n-timeline-duplicate
                                    tp-m-cue-word tp-m-at-word tp-m-matched tp-m-open tp-m-close
                                    tp-m-kind tp-m-template-missing tp-m-shadowed tp-m-duplicate
-                                   tp-m-script-src tp-o-insert tp-k-cue tp-m-tick]]
+                                   tp-m-script-src tp-o-insert tp-k-cue tp-m-tick
+                                   tc-end tc-span tc-ext tl-events tl-ev-cue tl-ev-time tl-ev-cmp
+                                   tp-n-span-overlap tp-n-frame-overflow tp-n-timeline-load
+                                   tp-m-changes tp-m-which-span tp-m-overlap-end tp-m-w-class
+                                   tp-m-w-attr tp-m-w-property tp-m-w-children tp-m-overflow
+                                   tp-m-load-failed tp-m-load-absent tp-m-template-in]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment
                               + - * < > <= >= == != quot rem and or]]))
 
@@ -62,6 +71,8 @@
 (declarefn token-same)
 (declarefn if-sev)
 (declarefn mp-say)
+(declarefn slice-bytes)
+(declarefn event-dg-at)
 
 (defdata mo-phrases
   :emitter nome.lang/phrases
@@ -355,6 +366,129 @@
         (set i (+ i 1)))))
   (return 0))
 
+;; ------------------------------------------------------------ the undo log
+;;
+;; A SPAN UNDOES EXACTLY WHAT ITS START CHANGED (VT-8), so its start writes
+;; what it found into the UNDO LOG, `mu-stride` cells a record, and its end
+;; event reads them back: an attribute's or a declaration's value as it was
+;; (or its absence), each class token whose state the start changed, the
+;; children a `text` start removed and the text node it put there. Values and
+;; names live in the text arena, which never rewrites a run, so a record is
+;; numbers only and a scene's checkpoint copies the log with the tree. An
+;; `insert` span needs no record: the origin table names its roots.
+
+(defn ^:pub ^I32 mu-stride [] (return 9))
+(defn ^I32 mu-cue [] (return 0))
+(defn ^I32 mu-kind [] (return 1))
+(defn ^I32 mu-el [] (return 2))
+(defn ^I32 mu-name [] (return 3))
+(defn ^I32 mu-name-span [] (return 4))
+(defn ^I32 mu-had [] (return 5))
+(defn ^I32 mu-val [] (return 6))
+(defn ^I32 mu-val-span [] (return 7))
+(defn ^I32 mu-open [] (return 8))
+
+(defn ^I32 uk-attr [] (return 1))
+(defn ^I32 uk-style [] (return 2))
+(defn ^I32 uk-class [] (return 3))
+(defn ^I32 uk-text [] (return 4))
+(defn ^I32 uk-presence [] (return 5))
+
+(defn ^I32 mu-at [^Cells undo ^I32 r ^I32 f]
+  (return (cells-at undo (+ (* r (mu-stride)) f))))
+
+(defn ^I32 undo-push [^:mut ^Cells undo ^:mut ^Cells text ^I32 c ^I32 kind ^I32 el ^Bytes name
+                      ^I32 had ^I32 val ^I32 val-span]
+  (comment "One record: cue `c` changed `name` (kind `uk-...`) on `el`, which")
+  (comment "had `had` and the value at `val` (a text run, -1 none).")
+  (let [^Blob nv (bytes-blob name) ^:mut ^I32 nat -1 ^:mut ^I32 nspan 0]
+    (if (> (blob-len nv) 0)
+      (do (set nat (text-span text nv 0 (blob-len nv) 0))
+          (set nspan (text-len text nat))))
+    (cells-push undo c)
+    (cells-push undo kind)
+    (cells-push undo el)
+    (cells-push undo nat)
+    (cells-push undo nspan)
+    (cells-push undo had)
+    (cells-push undo val)
+    (cells-push undo val-span)
+    (cells-push undo 1)
+    (return (- (quot (cells-len undo) (mu-stride)) 1))))
+
+(defn ^I32 run-is [^Cells text ^I32 at ^I32 span ^Bytes name]
+  (comment "1 when the text run is `name` (UTF-8).")
+  (if (< at 0) (if (== (bytes-len name) 0) (return 1) (return 0)))
+  (let [^Bytes k (new-bytes)]
+    (run-utf8 text at span k)
+    (return (token-same k name))))
+
+(defn ^I32 held-by [^Cells text ^Cells undo ^I32 el ^I32 kind ^Bytes name ^I32 c]
+  (comment "The cue of an open span, not `c`, that recorded changing `name`")
+  (comment "(kind `kind`) on `el`, or -1. The `class` and `style` attributes")
+  (comment "are what class tokens and declarations are, so an `attr` cue")
+  (comment "naming one meets every token or declaration a span holds.")
+  (let [^:mut ^I32 r 0 ^I32 n (quot (cells-len undo) (mu-stride))
+        ^Bytes cls (new-bytes) ^Bytes sty (new-bytes)]
+    (phrase-bytes (mp-class) cls)
+    (phrase-bytes (mp-style) sty)
+    (while (< r n)
+      (let [^I32 k (mu-at undo r (mu-kind)) ^I32 rc (mu-at undo r (mu-cue))]
+        (if (and (== (mu-at undo r (mu-open)) 1) (and (!= rc c) (== (mu-at undo r (mu-el)) el)))
+          (let [^I32 na (mu-at undo r (mu-name)) ^I32 ns (mu-at undo r (mu-name-span))]
+            (if (and (== k kind) (or (== k (uk-text)) (== (run-is text na ns name) 1)))
+              (return rc))
+            (if (== kind (uk-attr))
+              (if (or (and (== k (uk-class)) (== (token-same name cls) 1))
+                      (and (== k (uk-style)) (== (token-same name sty) 1)))
+                (return rc)))
+            (if (== k (uk-attr))
+              (if (or (and (== kind (uk-class)) (== (run-is text na ns cls) 1))
+                      (and (== kind (uk-style)) (== (run-is text na ns sty) 1)))
+                (return rc)))))
+        (set r (+ r 1)))))
+  (return -1))
+
+(declarefn event-dg)
+
+(defn ^I32 overlap [^Cells nodes ^Cells text ^Cells undo ^I32 el ^I32 kind ^Bytes name
+                    ^Blob b ^Cells t ^Cells cues ^I32 c ^:mut ^Cells warn ^:mut ^Bytes diag
+                    ^:mut ^Cells hd]
+  (comment "`vt-span-overlap` (design §2.5), once an event: cue `c` changes")
+  (comment "what an open span of another cue changed on the same element, so")
+  (comment "that span's end will restore what it found and undo this change.")
+  (if (> (cells-at warn 0) 0) (return 0))
+  (let [^I32 h (held-by text undo el kind name c)]
+    (if (< h 0) (return 0))
+    (cells-set warn 0 1)
+    (event-dg diag hd b t cues c (tp-s-warning) (tp-n-span-overlap))
+    (tl-say diag (tp-m-changes))
+    (if (== kind (uk-text))
+      (tl-say diag (tp-m-w-children))
+      (do (if (== kind (uk-class)) (tl-say diag (tp-m-w-class)))
+          (if (== kind (uk-attr)) (tl-say diag (tp-m-w-attr)))
+          (if (== kind (uk-style)) (tl-say diag (tp-m-w-property)))
+          (tl-say diag (tp-m-tick))
+          (tl-say-bytes diag name)
+          (tl-say diag (tp-m-tick))))
+    (tl-say diag (tp-m-which-span))
+    (tl-say diag (tp-m-tick))
+    (let [^I32 idm (tl-cue-at cues h (tc-id)) ^Bytes id (new-bytes)]
+      (if (>= idm 0)
+        (do (js-string-of b t idm id) (tl-say-bytes diag id))
+        (do (bytes-push diag 35) (tl-say-int diag (tl-cue-at cues h 1)))))
+    (tl-say diag (tp-m-tick))
+    (tl-say diag (tp-m-overlap-end))
+    (return (tl-dg-end diag))))
+
+(defn ^I32 connected [^Cells nodes ^I32 doc ^I32 n]
+  (comment "1 when `n` is in the document's light tree.")
+  (let [^:mut ^I32 x n]
+    (while (>= x 0)
+      (do (if (== x doc) (return 1))
+          (set x (node-at nodes x (nf-parent))))))
+  (return 0))
+
 ;; ------------------------------------------------------------ class and style
 
 (defn ^I32 is-space [^I32 c]
@@ -440,29 +574,59 @@
       (return 0))))
 
 (defn ^I32 class-op [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 el
-                     ^Blob b ^Cells t ^Cells cues ^I32 c]
-  (let [^Bytes name (new-bytes) ^Bytes list (new-bytes)]
+                     ^Blob b ^Cells t ^Cells cues ^I32 c ^:mut ^Cells undo ^:mut ^Cells warn
+                     ^:mut ^Bytes diag ^:mut ^Cells hd]
+  (comment "`classList` add, remove and toggle on `el`, in that order. A")
+  (comment "span records each token whose state it changed (VT-8).")
+  (let [^Bytes name (new-bytes) ^Bytes list (new-bytes) ^Bytes before (new-bytes)]
     (phrase-bytes (mp-class) name)
     (let [^I32 had (attr-value nodes attrs text el name list) ^:mut ^I32 p (tp-p-add)]
+      (copy-bytes list before)
       (while (<= p (tp-p-toggle))
         (do (let [^I32 m (tl-cue-key cues c p)]
               (if (>= m 0)
                 (if (== (js-at t m (jf-kind)) (jk-string))
                   (let [^Bytes tok (new-bytes)]
                     (js-string-of b t m tok)
+                    (overlap nodes text undo el (uk-class) tok b t cues c warn diag hd)
                     (class-step list tok (- p (tp-p-add))))
                   (let [^:mut ^I32 e (js-at t m (jf-first))]
                     (while (>= e 0)
                       (let [^Bytes tok2 (new-bytes)]
                         (js-string-of b t e tok2)
+                        (overlap nodes text undo el (uk-class) tok2 b t cues c warn diag hd)
                         (class-step list tok2 (- p (tp-p-add)))
                         (set e (js-at t e (jf-next)))))))))
             (set p (+ p 1))))
       ;; DOMTokenList's update steps: no attribute and no tokens stays no
       ;; attribute.
       (if (and (== had 0) (== (bytes-len list) 0)) (return 0))
+      (if (== (tl-cue-at cues c (tc-span)) 1)
+        (let [^Cells was-set (new-cells) ^Cells now-set (new-cells) ^:mut ^I32 q 0]
+          (undo-push undo text c (uk-presence) el name had -1 0)
+          (tokens-of before was-set)
+          (tokens-of list now-set)
+          (while (< q (quot (cells-len now-set) 2))
+            (let [^Bytes tk (new-bytes)]
+              (slice-bytes list (cells-at now-set (* q 2)) (cells-at now-set (+ (* q 2) 1)) tk)
+              (if (< (token-index before was-set tk) 0)
+                (undo-push undo text c (uk-class) el tk 1 -1 0))
+              (set q (+ q 1))))
+          (set q 0)
+          (while (< q (quot (cells-len was-set) 2))
+            (let [^Bytes tk2 (new-bytes)]
+              (slice-bytes before (cells-at was-set (* q 2)) (cells-at was-set (+ (* q 2) 1)) tk2)
+              (if (< (token-index list now-set tk2) 0)
+                (undo-push undo text c (uk-class) el tk2 2 -1 0))
+              (set q (+ q 1))))))
       (attr-set nodes attrs text el name list)
       (return 1))))
+
+(defn ^I32 slice-bytes [^Bytes s ^I32 at ^I32 n ^:mut ^Bytes out]
+  (bytes-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (bytes-at s (+ at i))) (set i (+ i 1)))))
+  (return n))
 
 (defn ^I32 trim-range [^Bytes s ^I32 from ^I32 to ^:mut ^Bytes out]
   (bytes-drop out 0)
@@ -576,17 +740,41 @@
     (cells-push decls imp)
     (return (- (quot (cells-len decls) 5) 1))))
 
+(defn ^I32 style-write [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 el
+                        ^Bytes pool ^Cells decls]
+  (comment "The declarations re-serialised into `el`'s `style`: `name:")
+  (comment "value;` (or `name: value !important;`) joined by one space, the")
+  (comment "order the declarations first appeared in.")
+  (let [^Bytes aname (new-bytes) ^Bytes out (new-bytes) ^:mut ^I32 q2 0]
+    (phrase-bytes (mp-style) aname)
+    (while (< q2 (quot (cells-len decls) 5))
+      (let [^I32 na (cells-at decls (* q2 5))]
+        (if (>= na 0)
+          (let [^I32 nn (cells-at decls (+ (* q2 5) 1)) ^I32 va (cells-at decls (+ (* q2 5) 2))
+                ^I32 vn (cells-at decls (+ (* q2 5) 3)) ^:mut ^I32 x 0]
+            (if (> (bytes-len out) 0) (bytes-push out 32))
+            (while (< x nn) (do (bytes-push out (bytes-at pool (+ na x))) (set x (+ x 1))))
+            (mp-say out (mp-colon))
+            (set x 0)
+            (while (< x vn) (do (bytes-push out (bytes-at pool (+ va x))) (set x (+ x 1))))
+            (if (== (cells-at decls (+ (* q2 5) 4)) 1) (mp-say out (mp-important-suffix)))
+            (bytes-push out 59)))
+        (set q2 (+ q2 1))))
+    (attr-set nodes attrs text el aname out)
+    (return (bytes-len out))))
+
 (defn ^I32 style-op [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 el
-                     ^Blob b ^Cells t ^Cells cues ^I32 c]
+                     ^Blob b ^Cells t ^Cells cues ^I32 c ^:mut ^Cells undo ^:mut ^Cells warn
+                     ^:mut ^Bytes diag ^:mut ^Cells hd]
   (comment "CSSOM `style.setProperty`/`removeProperty` per `set` member, in")
-  (comment "order, then the attribute re-serialised: `name: value;` (or")
-  (comment "`name: value !important;`) joined by one space, the order the")
-  (comment "declarations first appeared in.")
+  (comment "order, then the attribute re-serialised. A span records each")
+  (comment "property's declaration as it found it (VT-8).")
   (let [^Bytes aname (new-bytes) ^Bytes old (new-bytes) ^Bytes pool (new-bytes)
         ^Cells decls (new-cells) ^I32 setm (tl-cue-key cues c (tp-p-set))
-        ^I32 impm (tl-cue-key cues c (tp-p-important))]
+        ^I32 impm (tl-cue-key cues c (tp-p-important)) ^I32 span (tl-cue-at cues c (tc-span))]
     (phrase-bytes (mp-style) aname)
-    (attr-value nodes attrs text el aname old)
+    (let [^I32 had (attr-value nodes attrs text el aname old)]
+      (if (== span 1) (undo-push undo text c (uk-presence) el aname had -1 0)))
     (declarations old pool decls)
     (let [^:mut ^I32 m (js-at t setm (jf-first))]
       (while (>= m 0)
@@ -594,6 +782,17 @@
           (js-key-of b t m name)
           (if (or (< (bytes-len name) 2) (or (!= (bytes-at name 0) 45) (!= (bytes-at name 1) 45)))
             (lower-name name))
+          (overlap nodes text undo el (uk-style) name b t cues c warn diag hd)
+          (if (== span 1)
+            (let [^I32 q0 (decl-named pool decls name)]
+              (if (and (>= q0 0) (>= (cells-at decls (* q0 5)) 0))
+                (let [^Bytes was (new-bytes)]
+                  (slice-bytes pool (cells-at decls (+ (* q0 5) 2)) (cells-at decls (+ (* q0 5) 3)) was)
+                  (let [^Blob wv (bytes-blob was) ^I32 wat (text-span text wv 0 (blob-len wv) 0)
+                        ^I32 wspan (text-len text wat)]
+                    (undo-push undo text c (uk-style) el name (+ 1 (cells-at decls (+ (* q0 5) 4)))
+                               wat wspan)))
+                (undo-push undo text c (uk-style) el name 0 -1 0))))
           (if (== (js-at t m (jf-kind)) (jk-null))
             (let [^I32 q (decl-named pool decls name)]
               (if (>= q 0) (cells-set decls (* q 5) -1)))
@@ -614,22 +813,8 @@
                       (set e (js-at t e (jf-next)))))))
               (put-decl pool decls name value imp)))
           (set m (js-at t m (jf-next))))))
-    (let [^Bytes out (new-bytes) ^:mut ^I32 q2 0]
-      (while (< q2 (quot (cells-len decls) 5))
-        (let [^I32 na (cells-at decls (* q2 5))]
-          (if (>= na 0)
-            (let [^I32 nn (cells-at decls (+ (* q2 5) 1)) ^I32 va (cells-at decls (+ (* q2 5) 2))
-                  ^I32 vn (cells-at decls (+ (* q2 5) 3)) ^:mut ^I32 x 0]
-              (if (> (bytes-len out) 0) (bytes-push out 32))
-              (while (< x nn) (do (bytes-push out (bytes-at pool (+ na x))) (set x (+ x 1))))
-              (mp-say out (mp-colon))
-              (set x 0)
-              (while (< x vn) (do (bytes-push out (bytes-at pool (+ va x))) (set x (+ x 1))))
-              (if (== (cells-at decls (+ (* q2 5) 4)) 1) (mp-say out (mp-important-suffix)))
-              (bytes-push out 59)))
-          (set q2 (+ q2 1))))
-      (attr-set nodes attrs text el aname out)
-      (return 1))))
+    (style-write nodes attrs text el pool decls)
+    (return 1)))
 
 (defn ^I32 token-same [^Bytes x ^Bytes y]
   (if (!= (bytes-len x) (bytes-len y)) (return 0))
@@ -647,9 +832,15 @@
 
 (defn ^I32 event-dg [^:mut ^Bytes diag ^:mut ^Cells hd ^Blob b ^Cells t ^Cells cues ^I32 c
                      ^I32 sev ^I32 name]
-  (comment "A diagnostic about cue `c`'s event: at its `target`, then")
-  (comment "`cue ID at T`.")
-  (let [^Bytes ptr (new-bytes) ^Bytes id (new-bytes) ^I32 tgm (tl-cue-at cues c (tc-target))
+  (comment "A diagnostic about cue `c`'s event at its `target`.")
+  (let [^I32 tgm (tl-cue-at cues c (tc-target))]
+    (return (event-dg-at diag hd b t cues c tgm sev name))))
+
+(defn ^I32 event-dg-at [^:mut ^Bytes diag ^:mut ^Cells hd ^Blob b ^Cells t ^Cells cues ^I32 c
+                        ^I32 tgm ^I32 sev ^I32 name]
+  (comment "A diagnostic about cue `c`'s event, at member `tgm` of the cue,")
+  (comment "then `cue ID at T`.")
+  (let [^Bytes ptr (new-bytes) ^Bytes id (new-bytes)
         ^I32 idm (tl-cue-at cues c (tc-id))]
     (tl-pointer b t tgm ptr)
     (if (>= idm 0) (js-string-of b t idm id))
@@ -681,10 +872,19 @@
           (tl-say-bytes diag s)))
     (return 0)))
 
+(defn ^I32 hash-at [^Bytes s]
+  (comment "Where a template reference's `#` is (its URL is what precedes it).")
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len s))
+      (do (if (== (bytes-at s i) 35) (return i))
+          (set i (+ i 1)))))
+  (return -1))
+
 (defn ^I32 source-roots [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
                          ^Blob b ^Cells t ^Cells cues ^I32 c ^I32 ctx ^:mut ^Cells roots]
   (comment "Cue `c`'s source parsed or cloned as detached roots, in order;")
-  (comment "answers how many, or -1 for a template the document lacks.")
+  (comment "answers how many, -1 for a template its document lacks, or -2 for")
+  (comment "a template document that could not be loaded.")
   (cells-drop roots 0)
   (let [^Bytes s (new-bytes) ^I32 src (tl-cue-at cues c (tc-src))]
     (js-string-of b t src s)
@@ -702,10 +902,16 @@
           (while (< i (cells-len roots))
             (do (detach nodes (cells-at roots i)) (set i (+ i 1)))))
         (return (cells-len roots))))
-    (let [^Bytes id (new-bytes) ^:mut ^I32 i3 1]
+    (let [^Bytes id (new-bytes) ^I32 hash (hash-at s) ^:mut ^I32 i3 (+ hash 1)
+          ^I32 ext (tl-cue-at cues c (tc-ext)) ^:mut ^I32 home doc]
       (while (< i3 (bytes-len s))
         (do (bytes-push id (bytes-at s i3)) (set i3 (+ i3 1))))
-      (let [^I32 tpl (template-by-id nodes attrs text doc id)]
+      ;; `url#id`: the template's document, which the scene loaded and parsed
+      ;; into these arenas (VT2), or the outcome that it could not be.
+      (if (> hash 0)
+        (do (if (< ext -1) (return -2))
+            (set home ext)))
+      (let [^I32 tpl (template-by-id nodes attrs text home id)]
         (if (< tpl 0) (return -1))
         (let [^I32 content (node-at nodes tpl (nf-shadow))]
           (if (< content 0) (return 0))
@@ -735,11 +941,44 @@
   (tl-say diag (tp-m-close))
   (return (tl-dg-end diag)))
 
+(defn ^I32 missing-dg [^:mut ^Bytes diag ^:mut ^Cells hd ^Blob b ^Cells t ^Cells cues ^I32 c
+                       ^I32 got]
+  (comment "`vt-template-missing`, at the cue's `template`: its document has")
+  (comment "no such template (`got` -1), or could not be loaded (-2).")
+  (let [^Bytes s (new-bytes) ^I32 src (tl-cue-at cues c (tc-src))]
+    (js-string-of b t src s)
+    (event-dg-at diag hd b t cues c src (tp-s-warning) (tp-n-template-missing))
+    (let [^I32 hash (hash-at s)]
+      (if (== hash 0)
+        (do (tl-say diag (tp-m-template-missing))
+            (tl-say diag (tp-m-tick))
+            (tl-say-bytes diag s)
+            (tl-say diag (tp-m-tick)))
+        (let [^Bytes url (new-bytes) ^Bytes id (new-bytes)]
+          (slice-bytes s 0 hash url)
+          (slice-bytes s (+ hash 1) (- (bytes-len s) (+ hash 1)) id)
+          (bytes-push diag 58)
+          (bytes-push diag 32)
+          (tl-say diag (tp-m-tick))
+          (tl-say-bytes diag url)
+          (tl-say diag (tp-m-tick))
+          (if (== got -2)
+            (do (tl-say diag (tp-m-load-failed))
+                (tl-say diag (+ (tp-m-load-absent) (- (- -2 (tl-cue-at cues c (tc-ext))) 1))))
+            (do (tl-say diag (tp-m-template-in))
+                (tl-say diag (tp-m-tick))
+                (tl-say-bytes diag id)
+                (tl-say diag (tp-m-tick)))))))
+    (return (tl-dg-end diag))))
+
 (defn ^I32 apply-cue [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
                       ^Blob b ^Cells t ^:mut ^Cells hd ^Cells cues ^I32 c ^:mut ^Cells org
-                      ^:mut ^Bytes diag ^I32 strict]
-  (comment "Cue `c`'s start event on the tree as it is now.")
-  (let [^Cells found (new-cells) ^I32 op (tl-cue-at cues c (tc-op))]
+                      ^:mut ^Cells undo ^:mut ^Bytes diag ^I32 strict]
+  (comment "Cue `c`'s start event on the tree as it is now. A span's start")
+  (comment "writes what it changes into the undo log.")
+  (let [^Cells found (new-cells) ^I32 op (tl-cue-at cues c (tc-op))
+        ^I32 span (tl-cue-at cues c (tc-span)) ^Cells warn (new-cells)]
+    (cells-push warn 0)
     (org-grow org nodes)
     (targets nodes attrs text doc b t cues c org found)
     (if (== (cells-len found) 0)
@@ -766,7 +1005,7 @@
                 (let [^Cells roots (new-cells)
                       ^I32 got (source-roots nodes attrs text doc b t cues c ctx roots)]
                   (if (< got 0)
-                    (set missing 1)
+                    (set missing got)
                     (do (place-roots nodes org roots el position c k)
                         (if (== op (to-replace)) (detach nodes el))))))))
           (if (== op (to-remove)) (detach nodes el))
@@ -776,38 +1015,137 @@
                 (let [^Bytes name (new-bytes)]
                   (js-key-of b t m name)
                   (if (== (node-at nodes el (nf-ns)) (ns-html)) (lower-name name))
+                  (overlap nodes text undo el (uk-attr) name b t cues c warn diag hd)
+                  (if (== span 1)
+                    (let [^I32 a (attr-find nodes attrs text el name)]
+                      (if (>= a 0)
+                        (undo-push undo text c (uk-attr) el name 1 (attr-at attrs a (af-value))
+                                   (attr-at attrs a (af-value-span)))
+                        (undo-push undo text c (uk-attr) el name 0 -1 0))))
                   (if (== (js-at t m (jf-kind)) (jk-null))
                     (attr-remove nodes attrs text el name)
                     (let [^Bytes value (new-bytes)]
                       (js-string-of b t m value)
                       (attr-set nodes attrs text el name value)))
                   (set m (js-at t m (jf-next)))))))
-          (if (== op (to-class)) (class-op nodes attrs text el b t cues c))
-          (if (== op (to-style)) (style-op nodes attrs text el b t cues c))
+          (if (== op (to-class)) (class-op nodes attrs text el b t cues c undo warn diag hd))
+          (if (== op (to-style)) (style-op nodes attrs text el b t cues c undo warn diag hd))
           (if (== op (to-text))
             (if (== (can-hold nodes el) 0)
               (kind-dg diag hd b t cues c nodes text el)
-              (let [^Bytes s (new-bytes) ^:mut ^I32 more 1]
+              (let [^Bytes s (new-bytes) ^:mut ^I32 more 1 ^Cells gone (new-cells) ^:mut ^I32 tn -1
+                    ^Bytes none (new-bytes)]
+                (overlap nodes text undo el (uk-text) none b t cues c warn diag hd)
                 (js-string-of b t (tl-cue-key cues c (tp-p-text)) s)
                 (while (== more 1)
                   (let [^I32 ch (first-child nodes el)]
-                    (if (< ch 0) (set more 0) (detach nodes ch))))
+                    (if (< ch 0)
+                      (set more 0)
+                      (do (cells-push gone ch) (detach nodes ch)))))
                 (if (> (bytes-len s) 0)
                   (let [^Blob v (bytes-blob s)
-                        ^I32 at (text-span text v 0 (blob-len v) 0)
-                        ^I32 tn (new-node nodes (nk-text) at (text-len text at))]
-                    (append-child nodes el tn))))))
+                        ^I32 at (text-span text v 0 (blob-len v) 0)]
+                    (set tn (new-node nodes (nk-text) at (text-len text at)))
+                    (append-child nodes el tn)))
+                ;; THE SAME NODES COME BACK at the span's end, identity kept.
+                (if (== span 1)
+                  (let [^:mut ^I32 g 0]
+                    (if (== (cells-len gone) 0) (undo-push undo text c (uk-text) el none -1 tn 0))
+                    (while (< g (cells-len gone))
+                      (do (undo-push undo text c (uk-text) el none (cells-at gone g) tn 0)
+                          (set g (+ g 1)))))))))
           (set k (+ k 1))))
-      (if (== missing 1)
-        (let [^Bytes s2 (new-bytes)]
-          (event-dg diag hd b t cues c (tp-s-warning) (tp-n-template-missing))
-          (tl-say diag (tp-m-template-missing))
-          (js-string-of b t (tl-cue-at cues c (tc-src)) s2)
-          (tl-say diag (tp-m-tick))
-          (tl-say-bytes diag s2)
-          (tl-say diag (tp-m-tick))
-          (tl-dg-end diag)))
+      (if (< missing 0) (missing-dg diag hd b t cues c missing))
       (return (cells-len found)))))
+
+(defn ^I32 restore-run [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^Cells undo
+                        ^I32 r ^:mut ^Bytes name ^:mut ^Bytes value]
+  (comment "Record `r`'s name and value as UTF-8.")
+  (bytes-drop name 0)
+  (bytes-drop value 0)
+  (if (>= (mu-at undo r (mu-name)) 0)
+    (run-utf8 text (mu-at undo r (mu-name)) (mu-at undo r (mu-name-span)) name))
+  (if (>= (mu-at undo r (mu-val)) 0)
+    (run-utf8 text (mu-at undo r (mu-val)) (mu-at undo r (mu-val-span)) value))
+  (return 0))
+
+(defn ^I32 undo-one [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^Cells undo ^I32 r]
+  (comment "Record `r` undone on its element.")
+  (let [^I32 k (mu-at undo r (mu-kind)) ^I32 el (mu-at undo r (mu-el)) ^I32 had (mu-at undo r (mu-had))
+        ^Bytes name (new-bytes) ^Bytes value (new-bytes)]
+    (restore-run nodes attrs text undo r name value)
+    (if (== k (uk-attr))
+      (if (== had 1)
+        (attr-set nodes attrs text el name value)
+        (attr-remove nodes attrs text el name)))
+    (if (== k (uk-style))
+      (let [^Bytes aname (new-bytes) ^Bytes old (new-bytes) ^Bytes pool (new-bytes)
+            ^Cells decls (new-cells)]
+        (phrase-bytes (mp-style) aname)
+        (attr-value nodes attrs text el aname old)
+        (declarations old pool decls)
+        (if (== had 0)
+          (let [^I32 q (decl-named pool decls name)]
+            (if (>= q 0) (cells-set decls (* q 5) -1)))
+          (put-decl pool decls name value (- had 1)))
+        (style-write nodes attrs text el pool decls)))
+    (if (== k (uk-class))
+      (let [^Bytes cname (new-bytes) ^Bytes list (new-bytes)]
+        (phrase-bytes (mp-class) cname)
+        (attr-value nodes attrs text el cname list)
+        (if (== had 1) (class-step list name 1) (class-step list name 0))
+        (attr-set nodes attrs text el cname list)))
+    ;; WHAT HAD NO `class` OR `style` ATTRIBUTE AND IS LEFT EMPTY HAS NONE.
+    (if (and (== k (uk-presence)) (== had 0))
+      (let [^Bytes now (new-bytes)]
+        (if (== (attr-value nodes attrs text el name now) 1)
+          (if (== (bytes-len now) 0) (attr-remove nodes attrs text el name)))))
+    (return 0)))
+
+(defn ^I32 end-cue [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
+                    ^Cells cues ^I32 c ^Cells org ^:mut ^Cells undo]
+  (comment "Span `c`'s end event: what its start changed, undone on the")
+  (comment "nodes it changed that are still connected (VT-8); an `insert`")
+  (comment "span's own roots removed.")
+  (let [^I32 op (tl-cue-at cues c (tc-op)) ^I32 n (quot (cells-len undo) (mu-stride))]
+    (if (== op (to-insert))
+      (let [^Cells roots (new-cells) ^Cells toks (new-cells) ^Cells prog (new-cells)
+            ^Cells bounds (new-cells) ^:mut ^I32 i 0]
+        (walk nodes attrs text doc (bytes-blob (new-bytes)) toks prog bounds -1 org c -1 roots)
+        (while (< i (cells-len roots))
+          (do (detach nodes (cells-at roots i)) (set i (+ i 1))))
+        (return 0)))
+    (if (== op (to-text))
+      ;; IN RECORD ORDER, an element at a time: the removed children go back
+      ;; where the start's text node is, and it goes.
+      (let [^:mut ^I32 r 0]
+        (while (< r n)
+          (do (if (and (== (mu-at undo r (mu-cue)) c) (== (mu-at undo r (mu-open)) 1))
+                (let [^I32 el (mu-at undo r (mu-el)) ^I32 tn (mu-at undo r (mu-val))
+                      ^I32 child (mu-at undo r (mu-had)) ^I32 live (connected nodes doc el)]
+                  (cells-set undo (+ (* r (mu-stride)) (mu-open)) 0)
+                  (if (== live 1)
+                    (do (if (>= child 0)
+                          (if (and (>= tn 0) (== (node-at nodes tn (nf-parent)) el))
+                            (insert-before nodes el child tn)
+                            (append-child nodes el child)))
+                        ;; THE LAST RECORD OF THE ELEMENT takes the text node out.
+                        (if (or (== (+ r 1) n)
+                                (or (!= (mu-at undo (+ r 1) (mu-cue)) c)
+                                    (!= (mu-at undo (+ r 1) (mu-el)) el)))
+                          (if (and (>= tn 0) (== (node-at nodes tn (nf-parent)) el))
+                            (detach nodes tn)))))))
+              (set r (+ r 1))))
+        (return 0)))
+    ;; EVERY OTHER OP IN REVERSE, so a cue's own steps unwind like a stack.
+    (let [^:mut ^I32 r2 (- n 1)]
+      (while (>= r2 0)
+        (do (if (and (== (mu-at undo r2 (mu-cue)) c) (== (mu-at undo r2 (mu-open)) 1))
+              (do (cells-set undo (+ (* r2 (mu-stride)) (mu-open)) 0)
+                  (if (== (connected nodes doc (mu-at undo r2 (mu-el))) 1)
+                    (undo-one nodes attrs text undo r2))))
+            (set r2 (- r2 1)))))
+    (return 0)))
 
 ;; ------------------------------------------------------------ the timeline in the document
 
@@ -915,18 +1253,174 @@
 ;; (vt-due t)` on a copy of the base; the next frame of a batch is the events
 ;; between the two on the same tree. `vt-morph` is the three in one, the
 ;; `time` setting's path.
+;;
+;; AND ONE CALL BEFORE THEM, `vt-wants`, for what the scene must load (VT2):
+;; the timeline script's `src` and every other document a `template: url#id`
+;; names. The host fetches each through its resolvers -- the `Resource` port
+;; every other fetch uses -- and records the outcome with `vt-load-put`; it
+;; asks again until nothing more is wanted (a `src` timeline's templates are
+;; known only once it is loaded). The LOADS are a byte pool and `ml-stride`
+;; cells a load: the reference, the outcome kind (`Found` 0 .. `Deferred` 6,
+;; SPEC 5.3) and the bytes.
 
-(defn ^:pub ^I32 vt-prepare [^Cells nodes ^Cells attrs ^Cells text ^I32 doc
+(defn ^:pub ^I32 ml-stride [] (return 5))
+
+(defn ^:pub ^I32 vt-load-put [^:mut ^Bytes pool ^:mut ^Cells loads ^Blob ref ^I32 kind
+                              ^Blob body]
+  (comment "Records that loading `ref` had outcome `kind` (0 found, with")
+  (comment "`body`). Answers the load's number.")
+  (let [^I32 ra (bytes-len pool) ^:mut ^I32 i 0]
+    (while (< i (blob-len ref)) (do (bytes-push pool (blob-u8 ref i)) (set i (+ i 1))))
+    (let [^I32 ba (bytes-len pool)]
+      (set i 0)
+      (if (== kind 0)
+        (while (< i (blob-len body)) (do (bytes-push pool (blob-u8 body i)) (set i (+ i 1)))))
+      (cells-push loads ra)
+      (cells-push loads (blob-len ref))
+      (let [^:mut ^I32 k kind]
+        (if (or (< k 0) (> k 6)) (set k 3))
+        (cells-push loads k))
+      (cells-push loads ba)
+      (cells-push loads (- (bytes-len pool) ba))
+      (return (- (quot (cells-len loads) (ml-stride)) 1)))))
+
+(defn ^I32 load-find [^Bytes pool ^Cells loads ^Bytes ref]
+  (comment "The load of reference `ref`, or -1.")
+  (let [^:mut ^I32 q 0 ^I32 n (quot (cells-len loads) (ml-stride))]
+    (while (< q n)
+      (let [^I32 ra (cells-at loads (* q (ml-stride))) ^I32 rn (cells-at loads (+ (* q (ml-stride)) 1))]
+        (if (== rn (bytes-len ref))
+          (let [^:mut ^I32 same 1 ^:mut ^I32 i 0]
+            (while (< i rn)
+              (do (if (!= (bytes-at pool (+ ra i)) (bytes-at ref i)) (set same 0))
+                  (set i (+ i 1))))
+            (if (== same 1) (return q))))
+        (set q (+ q 1)))))
+  (return -1))
+
+(defn ^I32 load-kind [^Cells loads ^I32 q]
+  (comment "Load `q`'s outcome kind; `Deferred` (6, not loaded) for none.")
+  (if (< q 0) (return 6))
+  (return (cells-at loads (+ (* q (ml-stride)) 2))))
+
+(defn ^I32 load-body [^Bytes pool ^Cells loads ^I32 q ^:mut ^Bytes out]
+  (bytes-drop out 0)
+  (return (slice-bytes pool (cells-at loads (+ (* q (ml-stride)) 3))
+                       (cells-at loads (+ (* q (ml-stride)) 4)) out)))
+
+(defn ^I32 script-src [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes out]
+  (comment "The timeline script's `src`, white space trimmed; 1, or 0 none.")
+  (let [^Bytes k (new-bytes) ^Bytes v (new-bytes)]
+    (phrase-bytes (mp-src) k)
+    (if (== (attr-value nodes attrs text el k v) 0) (return 0))
+    (trim-range v 0 (bytes-len v) out)
+    (return 1)))
+
+(defn ^I32 template-doc [^Blob b ^Cells t ^Cells cues ^I32 c ^:mut ^Bytes out]
+  (comment "The document part of cue `c`'s `template: url#id`; 1, or 0 for")
+  (comment "a cue with none.")
+  (bytes-drop out 0)
+  (if (or (< (tl-cue-at cues c (tc-op)) 0) (> (tl-cue-at cues c (tc-op)) (to-replace))) (return 0))
+  (if (!= (tl-cue-at cues c (tc-src-kind)) (ts-template)) (return 0))
+  (let [^Bytes s (new-bytes)]
+    (js-string-of b t (tl-cue-at cues c (tc-src)) s)
+    (let [^I32 hash (hash-at s)]
+      (if (<= hash 0) (return 0))
+      (slice-bytes s 0 hash out)
+      (return 1))))
+
+(defn ^I32 want [^:mut ^Bytes out ^Bytes ref]
+  (comment "`ref` onto the LF-separated `out` unless it is there.")
+  (let [^:mut ^I32 i 0 ^I32 n (bytes-len out)]
+    (while (< i n)
+      (let [^:mut ^I32 j i]
+        (while (and (< j n) (!= (bytes-at out j) 10)) (set j (+ j 1)))
+        (if (== (- j i) (bytes-len ref))
+          (let [^:mut ^I32 same 1 ^:mut ^I32 x 0]
+            (while (< x (bytes-len ref))
+              (do (if (!= (bytes-at out (+ i x)) (bytes-at ref x)) (set same 0))
+                  (set x (+ x 1))))
+            (if (== same 1) (return 0))))
+        (set i (+ j 1)))))
+  (let [^:mut ^I32 y 0]
+    (while (< y (bytes-len ref)) (do (bytes-push out (bytes-at ref y)) (set y (+ y 1)))))
+  (bytes-push out 10)
+  (return 1))
+
+(defn ^:pub ^I32 vt-wants [^Cells nodes ^Cells attrs ^Cells text ^I32 doc ^Blob explicit
+                           ^I32 has-explicit ^Bytes pool ^Cells loads ^:mut ^Bytes out]
+  (comment "The references the scene must still load, one a line onto `out`")
+  (comment "(as written: the host resolves them against the document's")
+  (comment "base, `vt-base-url`); answers how many. The `src` of the timeline")
+  (comment "script first: what the timeline names is known once it is read.")
+  (bytes-drop out 0)
+  (let [^Bytes body (new-bytes) ^Cells found (new-cells)]
+    (if (== has-explicit 1)
+      (let [^:mut ^I32 i 0]
+        (while (< i (blob-len explicit))
+          (do (bytes-push body (blob-u8 explicit i)) (set i (+ i 1)))))
+      (do (scripts nodes attrs text doc found)
+          (if (!= (cells-len found) 1) (return 0))
+          (let [^Bytes src (new-bytes)]
+            (if (== (script-src nodes attrs text (cells-at found 0) src) 1)
+              (let [^I32 q (load-find pool loads src)]
+                (if (< q 0) (return (want out src)))
+                (if (!= (load-kind loads q) 0) (return 0))
+                (load-body pool loads q body))
+              (mo-script-text nodes attrs text doc body)))))
+    (let [^Cells t (new-cells) ^Cells hd (new-cells) ^Cells marks (new-cells)
+          ^Cells cues (new-cells) ^Bytes diag (new-bytes) ^Blob tl (bytes-blob body)
+          ^:mut ^I32 n 0 ^:mut ^I32 c 0]
+      (tl-read tl t hd marks cues diag 1 1)
+      (while (< c (tl-cue-count cues))
+        (let [^Bytes ref (new-bytes)]
+          (if (== (template-doc tl t cues c ref) 1)
+            (if (< (load-find pool loads ref) 0)
+              (set n (+ n (want out ref)))))
+          (set c (+ c 1))))
+      (return n))))
+
+(defn ^I32 load-templates [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^Blob tl
+                           ^Cells t ^:mut ^Cells cues ^Bytes pool ^Cells loads]
+  (comment "Every `template: url#id` cue's document: each loaded one parsed,")
+  (comment "once, into the scene's arenas as a detached fragment (its")
+  (comment "templates are cloned from there like the document's own), its")
+  (comment "root in `tc-ext`; a load that failed as -2 - its outcome kind.")
+  (let [^Cells roots (new-cells) ^:mut ^I32 q 0 ^:mut ^I32 c 0]
+    (while (< q (quot (cells-len loads) (ml-stride))) (do (cells-push roots -1) (set q (+ q 1))))
+    (while (< c (tl-cue-count cues))
+      (let [^Bytes ref (new-bytes)]
+        (if (== (template-doc tl t cues c ref) 1)
+          (let [^I32 l (load-find pool loads ref) ^I32 kind (load-kind loads l)]
+            (if (!= kind 0)
+              (cells-set cues (+ (* c (tc-stride)) (tc-ext)) (- -2 kind))
+              (do (if (< (cells-at roots l) 0)
+                    (let [^Bytes body (new-bytes)]
+                      (load-body pool loads l body)
+                      (let [^I32 root (build (bytes-blob body) nodes attrs text (new-cells)
+                                             (new-cells) (new-cells) (new-cells))]
+                        ;; A FRAGMENT, NOT A SECOND DOCUMENT: it is never
+                        ;; connected, and nothing downstream walks it.
+                        (node-put nodes root (nf-kind) (nk-fragment))
+                        (cells-set roots l root))))
+                  (cells-set cues (+ (* c (tc-stride)) (tc-ext)) (cells-at roots l))))))
+        (set c (+ c 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 vt-prepare [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
                              ^Blob source ^Blob explicit ^I32 has-explicit
+                             ^Bytes pool ^Cells loads
                              ^:mut ^Bytes diag ^:mut ^Bytes refusal ^:mut ^Cells facts
                              ^:mut ^Bytes body ^:mut ^Cells t ^:mut ^Cells hd
                              ^:mut ^Cells marks ^:mut ^Cells cues ^:mut ^Cells order]
   (comment "The timeline given (`has-explicit` 1) or the one the document")
-  (comment "carries, read into `body` (its text), `t`, `hd`, `marks`, `cues`")
-  (comment "and `order` (event order). Answers 0, 1 no timeline, or -1")
-  (comment "refused with `refusal` the first error as `name: message`.")
-  (comment "`facts` is `mf-...`; `source` is the HTML the tree was parsed")
-  (comment "from, for positions.")
+  (comment "carries -- inline, or by `src` from `loads` -- read into `body`")
+  (comment "(its text), `t`, `hd`, `marks`, `cues` and `order` (the event")
+  (comment "list, `tl-events`), with every loaded template document parsed")
+  (comment "into the arenas. Answers 0, 1 no timeline, or -1 refused with")
+  (comment "`refusal` the first error as `name: message`. `facts` is")
+  (comment "`mf-...`; `source` is the HTML the tree was parsed from, for")
+  (comment "positions.")
   (cells-drop facts 0)
   (cells-push facts 0)
   (cells-push facts -1)
@@ -957,16 +1451,24 @@
                 (tl-dg-end diag)
                 (first-error diag refusal)
                 (return -1)))
-          (let [^Bytes srcname (new-bytes) ^Bytes srcval (new-bytes)]
-            (phrase-bytes (mp-src) srcname)
-            (if (== (attr-value nodes attrs text (cells-at found 0) srcname srcval) 1)
-              (do (tl-dg-at diag hd (tp-s-error) (tp-n-not-yet) none ptr 0 0)
-                  (tl-say diag (tp-m-script-src))
-                  (tl-dg-end diag)
-                  (first-error diag refusal)
-                  (return -1))))
-          (mo-script-text nodes attrs text doc body)
-          (locate source body base)))
+          (let [^Bytes src (new-bytes)]
+            (if (== (script-src nodes attrs text (cells-at found 0) src) 1)
+              ;; A `src` TIMELINE IS ITS FILE: its positions are its own.
+              (let [^I32 q (load-find pool loads src) ^I32 kind (load-kind loads q)]
+                (if (!= kind 0)
+                  (do (tl-dg-at diag hd (tp-s-error) (tp-n-timeline-load) none ptr 0 0)
+                      (tl-say diag (tp-m-script-src))
+                      (tl-say diag (tp-m-tick))
+                      (tl-say-bytes diag src)
+                      (tl-say diag (tp-m-tick))
+                      (tl-say diag (tp-m-load-failed))
+                      (tl-say diag (+ (tp-m-load-absent) (- kind 1)))
+                      (tl-dg-end diag)
+                      (first-error diag refusal)
+                      (return -1)))
+                (load-body pool loads q body))
+              (do (mo-script-text nodes attrs text doc body)
+                  (locate source body base))))))
     (cells-set facts (mf-has) 1)
     (let [^Blob tl (bytes-blob body)
           ^I32 bl (cells-at base 0) ^I32 bc (cells-at base 1)
@@ -976,41 +1478,45 @@
             (return -1)))
       (cells-set facts (mf-width) (cells-at hd (th-width)))
       (cells-set facts (mf-height) (cells-at hd (th-height)))
-      (tl-order cues order)
+      (load-templates nodes attrs text tl t cues pool loads)
+      (tl-events cues order)
       (cells-set facts (mf-events) (cells-len order))
       (return 0))))
 
 (defn ^:pub ^I32 vt-due [^Cells cues ^Cells order ^Blob at]
   (comment "How many events, in event order, are at or before time `at` (a")
   (comment "plain time; empty: every one). An event at exactly `at` is in:")
-  (comment "the state at t includes what starts at t (VT-5).")
+  (comment "the state at t includes what starts at t and not what ends at t")
+  (comment "(VT-5, a span is visible on [at, at + dur)).")
   (let [^Cells upto (new-cells)]
     (if (== (blob-len at) 0) (return (cells-len order)))
     (if (!= (vt-parse at 0 (blob-len at) (i64 0) (i64 1) upto 0) (vr-ok))
       (return (cells-len order)))
     (let [^:mut ^I32 n 0]
       (while (< n (cells-len order))
-        (let [^I32 c (cells-at order n)]
-          (if (> (vt-cmp (vt-num cues (+ (* c (tc-stride)) (tc-at)))
-                         (vt-den cues (+ (* c (tc-stride)) (tc-at)))
-                         (vt-num upto 0) (vt-den upto 0)) 0)
+        (let [^I32 e (cells-at order n)
+              ^I32 ea (+ (* (tl-ev-cue e) (tc-stride)) (tl-ev-time e))]
+          (if (> (vt-cmp (vt-num cues ea) (vt-den cues ea) (vt-num upto 0) (vt-den upto 0)) 0)
             (return n))
           (set n (+ n 1))))
       (return n))))
 
 (defn ^:pub ^I32 vt-apply [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
                            ^Bytes body ^Cells t ^:mut ^Cells hd ^Cells cues ^Cells order
-                           ^I32 from ^I32 to ^:mut ^Cells org ^:mut ^Bytes diag ^I32 strict
-                           ^:mut ^Bytes refusal]
+                           ^I32 from ^I32 to ^:mut ^Cells org ^:mut ^Cells undo
+                           ^:mut ^Bytes diag ^I32 strict ^:mut ^Bytes refusal]
   (comment "Events `from..to` of `order` applied to a tree that has the")
-  (comment "first `from`. Answers 0, or -1 when `strict` made a missing target")
-  (comment "an error (`refusal` names it).")
+  (comment "first `from`; `org` is the origin table (VT-6) and `undo` the")
+  (comment "undo log, both part of the tree's state. Answers 0, or -1 when")
+  (comment "`strict` made a missing target an error (`refusal` names it).")
   (let [^Blob tl (bytes-blob body) ^I32 before (cells-at hd (th-errors))
         ^Bytes mine (new-bytes) ^:mut ^I32 i from]
     (org-grow org nodes)
     (while (< i to)
-      (let [^I32 c (cells-at order i)]
-        (apply-cue nodes attrs text doc tl t hd cues c org mine strict)
+      (let [^I32 e (cells-at order i)]
+        (if (>= e 0)
+          (apply-cue nodes attrs text doc tl t hd cues e org undo mine strict)
+          (end-cue nodes attrs text doc cues (tl-ev-cue e) org undo))
         (set i (+ i 1))))
     (let [^:mut ^I32 k 0]
       (while (< k (bytes-len mine))
@@ -1021,22 +1527,59 @@
     (return 0)))
 
 (defn ^:pub ^I32 vt-morph [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
-                           ^Blob source ^Blob explicit ^I32 has-explicit ^Blob at ^I32 strict
-                           ^:mut ^Bytes diag ^:mut ^Bytes refusal ^:mut ^Cells facts
-                           ^:mut ^Cells org]
+                           ^Blob source ^Blob explicit ^I32 has-explicit ^Bytes pool
+                           ^Cells loads ^Blob at ^I32 strict ^:mut ^Bytes diag
+                           ^:mut ^Bytes refusal ^:mut ^Cells facts ^:mut ^Cells org]
   (comment "THE `time` SETTING'S ONE CALL: the document at time `at` (empty:")
-  (comment "after every event). Answers 0 morphed, 1 no timeline (nothing")
-  (comment "done), or -1 refused. `org` is the origin table (VT-6).")
+  (comment "after every event), with what `vt-wants` named in `loads`.")
+  (comment "Answers 0 morphed, 1 no timeline (nothing done), or -1 refused.")
+  (comment "`org` is the origin table (VT-6).")
   (cells-drop org 0)
   (let [^Bytes body (new-bytes) ^Cells t (new-cells) ^Cells hd (new-cells)
         ^Cells marks (new-cells) ^Cells cues (new-cells) ^Cells order (new-cells)
-        ^I32 r (vt-prepare nodes attrs text doc source explicit has-explicit diag refusal
-                           facts body t hd marks cues order)]
+        ^Cells undo (new-cells)
+        ^I32 r (vt-prepare nodes attrs text doc source explicit has-explicit pool loads diag
+                           refusal facts body t hd marks cues order)]
     (if (!= r 0) (return r))
     (let [^I32 due (vt-due cues order at)]
       (cells-set facts (mf-events) due)
-      (return (vt-apply nodes attrs text doc body t hd cues order 0 due org diag strict
+      (return (vt-apply nodes attrs text doc body t hd cues order 0 due org undo diag strict
                         refusal)))))
+
+(defn ^:pub ^I32 vt-base-url [^Cells nodes ^Cells attrs ^Cells text ^I32 doc ^Blob config
+                              ^:mut ^Bytes out]
+  (comment "What a scene's references resolve against: the document's")
+  (comment "`<base href>` over the config's base URL (SPEC 5.3 rule 3, HTML's")
+  (comment "rule through `nome.docurl`), or the config's when neither parses.")
+  (bytes-drop out 0)
+  (let [^Cells u (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells) ^Cells in (new-cells)
+        ^Cells i1 (new-cells) ^Cells i2 (new-cells) ^Cells i3 (new-cells) ^Cells i4 (new-cells)
+        ^Cells i5 (new-cells) ^:mut ^I32 cfg -1 ^:mut ^I32 i 0]
+    (if (> (blob-len config) 0)
+      (do (while (< i (blob-len config)) (do (cells-push in (blob-u8 config i)) (set i (+ i 1))))
+          (set cfg (parse u recs tmp in 0 (cells-len in) -1 i1 i2 i3 i4 i5))
+          (if (!= (cells-at recs (+ cfg (uf-valid))) 1) (set cfg -1))))
+    (let [^I32 r (document-base u recs tmp in nodes attrs text doc cfg i1 i2 i3 i4 i5)]
+      (if (or (< r 0) (!= (cells-at recs (+ r (uf-valid))) 1))
+        (do (set i 0)
+            (while (< i (blob-len config)) (do (bytes-push out (blob-u8 config i)) (set i (+ i 1))))
+            (return 0)))
+      (let [^Cells sink (new-cells) ^:mut ^I32 j 0]
+        (serialize sink u recs r)
+        (while (< j (cells-len sink)) (do (bytes-push out (cells-at sink j)) (set j (+ j 1))))
+        (return 1)))))
+
+(defn ^:pub ^I32 vt-overflow [^Blob at ^:mut ^Bytes out]
+  (comment "The scene's `vt-frame-overflow` warning (VT-35), as a diagnostic")
+  (comment "line onto `out`: a frame's content ran past its first page, first")
+  (comment "seen in the frame at time `at` (canonical text).")
+  (let [^Cells hd (new-cells) ^Bytes none (new-bytes) ^Bytes nowhere (new-bytes) ^:mut ^I32 z 0]
+    (while (< z (th-size)) (do (cells-push hd 0) (set z (+ z 1))))
+    (tl-dg-at out hd (tp-s-warning) (tp-n-frame-overflow) none nowhere 0 0)
+    (tl-say out (tp-m-overflow))
+    (tl-say-run out at 0 (blob-len at))
+    (tl-say out (tp-m-close))
+    (return (tl-dg-end out))))
 
 (defn ^:pub ^I32 vt-copy [^Cells from ^:mut ^Cells to]
   (comment "`to` made a copy of `from` -- a scene's checkpoint of an arena.")
@@ -1107,19 +1650,16 @@
       (return 1))))
 
 (defn ^:pub ^I32 vt-group-ends [^Cells cues ^Cells order ^:mut ^Cells out]
-  (comment "The event GROUPS (VT-5: the events of one time), as the event")
-  (comment "count after each: a scene checkpoints at these, every 16th.")
+  (comment "The event GROUPS (VT-5: the events of one time, ends and starts")
+  (comment "alike), as the event count after each: a scene checkpoints at")
+  (comment "these, every 16th.")
   (cells-drop out 0)
   (let [^:mut ^I32 i 1 ^I32 n (cells-len order)]
     (while (<= i n)
       (do (if (== i n)
             (cells-push out i)
-            (let [^I32 a (cells-at order (- i 1)) ^I32 c (cells-at order i)]
-              (if (!= (vt-cmp (vt-num cues (+ (* a (tc-stride)) (tc-at)))
-                              (vt-den cues (+ (* a (tc-stride)) (tc-at)))
-                              (vt-num cues (+ (* c (tc-stride)) (tc-at)))
-                              (vt-den cues (+ (* c (tc-stride)) (tc-at)))) 0)
-                (cells-push out i))))
+            (if (!= (tl-ev-cmp cues (cells-at order (- i 1)) (cells-at order i)) 0)
+              (cells-push out i)))
           (set i (+ i 1)))))
   (return (cells-len out)))
 

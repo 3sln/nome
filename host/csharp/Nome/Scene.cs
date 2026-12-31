@@ -59,20 +59,27 @@ public sealed class Scene {
     static byte[] U(string s) => System.Text.Encoding.UTF8.GetBytes(s);
     static string S(Nome.Port.Bytes b) => System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b));
 
+    // The walk's tree: the arenas, the origin table (VT-6) and the undo log
+    // the spans' ends read (VT-8), all copied together.
     sealed class State {
         internal int count;
-        internal Nome.Port.Cells nodes, attrs, text, org;
+        internal Nome.Port.Cells nodes, attrs, text, org, undo;
 
         internal State Clone() {
             var c = new State { count = count, nodes = Nome.Port.NewCells(), attrs = Nome.Port.NewCells(),
-                text = Nome.Port.NewCells(), org = Nome.Port.NewCells() };
+                text = Nome.Port.NewCells(), org = Nome.Port.NewCells(), undo = Nome.Port.NewCells() };
             Nome.Morph.VtCopy(nodes, c.nodes);
             Nome.Morph.VtCopy(attrs, c.attrs);
             Nome.Morph.VtCopy(text, c.text);
             Nome.Morph.VtCopy(org, c.org);
+            Nome.Morph.VtCopy(undo, c.undo);
             return c;
         }
     }
+
+    bool Apply(State w, int to, Nome.Port.Bytes diag, Nome.Port.Bytes rf) =>
+        Nome.Morph.VtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
+            w.count, to, w.org, w.undo, diag, strict, rf) >= 0;
 
     sealed class FrameEngine {
         internal Engine e;
@@ -90,6 +97,9 @@ public sealed class Scene {
     readonly Nome.Port.Cells order = Nome.Port.NewCells(), marks = Nome.Port.NewCells();
     System.Collections.Generic.List<Diagnostic> diags = new();
     string refusal = "";
+    // A frame's content has run past its first page, which Diagnostics then
+    // says once (`vt-frame-overflow`, VT-35).
+    bool overflowed;
     readonly object mu = new();
     // Checkpoints, by event count, the first the base (count 0); work is the
     // walk's live state, kept across batches (VT-27).
@@ -113,9 +123,11 @@ public sealed class Scene {
         var diag = Nome.Port.NewBytes();
         var refuse = Nome.Port.NewBytes();
         var facts = Nome.Port.NewCells();
+        var (pool, loads) = cfg.SceneLoads(tb, explicitTl, hasExplicit);
         int r = Nome.Morph.VtPrepare(tb.nodes, tb.attrs, tb.text, tb.doc, U(source), explicitTl, hasExplicit,
-            diag, refuse, facts, body, t, hd, marks, cue, order);
-        var bs = new State { nodes = tb.nodes, attrs = tb.attrs, text = tb.text, org = Nome.Port.NewCells() };
+            pool, loads, diag, refuse, facts, body, t, hd, marks, cue, order);
+        var bs = new State { nodes = tb.nodes, attrs = tb.attrs, text = tb.text, org = Nome.Port.NewCells(),
+            undo = Nome.Port.NewCells() };
         checkpoints.Add(bs);
         if (r == 0) {
             has = true;
@@ -128,8 +140,7 @@ public sealed class Scene {
             Nome.Morph.VtGroupEnds(cue, order, groups);
             for (int g = 0; g < Nome.Port.CellsLen(groups); g++) {
                 int to = Nome.Port.CellsAt(groups, g);
-                if (Nome.Morph.VtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
-                        w.count, to, w.org, diag, strict, refuse) < 0) {
+                if (!Apply(w, to, diag, refuse)) {
                     r = -1;
                     break;
                 }
@@ -155,8 +166,11 @@ public sealed class Scene {
         return o;
     }
 
-    /// <summary>Every timeline diagnostic, errors first in file order.</summary>
-    public System.Collections.Generic.IReadOnlyList<Diagnostic> Diagnostics() => diags.ToArray();
+    /// <summary>Every timeline diagnostic, errors first in file order, and after the
+    /// first frame whose content ran past its page, <c>vt-frame-overflow</c>.</summary>
+    public System.Collections.Generic.IReadOnlyList<Diagnostic> Diagnostics() {
+        lock (mu) return diags.ToArray();
+    }
 
     /// <summary>The scene's authored size in CSS px: the timeline's <c>size</c>,
     /// the <c>frame-size</c> setting, or 1920x1080.</summary>
@@ -188,9 +202,7 @@ public sealed class Scene {
         if (w.count < count) {
             var diag = Nome.Port.NewBytes();
             var rf = Nome.Port.NewBytes();
-            if (Nome.Morph.VtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
-                    w.count, count, w.org, diag, strict, rf) < 0)
-                throw Refuse(S(rf));
+            if (!Apply(w, count, diag, rf)) throw Refuse(S(rf));
             w.count = count;
         }
         work = w;
@@ -280,14 +292,14 @@ public sealed class Scene {
             rest.Sort();
             rest.Insert(0, first);
             foreach (int c in rest) {
-                var frame = Frame(se, c);
+                var frame = Frame(se, c, times[byCount[c][0]]);
                 foreach (int i in byCount[c]) if (each(i, frame)) return 0;
             }
             return 0;
         }
     });
 
-    byte[] Frame(FrameEngine se, int count) {
+    byte[] Frame(FrameEngine se, int count, Time at) {
         var tb = StateAtCount(count);
         var fe = se.e;
         using var scope = fe.Scope();
@@ -298,6 +310,12 @@ public sealed class Scene {
         var o = fe.Emit(p, d);
         var one = new byte[Nome.Morph.VtPageOne(o)];
         System.Array.Copy(o, one, one.Length);
+        if (one.Length < o.Length && !overflowed) {
+            overflowed = true;
+            var line = Nome.Port.NewBytes();
+            Nome.Morph.VtOverflow(U(at.text), line);
+            diags.AddRange(ParseDiagnostics(S(line)));
+        }
         return one;
     }
 }
@@ -362,6 +380,33 @@ public sealed partial class Engine {
             return true;
         }
 
+        // What a scene's timeline needs (VT2): the timeline script's `src` and
+        // every document a `template: "url#id"` names, fetched through the
+        // config's resolvers against the document's base (the `Resource` port,
+        // SPEC 5.3), kin asked again until it wants nothing more.
+        internal (Nome.Port.Bytes, Nome.Port.Cells) SceneLoads(TreeBuilder tb, byte[] explicitTl, int has) {
+            var pool = Nome.Port.NewBytes();
+            var loads = Nome.Port.NewCells();
+            var b = Nome.Port.NewBytes();
+            var want = Nome.Port.NewBytes();
+            Nome.Morph.VtBaseUrl(tb.nodes, tb.attrs, tb.text, tb.doc, System.Text.Encoding.UTF8.GetBytes(BaseURL ?? ""), b);
+            var res = new Nome.Resources(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b)));
+            for (int i = 0; i < ResolverScheme.Count; i++) res.Resolver(ResolverScheme[i], ResolverFn[i]);
+            while (Nome.Morph.VtWants(tb.nodes, tb.attrs, tb.text, tb.doc, explicitTl, has, pool, loads, want) > 0) {
+                int got = 0;
+                foreach (var r in System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(want)).Split('\n')) {
+                    if (r == "") continue;
+                    var o = res.Get(r);
+                    if (o.Kind == Nome.Resources.DEFERRED) continue;
+                    Nome.Morph.VtLoadPut(pool, loads, System.Text.Encoding.UTF8.GetBytes(r), o.Kind,
+                        o.Kind == Nome.Resources.FOUND ? o.Bytes : System.Array.Empty<byte>());
+                    got++;
+                }
+                if (got == 0) break;
+            }
+            return (pool, loads);
+        }
+
         // Applies the `time` setting's morph to a built tree (VT-22): the
         // document's own timeline at VtTime, before stage 0. A tree with no
         // timeline is left alone; a refusal throws with its `name: message`.
@@ -374,8 +419,9 @@ public sealed partial class Engine {
             var rf = Nome.Port.NewBytes();
             var facts = Nome.Port.NewCells();
             var org = Nome.Port.NewCells();
+            var (pool, loads) = SceneLoads(tb, explicitTl, has);
             if (Nome.Morph.VtMorph(tb.nodes, tb.attrs, tb.text, tb.doc, tb.src ?? System.Array.Empty<byte>(), explicitTl, has,
-                    System.Text.Encoding.UTF8.GetBytes(VtTime), VtStrict ? 1 : 0, diag, rf, facts, org) < 0)
+                    pool, loads, System.Text.Encoding.UTF8.GetBytes(VtTime), VtStrict ? 1 : 0, diag, rf, facts, org) < 0)
                 throw Nome.Scene.Refuse(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(rf)));
         }
     }

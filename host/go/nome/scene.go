@@ -11,6 +11,7 @@ import (
 
 	"nome/morph"
 	"nome/port"
+	"nome/resources"
 	"nome/settings"
 )
 
@@ -77,19 +78,55 @@ func parseDiagnostics(b []byte) []Diagnostic {
 // (design §6.1).
 const sceneEvery = 16
 
+// sceneState is the walk's tree: the arenas, the origin table (VT-6) and the
+// undo log the spans' ends read (VT-8), all copied together.
 type sceneState struct {
-	count                   int32
-	nodes, attrs, text, org *port.Cells
+	count                         int32
+	nodes, attrs, text, org, undo *port.Cells
 }
 
 func (s *sceneState) clone() *sceneState {
 	c := &sceneState{count: s.count, nodes: port.NewCells(), attrs: port.NewCells(),
-		text: port.NewCells(), org: port.NewCells()}
+		text: port.NewCells(), org: port.NewCells(), undo: port.NewCells()}
 	morph.VtCopy(s.nodes, c.nodes)
 	morph.VtCopy(s.attrs, c.attrs)
 	morph.VtCopy(s.text, c.text)
 	morph.VtCopy(s.org, c.org)
+	morph.VtCopy(s.undo, c.undo)
 	return c
+}
+
+func (s *sceneState) apply(sc *Scene, to int32, diag, refusal *port.Bytes) bool {
+	return morph.VtApply(s.nodes, s.attrs, s.text, sc.doc, sc.body, sc.t, sc.hd, sc.cue, sc.order,
+		s.count, to, s.org, s.undo, diag, sc.strict, refusal) >= 0
+}
+
+// sceneLoads fetches what a scene's timeline needs (VT2): the timeline
+// script's `src` and every document a `template: "url#id"` names, through
+// the config's resolvers against the document's base (the `Resource` port,
+// SPEC 5.3), asking kin again until it wants nothing more.
+func (c *Config) sceneLoads(t *TreeBuilder, explicit []byte, has int32) (*port.Bytes, *port.Cells) {
+	pool, loads, base, want := port.NewBytes(), port.NewCells(), port.NewBytes(), port.NewBytes()
+	morph.VtBaseUrl(t.nodes, t.attrs, t.text, t.doc, []byte(c.BaseURL), base)
+	res := resources.New(string(base.V))
+	for _, r := range c.resolvers {
+		res.Resolver(r.scheme, r.fn)
+	}
+	for morph.VtWants(t.nodes, t.attrs, t.text, t.doc, explicit, has, pool, loads, want) > 0 {
+		got := 0
+		for _, ref := range strings.Split(strings.TrimSuffix(string(want.V), "\n"), "\n") {
+			o := res.Get(ref)
+			if o.Kind == resources.Deferred {
+				continue
+			}
+			morph.VtLoadPut(pool, loads, []byte(ref), int32(o.Kind), o.Bytes)
+			got++
+		}
+		if got == 0 {
+			break
+		}
+	}
+	return pool, loads
 }
 
 // Scene is a document and its timeline, read once. It is safe for
@@ -109,6 +146,9 @@ type Scene struct {
 	marks      *port.Cells
 	diags      []Diagnostic
 	refusal    string
+	// overflowed: a frame's content has run past its first page, which
+	// Diagnostics then says once (`vt-frame-overflow`, VT-35).
+	overflowed bool
 	mu         sync.Mutex
 	// checkpoints, by event count, the first the base (count 0); work is
 	// the walk's live state, kept across batches (VT-27).
@@ -146,9 +186,11 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 		explicit, has = []byte(*e.cfg.vtTimeline), 1
 	}
 	diag, refusal, facts := port.NewBytes(), port.NewBytes(), port.NewCells()
+	pool, loads := e.cfg.sceneLoads(t, explicit, has)
 	r := morph.VtPrepare(t.nodes, t.attrs, t.text, t.doc, []byte(source), explicit, has,
-		diag, refusal, facts, s.body, s.t, s.hd, s.marks, s.cue, s.order)
-	base := &sceneState{nodes: t.nodes, attrs: t.attrs, text: t.text, org: port.NewCells()}
+		pool, loads, diag, refusal, facts, s.body, s.t, s.hd, s.marks, s.cue, s.order)
+	base := &sceneState{nodes: t.nodes, attrs: t.attrs, text: t.text, org: port.NewCells(),
+		undo: port.NewCells()}
 	s.checkpoints = []*sceneState{base}
 	s.width, s.height = 0, 0
 	if r == 0 {
@@ -161,8 +203,7 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 		morph.VtGroupEnds(s.cue, s.order, groups)
 		for g := int32(0); g < port.CellsLen(groups); g++ {
 			to := port.CellsAt(groups, g)
-			if morph.VtApply(w.nodes, w.attrs, w.text, s.doc, s.body, s.t, s.hd, s.cue, s.order,
-				w.count, to, w.org, diag, s.strict, refusal) < 0 {
+			if !w.apply(s, to, diag, refusal) {
 				r = -1
 				break
 			}
@@ -185,8 +226,13 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 	return s, nil
 }
 
-// Diagnostics is every timeline diagnostic, errors first in file order.
-func (s *Scene) Diagnostics() []Diagnostic { return slices.Clone(s.diags) }
+// Diagnostics is every timeline diagnostic, errors first in file order, and
+// after the first frame whose content ran past its page, `vt-frame-overflow`.
+func (s *Scene) Diagnostics() []Diagnostic {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.diags)
+}
 
 // Size is the scene's authored size in CSS px: the timeline's `size`, the
 // `frame-size` setting, or 1920x1080.
@@ -229,8 +275,7 @@ func (s *Scene) stateAt(count int32) *TreeBuilder {
 	}
 	if w.count < count {
 		diag, refusal := port.NewBytes(), port.NewBytes()
-		if morph.VtApply(w.nodes, w.attrs, w.text, s.doc, s.body, s.t, s.hd, s.cue, s.order,
-			w.count, count, w.org, diag, s.strict, refusal) < 0 {
+		if !w.apply(s, count, diag, refusal) {
 			panic(string(refusal.V))
 		}
 		w.count = count
@@ -357,7 +402,7 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 	rest := slices.Clone(counts[1:])
 	sort.Slice(rest, func(a, b int) bool { return rest[a] < rest[b] })
 	for _, c := range append([]int32{first}, rest...) {
-		frame := s.frame(se, c)
+		frame := s.frame(se, c, times[byCount[c][0]])
 		for _, i := range byCount[c] {
 			if each(i, frame) {
 				return nil
@@ -367,7 +412,7 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 	return nil
 }
 
-func (s *Scene) frame(se *sceneEngine, count int32) []byte {
+func (s *Scene) frame(se *sceneEngine, count int32, at Time) []byte {
 	tb := s.stateAt(count)
 	e := se.e
 	leave := e.cfg.execution.Enter()
@@ -377,7 +422,14 @@ func (s *Scene) frame(se *sceneEngine, count int32) []byte {
 	d.resolve(e)
 	p := e.project(d, se.m)
 	out := e.emit(p, d)
-	return out[:morph.VtPageOne(out)]
+	one := morph.VtPageOne(out)
+	if int(one) < len(out) && !s.overflowed {
+		s.overflowed = true
+		line := port.NewBytes()
+		morph.VtOverflow([]byte(at.text), line)
+		s.diags = append(s.diags, parseDiagnostics(line.V)...)
+	}
+	return out[:one]
 }
 
 // sceneSetting takes the scene settings (VT1); false for any other name.
@@ -439,8 +491,9 @@ func (c *Config) morphFor(t *TreeBuilder) {
 		explicit, has = []byte(*c.vtTimeline), 1
 	}
 	diag, refusal, facts, org := port.NewBytes(), port.NewBytes(), port.NewCells(), port.NewCells()
-	if morph.VtMorph(t.nodes, t.attrs, t.text, t.doc, t.src, explicit, has, []byte(c.vtTime),
-		strict, diag, refusal, facts, org) < 0 {
+	pool, loads := c.sceneLoads(t, explicit, has)
+	if morph.VtMorph(t.nodes, t.attrs, t.text, t.doc, t.src, explicit, has, pool, loads,
+		[]byte(c.vtTime), strict, diag, refusal, facts, org) < 0 {
 		panic(string(refusal.V))
 	}
 }

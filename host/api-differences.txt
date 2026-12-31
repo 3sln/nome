@@ -208,6 +208,3 @@ batch            Rust only (VT1): `render_frames`' walk as an iterator, `batch`
                  then `next_frame` until `None`, because the Wasm binding crosses
                  a C ABI and cannot take a callback; `render_frames` is built on it
 next_frame       the iterator's step (see `batch`)
-refusal          Rust only (VT1): the scene's first error as text, which the Wasm
-                 binding reads before rendering because a trap is its only error
-                 path there; every host answers the same through `diagnostics`

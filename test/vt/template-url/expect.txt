@@ -1,0 +1,7 @@
+diag warning vt-template-missing no-id /cues/2/template 7 80 cue no-id at 3s: `lib/parts.html` has no <template> with the id `nope`
+diag warning vt-template-missing no-doc /cues/3/template 8 81 cue no-doc at 3s: `lib/gone.html` could not be loaded: it is absent
+canonical 662 b3d5ab74f3431891
+frame 0s 1135 2ebfb10a72485089
+frame 1s 3261 bb04ebfe1e79912d
+frame 2s 4171 ee119ce2d7838f88
+frame 3s 1958 5ea071d111fc9645

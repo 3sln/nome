@@ -1721,8 +1721,16 @@ static class Driver {
         Nome.Scene sc;
         try { sc = eng.Scene(Source(file), tl); }
         catch (Nome.NomeException ex) { Console.Error.WriteLine(ex.Message); return 1; }
-        foreach (var d in sc.Diagnostics())
-            Console.Out.Write("diag " + d.Severity + " " + d.Name + " " + d.Cue + " " + d.Pointer + " " + d.Line + " " + d.Col + " " + d.Message + "\n");
+        int said = 0;
+        void Diags() {
+            var ds = sc.Diagnostics();
+            for (int k = said; k < ds.Count; k++) {
+                var d = ds[k];
+                Console.Out.Write("diag " + d.Severity + " " + d.Name + " " + d.Cue + " " + d.Pointer + " " + d.Line + " " + d.Col + " " + d.Message + "\n");
+            }
+            said = ds.Count;
+        }
+        Diags();
         try {
             string c = sc.Canonical();
             Console.Out.Write("canonical " + System.Text.Encoding.UTF8.GetByteCount(c) + " " + Fnv64(System.Text.Encoding.UTF8.GetBytes(c)) + "\n");
@@ -1747,6 +1755,8 @@ static class Driver {
                 Die("the batch's frame at " + times[i] + " is not render_frame's");
             Console.Out.Write("frame " + times[i] + " " + one.Length + " " + Fnv64(one) + "\n");
         }
+        // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
+        Diags();
         return 0;
     }
 

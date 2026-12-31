@@ -1,5 +1,5 @@
 #!/bin/sh
-# Does every host make the same frames of the same scene (VT1)?
+# Does every host make the same frames of the same scene (VT1, VT2)?
 #
 #     kin/scripts/vt              build the four drivers, check every fixture
 #     kin/scripts/vt --write      rewrite each fixture's expect.txt from Go
@@ -22,6 +22,17 @@
 # norm): `mutate` names the cue the fixture is about, and the gate deletes
 # that cue and requires Go's frames to change. A golden that the cue it
 # tests does not move is a golden of the base document.
+#
+# AND A SPAN MUST LEAVE NOTHING BEHIND (VT2, VT-8): `same` lists pairs of
+# times, one pair a line, whose frames must be the same bytes -- a time
+# before a span and the time it ends, or two ways of reaching one state
+# (ties at an end and a start). The gate reads them out of the answer every
+# host must print, so a span end that undid less, or the wrong order at a
+# tie, fails here even when the goldens are rewritten.
+#
+# Fixtures that load (`src`, `template-url`, ...) pass `--base` and `--root`
+# in `args`: the scene fetches through the driver's resolver like any
+# resource.
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -98,6 +109,16 @@ PY
         bad=1
       fi
     fi
+  fi
+  if [ -f "$f/same" ]; then
+    while read -r ta tb; do
+      [ -n "$ta" ] || continue
+      fa=$(awk -v t="$ta" '$1 == "frame" && $2 == t { print $3, $4; exit }' "$f/expect.txt")
+      fb=$(awk -v t="$tb" '$1 == "frame" && $2 == t { print $3, $4; exit }' "$f/expect.txt")
+      if [ -z "$fa" ] || [ "$fa" != "$fb" ]; then
+        echo "  FAIL $name: the frames at $ta and $tb differ (${fa:-none} / ${fb:-none})"; bad=1
+      fi
+    done < "$f/same"
   fi
   if ! grep -q '^frame\|^refused' "$f/expect.txt"; then
     echo "  FAIL $name: expect.txt answers nothing"; bad=1

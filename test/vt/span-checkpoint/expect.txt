@@ -1,0 +1,9 @@
+canonical 2796 c55d2a02f209c61f
+frame 31s 2766 c4e9e54f7aaa8733
+frame 10s 4126 f767a1bd3a455c84
+frame 30.9s 2774 f6aabb1ce9b6d8ca
+frame 29.5s 2774 f6aabb1ce9b6d8ca
+frame 32s 2766 c4e9e54f7aaa8733
+frame 1s 2619 c9e493578ddc9ade
+frame 20s 4186 17a4e9543b32ef7f
+frame 0s 2600 7afe7f02df80f2f6

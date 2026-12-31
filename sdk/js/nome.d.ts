@@ -100,6 +100,69 @@ export declare class Nome {
   config(): Config;
   /** A document's DOM to build node by node (D1467); `xml` makes an XML document. */
   tree(xml?: boolean): TreeBuilder;
+  /** An exact scene time from its text (`2.5s`, `1001/24000s`, `00:01:02.5`); a bad one throws `vt-time`. */
+  time(text: string): Time;
+  /** Frame `index`'s start time at the rate `fps` (`30`, `30000/1001`). */
+  frameTime(index: number, fps: string | number): Time;
+}
+
+/** An exact scene time (VT-21), kept as its canonical text. */
+export declare class Time {
+  readonly text: string;
+  toString(): string;
+  toJSON(): string;
+}
+
+/** A scene time: a Time, or its text. */
+export type TimeLike = Time | string;
+
+/** One timeline diagnostic (SPEC-VT). */
+export interface SceneDiagnostic {
+  name: string;
+  severity: "error" | "warning" | "info";
+  message: string;
+  /** The cue's `id`, or "" when the diagnostic is not a cue's. */
+  cue: string;
+  /** A JSON pointer into the timeline (`/cues/2/template`), or "". */
+  pointer: string;
+  line: number;
+  col: number;
+}
+
+/** A frame of a batch, and the indices in the requested times it answers. */
+export interface SceneFrame {
+  frame: Uint8Array;
+  indices: number[];
+}
+
+/**
+ * A document and its timeline (SPEC-VT). Errors throw with `kind` and `code`
+ * and leave the instance usable. One batch renders at a time.
+ */
+export declare class Scene {
+  /** Every timeline diagnostic, errors first in file order; after a frame overflows its page, `vt-frame-overflow`. */
+  diagnostics(): SceneDiagnostic[];
+  /** The authored size in CSS px. */
+  size(): { width: number; height: number };
+  /** The timeline in canonical form; refuses a timeline with errors. */
+  canonical(): string;
+  /**
+   * The frames at `times` (any order, repeats allowed) under one settings
+   * record (`output-format`, `output-scale`, `raster-dpi`, ...): each distinct
+   * frame once, the first time first and the rest in time order. Leaving the
+   * loop or aborting `signal` cancels the rest; the scene keeps its live state
+   * for the next batch.
+   */
+  frames(times: Iterable<TimeLike>, settings?: Record<string, string | number>,
+         options?: { signal?: AbortSignal }): AsyncGenerator<SceneFrame, void, undefined>;
+  /** `frames` as a callback per requested index; answering true cancels the rest. */
+  renderFrames(times: Iterable<TimeLike>, settings: Record<string, string | number> | undefined,
+               each: (index: number, frame: Uint8Array) => boolean | void | Promise<boolean | void>,
+               options?: { signal?: AbortSignal }): Promise<void>;
+  /** Frame `at`: page 1 of the state at `at` on the frame medium. */
+  renderFrame(at: TimeLike, settings?: Record<string, string | number>): Promise<Uint8Array>;
+  /** Releases the scene's handle; the scene cannot be used afterwards. */
+  drop(): void;
 }
 
 /**
@@ -356,6 +419,12 @@ export interface Answer {
 }
 
 export declare class Engine {
+  /**
+   * A scene: `source` and `timeline`'s JSON text, or the document's own
+   * timeline script when omitted. Its script's `src` and its cues'
+   * `template: "url#id"` documents are fetched through this engine's resolvers.
+   */
+  scene(source: string, timeline?: string): Promise<Scene>;
   /** Expand, resolve and project, then return owned PDF bytes or a sequence of complete page PNGs. */
   render(source: string, medium: Medium): Promise<Uint8Array>;
   /**
