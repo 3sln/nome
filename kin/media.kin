@@ -15,14 +15,13 @@
 (ns nome.media
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-bytes
                                bytes-push bytes-blob]]
-            [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push cells-set
+            [nome.port :refer [setting-of blob-u8 blob-len cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.csstokens :refer [ct-ident ct-function ct-number ct-dimension
                                     ct-delim ct-whitespace ct-comment ct-colon
                                     ct-comma ct-lparen ct-rparen ct-lbracket
                                     ct-rbracket ct-lbrace ct-rbrace ct-unit
                                     ct-integer name-cp name-next]]
-            [nome.settings :refer [sk-of sk-scene]]
             [nome.mediafeatures :refer [feature-byte feature-at feature-count
                                         keyword-byte keyword-at]]
             [nome.cssvalues :refer [one number-value milli-value div-one
@@ -1396,21 +1395,28 @@
   :accessors {^I32 md-video-len [^I32 ignored]
               ^I32 md-video-byte [^I32 ignored ^I32 i]})
 
+(defn ^:pub ^I32 md-scene-kind []
+  (comment "`nome.settings`'s `sk-scene` setting kind. Named here and not")
+  (comment "referred, as `pw-profile-part-kind` is: `nome.settings` reaches the")
+  (comment "PDF writer's whole closure, which a media query has no use for;")
+  (comment "`kin/timelinetest.kin` holds the two equal.")
+  (return 15))
+
 (defn ^I32 md-video [^:mut ^Cells out]
   (comment "VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser")
   (comment "previewing the same document matches the same rules) whose output")
   (comment "animates -- `update: fast`, MQ4 4.4, where print says `none` --")
   (comment "and `(-nome-video)` true, nome's own feature for rules only a frame")
   (comment "takes. Outside a scene that feature is FALSE and not unknown, so")
-  (comment "`not (-nome-video)` is a document's rule. `sk-scene` is the hosts'")
-  (comment "`time` setting; nothing else sets it.")
+  (comment "`not (-nome-video)` is a document's rule. The scene kind is the")
+  (comment "hosts' `time` setting; nothing else sets it, and only 1 is a scene.")
   (let [^Bytes name (new-bytes) ^:mut ^I32 i 0]
     (while (< i (md-video-len 0))
       (do (bytes-push name (md-video-byte 0 i))
           (set i (+ i 1))))
     (let [^Blob v (bytes-blob name)
           ^I32 feat (feature-row v 0 11)]
-      (if (== (sk-of (sk-scene)) 0)
+      (if (!= (setting-of (md-scene-kind)) 1)
         (do (cells-set out (* feat (mc-stride)) 0)
             (return 0)))
       (cells-set out (* feat (mc-stride)) 1)

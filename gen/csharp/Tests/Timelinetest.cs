@@ -136,4 +136,8 @@ public static class Timelinetest {
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")), 1, "a media command is not yet");
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")), 1, "a selector that does not parse");
     }
+    [Xunit.Fact]
+    public static void TestMediaReadsTheSceneKindSettingsOwns() {
+        Port.AssertEq(Media.MdSceneKind(), Settings.SkScene(), "nome.media's scene kind is nome.settings' (a drift renders every frame as print)");
+    }
 }

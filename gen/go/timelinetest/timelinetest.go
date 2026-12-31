@@ -4,7 +4,9 @@
 package timelinetest
 
 import (
+	"nome/media"
 	"nome/port"
+	"nome/settings"
 	"nome/timeline"
 	"testing"
 )
@@ -147,4 +149,8 @@ func TestABrokenRuleIsAnError(t *testing.T) {
 	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"class\", \"target\": {\"cue\": \"later\"}, \"add\": \"a\"}, {\"id\": \"later\", \"at\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p></p>\"}]}")), 1, "a cue reference to a later cue")
 	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")), 1, "a media command is not yet")
 	port.AssertEq(t, errorsOf(port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")), 1, "a selector that does not parse")
+}
+
+func TestMediaReadsTheSceneKindSettingsOwns(t *testing.T) {
+	port.AssertEq(t, media.MdSceneKind(), settings.SkScene(), "nome.media's scene kind is nome.settings' (a drift renders every frame as print)")
 }

@@ -5,7 +5,6 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::lu::*;
 use crate::nome::mediafeatures::*;
-use crate::nome::settings::*;
 
 pub fn mo_true() -> i32 {
     return 1;
@@ -1676,14 +1675,21 @@ pub(crate) static MD_VIDEO_TEXT: [i32; 24] = [
     45, 110, 111, 109, 101, 45, 118, 105, 100, 101, 111, 59, 117, 112, 100, 97,
     116, 101, 58, 102, 97, 115, 116, 59
 ];
+pub fn md_scene_kind() -> i32 {
+    // `nome.settings`'s `sk-scene` setting kind. Named here and not
+    // referred, as `pw-profile-part-kind` is: `nome.settings` reaches the
+    // PDF writer's whole closure, which a media query has no use for;
+    // `kin/timelinetest.kin` holds the two equal.
+    return 15;
+}
 pub(crate) fn md_video(mut out: &mut crate::port::Cells) -> i32 {
     // VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser
     // previewing the same document matches the same rules) whose output
     // animates -- `update: fast`, MQ4 4.4, where print says `none` --
     // and `(-nome-video)` true, nome's own feature for rules only a frame
     // takes. Outside a scene that feature is FALSE and not unknown, so
-    // `not (-nome-video)` is a document's rule. `sk-scene` is the hosts'
-    // `time` setting; nothing else sets it.
+    // `not (-nome-video)` is a document's rule. The scene kind is the
+    // hosts' `time` setting; nothing else sets it, and only 1 is a scene.
     let name: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut i: i32 = 0;
     while i < 24 {
@@ -1692,7 +1698,7 @@ pub(crate) fn md_video(mut out: &mut crate::port::Cells) -> i32 {
     }
     let v: &[u8] = &(name)[..];
     let feat: i32 = feature_row(v, 0, 11);
-    if sk_of(sk_scene()) == 0 {
+    if crate::port::setting_of(md_scene_kind()) != 1 {
         crate::port::cells_set(out, feat * mc_stride(), 0);
         return 0;
     }

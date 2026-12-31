@@ -9,7 +9,6 @@ import (
 	"nome/lu"
 	"nome/mediafeatures"
 	"nome/port"
-	"nome/settings"
 )
 
 func MoTrue() int32 {
@@ -1820,6 +1819,14 @@ var mdVideoText [24]int32 = [24]int32{
 	116, 101, 58, 102, 97, 115, 116, 59,
 }
 
+func MdSceneKind() int32 {
+	// `nome.settings`'s `sk-scene` setting kind. Named here and not
+	// referred, as `pw-profile-part-kind` is: `nome.settings` reaches the
+	// PDF writer's whole closure, which a media query has no use for;
+	// `kin/timelinetest.kin` holds the two equal.
+	return 15
+}
+
 func mdVideo(out *port.Cells) int32 {
 	outV := out.V
 	// VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser
@@ -1827,8 +1834,8 @@ func mdVideo(out *port.Cells) int32 {
 	// animates -- `update: fast`, MQ4 4.4, where print says `none` --
 	// and `(-nome-video)` true, nome's own feature for rules only a frame
 	// takes. Outside a scene that feature is FALSE and not unknown, so
-	// `not (-nome-video)` is a document's rule. `sk-scene` is the hosts'
-	// `time` setting; nothing else sets it.
+	// `not (-nome-video)` is a document's rule. The scene kind is the
+	// hosts' `time` setting; nothing else sets it, and only 1 is a scene.
 	var name *port.Bytes = port.NewBytes()
 	var i int32 = 0
 	for i < 24 {
@@ -1837,7 +1844,7 @@ func mdVideo(out *port.Cells) int32 {
 	}
 	var v []byte = port.BytesBlob(name)
 	var feat int32 = FeatureRow(v, 0, 11)
-	if settings.SkOf(settings.SkScene()) == 0 {
+	if port.SettingOf(MdSceneKind()) != 1 {
 		outV[feat*McStride()] = 0
 		return 0
 	}

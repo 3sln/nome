@@ -8,6 +8,8 @@
             [nome.port :refer [cells-at cells-len cells-push blob-len blob-u8]]
             [nome.timeline :refer [tl-read tl-order tl-canonical tl-cue-at tc-stride tc-at
                                    tc-op]]
+            [nome.media :refer [md-scene-kind]]
+            [nome.settings :refer [sk-scene]]
             [kin.lang :refer [defn comment return let set while if do + - * < > == !=]]))
 
 (defn ^I32 events [^Blob b ^:mut ^Cells out]
@@ -102,3 +104,7 @@
              "a media command is not yet")
   (assert-eq (errors-of (text-blob "{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")) 1
              "a selector that does not parse"))
+
+(deftest test-media-reads-the-scene-kind-settings-owns
+  (assert-eq (md-scene-kind) (sk-scene)
+             "nome.media's scene kind is nome.settings' (a drift renders every frame as print)"))

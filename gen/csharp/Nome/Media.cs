@@ -1674,14 +1674,21 @@ internal static class Media {
         45, 110, 111, 109, 101, 45, 118, 105, 100, 101, 111, 59, 117, 112, 100, 97,
         116, 101, 58, 102, 97, 115, 116, 59
     };
+    public static int MdSceneKind() {
+        // `nome.settings`'s `sk-scene` setting kind. Named here and not
+        // referred, as `pw-profile-part-kind` is: `nome.settings` reaches the
+        // PDF writer's whole closure, which a media query has no use for;
+        // `kin/timelinetest.kin` holds the two equal.
+        return 15;
+    }
     internal static int MdVideo(Port.Cells @out) {
         // VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser
         // previewing the same document matches the same rules) whose output
         // animates -- `update: fast`, MQ4 4.4, where print says `none` --
         // and `(-nome-video)` true, nome's own feature for rules only a frame
         // takes. Outside a scene that feature is FALSE and not unknown, so
-        // `not (-nome-video)` is a document's rule. `sk-scene` is the hosts'
-        // `time` setting; nothing else sets it.
+        // `not (-nome-video)` is a document's rule. The scene kind is the
+        // hosts' `time` setting; nothing else sets it, and only 1 is a scene.
         Port.Bytes name = Port.NewBytes();
         int i = 0;
         while (i < 24) {
@@ -1690,7 +1697,7 @@ internal static class Media {
         }
         byte[] v = Port.BytesBlob(name);
         int feat = FeatureRow(v, 0, 11);
-        if (Settings.SkOf(Settings.SkScene()) == 0) {
+        if (Port.SettingOf(MdSceneKind()) != 1) {
             Port.CellsSet(@out, feat * McStride(), 0);
             return 0;
         }
