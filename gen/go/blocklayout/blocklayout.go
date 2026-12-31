@@ -245,6 +245,14 @@ func BmAbsEdges() int32 {
 	return tabledata.TdColdBase() + 59
 }
 
+func BmSizeKw() int32 {
+	return tabledata.TdColdBase() + 60
+}
+
+func BmFitArg() int32 {
+	return tabledata.TdColdBase() + 61
+}
+
 func BmEdgeAvail() int32 {
 	return tabledata.TdColdBase() + 48
 }
@@ -385,6 +393,11 @@ func BmInlineOf(model *port.Cells, box int32) int32 {
 		return sizing.SzAuto()
 	}
 	return modelV[(box*BmStride())+BmInlineSize()]
+}
+
+func BmKwInline(model *port.Cells, box int32) int32 {
+	// D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).
+	return BmAt(model, box, BmSizeKw()) % 8
 }
 
 func BmMaxOf(model *port.Cells, box int32) int32 {
@@ -12024,13 +12037,59 @@ func BlGridSplitRow(model *port.Cells, gtab int32, gexp int32, row int32) int32 
 	return 0
 }
 
+func blGridGrows(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	// D2060: 1 for a row 12.6 grows: every row but a flexible one has a
+	// growth limit, and 12.6 shares the free space among all of them --
+	// a split row (`bl-grid-split-row`) up to its items' outer sizes, a
+	// row with a length maximum up to that length. D1846 took the split
+	// rows alone, so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed
+	// at their items' 12px under a definite height. The other rows'
+	// bases are their limits already (their items' outer sizes).
+	var maxk int32 = blGridRowKind(model, gtab, gexp, row, 2)
+	if maxk == gridtrack.GtFlex() {
+		return 0
+	}
+	if maxk == gridtrack.GtLength() {
+		return 1
+	}
+	return BlGridSplitRow(model, gtab, gexp, row)
+}
+
+func blGridLimit(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, row int32) int32 {
+	candsV := cands.V
+	// D2060: row `row`'s growth limit for 12.6: its length maximum
+	// (12.4), else its items' outer sizes (`cands`'s sixth run).
+	if blGridRowKind(model, gtab, gexp, row, 2) == gridtrack.GtLength() {
+		return blGridRowKind(model, gtab, gexp, row, 3)
+	}
+	return candsV[(nrows*5)+row]
+}
+
 func blGridMaximiseRows(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, free int32) int32 {
 	candsV := cands.V
 	// D1846: css-grid-2 12.6 under a definite height: `free` (the
 	// height less every row's base and the gaps) shared equally among
-	// the split rows with an intrinsic maximum (`bl-grid-split-row`, not
-	// a flexible one), each frozen at its growth limit (`cands`'s sixth
-	// run); in layout units, a remainder unit by unit from the first.
+	// the rows it grows (`bl-grid-grows`), each frozen at its growth
+	// limit (`bl-grid-limit`); in layout units, a remainder unit by unit
+	// from the first. D2060: `free` negative is infinite free space (an
+	// `auto` height, sized under a max-content constraint, 12.1): every
+	// such row at its limit.
+	if free < 0 {
+		var grown int32 = 0
+		var r int32 = 0
+		for r < nrows {
+			if blGridGrows(model, gtab, gexp, r) == 1 {
+				var have int32 = candsV[r]
+				var lim int32 = blGridLimit(model, cands, gtab, gexp, nrows, r)
+				if have < lim {
+					candsV[r] = lim
+					grown += lim - have
+				}
+			}
+			r += 1
+		}
+		return grown
+	}
 	var left int32 = free
 	var again int32 = 1
 	for (left > 0) && (again == 1) {
@@ -12038,7 +12097,7 @@ func blGridMaximiseRows(model *port.Cells, cands *port.Cells, gtab int32, gexp i
 		var r int32 = 0
 		again = 0
 		for r < nrows {
-			if (BlGridSplitRow(model, gtab, gexp, r) == 1) && ((blGridRowKind(model, gtab, gexp, r, 2) != gridtrack.GtFlex()) && (candsV[r] < candsV[(nrows*5)+r])) {
+			if (blGridGrows(model, gtab, gexp, r) == 1) && (candsV[r] < blGridLimit(model, cands, gtab, gexp, nrows, r)) {
 				open += 1
 			}
 			r += 1
@@ -12050,9 +12109,9 @@ func blGridMaximiseRows(model *port.Cells, cands *port.Cells, gtab int32, gexp i
 				share = 1
 			}
 			for (q < nrows) && (left > 0) {
-				if (BlGridSplitRow(model, gtab, gexp, q) == 1) && (blGridRowKind(model, gtab, gexp, q, 2) != gridtrack.GtFlex()) {
+				if blGridGrows(model, gtab, gexp, q) == 1 {
 					var have int32 = candsV[q]
-					var lim int32 = candsV[(nrows*5)+q]
+					var lim int32 = blGridLimit(model, cands, gtab, gexp, nrows, q)
 					var give int32 = share
 					// A limit below the base (a spanning item grew it,
 					// 12.5 step 5) is the base: nothing to give.
@@ -12116,8 +12175,9 @@ func blGridMaximiseIn(model *port.Cells, facts *port.Cells, cands *port.Cells, b
 	if sizing.SzIsAuto(own) == 1 {
 		own = blGridMaxRoom(model, facts, box)
 	}
+	// D2060: and no maximum either: the free space is infinite (12.6).
 	if own < 0 {
-		return 0
+		return blGridMaximiseRows(model, cands, gtab, gexp, nrows, -1)
 	}
 	var used int32 = rgap * (vis - 1)
 	var r int32 = 0

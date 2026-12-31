@@ -314,6 +314,15 @@
 (defn ^:pub ^I32 bm-abs-min-add [] (return (+ (td-cold-base) 57)))
 (defn ^:pub ^I32 bm-abs-max-add [] (return (+ (td-cold-base) 58)))
 (defn ^:pub ^I32 bm-abs-edges [] (return (+ (td-cold-base) 59)))
+;; D2059: AND THE INTRINSIC SIZE KEYWORDS (css-sizing-3 3.2) ITS INLINE SIZE,
+;; MINIMUM AND MAXIMUM WERE SPELLED WITH, nought for none: bits 0-2 the size's
+;; (`sz-kw-min` 1, `sz-kw-max` 2, `sz-kw-fit` 3, `sz-kw-fit-arg` 4), bits 3-4
+;; `min-inline-size`'s and 5-6 `max-inline-size`'s (1-3; a bound's
+;; `fit-content()` is `fit-content`'s). The size cell is `auto` and the clamps nought and `none` until
+;; `rd-shrink-inline-blocks`, `rd-keyword-items` writes them from the box's intrinsic sizes; the
+;; `fit-content()` argument is `bm-fit-arg`, a length of the `box-sizing` box.
+(defn ^:pub ^I32 bm-size-kw [] (return (+ (td-cold-base) 60)))
+(defn ^:pub ^I32 bm-fit-arg [] (return (+ (td-cold-base) 61)))
 ;; D1857: AND THE WIDTH A BOX'S PERCENTAGE MARGINS, PADDINGS AND INLINE CLAMPS
 ;; WERE LAST RESOLVED AGAINST, `sz-auto` for never. css-sizing-3 5.2.1c: under
 ;; a box whose width its content decides (a shrink-to-fit inline-block or
@@ -458,6 +467,10 @@
   (if (>= box (bm-count model))
     (return (sz-auto)))
   (return (cells-at model (+ (* box (bm-stride)) (bm-inline-size)))))
+
+(defn ^:pub ^I32 bm-kw-inline [^Cells model ^I32 box]
+  (comment "D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).")
+  (return (rem (bm-at model box (bm-size-kw)) 8)))
 
 (defn ^:pub ^I32 bm-max-of [^Cells model ^I32 box]
   (comment "The computed `max-inline-size`, or `sz-no-max` for a box the arena")
@@ -11177,31 +11190,63 @@
       (return 1)))
   (return 0))
 
+(defn ^I32 bl-grid-grows [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
+  (comment "D2060: 1 for a row 12.6 grows: every row but a flexible one has a")
+  (comment "growth limit, and 12.6 shares the free space among all of them --")
+  (comment "a split row (`bl-grid-split-row`) up to its items' outer sizes, a")
+  (comment "row with a length maximum up to that length. D1846 took the split")
+  (comment "rows alone, so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed")
+  (comment "at their items' 12px under a definite height. The other rows'")
+  (comment "bases are their limits already (their items' outer sizes).")
+  (let [^I32 maxk (bl-grid-row-kind model gtab gexp row 2)]
+    (if (== maxk (gt-flex)) (return 0))
+    (if (== maxk (gt-length)) (return 1))
+    (return (bl-grid-split-row model gtab gexp row))))
+
+(defn ^I32 bl-grid-limit [^Cells model ^Cells cands ^I32 gtab ^I32 gexp
+                          ^I32 nrows ^I32 row]
+  (comment "D2060: row `row`'s growth limit for 12.6: its length maximum")
+  (comment "(12.4), else its items' outer sizes (`cands`'s sixth run).")
+  (if (== (bl-grid-row-kind model gtab gexp row 2) (gt-length))
+    (return (bl-grid-row-kind model gtab gexp row 3)))
+  (return (cells-at cands (+ (* nrows 5) row))))
+
 (defn ^I32 bl-grid-maximise-rows [^Cells model ^:mut ^Cells cands ^I32 gtab
                                   ^I32 gexp ^I32 nrows ^I32 free]
   (comment "D1846: css-grid-2 12.6 under a definite height: `free` (the")
   (comment "height less every row's base and the gaps) shared equally among")
-  (comment "the split rows with an intrinsic maximum (`bl-grid-split-row`, not")
-  (comment "a flexible one), each frozen at its growth limit (`cands`'s sixth")
-  (comment "run); in layout units, a remainder unit by unit from the first.")
+  (comment "the rows it grows (`bl-grid-grows`), each frozen at its growth")
+  (comment "limit (`bl-grid-limit`); in layout units, a remainder unit by unit")
+  (comment "from the first. D2060: `free` negative is infinite free space (an")
+  (comment "`auto` height, sized under a max-content constraint, 12.1): every")
+  (comment "such row at its limit.")
+  (if (< free 0)
+    (let [^:mut ^I32 grown 0 ^:mut ^I32 r 0]
+      (while (< r nrows)
+        (do (if (== (bl-grid-grows model gtab gexp r) 1)
+              (let [^I32 have (cells-at cands r)
+                    ^I32 lim (bl-grid-limit model cands gtab gexp nrows r)]
+                (if (< have lim)
+                  (do (cells-set cands r lim)
+                      (set grown (+ grown (- lim have)))))))
+            (set r (+ r 1))))
+      (return grown)))
   (let [^:mut ^I32 left free ^:mut ^I32 again 1]
     (while (and (> left 0) (== again 1))
       (let [^:mut ^I32 open 0 ^:mut ^I32 r 0]
         (set again 0)
         (while (< r nrows)
-          (do (if (and (== (bl-grid-split-row model gtab gexp r) 1)
-                       (and (!= (bl-grid-row-kind model gtab gexp r 2) (gt-flex))
-                            (< (cells-at cands r) (cells-at cands (+ (* nrows 5) r)))))
+          (do (if (and (== (bl-grid-grows model gtab gexp r) 1)
+                       (< (cells-at cands r) (bl-grid-limit model cands gtab gexp nrows r)))
                 (set open (+ open 1)))
               (set r (+ r 1))))
         (if (> open 0)
           (let [^:mut ^I32 share (quot left open) ^:mut ^I32 q 0]
             (if (== share 0) (set share 1))
             (while (and (< q nrows) (> left 0))
-              (do (if (and (== (bl-grid-split-row model gtab gexp q) 1)
-                           (!= (bl-grid-row-kind model gtab gexp q 2) (gt-flex)))
+              (do (if (== (bl-grid-grows model gtab gexp q) 1)
                     (let [^I32 have (cells-at cands q)
-                          ^I32 lim (cells-at cands (+ (* nrows 5) q))
+                          ^I32 lim (bl-grid-limit model cands gtab gexp nrows q)
                           ^:mut ^I32 give share]
                       (comment "A limit below the base (a spanning item grew it,")
                       (comment "12.5 step 5) is the base: nothing to give.")
@@ -11245,7 +11290,8 @@
     (comment "max-width/height` -- which sharing only what the maximum leaves")
     (comment "gives in one step, the rows frozen at their limits as before.")
     (if (== (sz-is-auto own) 1) (set own (bl-grid-max-room model facts box)))
-    (if (< own 0) (return 0))
+    (comment "D2060: and no maximum either: the free space is infinite (12.6).")
+    (if (< own 0) (return (bl-grid-maximise-rows model cands gtab gexp nrows -1)))
     (let [^:mut ^I32 used (* rgap (- vis 1)) ^:mut ^I32 r 0]
       (while (< r nrows)
         (do (set used (+ used (cells-at cands r)))

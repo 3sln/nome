@@ -20,7 +20,7 @@
            [nome.tablemeasure :refer [tm-want tm-cell-edges tm-cell-min tm-cell-max tm-measure tm-hints tm-resolve]]
            [nome.running :refer [rn-bg-oracle]]
            [nome.adjoin :refer [af-at af-set af-flow af-bfc af-block af-height-auto af-dir]]
-           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size bm-resolve-edges-in
+           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size bm-resolve-edges-in bm-kw-inline bm-fit-arg
                                      bm-margin-inline-start bm-margin-inline-end
                                      bm-edges-inline-start bm-edges-inline-end bm-grid-x bm-grid-w
                                      bm-edges-block-start bm-edges-block-end
@@ -30,7 +30,7 @@
                                      bl-in-at bl-in-min bl-in-max bm-ortho-mode
                                      bm-align-self bm-justify-self bm-flex-dir bm-flex-wrap
                                      bm-max-of bm-explicit-min bm-min-inline-size]]
-           [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
+           [nome.sizing :refer [sz-auto sz-is-auto sz-no-max sz-kw-min sz-kw-max sz-kw-fit-arg]]
            [kin.lang :refer [defn return let set while if do comment panic
                              + - * < > <= >= == != and or]]))
 (defn ^I32 tl-set [^:mut ^Cells model ^I32 b ^I32 f ^I32 v]
@@ -621,6 +621,19 @@
     (let [^I32 flexed (tl-row-flexed boxes model parents grid wrap)]
       (if (>= flexed 0) (set want flexed)))
     (if (< want 0) (set want (tl-stretch-want boxes model parents grid wrap cb)))
+    (comment "D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its")
+    (comment "min-content or max-content width (`tl-intrinsic`'s row), or")
+    (comment "`fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.")
+    (let [^I32 tkw (bm-kw-inline model grid)]
+      (if (and (> tkw 0) (< want 0))
+        (let [^I32 tlo (bl-in-at intr grid (bl-in-min)) ^I32 thi (bl-in-at intr grid (bl-in-max))]
+          (if (== tkw (sz-kw-min)) (set want (+ tlo outer-edges)))
+          (if (== tkw (sz-kw-max)) (set want (+ thi outer-edges)))
+          (if (== tkw (sz-kw-fit-arg))
+            (let [^:mut ^I32 targ (bm-at model grid (bm-fit-arg))]
+              (if (< targ tlo) (set targ tlo))
+              (if (> targ thi) (set targ thi))
+              (set want (+ targ outer-edges)))))))
     (if (>= want 0) (do (set want (- want outer-edges)) (set basis want)))
     (if (and (== (td-at model grid (td-fixed)) 1) (>= want 0)) (set fixed 1))
     (if (>= wrap 0)

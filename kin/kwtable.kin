@@ -120,7 +120,8 @@
           "page" "column" "auto" "normal" "visible" "recto" "verso" "absolute"
           "fixed" "relative" "sticky"]
          [ew-call "running" "counter" "counters" "target-counter" "target-text"
-          "pages"]]
+          "pages"]
+         [size-keyword "min-content" "max-content" "fit-content"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -261,6 +262,10 @@
 ;; float and `position: ABSOLUTE` static.
 (defn ^:pub ^I32 kwt-ew-word [] (return 77))
 (defn ^:pub ^I32 kwt-ew-call [] (return 78))
+;; D2059: css-sizing-3 3.2's intrinsic size keywords, which `width`,
+;; `height` and their minima and maxima take (`ul-size-kw-at`); word `w` is
+;; `ul-kw-min` + `w`, and `fit-content(` is matched by its name too.
+(defn ^:pub ^I32 kwt-size-keyword [] (return 79))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 4 table))))

@@ -296,6 +296,18 @@ func inCounts(facts *port.Cells, model *port.Cells, kid int32) int32 {
 	return inIsFloat(facts, model, kid)
 }
 
+func inOwnSaid(model *port.Cells, box int32) int32 {
+	// D2059: box `box`'s inline size as ITS OWN row reads it: `auto`
+	// where an intrinsic keyword wrote it (`rd-kw-of`), which
+	// is its content's and so is decided from this row again each
+	// pass; its parent's fold still takes the written size
+	// (`in-contrib`), the keyword's contribution (css-sizing-3 5.2).
+	if blocklayout.BmKwInline(model, box) > 0 {
+		return sizing.SzAuto()
+	}
+	return blocklayout.BmInlineOf(model, box)
+}
+
 func inSitsBeside(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, kid int32) int32 {
 	// Whether in-flow child `kid` sits beside a float run before it.
 	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
@@ -463,7 +475,7 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	if blocklayout.BmOrthoMode(model, box) >= 0 {
 		return InAt(intr, box, field)
 	}
-	var said int32 = blocklayout.BmInlineOf(model, box)
+	var said int32 = inOwnSaid(model, box)
 	if sizing.SzIsAuto(said) == 0 {
 		if field == InMin() {
 			if blocklayout.BmCompressible(model, box) == 1 {
@@ -497,7 +509,7 @@ func InContentMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 	// replaced element's (its natural size; its suggestions are
 	// `ar-flex-minimum`'s). A size-contained box with a `width` is not
 	// seen here (its content would count; it should be nought).
-	if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1 {
+	if sizing.SzIsAuto(inOwnSaid(model, box)) == 1 {
 		return InAt(intr, box, InMin())
 	}
 	if blocklayout.BmOrthoMode(model, box) >= 0 {
@@ -582,14 +594,14 @@ func inFillPre(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	// (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
 	// cell holding blocks (a paragraph's row was already its text). Not an
 	// orthogonal cell, whose row is its turned border box (D1359).
-	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable()) && (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1) {
+	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable()) && (sizing.SzIsAuto(inOwnSaid(model, box)) == 1) {
 		var tw *port.Cells = port.NewCells()
 		if tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1 {
 			inSet(intr, box, port.CellsAt(tw, 0), port.CellsAt(tw, 1))
 			return 1
 		}
 	}
-	var said int32 = blocklayout.BmInlineOf(model, box)
+	var said int32 = inOwnSaid(model, box)
 	if (sizing.SzIsAuto(said) == 0) && ((boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItTableCell()) || (blocklayout.BmOrthoMode(model, box) >= 0)) {
 		if blocklayout.BmCompressible(model, box) == 1 {
 			inSet(intr, box, 0, lu.LuClamp(said))

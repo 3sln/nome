@@ -322,7 +322,7 @@
     (return bad)))
 
 (deftest test-a-keyword-id-answers-kw-index-for-every-table
-  (assert-eq (kw-table-count) 79 "79 tables")
+  (assert-eq (kw-table-count) 80 "80 tables")
   (assert-eq (kw-id-disagreements 0) 0
              "every word's id is every table's kw-index of it")
   (assert-eq (kw-id-disagreements 1) 0

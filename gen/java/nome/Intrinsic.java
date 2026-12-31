@@ -257,6 +257,17 @@ final class Intrinsic {
         }
         return inIsFloat(facts, model, kid);
     }
+    public static int inOwnSaid(Port.Cells model, int box) {
+        // D2059: box `box`'s inline size as ITS OWN row reads it: `auto`
+        // where an intrinsic keyword wrote it (`rd-kw-of`), which
+        // is its content's and so is decided from this row again each
+        // pass; its parent's fold still takes the written size
+        // (`in-contrib`), the keyword's contribution (css-sizing-3 5.2).
+        if (Blocklayout.bmKwInline(model, box) > 0) {
+            return Sizing.szAuto();
+        }
+        return Blocklayout.bmInlineOf(model, box);
+    }
     public static int inSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
         // Whether in-flow child `kid` sits beside a float run before it.
         if (Adjoin.afAt(facts, kid, Adjoin.afBfc()) == 1) {
@@ -418,7 +429,7 @@ final class Intrinsic {
         if (Blocklayout.bmOrthoMode(model, box) >= 0) {
             return inAt(intr, box, field);
         }
-        int said = Blocklayout.bmInlineOf(model, box);
+        int said = inOwnSaid(model, box);
         if (Sizing.szIsAuto(said) == 0) {
             if (field == inMin()) {
                 if (Blocklayout.bmCompressible(model, box) == 1) {
@@ -451,7 +462,7 @@ final class Intrinsic {
         // replaced element's (its natural size; its suggestions are
         // `ar-flex-minimum`'s). A size-contained box with a `width` is not
         // seen here (its content would count; it should be nought).
-        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) {
+        if (Sizing.szIsAuto(inOwnSaid(model, box)) == 1) {
             return inAt(intr, box, inMin());
         }
         if (Blocklayout.bmOrthoMode(model, box) >= 0) {
@@ -532,14 +543,14 @@ final class Intrinsic {
         // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
         // cell holding blocks (a paragraph's row was already its text). Not an
         // orthogonal cell, whose row is its turned border box (D1359).
-        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) && (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1)) {
+        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) && (Sizing.szIsAuto(inOwnSaid(model, box)) == 1)) {
             Port.Cells tw = Port.newCells();
             if (Tablelayout.tlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
                 inSet(intr, box, Port.cellsAt(tw, 0), Port.cellsAt(tw, 1));
                 return 1;
             }
         }
-        int said = Blocklayout.bmInlineOf(model, box);
+        int said = inOwnSaid(model, box);
         if ((Sizing.szIsAuto(said) == 0) && ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itTableCell()) || (Blocklayout.bmOrthoMode(model, box) >= 0))) {
             if (Blocklayout.bmCompressible(model, box) == 1) {
                 inSet(intr, box, 0, Lu.luClamp(said));

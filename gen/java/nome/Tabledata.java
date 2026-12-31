@@ -18,16 +18,19 @@ final class Tabledata {
         return 1048576;
     }
     public static int tdColdCount() {
-        return 60;
+        return 62;
     }
     public static int tdColdTag() {
         return -1774001;
     }
     public static int tdColdWidth() {
-        return 62;
+        return 64;
     }
     public static int tdColdDefault(int field) {
         int k = field - tdColdBase();
+        if (k >= 60) {
+            return 0;
+        }
         if (k >= 54) {
             return Sizing.szAuto();
         }

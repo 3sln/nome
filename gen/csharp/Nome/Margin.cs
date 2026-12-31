@@ -3264,6 +3264,10 @@ internal static class Margin {
             if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
                 return 1;
             }
+            // D2059: or a box with an intrinsic size keyword (`rd-shrink-inline-blocks`, `rd-keyword-items`).
+            if (Blocklayout.BmAt(model, b, Blocklayout.BmSizeKw()) != 0) {
+                return 1;
+            }
             if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (inner != Display.ItFlow())) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
                     if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) {

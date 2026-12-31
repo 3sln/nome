@@ -84,7 +84,7 @@
             [nome.lu :refer [lu-add lu-sub lu-scale lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced af-bfc]]
-            [nome.blocklayout :refer [bm-at bm-inline-of bm-shrunk bm-push bm-float bm-ortho-mode
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-kw-inline bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-edge-pct bm-edge-avail-of bm-bb-kept
                                       bm-max-of bm-min-inline-size bm-bound-pct
                                       bm-compressible
@@ -356,6 +356,15 @@
 ;; ONE OF THEM, AND EACH OF THEM RECURSES BACK INTO `in-inner` FOR A CHILD --
 ;; so one of the three has to be declared before it is defined, the same
 ;; shape `bl-layout` and its own mutual walk have.
+(defn ^I32 in-own-said [^Cells model ^I32 box]
+  (comment "D2059: box `box`'s inline size as ITS OWN row reads it: `auto`")
+  (comment "where an intrinsic keyword wrote it (`rd-kw-of`), which")
+  (comment "is its content's and so is decided from this row again each")
+  (comment "pass; its parent's fold still takes the written size")
+  (comment "(`in-contrib`), the keyword's contribution (css-sizing-3 5.2).")
+  (if (> (bm-kw-inline model box) 0) (return (sz-auto)))
+  (return (bm-inline-of model box)))
+
 (declarefn in-inner)
 
 ;; D1974 (parking lot (p), CSS 2.1 10.3.5 and 9.5): AN IN-FLOW CHILD AFTER A
@@ -513,7 +522,7 @@
   (comment "D1359: an orthogonal flow root's row is its turned size (`in-turn`).")
   (if (>= (bm-ortho-mode model box) 0)
     (return (in-at intr box field)))
-  (let [^I32 said (bm-inline-of model box)]
+  (let [^I32 said (in-own-said model box)]
     (if (== (sz-is-auto said) 0)
       (do (if (== field (in-min))
             (if (== (bm-compressible model box) 1)
@@ -542,7 +551,7 @@
   (comment "replaced element's (its natural size; its suggestions are")
   (comment "`ar-flex-minimum`'s). A size-contained box with a `width` is not")
   (comment "seen here (its content would count; it should be nought).")
-  (if (== (sz-is-auto (bm-inline-of model box)) 1) (return (in-at intr box (in-min))))
+  (if (== (sz-is-auto (in-own-said model box)) 1) (return (in-at intr box (in-min))))
   (if (>= (bm-ortho-mode model box) 0) (return (in-at intr box (in-min))))
   (if (== (af-at facts box (af-replaced)) 1) (return (in-at intr box (in-min))))
   (if (== (in-sums-items boxes model box) 1) (return (in-at intr box (in-min))))
@@ -611,12 +620,12 @@
   (comment "cell holding blocks (a paragraph's row was already its text). Not an")
   (comment "orthogonal cell, whose row is its turned border box (D1359).")
   (if (and (== (bx-at boxes box (bf-inner)) (it-table))
-           (== (sz-is-auto (bm-inline-of model box)) 1))
+           (== (sz-is-auto (in-own-said model box)) 1))
     (let [^Cells tw (new-cells)]
       (if (== (tl-intrinsic boxes kids model intr box tw) 1)
         (do (in-set intr box (cells-at tw 0) (cells-at tw 1))
             (return 1)))))
-  (let [^I32 said (bm-inline-of model box)]
+  (let [^I32 said (in-own-said model box)]
     (if (and (== (sz-is-auto said) 0)
              (or (!= (bx-at boxes box (bf-inner)) (it-table-cell))
                  (>= (bm-ortho-mode model box) 0)))

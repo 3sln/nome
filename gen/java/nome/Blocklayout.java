@@ -164,6 +164,12 @@ final class Blocklayout {
     public static int bmAbsEdges() {
         return Tabledata.tdColdBase() + 59;
     }
+    public static int bmSizeKw() {
+        return Tabledata.tdColdBase() + 60;
+    }
+    public static int bmFitArg() {
+        return Tabledata.tdColdBase() + 61;
+    }
     public static int bmEdgeAvail() {
         return Tabledata.tdColdBase() + 48;
     }
@@ -280,6 +286,10 @@ final class Blocklayout {
             return Sizing.szAuto();
         }
         return Port.cellsAt(model, (box * bmStride()) + bmInlineSize());
+    }
+    public static int bmKwInline(Port.Cells model, int box) {
+        // D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).
+        return bmAt(model, box, bmSizeKw()) % 8;
     }
     public static int bmMaxOf(Port.Cells model, int box) {
         // The computed `max-inline-size`, or `sz-no-max` for a box the arena
@@ -11363,12 +11373,55 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blGridGrows(Port.Cells model, int gtab, int gexp, int row) {
+        // D2060: 1 for a row 12.6 grows: every row but a flexible one has a
+        // growth limit, and 12.6 shares the free space among all of them --
+        // a split row (`bl-grid-split-row`) up to its items' outer sizes, a
+        // row with a length maximum up to that length. D1846 took the split
+        // rows alone, so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed
+        // at their items' 12px under a definite height. The other rows'
+        // bases are their limits already (their items' outer sizes).
+        int maxk = blGridRowKind(model, gtab, gexp, row, 2);
+        if (maxk == Gridtrack.gtFlex()) {
+            return 0;
+        }
+        if (maxk == Gridtrack.gtLength()) {
+            return 1;
+        }
+        return blGridSplitRow(model, gtab, gexp, row);
+    }
+    public static int blGridLimit(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int row) {
+        // D2060: row `row`'s growth limit for 12.6: its length maximum
+        // (12.4), else its items' outer sizes (`cands`'s sixth run).
+        if (blGridRowKind(model, gtab, gexp, row, 2) == Gridtrack.gtLength()) {
+            return blGridRowKind(model, gtab, gexp, row, 3);
+        }
+        return Port.cellsAt(cands, (nrows * 5) + row);
+    }
     public static int blGridMaximiseRows(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int free) {
         // D1846: css-grid-2 12.6 under a definite height: `free` (the
         // height less every row's base and the gaps) shared equally among
-        // the split rows with an intrinsic maximum (`bl-grid-split-row`, not
-        // a flexible one), each frozen at its growth limit (`cands`'s sixth
-        // run); in layout units, a remainder unit by unit from the first.
+        // the rows it grows (`bl-grid-grows`), each frozen at its growth
+        // limit (`bl-grid-limit`); in layout units, a remainder unit by unit
+        // from the first. D2060: `free` negative is infinite free space (an
+        // `auto` height, sized under a max-content constraint, 12.1): every
+        // such row at its limit.
+        if (free < 0) {
+            int grown = 0;
+            int r = 0;
+            while (r < nrows) {
+                if (blGridGrows(model, gtab, gexp, r) == 1) {
+                    int have = Port.cellsAt(cands, r);
+                    int lim = blGridLimit(model, cands, gtab, gexp, nrows, r);
+                    if (have < lim) {
+                        Port.cellsSet(cands, r, lim);
+                        grown += lim - have;
+                    }
+                }
+                r += 1;
+            }
+            return grown;
+        }
         int left = free;
         int again = 1;
         while ((left > 0) && (again == 1)) {
@@ -11376,7 +11429,7 @@ final class Blocklayout {
             int r = 0;
             again = 0;
             while (r < nrows) {
-                if ((blGridSplitRow(model, gtab, gexp, r) == 1) && ((blGridRowKind(model, gtab, gexp, r, 2) != Gridtrack.gtFlex()) && (Port.cellsAt(cands, r) < Port.cellsAt(cands, (nrows * 5) + r)))) {
+                if ((blGridGrows(model, gtab, gexp, r) == 1) && (Port.cellsAt(cands, r) < blGridLimit(model, cands, gtab, gexp, nrows, r))) {
                     open += 1;
                 }
                 r += 1;
@@ -11388,9 +11441,9 @@ final class Blocklayout {
                     share = 1;
                 }
                 while ((q < nrows) && (left > 0)) {
-                    if ((blGridSplitRow(model, gtab, gexp, q) == 1) && (blGridRowKind(model, gtab, gexp, q, 2) != Gridtrack.gtFlex())) {
+                    if (blGridGrows(model, gtab, gexp, q) == 1) {
                         int have = Port.cellsAt(cands, q);
-                        int lim = Port.cellsAt(cands, (nrows * 5) + q);
+                        int lim = blGridLimit(model, cands, gtab, gexp, nrows, q);
                         int give = share;
                         // A limit below the base (a spanning item grew it,
                         // 12.5 step 5) is the base: nothing to give.
@@ -11451,8 +11504,9 @@ final class Blocklayout {
         if (Sizing.szIsAuto(own) == 1) {
             own = blGridMaxRoom(model, facts, box);
         }
+        // D2060: and no maximum either: the free space is infinite (12.6).
         if (own < 0) {
-            return 0;
+            return blGridMaximiseRows(model, cands, gtab, gexp, nrows, -1);
         }
         int used = rgap * (vis - 1);
         int r = 0;

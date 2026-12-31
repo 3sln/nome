@@ -1392,6 +1392,32 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		blocklayout.BmSetBoundPct(model, row, 1, maxp)
 	}
 	blocklayout.BmSetBounds(model, row, usedlen.UlMin(t, rows, lens, el, minK), usedlen.UlMax(t, rows, lens, el, maxK))
+	// D2059: AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2) on the
+	// inline size or its clamps, which `ul-size` read as `auto` and
+	// `ul-min`/`ul-max` as none: kept for `rd-shrink-inline-blocks`, `rd-keyword-items`. Not a
+	// replaced element's, whose `auto` is its natural size.
+	if (nwpx < 0) && (frame == 0) {
+		var skw int32 = usedlen.UlSizeKw(t, rows, el, pctK)
+		var nkw int32 = usedlen.UlSizeKw(t, rows, el, minK)
+		var xkw int32 = usedlen.UlSizeKw(t, rows, el, maxK)
+		if nkw == sizing.SzKwFitArg() {
+			nkw = sizing.SzKwFit()
+		}
+		if xkw == sizing.SzKwFitArg() {
+			xkw = sizing.SzKwFit()
+		}
+		if (skw + (nkw + xkw)) > 0 {
+			var code int32 = skw + ((nkw * 8) + (xkw * 32))
+			if skw == sizing.SzKwFitArg() {
+				if usedlen.UlSort(lens, el, pctK) == cssvalues.EvInvalid() {
+					code = (code - skw) + sizing.SzKwFit()
+				} else {
+					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitArg(), usedlen.UlLength(lens, el, pctK))
+				}
+			}
+			tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmSizeKw(), code)
+		}
+	}
 	if blockp != sizing.SzAuto() {
 		blocklayout.BmSetBlockPct(model, row, blockp)
 		blocklayout.BmSetBlockPctAdd(model, row, usedlen.UlPctAdd(t, rows, lens, el, blockK))

@@ -65,7 +65,8 @@
                                   ul-margin ul-border-width ul-padding
                                   ul-width ul-height ul-min-width
                                   ul-max-width ul-min-height ul-max-height
-                                  ul-pct ul-pct-add ul-min ul-max]]
+                                  ul-pct ul-pct-add ul-min ul-max
+                                  ul-size-kw ul-sort]]
             [nome.kwtable :refer [kwt-visibility kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-column-span kwt-layout-word
@@ -76,7 +77,7 @@
                                   kwt-flex-or-grid kwt-flex-align kw-trim-left kw-word-end
                                   kw-index kw-of-id kw-index-cells kwt-display-word
                                   kwt-replaced-attr]]
-            [nome.cssvalues :refer [number-value ctx-fill]]
+            [nome.cssvalues :refer [number-value ctx-fill ev-invalid]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.gridtemplate :refer [tg-emit tg-areas tg-line]]
             [nome.blocklayout :refer [bm-set-flex-item bm-set-flex-box
@@ -94,7 +95,8 @@
                                       bm-set-compressible bm-set-explicit-min bm-set-explicit-min-block
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
                                       bm-mc-fill bm-set-ortho bm-set-flip bm-ortho-mode bm-flip-mode bm-stride
-                                      bm-margin-block-start bm-float bm-block-size bm-block-pct bm-align-self]]
+                                      bm-margin-block-start bm-float bm-block-size bm-block-pct bm-align-self
+                                      bm-size-kw bm-fit-arg]]
             [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
@@ -116,7 +118,7 @@
             [nome.svgforeign :refer [fo-display fo-display-one]]
             [nome.mathdata :refer [md-math]]
             [nome.background :refer [bg-fit]]
-            [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height sz-no-max]]
+            [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height sz-no-max sz-kw-fit sz-kw-fit-arg]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
                              lg-inline-end lg-block-start lg-block-end
                              px-top px-right px-bottom px-left wm-used-dir
@@ -1216,6 +1218,23 @@
           (bm-set-bound-pct model row 1 maxp))
         (bm-set-bounds model row (ul-min t rows lens el min-k)
                        (ul-max t rows lens el max-k))
+        (comment "D2059: AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2) on the")
+        (comment "inline size or its clamps, which `ul-size` read as `auto` and")
+        (comment "`ul-min`/`ul-max` as none: kept for `rd-shrink-inline-blocks`, `rd-keyword-items`. Not a")
+        (comment "replaced element's, whose `auto` is its natural size.")
+        (if (and (< nwpx 0) (== frame 0))
+          (let [^I32 skw (ul-size-kw t rows el pct-k)
+                ^:mut ^I32 nkw (ul-size-kw t rows el min-k)
+                ^:mut ^I32 xkw (ul-size-kw t rows el max-k)]
+            (if (== nkw (sz-kw-fit-arg)) (set nkw (sz-kw-fit)))
+            (if (== xkw (sz-kw-fit-arg)) (set xkw (sz-kw-fit)))
+            (if (> (+ skw (+ nkw xkw)) 0)
+              (let [^:mut ^I32 code (+ skw (+ (* nkw 8) (* xkw 32)))]
+                (if (== skw (sz-kw-fit-arg))
+                  (if (== (ul-sort lens el pct-k) (ev-invalid))
+                    (set code (+ (- code skw) (sz-kw-fit)))
+                    (td-cold-put model (* row (bm-stride)) (bm-fit-arg) (ul-length lens el pct-k))))
+                (td-cold-put model (* row (bm-stride)) (bm-size-kw) code)))))
         (if (!= blockp (sz-auto))
           (do (bm-set-block-pct model row blockp)
               (bm-set-block-pct-add model row

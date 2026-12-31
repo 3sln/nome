@@ -83,6 +83,7 @@
                                       bm-inline-pct bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
+                                      bm-size-kw bm-fit-arg bm-kw-inline bm-is-border-box bm-border-box
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build bl-flip bl-flip-start bl-flip-end
                                       bm-grid-w bm-float bl-line-count
@@ -120,7 +121,7 @@
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
-            [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
+            [nome.sizing :refer [sz-auto sz-is-auto sz-no-max sz-kw-min sz-kw-max sz-kw-fit sz-kw-fit-arg]]
             [nome.breaks :refer [bk-no bk-type-page bk-forces bk-auto bk-combine bk-avoids
                                  bk-left bk-right bk-recto bk-verso
                                  bk-type-column bk-clone]]
@@ -3639,6 +3640,115 @@
           (set k (+ k 1))))
     (return 1)))
 
+;; D2059: css-sizing-3 3.2's INTRINSIC SIZE KEYWORDS on an inline size or its
+;; clamps (`bm-size-kw`). `min-content` is the box's min-content size,
+;; `max-content` its max-content size, `fit-content` (and a bound's
+;; `fit-content()`) `min(max-content, max(min-content, stretch-fit))` -- the
+;; shrink-to-fit an `auto` inline-block or float already has -- and
+;; `fit-content(L)` that with `L` for the stretch-fit size (css-sizing-3 3.2,
+;; 5.2), each its CONTENT size here as `bl-in-at`'s rows are, then clamped
+;; (10.4). They were lengths of nought: `width: min-content` made an
+;; inline-block, a float or a flex item take no room on its line or in its
+;; container, and `max-width: max-content` collapsed a block. A size written
+;; here is marked `bm-shrunk`, so each pass decides it again from the new
+;; rows, as a shrunk inline-block's; a flex item's flexed size is the flex
+;; algorithm's (`rd-flex-lines` clears the mark).
+(defn ^I32 rd-kw-of [^Cells model ^Cells intr ^I32 b ^I32 kw ^I32 avail]
+  (comment "Keyword `kw`'s content size for box `b`, `avail` the stretch-fit")
+  (comment "content size (-1 unknown: `max-content`'s).")
+  (let [^I32 lo (bl-in-at intr b (bl-in-min))
+        ^I32 hi (bl-in-at intr b (bl-in-max))
+        ^:mut ^I32 room avail]
+    (if (== kw (sz-kw-min)) (return lo))
+    (if (== kw (sz-kw-max)) (return hi))
+    (if (== kw (sz-kw-fit-arg))
+      (let [^:mut ^I32 arg (bm-at model b (bm-fit-arg))]
+        (if (== (bm-is-border-box model b) 1)
+          (set arg (- arg (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                             (lu-clamp (bm-at model b (bm-edges-inline-end)))))))
+        (set room arg)))
+    (if (< room 0)
+      (if (== kw (sz-kw-fit-arg)) (set room 0) (return hi)))
+    (if (> lo room) (set room lo))
+    (if (> room hi) (return hi))
+    (return room)))
+
+(defn ^I32 rd-kw-bounds [^:mut ^Cells model ^Cells intr ^I32 b ^I32 avail]
+  (comment "Box `b`'s keyword clamps written from its rows; 1 where one moved.")
+  (let [^I32 code (bm-at model b (bm-size-kw))
+        ^I32 nkw (rem (quot code 8) 4)
+        ^I32 xkw (rem (quot code 32) 4)
+        ^I32 row (* b (bm-stride))
+        ^:mut ^I32 add 0
+        ^:mut ^I32 moved 0]
+    (comment "Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`")
+    (comment "clamp, which that walk will take the edges off.")
+    (if (== (bit-and (cells-at model (+ row (bm-border-box))) 1) 1)
+      (set add (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                  (lu-clamp (bm-at model b (bm-edges-inline-end))))))
+    (if (> nkw 0)
+      (let [^I32 v (+ (rd-kw-of model intr b nkw avail) add)]
+        (if (!= v (bm-at model b (bm-min-inline-size)))
+          (do (td-cold-put model row (bm-min-inline-size) v) (set moved 1)))))
+    (if (> xkw 0)
+      (let [^I32 v (+ (rd-kw-of model intr b xkw avail) add)]
+        (if (!= v (bm-at model b (bm-max-inline-size)))
+          (do (td-cold-put model row (bm-max-inline-size) v) (set moved 1)))))
+    (return moved)))
+
+(defn ^I32 rd-kw-self-sized [^Cells boxes ^Cells facts ^Cells model ^I32 b]
+  (comment "1 where box `b`'s `fit-content` inline size is what its `auto`")
+  (comment "already is -- an atomic inline, a float, an out-of-flow box -- so")
+  (comment "only the keywords that are not shrink-to-fit are written for it.")
+  (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bx-at boxes b (bf-inner)) (it-flow)))
+    (return 1))
+  (if (!= (bm-at model b (bm-float)) 0) (return 1))
+  (if (!= (af-at facts b (af-flow)) 1) (return 1))
+  (return 0))
+
+(defn ^I32 rd-keyword-one [^:mut ^Cells model ^Cells boxes ^Cells facts
+                           ^Cells intr ^Cells widths ^I32 b]
+  (comment "Box `b`'s keyword clamps and keyword inline size written from")
+  (comment "its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for")
+  (comment "the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor")
+  (comment "a box whose size is no longer `auto` or this pass's.")
+  (if (or (== (bm-at model b (bm-size-kw)) 0) (>= (bm-ortho-mode model b) 0))
+    (return 0))
+  (if (== (bx-at boxes b (bf-inner)) (it-table)) (return 0))
+  (let [^:mut ^I32 avail -1 ^I32 kw (bm-kw-inline model b)]
+    (if (< b (cells-len widths)) (set avail (cells-at widths b)))
+    (rd-kw-bounds model intr b avail)
+    (if (and (> kw 0)
+             (or (== (sz-is-auto (bm-inline-of model b)) 1) (== (bm-at model b (bm-shrunk)) 1)))
+      (if (or (!= kw (sz-kw-fit))
+              (and (>= avail 0) (== (rd-kw-self-sized boxes facts model b) 0)))
+        (let [^I32 kwsize (rd-kw-of model intr b kw avail)
+              ^:mut ^I32 used (bm-clamp-inline model b kwsize)]
+          (if (< used 0) (set used 0))
+          (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
+          (td-cold-put model (* b (bm-stride)) (bm-shrunk) 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-keyword-items [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                   ^Cells facts ^Cells intr ^Cells widths]
+  (comment "Every flex and grid item's keyword size and clamps")
+  (comment "(`rd-keyword-one`) before their containers size them: a flex")
+  (comment "item's is its base size and clamps (css-flexbox-1 9.2 step 3), a")
+  (comment "grid item's no `auto` one to stretch (css-grid-2 6.2). Every other")
+  (comment "box's is `rd-shrink-inline-blocks`'s, which counts it.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))]
+            (if (or (== inner (it-flex)) (== inner (it-grid)))
+              (let [^I32 many (bx-at boxes b (bf-count)) ^:mut ^I32 c 0]
+                (while (< c many)
+                  (do (let [^I32 kid (bx-kid boxes kids b c)]
+                        (if (and (>= kid 0) (< kid n))
+                          (rd-keyword-one model boxes facts intr widths kid)))
+                      (set c (+ c 1)))))))
+          (set b (+ b 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 rd-atomic-stride [] (return 6))
 
 (defn ^:pub ^I32 rd-shrink-inline-blocks [^:mut ^Cells model ^Cells boxes
@@ -3673,8 +3783,10 @@
       (do (cells-push widths (bm-at model b (bm-inline-size)))
           (comment "ONLY ITS OWN (D1240): an absolutely positioned box's")
           (comment "pre-solved width (`rd-abs-widths`) is that function's to redo.")
+          (comment "D2059: and a keyword size's, decided again below.")
           (if (== (bm-at model b (bm-shrunk)) 1)
-            (if (or (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bm-at model b (bm-float)) 0))
+            (if (or (or (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bm-at model b (bm-float)) 0))
+                    (> (bm-kw-inline model b) 0))
               (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (sz-auto))))
           (set b (+ b 1))))
     (let [^:mut ^I32 ratio-box 0]
@@ -3682,9 +3794,16 @@
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
+    (comment "D2059: the keyword clamps first, which the sizes below meet.")
     (set b 0)
     (while (< b n)
-      (do (let [^:mut ^I32 shrinks 0]
+      (do (if (and (>= (bm-at model b (bm-size-kw)) 8) (< (bm-ortho-mode model b) 0))
+            (set wrote (+ wrote (rd-kw-bounds model intr b (cells-at widths b)))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^:mut ^I32 shrinks 0
+                ^I32 kw (bm-kw-inline model b)]
             (comment "AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13")
             (comment "S1): `float` blockifies, so a float's own OUTER is")
             (comment "block and this is the one place that has to ask")
@@ -3694,6 +3813,16 @@
                 (set shrinks 1)))
             (if (!= (bm-at model b (bm-float)) 0)
               (set shrinks 1))
+            (comment "D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,")
+            (comment "of any kind, empty too (its rows are nought): `fit-content`")
+            (comment "a block's or a flex or grid item's as an inline-block's `auto`")
+            (comment "(css-sizing-3 3.2), the others `rd-kw-of`'s. Not an")
+            (comment "out-of-flow box's `fit-content`, which is its `auto`.")
+            (comment "A table's is `tl-widths`' (`tl-one-width`).")
+            (if (> kw 0)
+              (if (or (!= kw (sz-kw-fit)) (== (af-at facts b (af-flow)) 1))
+                (if (!= (bx-at boxes b (bf-inner)) (it-table))
+                  (set shrinks 2))))
             (comment "NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is")
             (comment "placed as a block at its column's foot, so it fills the")
             (comment "column's width as a page footnote fills its area.")
@@ -3704,7 +3833,7 @@
             (if (>= (bm-ortho-mode model b) 0)
               (set shrinks 0))
             (if (> shrinks 0)
-              (if (> (bx-at boxes b (bf-count)) 0)
+              (if (or (> (bx-at boxes b (bf-count)) 0) (== shrinks 2))
                 (if (> (+ (sz-is-auto (bm-inline-of model b))
                           (bm-at model b (bm-shrunk))) 0)
                   (let [^I32 hi (bl-in-at intr b (bl-in-max))
@@ -3715,6 +3844,8 @@
                     (comment "3.5): its base and its annotations do not break.")
                     (if (== (bx-at boxes b (bf-inner)) (it-ruby-segment))
                       (set lo hi))
+                    (if (and (> kw 0) (!= kw (sz-kw-fit)))
+                      (set used (rd-kw-of model intr b kw used)))
                     (if (< used lo)
                       (set used lo))
                     (if (> used hi)
@@ -4303,12 +4434,18 @@
             (if (and (and (== (sz-is-auto (bm-pct-of model box)) 1) (< (bm-ortho-mode model box) 0))
                      (or (== (bm-at model box (bm-shrunk)) 1) (== (sz-is-auto (bm-inline-of model box)) 1)))
               (let [^I32 ls (mp-eval model box 102 wide (rd-fx-inset rows i (rd-fx-inline-start) (rd-fx-inline-start-pct) wide))
-                    ^I32 le (mp-eval model box 103 wide (rd-fx-inset rows i (rd-fx-inline-end) (rd-fx-inline-end-pct) wide))]
+                    ^I32 le (mp-eval model box 103 wide (rd-fx-inset rows i (rd-fx-inline-end) (rd-fx-inline-end-pct) wide))
+                    ^I32 akw (bm-kw-inline model box)
+                    ^:mut ^I32 asize (sz-auto)]
+                (comment "D2059: a keyword width other than `fit-content` is its")
+                (comment "size (`rd-kw-of`), solved as a given `width` (10.3.7).")
+                (if (and (> akw 0) (!= akw (sz-kw-fit)))
+                  (set asize (rd-kw-of model intr box akw -1)))
                 (if (or (!= ls (po-auto)) (!= le (po-auto)))
                   (do (po-inline wide
                                  (bm-at model box (bm-edges-inline-start)) 0 0
                                  (bm-at model box (bm-edges-inline-end))
-                                 (sz-auto) ls le
+                                 asize ls le
                                  (bm-at model box (bm-margin-inline-start))
                                  (bm-at model box (bm-margin-inline-end))
                                  0
@@ -4402,6 +4539,9 @@
                       (if (and (>= kid 0) (< (bm-ortho-mode model kid) 0))
                         (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
                                        (cells-at target m))
+                            (comment "D2059: a keyword base size flexed is no keyword's now.")
+                            (if (> (bm-kw-inline model kid) 0)
+                              (td-cold-put model (* kid (bm-stride)) (bm-shrunk) 0))
                             (mp-owned model kid 0)
                             (comment "THE FLEXED WIDTH IS THE USED ONE, a percentage")
                             (comment "`width` too (D1298; css-flexbox-1 9.7): left a")
@@ -4621,6 +4761,9 @@
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
+    (comment "D2059: a flex or grid item's keyword size and clamps first")
+    (comment "(`rd-keyword-items`).")
+    (rd-keyword-items model boxes kids facts intr widths)
     (let [^Cells gridded (new-cells) ^:mut ^I32 gb 0 ^:mut ^I32 rgb 0]
       (while (< gb n)
         (do (cells-push gridded 0)
@@ -9587,6 +9730,12 @@
     (return filled)))
 
 (defn ^I32 rd-fx-size [^Cells model ^I32 box ^I32 avail]
+  (comment "D2059: a keyword width other than `fit-content` is its written")
+  (comment "size, which no containing block changes (`rd-kw-of`).")
+  (let [^I32 kw (bm-kw-inline model box)]
+    (if (and (> kw 0) (!= kw (sz-kw-fit)))
+      (if (== (sz-is-auto (bm-inline-of model box)) 0)
+        (return (bm-inline-of model box)))))
   (if (== (bm-at model box (bm-shrunk)) 1) (return (sz-auto)))
   (return (bm-used-inline model box avail)))
 

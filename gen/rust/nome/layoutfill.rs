@@ -1339,6 +1339,32 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         bm_set_bound_pct(model, row, 1, maxp);
     }
     bm_set_bounds(model, row, ul_min(t, rows, lens, el, min_k), ul_max(t, rows, lens, el, max_k));
+    // D2059: AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2) on the
+    // inline size or its clamps, which `ul-size` read as `auto` and
+    // `ul-min`/`ul-max` as none: kept for `rd-shrink-inline-blocks`, `rd-keyword-items`. Not a
+    // replaced element's, whose `auto` is its natural size.
+    if (nwpx < 0) && (frame == 0) {
+        let skw: i32 = ul_size_kw(t, rows, el, pct_k);
+        let mut nkw: i32 = ul_size_kw(t, rows, el, min_k);
+        let mut xkw: i32 = ul_size_kw(t, rows, el, max_k);
+        if nkw == sz_kw_fit_arg() {
+            nkw = sz_kw_fit();
+        }
+        if xkw == sz_kw_fit_arg() {
+            xkw = sz_kw_fit();
+        }
+        if (skw + (nkw + xkw)) > 0 {
+            let mut code: i32 = skw + ((nkw * 8) + (xkw * 32));
+            if skw == sz_kw_fit_arg() {
+                if ul_sort(lens, el, pct_k) == ev_invalid() {
+                    code = (code - skw) + sz_kw_fit();
+                } else {
+                    td_cold_put(model, row * bm_stride(), bm_fit_arg(), ul_length(lens, el, pct_k));
+                }
+            }
+            td_cold_put(model, row * bm_stride(), bm_size_kw(), code);
+        }
+    }
     if blockp != sz_auto() {
         bm_set_block_pct(model, row, blockp);
         bm_set_block_pct_add(model, row, ul_pct_add(t, rows, lens, el, block_k));

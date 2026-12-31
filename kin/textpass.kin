@@ -140,7 +140,7 @@
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-clamp-inline bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -2812,6 +2812,12 @@
       (if (> (bx-at boxes b (bf-count)) 0)
         (return (sz-auto))
         (set size 0)))
+    (comment "D2061: AND ITS SIZE IS THE ONE `min-width` AND `max-width` GIVE")
+    (comment "(CSS 2.1 10.4), as layout draws it (`bl-inline-size`): the line")
+    (comment "advanced by the authored `width` alone, so `width: 100px;")
+    (comment "max-width: 14px` left an 86px hole after the box and `width: 0;")
+    (comment "min-width: 14px` drew the next text over it.")
+    (set size (bm-clamp-inline model b size))
     (if (== (sz-is-auto ms) 1) (set ms 0))
     (if (== (sz-is-auto me) 1) (set me 0))
     (return (+ (+ size (bm-at model b (bm-edges-inline-start)))

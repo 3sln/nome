@@ -554,6 +554,46 @@ pub(crate) fn ul_has_pct_at(t: &[u8], from: i32, to: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn ul_fit_open(t: &[u8], from: i32, to: i32) -> i32 {
+    // Where `fit-content(`'s argument starts in `t`'s `from`..`to`
+    // (past its parenthesis), or -1.
+    let mut p: i32 = from;
+    while (p < to) && (crate::port::blob_u8(t, p) != 40) {
+        p += 1;
+    }
+    if p >= to {
+        return -1;
+    }
+    return p + 1;
+}
+pub fn ul_size_kw_at(t: &[u8], from: i32, to: i32) -> i32 {
+    // Which intrinsic size keyword `t`'s `from`..`to` (trimmed) is:
+    // `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
+    // function, nought for anything else -- a length, `auto`, `none`.
+    // One byte decides most texts: only an `m` or an `f` can start one.
+    if from >= to {
+        return 0;
+    }
+    let c: i32 = kw_fold(crate::port::blob_u8(t, from));
+    if (c != 109) && (c != 102) {
+        return 0;
+    }
+    let w: i32 = kw_index(t, from, to, kwt_size_keyword());
+    if w >= 0 {
+        return w + sz_kw_min();
+    }
+    if crate::port::blob_u8(t, to - 1) != 41 {
+        return 0;
+    }
+    let open: i32 = ul_fit_open(t, from, to);
+    if open < 0 {
+        return 0;
+    }
+    if kw_index(t, from, open - 1, kwt_size_keyword()) == 2 {
+        return sz_kw_fit_arg();
+    }
+    return 0;
+}
 pub(crate) fn ul_has_lh_at(t: &[u8], from: i32, to: i32) -> i32 {
     // 1 when the text spells `lh` anywhere, any case (`rlh` too). A
     // false positive costs one lookup.
@@ -722,7 +762,8 @@ pub(crate) fn ul_close_node(t: &[u8], rows: &mut crate::port::Cells, mut sizes: 
         if at >= 0 {
             let from: i32 = ul_from(t, rows, at);
             let to: i32 = ul_to(t, rows, at);
-            if ul_has_pct_at(t, from, to) == 1 {
+            // D2059: not `fit-content(50%)`, which is no percentage size.
+            if (ul_has_pct_at(t, from, to) == 1) && (ul_size_kw_at(t, from, to) == 0) {
                 let cw: i32 = ut_writer(rows, el, slot);
                 let em: i32 = ul_font_size(sizes, cw, root);
                 let mut clh: i32 = 0;
@@ -1087,6 +1128,24 @@ pub(crate) fn ul_eval_text(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: 
     crate::port::cells_push(lens, sadd);
     return late;
 }
+pub(crate) fn ul_eval_slot(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: i32, em: i32, sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, lhv: i32, rlhv: i32) -> i32 {
+    if (k >= ul_width()) && (k <= ul_max_height()) {
+        let kw: i32 = ul_size_kw_at(b, lfrom, lto);
+        if kw != 0 {
+            let open: i32 = ul_fit_open(b, lfrom, lto);
+            if (kw == sz_kw_fit_arg()) && (ul_has_pct_at(b, open, lto - 1) == 0) {
+                return ul_eval_text(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+            }
+            crate::port::cells_push(lens, ev_invalid());
+            crate::port::cells_push(lens, 0);
+            crate::port::cells_push(lens, 0);
+            crate::port::cells_push(lens, 0);
+            crate::port::cells_push(lens, 0);
+            return 0;
+        }
+    }
+    return ul_eval_text(b, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+}
 pub(crate) fn ul_fill_run(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut lhs: &mut crate::port::Cells, fresh: i32, area: i32) -> i32 {
     // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
     // when `fresh` is 1, else kept from an earlier fill of the same nodes
@@ -1239,7 +1298,7 @@ pub(crate) fn ul_fill_run(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
                             lhv = ul_lh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                             rlhv = ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                         }
-                        got = ul_eval_text(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+                        got = ul_eval_slot(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
                     }
                     // D1803/4: for an absolute box the padding box
                     // that supplies the basis may belong to a distant
@@ -1760,14 +1819,31 @@ pub fn ul_blank(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32
     }
     return 0;
 }
-pub fn ul_has_pct(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
-    // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
-    // inside a `calc()` -- which makes it layout's (D877, D906).
+pub fn ul_size_kw(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
+    // D2059: `ul-size-kw-at` of slot `k`'s text, nought for none.
     let i: i32 = ut_at(rows, el, ul_slot(k));
     if i < 0 {
         return 0;
     }
-    return ul_has_pct_at(t, ul_from(t, rows, i), ul_to(t, rows, i));
+    return ul_size_kw_at(t, ul_from(t, rows, i), ul_to(t, rows, i));
+}
+pub fn ul_has_pct(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
+    // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
+    // inside a `calc()` -- which makes it layout's (D877, D906).
+    // D2059: not `fit-content(50%)`'s, which is no percentage size.
+    let i: i32 = ut_at(rows, el, ul_slot(k));
+    if i < 0 {
+        return 0;
+    }
+    let from: i32 = ul_from(t, rows, i);
+    let to: i32 = ul_to(t, rows, i);
+    if ul_has_pct_at(t, from, to) == 0 {
+        return 0;
+    }
+    if ul_size_kw_at(t, from, to) != 0 {
+        return 0;
+    }
+    return 1;
 }
 pub fn ul_pct_of(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a
@@ -1830,6 +1906,9 @@ pub fn ul_size(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::
     if ul_has_pct(t, rows, el, k) == 1 {
         return sz_auto();
     }
+    if ul_size_kw(t, rows, el, k) != 0 {
+        return sz_auto();
+    }
     return ul_length(lens, el, k);
 }
 pub fn ul_min(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
@@ -1843,6 +1922,9 @@ pub fn ul_min(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::C
         return 0;
     }
     if ul_word(t, rows, el, k) == 0 {
+        return 0;
+    }
+    if ul_size_kw(t, rows, el, k) != 0 {
         return 0;
     }
     return ul_length(lens, el, k);
@@ -1863,6 +1945,9 @@ pub fn ul_max(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::C
         return sz_no_max();
     }
     if ul_word(t, rows, el, k) == 1 {
+        return sz_no_max();
+    }
+    if ul_size_kw(t, rows, el, k) != 0 {
         return sz_no_max();
     }
     return ul_length(lens, el, k);

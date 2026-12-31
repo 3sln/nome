@@ -187,6 +187,12 @@ pub fn bm_abs_max_add() -> i32 {
 pub fn bm_abs_edges() -> i32 {
     return td_cold_base() + 59;
 }
+pub fn bm_size_kw() -> i32 {
+    return td_cold_base() + 60;
+}
+pub fn bm_fit_arg() -> i32 {
+    return td_cold_base() + 61;
+}
 pub fn bm_edge_avail() -> i32 {
     return td_cold_base() + 48;
 }
@@ -303,6 +309,10 @@ pub fn bm_inline_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
         return sz_auto();
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + bm_inline_size());
+}
+pub fn bm_kw_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).
+    return bm_at(model, r#box, bm_size_kw()) % 8;
 }
 pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The computed `max-inline-size`, or `sz-no-max` for a box the arena
@@ -11386,12 +11396,55 @@ pub fn bl_grid_split_row(model: &mut crate::port::Cells, gtab: i32, gexp: i32, r
     }
     return 0;
 }
+pub(crate) fn bl_grid_grows(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
+    // D2060: 1 for a row 12.6 grows: every row but a flexible one has a
+    // growth limit, and 12.6 shares the free space among all of them --
+    // a split row (`bl-grid-split-row`) up to its items' outer sizes, a
+    // row with a length maximum up to that length. D1846 took the split
+    // rows alone, so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed
+    // at their items' 12px under a definite height. The other rows'
+    // bases are their limits already (their items' outer sizes).
+    let maxk: i32 = bl_grid_row_kind(model, gtab, gexp, row, 2);
+    if maxk == gt_flex() {
+        return 0;
+    }
+    if maxk == gt_length() {
+        return 1;
+    }
+    return bl_grid_split_row(model, gtab, gexp, row);
+}
+pub(crate) fn bl_grid_limit(model: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, row: i32) -> i32 {
+    // D2060: row `row`'s growth limit for 12.6: its length maximum
+    // (12.4), else its items' outer sizes (`cands`'s sixth run).
+    if bl_grid_row_kind(model, gtab, gexp, row, 2) == gt_length() {
+        return bl_grid_row_kind(model, gtab, gexp, row, 3);
+    }
+    return crate::port::cells_at(cands, (nrows * 5) + row);
+}
 pub(crate) fn bl_grid_maximise_rows(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, free: i32) -> i32 {
     // D1846: css-grid-2 12.6 under a definite height: `free` (the
     // height less every row's base and the gaps) shared equally among
-    // the split rows with an intrinsic maximum (`bl-grid-split-row`, not
-    // a flexible one), each frozen at its growth limit (`cands`'s sixth
-    // run); in layout units, a remainder unit by unit from the first.
+    // the rows it grows (`bl-grid-grows`), each frozen at its growth
+    // limit (`bl-grid-limit`); in layout units, a remainder unit by unit
+    // from the first. D2060: `free` negative is infinite free space (an
+    // `auto` height, sized under a max-content constraint, 12.1): every
+    // such row at its limit.
+    if free < 0 {
+        let mut grown: i32 = 0;
+        let mut r: i32 = 0;
+        while r < nrows {
+            if bl_grid_grows(model, gtab, gexp, r) == 1 {
+                let have: i32 = crate::port::cells_at(cands, r);
+                let lim: i32 = bl_grid_limit(model, cands, gtab, gexp, nrows, r);
+                if have < lim {
+                    crate::port::cells_set(cands, r, lim);
+                    grown += lim - have;
+                }
+            }
+            r += 1;
+        }
+        return grown;
+    }
     let mut left: i32 = free;
     let mut again: i32 = 1;
     while (left > 0) && (again == 1) {
@@ -11399,7 +11452,7 @@ pub(crate) fn bl_grid_maximise_rows(model: &mut crate::port::Cells, mut cands: &
         let mut r: i32 = 0;
         again = 0;
         while r < nrows {
-            if (bl_grid_split_row(model, gtab, gexp, r) == 1) && ((bl_grid_row_kind(model, gtab, gexp, r, 2) != gt_flex()) && (crate::port::cells_at(cands, r) < crate::port::cells_at(cands, (nrows * 5) + r))) {
+            if (bl_grid_grows(model, gtab, gexp, r) == 1) && (crate::port::cells_at(cands, r) < bl_grid_limit(model, cands, gtab, gexp, nrows, r)) {
                 open += 1;
             }
             r += 1;
@@ -11411,9 +11464,9 @@ pub(crate) fn bl_grid_maximise_rows(model: &mut crate::port::Cells, mut cands: &
                 share = 1;
             }
             while (q < nrows) && (left > 0) {
-                if (bl_grid_split_row(model, gtab, gexp, q) == 1) && (bl_grid_row_kind(model, gtab, gexp, q, 2) != gt_flex()) {
+                if bl_grid_grows(model, gtab, gexp, q) == 1 {
                     let have: i32 = crate::port::cells_at(cands, q);
-                    let lim: i32 = crate::port::cells_at(cands, (nrows * 5) + q);
+                    let lim: i32 = bl_grid_limit(model, cands, gtab, gexp, nrows, q);
                     let mut give: i32 = share;
                     // A limit below the base (a spanning item grew it,
                     // 12.5 step 5) is the base: nothing to give.
@@ -11474,8 +11527,9 @@ pub(crate) fn bl_grid_maximise_in(model: &mut crate::port::Cells, facts: &mut cr
     if sz_is_auto(own) == 1 {
         own = bl_grid_max_room(model, facts, r#box);
     }
+    // D2060: and no maximum either: the free space is infinite (12.6).
     if own < 0 {
-        return 0;
+        return bl_grid_maximise_rows(model, cands, gtab, gexp, nrows, -1);
     }
     let mut used: i32 = rgap * (vis - 1);
     let mut r: i32 = 0;

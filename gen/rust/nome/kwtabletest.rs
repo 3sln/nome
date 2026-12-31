@@ -197,7 +197,7 @@ pub(crate) fn kw_id_disagreements(extra: i32) -> i32 {
 }
 #[test]
 fn test_a_keyword_id_answers_kw_index_for_every_table() {
-    crate::port::assert_eq(kw_table_count(), 79, "79 tables");
+    crate::port::assert_eq(kw_table_count(), 80, "80 tables");
     crate::port::assert_eq(kw_id_disagreements(0), 0, "every word's id is every table's kw-index of it");
     crate::port::assert_eq(kw_id_disagreements(1), 0, "and a near miss is id 0, every table's -1");
     crate::port::assert_eq(kw_id(&crate::port::text_blob("   ")[..], 0, 3), 0, "nothing is no word");

@@ -3748,6 +3748,145 @@ func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, x
 	return 1
 }
 
+func rdKwOf(model *port.Cells, intr *port.Cells, b int32, kw int32, avail int32) int32 {
+	// Keyword `kw`'s content size for box `b`, `avail` the stretch-fit
+	// content size (-1 unknown: `max-content`'s).
+	var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
+	var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+	var room int32 = avail
+	if kw == sizing.SzKwMin() {
+		return lo
+	}
+	if kw == sizing.SzKwMax() {
+		return hi
+	}
+	if kw == sizing.SzKwFitArg() {
+		var arg int32 = blocklayout.BmAt(model, b, blocklayout.BmFitArg())
+		if blocklayout.BmIsBorderBox(model, b) == 1 {
+			arg -= lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))
+		}
+		room = arg
+	}
+	if room < 0 {
+		if kw == sizing.SzKwFitArg() {
+			room = 0
+		} else {
+			return hi
+		}
+	}
+	if lo > room {
+		room = lo
+	}
+	if room > hi {
+		return hi
+	}
+	return room
+}
+
+func rdKwBounds(model *port.Cells, intr *port.Cells, b int32, avail int32) int32 {
+	// Box `b`'s keyword clamps written from its rows; 1 where one moved.
+	var code int32 = blocklayout.BmAt(model, b, blocklayout.BmSizeKw())
+	var nkw int32 = (code / 8) % 4
+	var xkw int32 = (code / 32) % 4
+	var row int32 = b * blocklayout.BmStride()
+	var add int32 = 0
+	var moved int32 = 0
+	// Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`
+	// clamp, which that walk will take the edges off.
+	if (port.CellsAt(model, row+blocklayout.BmBorderBox()) & 1) == 1 {
+		add = lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))
+	}
+	if nkw > 0 {
+		var v int32 = rdKwOf(model, intr, b, nkw, avail) + add
+		if v != blocklayout.BmAt(model, b, blocklayout.BmMinInlineSize()) {
+			tabledata.TdColdPut(model, row, blocklayout.BmMinInlineSize(), v)
+			moved = 1
+		}
+	}
+	if xkw > 0 {
+		var v int32 = rdKwOf(model, intr, b, xkw, avail) + add
+		if v != blocklayout.BmAt(model, b, blocklayout.BmMaxInlineSize()) {
+			tabledata.TdColdPut(model, row, blocklayout.BmMaxInlineSize(), v)
+			moved = 1
+		}
+	}
+	return moved
+}
+
+func rdKwSelfSized(boxes *port.Cells, facts *port.Cells, model *port.Cells, b int32) int32 {
+	// 1 where box `b`'s `fit-content` inline size is what its `auto`
+	// already is -- an atomic inline, a float, an out-of-flow box -- so
+	// only the keywords that are not shrink-to-fit are written for it.
+	if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) {
+		return 1
+	}
+	if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+		return 1
+	}
+	if adjoin.AfAt(facts, b, adjoin.AfFlow()) != 1 {
+		return 1
+	}
+	return 0
+}
+
+func rdKeywordOne(model *port.Cells, boxes *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, b int32) int32 {
+	widthsV := widths.V
+	// Box `b`'s keyword clamps and keyword inline size written from
+	// its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for
+	// the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor
+	// a box whose size is no longer `auto` or this pass's.
+	if (blocklayout.BmAt(model, b, blocklayout.BmSizeKw()) == 0) || (blocklayout.BmOrthoMode(model, b) >= 0) {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
+		return 0
+	}
+	var avail int32 = -1
+	var kw int32 = blocklayout.BmKwInline(model, b)
+	if b < int32(len(widthsV)) {
+		avail = widthsV[b]
+	}
+	rdKwBounds(model, intr, b, avail)
+	if (kw > 0) && ((sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1)) {
+		if (kw != sizing.SzKwFit()) || ((avail >= 0) && (rdKwSelfSized(boxes, facts, model, b) == 0)) {
+			var kwsize int32 = rdKwOf(model, intr, b, kw, avail)
+			var used int32 = blocklayout.BmClampInline(model, b, kwsize)
+			if used < 0 {
+				used = 0
+			}
+			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+			tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmShrunk(), 1)
+		}
+	}
+	return 0
+}
+
+func RdKeywordItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells) int32 {
+	// Every flex and grid item's keyword size and clamps
+	// (`rd-keyword-one`) before their containers size them: a flex
+	// item's is its base size and clamps (css-flexbox-1 9.2 step 3), a
+	// grid item's no `auto` one to stretch (css-grid-2 6.2). Every other
+	// box's is `rd-shrink-inline-blocks`'s, which counts it.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+			var many int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var c int32 = 0
+			for c < many {
+				var kid int32 = boxtree.BxKid(boxes, kids, b, c)
+				if (kid >= 0) && (kid < n) {
+					rdKeywordOne(model, boxes, facts, intr, widths, kid)
+				}
+				c += 1
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func RdAtomicStride() int32 {
 	return 6
 }
@@ -3783,8 +3922,9 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		port.CellsPush(widths, blocklayout.BmAt(model, b, blocklayout.BmInlineSize()))
 		// ONLY ITS OWN (D1240): an absolutely positioned box's
 		// pre-solved width (`rd-abs-widths`) is that function's to redo.
+		// D2059: and a keyword size's, decided again below.
 		if blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1 {
-			if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0) {
+			if ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) || (blocklayout.BmKwInline(model, b) > 0) {
 				port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), sizing.SzAuto())
 			}
 		}
@@ -3796,9 +3936,18 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		ratioBox += 1
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	// D2059: the keyword clamps first, which the sizes below meet.
+	b = 0
+	for b < n {
+		if (blocklayout.BmAt(model, b, blocklayout.BmSizeKw()) >= 8) && (blocklayout.BmOrthoMode(model, b) < 0) {
+			wrote += rdKwBounds(model, intr, b, port.CellsAt(widths, b))
+		}
+		b += 1
+	}
 	b = 0
 	for b < n {
 		var shrinks int32 = 0
+		var kw int32 = blocklayout.BmKwInline(model, b)
 		// AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
 		// S1): `float` blockifies, so a float's own OUTER is
 		// block and this is the one place that has to ask
@@ -3810,6 +3959,19 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		}
 		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
 			shrinks = 1
+		}
+		// D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,
+		// of any kind, empty too (its rows are nought): `fit-content`
+		// a block's or a flex or grid item's as an inline-block's `auto`
+		// (css-sizing-3 3.2), the others `rd-kw-of`'s. Not an
+		// out-of-flow box's `fit-content`, which is its `auto`.
+		// A table's is `tl-widths`' (`tl-one-width`).
+		if kw > 0 {
+			if (kw != sizing.SzKwFit()) || (adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) {
+				if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItTable() {
+					shrinks = 2
+				}
+			}
 		}
 		// NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
 		// placed as a block at its column's foot, so it fills the
@@ -3823,7 +3985,7 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 			shrinks = 0
 		}
 		if shrinks > 0 {
-			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+			if (boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0) || (shrinks == 2) {
 				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
 					var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
 					var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
@@ -3833,6 +3995,9 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 					// 3.5): its base and its annotations do not break.
 					if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItRubySegment() {
 						lo = hi
+					}
+					if (kw > 0) && (kw != sizing.SzKwFit()) {
+						used = rdKwOf(model, intr, b, kw, used)
 					}
 					if used < lo {
 						used = lo
@@ -4535,8 +4700,15 @@ func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *p
 		if ((sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 1) && (blocklayout.BmOrthoMode(model, box) < 0)) && ((blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) || (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1)) {
 			var ls int32 = layoutplans.MpEval(model, box, 102, wide, rdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide))
 			var le int32 = layoutplans.MpEval(model, box, 103, wide, rdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide))
+			var akw int32 = blocklayout.BmKwInline(model, box)
+			var asize int32 = sizing.SzAuto()
+			// D2059: a keyword width other than `fit-content` is its
+			// size (`rd-kw-of`), solved as a given `width` (10.3.7).
+			if (akw > 0) && (akw != sizing.SzKwFit()) {
+				asize = rdKwOf(model, intr, box, akw, -1)
+			}
 			if (ls != positioned.PoAuto()) || (le != positioned.PoAuto()) {
-				positioned.PoInline(wide, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), sizing.SzAuto(), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), 0, blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), 0, poi)
+				positioned.PoInline(wide, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), asize, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), 0, blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), 0, poi)
 				var used int32 = blocklayout.BmClampInline(model, box, positioned.PoSize(poi))
 				if used < 0 {
 					used = 0
@@ -4638,6 +4810,10 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 			}
 			if (kid >= 0) && (blocklayout.BmOrthoMode(model, kid) < 0) {
 				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, m))
+				// D2059: a keyword base size flexed is no keyword's now.
+				if blocklayout.BmKwInline(model, kid) > 0 {
+					tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmShrunk(), 0)
+				}
 				layoutplans.MpOwned(model, kid, 0)
 				// THE FLEXED WIDTH IS THE USED ONE, a percentage
 				// `width` too (D1298; css-flexbox-1 9.7): left a
@@ -4875,6 +5051,9 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 		ratioBox += 1
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	// D2059: a flex or grid item's keyword size and clamps first
+	// (`rd-keyword-items`).
+	RdKeywordItems(model, boxes, kids, facts, intr, widths)
 	var gridded *port.Cells = port.NewCells()
 	var gb int32 = 0
 	var rgb int32 = 0
@@ -10478,6 +10657,14 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 }
 
 func rdFxSize(model *port.Cells, box int32, avail int32) int32 {
+	// D2059: a keyword width other than `fit-content` is its written
+	// size, which no containing block changes (`rd-kw-of`).
+	var kw int32 = blocklayout.BmKwInline(model, box)
+	if (kw > 0) && (kw != sizing.SzKwFit()) {
+		if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 0 {
+			return blocklayout.BmInlineOf(model, box)
+		}
+	}
 	if blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1 {
 		return sizing.SzAuto()
 	}

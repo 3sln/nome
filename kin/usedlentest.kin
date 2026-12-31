@@ -22,7 +22,7 @@
                                    us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
-            [nome.usedlen :refer [ul-fill ul-font-size ul-used-line-height
+            [nome.usedlen :refer [ul-size-kw-at ul-fill ul-font-size ul-used-line-height
                                   ul-alpha ul-tab-width ul-align
                                   ul-align-shift ul-length ul-times
                                   ul-letter-spacing ul-word-spacing ul-sort
@@ -378,8 +378,8 @@
     (assert-eq (bx rows lens 0 (ul-width) 2) 3200 "50%")
     (assert-eq (bx rows lens 0 (ul-height) 2) 6400 "calc(100% - 20px)")
     (assert-eq (bx rows lens 0 (ul-height) 3) -1280 "less 20px")
-    (assert-eq (bx rows lens 1 (ul-width) 1) 0
-               "min-content is no length: nought, as every host had it")
+    (assert-eq (bx rows lens 1 (ul-width) 1) (sz-auto)
+               "min-content is no length: auto until layout sizes it (D2059)")
     (assert-eq (bx rows lens 1 (ul-height) 1) (sz-auto) "nothing is auto")
     (assert-eq (bx rows lens 0 (ul-min-width) 4) 0
                "a bare percentage bound adds nothing")
@@ -735,3 +735,21 @@
     (assert-eq (ul-lh-of-text (text-blob "2lh") toks prog ops stack ctx 0 3 1024 1024 960 0 51200 38400) 1920 "lh is the parent's")
     (assert-eq (ul-lh-of-text (text-blob "1rlh") toks prog ops stack ctx 0 4 1024 1024 960 640 51200 38400) 640 "rlh the root's")
     (assert-eq (ul-lh-of-text (text-blob "normal") toks prog ops stack ctx 0 6 1024 1024 0 0 51200 38400) -1 "normal is the caller's")))
+
+;; D2059: css-sizing-3 3.2's intrinsic size keywords read off a size text,
+;; ASCII case folded, white space trimmed by the caller, the function by its
+;; name and closing parenthesis; anything else -- a length, `auto`, a word
+;; that only begins like one -- is none.
+(deftest test-size-keywords
+  (let [^Blob kt (text-blob "min-contentMAX-CONTENTfit-contentfit-content(5px)fit-content(50%)minmax(1px,2px)min-contents10pxmaxfit-content(1px")]
+    (assert-eq (ul-size-kw-at kt 0 11) 1 "min-content")
+    (assert-eq (ul-size-kw-at kt 11 22) 2 "MAX-CONTENT, case folded")
+    (assert-eq (ul-size-kw-at kt 22 33) 3 "fit-content")
+    (assert-eq (ul-size-kw-at kt 33 49) 4 "fit-content(5px)")
+    (assert-eq (ul-size-kw-at kt 49 65) 4 "fit-content(50%)")
+    (assert-eq (ul-size-kw-at kt 65 80) 0 "minmax() is no size keyword")
+    (assert-eq (ul-size-kw-at kt 80 92) 0 "min-contents")
+    (assert-eq (ul-size-kw-at kt 92 96) 0 "a length")
+    (assert-eq (ul-size-kw-at kt 96 99) 0 "max")
+    (assert-eq (ul-size-kw-at kt 99 114) 0 "an unclosed function")
+    (assert-eq (ul-size-kw-at kt 0 0) 0 "nothing")))

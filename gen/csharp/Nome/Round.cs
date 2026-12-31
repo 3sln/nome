@@ -3444,6 +3444,139 @@ internal static class Round {
         }
         return 1;
     }
+    internal static int RdKwOf(Port.Cells model, Port.Cells intr, int b, int kw, int avail) {
+        // Keyword `kw`'s content size for box `b`, `avail` the stretch-fit
+        // content size (-1 unknown: `max-content`'s).
+        int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
+        int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
+        int room = avail;
+        if (kw == Sizing.SzKwMin()) {
+            return lo;
+        }
+        if (kw == Sizing.SzKwMax()) {
+            return hi;
+        }
+        if (kw == Sizing.SzKwFitArg()) {
+            int arg = Blocklayout.BmAt(model, b, Blocklayout.BmFitArg());
+            if (Blocklayout.BmIsBorderBox(model, b) == 1) {
+                arg -= Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()));
+            }
+            room = arg;
+        }
+        if (room < 0) {
+            if (kw == Sizing.SzKwFitArg()) {
+                room = 0;
+            } else {
+                return hi;
+            }
+        }
+        if (lo > room) {
+            room = lo;
+        }
+        if (room > hi) {
+            return hi;
+        }
+        return room;
+    }
+    internal static int RdKwBounds(Port.Cells model, Port.Cells intr, int b, int avail) {
+        // Box `b`'s keyword clamps written from its rows; 1 where one moved.
+        int code = Blocklayout.BmAt(model, b, Blocklayout.BmSizeKw());
+        int nkw = (code / 8) % 4;
+        int xkw = (code / 32) % 4;
+        int row = b * Blocklayout.BmStride();
+        int add = 0;
+        int moved = 0;
+        // Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`
+        // clamp, which that walk will take the edges off.
+        if ((Port.CellsAt(model, row + Blocklayout.BmBorderBox()) & 1) == 1) {
+            add = Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()));
+        }
+        if (nkw > 0) {
+            int v = RdKwOf(model, intr, b, nkw, avail) + add;
+            if (v != Blocklayout.BmAt(model, b, Blocklayout.BmMinInlineSize())) {
+                Tabledata.TdColdPut(model, row, Blocklayout.BmMinInlineSize(), v);
+                moved = 1;
+            }
+        }
+        if (xkw > 0) {
+            int v = RdKwOf(model, intr, b, xkw, avail) + add;
+            if (v != Blocklayout.BmAt(model, b, Blocklayout.BmMaxInlineSize())) {
+                Tabledata.TdColdPut(model, row, Blocklayout.BmMaxInlineSize(), v);
+                moved = 1;
+            }
+        }
+        return moved;
+    }
+    internal static int RdKwSelfSized(Port.Cells boxes, Port.Cells facts, Port.Cells model, int b) {
+        // 1 where box `b`'s `fit-content` inline size is what its `auto`
+        // already is -- an atomic inline, a float, an out-of-flow box -- so
+        // only the keywords that are not shrink-to-fit are written for it.
+        if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow())) {
+            return 1;
+        }
+        if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+            return 1;
+        }
+        if (Adjoin.AfAt(facts, b, Adjoin.AfFlow()) != 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdKeywordOne(Port.Cells model, Port.Cells boxes, Port.Cells facts, Port.Cells intr, Port.Cells widths, int b) {
+        // Box `b`'s keyword clamps and keyword inline size written from
+        // its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for
+        // the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor
+        // a box whose size is no longer `auto` or this pass's.
+        if ((Blocklayout.BmAt(model, b, Blocklayout.BmSizeKw()) == 0) || (Blocklayout.BmOrthoMode(model, b) >= 0)) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
+            return 0;
+        }
+        int avail = -1;
+        int kw = Blocklayout.BmKwInline(model, b);
+        if (b < Port.CellsLen(widths)) {
+            avail = Port.CellsAt(widths, b);
+        }
+        RdKwBounds(model, intr, b, avail);
+        if ((kw > 0) && ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) || (Blocklayout.BmAt(model, b, Blocklayout.BmShrunk()) == 1))) {
+            if ((kw != Sizing.SzKwFit()) || ((avail >= 0) && (RdKwSelfSized(boxes, facts, model, b) == 0))) {
+                int kwsize = RdKwOf(model, intr, b, kw, avail);
+                int used = Blocklayout.BmClampInline(model, b, kwsize);
+                if (used < 0) {
+                    used = 0;
+                }
+                Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
+                Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmShrunk(), 1);
+            }
+        }
+        return 0;
+    }
+    public static int RdKeywordItems(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells widths) {
+        // Every flex and grid item's keyword size and clamps
+        // (`rd-keyword-one`) before their containers size them: a flex
+        // item's is its base size and clamps (css-flexbox-1 9.2 step 3), a
+        // grid item's no `auto` one to stretch (css-grid-2 6.2). Every other
+        // box's is `rd-shrink-inline-blocks`'s, which counts it.
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+            if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+                int many = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+                int c = 0;
+                while (c < many) {
+                    int kid = Boxtree.BxKid(boxes, kids, b, c);
+                    if ((kid >= 0) && (kid < n)) {
+                        RdKeywordOne(model, boxes, facts, intr, widths, kid);
+                    }
+                    c += 1;
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int RdAtomicStride() {
         return 6;
     }
@@ -3478,8 +3611,9 @@ internal static class Round {
             Port.CellsPush(widths, Blocklayout.BmAt(model, b, Blocklayout.BmInlineSize()));
             // ONLY ITS OWN (D1240): an absolutely positioned box's
             // pre-solved width (`rd-abs-widths`) is that function's to redo.
+            // D2059: and a keyword size's, decided again below.
             if (Blocklayout.BmAt(model, b, Blocklayout.BmShrunk()) == 1) {
-                if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) {
+                if (((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) || (Blocklayout.BmKwInline(model, b) > 0)) {
                     Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Sizing.SzAuto());
                 }
             }
@@ -3491,9 +3625,18 @@ internal static class Round {
             ratioBox += 1;
         }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
+        // D2059: the keyword clamps first, which the sizes below meet.
+        b = 0;
+        while (b < n) {
+            if ((Blocklayout.BmAt(model, b, Blocklayout.BmSizeKw()) >= 8) && (Blocklayout.BmOrthoMode(model, b) < 0)) {
+                wrote += RdKwBounds(model, intr, b, Port.CellsAt(widths, b));
+            }
+            b += 1;
+        }
         b = 0;
         while (b < n) {
             int shrinks = 0;
+            int kw = Blocklayout.BmKwInline(model, b);
             // AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
             // S1): `float` blockifies, so a float's own OUTER is
             // block and this is the one place that has to ask
@@ -3505,6 +3648,19 @@ internal static class Round {
             }
             if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
                 shrinks = 1;
+            }
+            // D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,
+            // of any kind, empty too (its rows are nought): `fit-content`
+            // a block's or a flex or grid item's as an inline-block's `auto`
+            // (css-sizing-3 3.2), the others `rd-kw-of`'s. Not an
+            // out-of-flow box's `fit-content`, which is its `auto`.
+            // A table's is `tl-widths`' (`tl-one-width`).
+            if (kw > 0) {
+                if ((kw != Sizing.SzKwFit()) || (Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 1)) {
+                    if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItTable()) {
+                        shrinks = 2;
+                    }
+                }
             }
             // NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
             // placed as a block at its column's foot, so it fills the
@@ -3518,7 +3674,7 @@ internal static class Round {
                 shrinks = 0;
             }
             if (shrinks > 0) {
-                if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
+                if ((Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) || (shrinks == 2)) {
                     if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) + Blocklayout.BmAt(model, b, Blocklayout.BmShrunk())) > 0) {
                         int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
                         int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
@@ -3528,6 +3684,9 @@ internal static class Round {
                         // 3.5): its base and its annotations do not break.
                         if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItRubySegment()) {
                             lo = hi;
+                        }
+                        if ((kw > 0) && (kw != Sizing.SzKwFit())) {
+                            used = RdKwOf(model, intr, b, kw, used);
                         }
                         if (used < lo) {
                             used = lo;
@@ -4202,8 +4361,15 @@ internal static class Round {
             if (((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 1) && (Blocklayout.BmOrthoMode(model, box) < 0)) && ((Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) || (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1))) {
                 int ls = Layoutplans.MpEval(model, box, 102, wide, RdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide));
                 int le = Layoutplans.MpEval(model, box, 103, wide, RdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide));
+                int akw = Blocklayout.BmKwInline(model, box);
+                int asize = Sizing.SzAuto();
+                // D2059: a keyword width other than `fit-content` is its
+                // size (`rd-kw-of`), solved as a given `width` (10.3.7).
+                if ((akw > 0) && (akw != Sizing.SzKwFit())) {
+                    asize = RdKwOf(model, intr, box, akw, -1);
+                }
                 if ((ls != Positioned.PoAuto()) || (le != Positioned.PoAuto())) {
-                    Positioned.PoInline(wide, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Sizing.SzAuto(), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), 0, Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), 0, poi);
+                    Positioned.PoInline(wide, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), asize, ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), 0, Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), 0, poi);
                     int used = Blocklayout.BmClampInline(model, box, Positioned.PoSize(poi));
                     if (used < 0) {
                         used = 0;
@@ -4301,6 +4467,10 @@ internal static class Round {
                 }
                 if ((kid >= 0) && (Blocklayout.BmOrthoMode(model, kid) < 0)) {
                     Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Port.CellsAt(target, m));
+                    // D2059: a keyword base size flexed is no keyword's now.
+                    if (Blocklayout.BmKwInline(model, kid) > 0) {
+                        Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmShrunk(), 0);
+                    }
                     Layoutplans.MpOwned(model, kid, 0);
                     // THE FLEXED WIDTH IS THE USED ONE, a percentage
                     // `width` too (D1298; css-flexbox-1 9.7): left a
@@ -4526,6 +4696,9 @@ internal static class Round {
             ratioBox += 1;
         }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
+        // D2059: a flex or grid item's keyword size and clamps first
+        // (`rd-keyword-items`).
+        RdKeywordItems(model, boxes, kids, facts, intr, widths);
         Port.Cells gridded = Port.NewCells();
         int gb = 0;
         int rgb = 0;
@@ -9879,6 +10052,14 @@ internal static class Round {
         return filled;
     }
     internal static int RdFxSize(Port.Cells model, int box, int avail) {
+        // D2059: a keyword width other than `fit-content` is its written
+        // size, which no containing block changes (`rd-kw-of`).
+        int kw = Blocklayout.BmKwInline(model, box);
+        if ((kw > 0) && (kw != Sizing.SzKwFit())) {
+            if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 0) {
+                return Blocklayout.BmInlineOf(model, box);
+            }
+        }
         if (Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) {
             return Sizing.SzAuto();
         }

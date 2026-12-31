@@ -315,7 +315,7 @@ public static class Usedlentest {
         Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlWidth(), 2), 3200, "50%");
         Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlHeight(), 2), 6400, "calc(100% - 20px)");
         Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlHeight(), 3), -1280, "less 20px");
-        Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlWidth(), 1), 0, "min-content is no length: nought, as every host had it");
+        Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlWidth(), 1), Sizing.SzAuto(), "min-content is no length: auto until layout sizes it (D2059)");
         Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlHeight(), 1), Sizing.SzAuto(), "nothing is auto");
         Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMinWidth(), 4), 0, "a bare percentage bound adds nothing");
         Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlMinWidth(), 4), 0, "auto is no minimum");
@@ -589,5 +589,20 @@ public static class Usedlentest {
         Port.AssertEq(Usedlen.UlLhOfText(Port.TextBlob("2lh"), toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 960, 0, 51200, 38400), 1920, "lh is the parent's");
         Port.AssertEq(Usedlen.UlLhOfText(Port.TextBlob("1rlh"), toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 960, 640, 51200, 38400), 640, "rlh the root's");
         Port.AssertEq(Usedlen.UlLhOfText(Port.TextBlob("normal"), toks, prog, ops, stack, ctx, 0, 6, 1024, 1024, 0, 0, 51200, 38400), -1, "normal is the caller's");
+    }
+    [Xunit.Fact]
+    public static void TestSizeKeywords() {
+        byte[] kt = Port.TextBlob("min-contentMAX-CONTENTfit-contentfit-content(5px)fit-content(50%)minmax(1px,2px)min-contents10pxmaxfit-content(1px");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 0, 11), 1, "min-content");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 11, 22), 2, "MAX-CONTENT, case folded");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 22, 33), 3, "fit-content");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 33, 49), 4, "fit-content(5px)");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 49, 65), 4, "fit-content(50%)");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 65, 80), 0, "minmax() is no size keyword");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 80, 92), 0, "min-contents");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 92, 96), 0, "a length");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 96, 99), 0, "max");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 99, 114), 0, "an unclosed function");
+        Port.AssertEq(Usedlen.UlSizeKwAt(kt, 0, 0), 0, "nothing");
     }
 }

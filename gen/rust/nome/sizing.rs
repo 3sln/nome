@@ -16,6 +16,18 @@ pub fn sz_is_auto(v: i32) -> i32 {
     }
     return 0;
 }
+pub fn sz_kw_min() -> i32 {
+    return 1;
+}
+pub fn sz_kw_max() -> i32 {
+    return 2;
+}
+pub fn sz_kw_fit() -> i32 {
+    return 3;
+}
+pub fn sz_kw_fit_arg() -> i32 {
+    return 4;
+}
 pub fn sz_size() -> i32 {
     return 0;
 }

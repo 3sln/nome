@@ -3099,6 +3099,12 @@ pub(crate) fn tp_atomic_width(boxes: &mut crate::port::Cells, model: &mut crate:
             size = 0;
         }
     }
+    // D2061: AND ITS SIZE IS THE ONE `min-width` AND `max-width` GIVE
+    // (CSS 2.1 10.4), as layout draws it (`bl-inline-size`): the line
+    // advanced by the authored `width` alone, so `width: 100px;
+    // max-width: 14px` left an 86px hole after the box and `width: 0;
+    // min-width: 14px` drew the next text over it.
+    size = bm_clamp_inline(model, b, size);
     if sz_is_auto(ms) == 1 {
         ms = 0;
     }

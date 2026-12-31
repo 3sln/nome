@@ -13707,6 +13707,92 @@ func main() {
 				vAbs("vertical-rl", `<span style="display:inline-block">`, `</span>`)+" | "+vAbs("vertical-lr", `<span style="display:inline-block">`, `</span>`)+" / "+
 					vAbs("vertical-rl", `<span>`, `</span>`)+" | "+vAbs("vertical-lr", `<span>`, `</span>`),
 				"366,42 378,42 | 26,42 14,42 / 366,42 378,42 | 26,42 14,42")
+			// D2059 (note §69): AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2)
+			// IS ITS CONTENT'S SIZE. `min-content`, `max-content`,
+			// `fit-content` and `fit-content(L)` were read as lengths of
+			// nought: an inline-block, float or flex item of `width:
+			// min-content` took no room (`b` at 5, not 18), a block's
+			// `max-width: max-content` collapsed it, `fit-content(50%)`
+			// panicked. Each against a form whose `auto` size is that size:
+			// min-content as `XY<br>ab` (the widest word), max-content as
+			// `white-space: nowrap` in a 20px box, a block's keyword width or
+			// bound with `margin-left: auto` as a right float of the same
+			// content, `fit-content(25px)` as `max-width: 25px`, a keyword
+			// minimum on a `width: 0` box, a table, a grid item, an
+			// absolutely positioned box at `right: 0`, `height: min-content`
+			// as `auto`.
+			ib := `<span style="display:inline-block`
+			kwForms := func(mc, xc, fit25, wmin, rfmin, rfmax, rfmin2, tmin, tmax, gmin, amin, hmin string) string {
+				narrow := func(in string) string { return body(`<div style="width:20px">` + in + `</div>`) }
+				return body(`a`+ib+mc+`</span>b`) + " | " + narrow(`a`+ib+xc+`</span>b`) + " | " +
+					body(`<div style="float:left`+mc+`</div>b`) + " | " +
+					body(`<div style="display:flex"><div style="`+strings.TrimPrefix(mc, `;`)+`</div><div>b</div></div>`) + " | " +
+					body(`<div style="display:flex;width:20px"><div style="flex-shrink:0`+xc+`</div><div>b</div></div>`) + " | " +
+					body(rfmin) + " | " + body(rfmax) + " | " + body(rfmin2) + " | " +
+					body(`a`+ib+fit25+`</span>b`) + " | " + narrow(`a`+ib+wmin+`</span>b`) + " | " +
+					body(tmin) + " | " + narrow(tmax) + " | " + body(gmin) + " | " + body(amin) + " | " + body(hmin)
+			}
+			check("D2059 an intrinsic size keyword is its content's size (min-content and max-content on an inline-block, a float, a flex item; a block's min-content, max-content, fit-content, max-width; fit-content(L); a keyword minimum; a table; a grid item; an absolute box; height), as the auto form of that size",
+				kwForms(`;width:min-content">XY ab`, `;width:max-content">XY ab`, `;width:fit-content(25px)">XY ab cd`, `;width:0;min-width:max-content">XY ab`,
+					`<div style="width:min-content;margin-left:auto">XY ab</div><div style="max-width:min-content;margin-left:auto">XY ab</div>`,
+					`<div style="width:max-content;margin-left:auto">XY ab</div><div style="width:fit-content;margin-left:auto">XY ab</div><div style="max-width:max-content;margin-left:auto">XY ab</div>`,
+					`<div style="width:fit-content(50%);margin-left:auto">XY ab</div>`,
+					`<table style="width:min-content"><tr><td>XY ab</td><td>b</td></tr></table>`,
+					`<table style="width:max-content"><tr><td>XY ab</td><td>b</td></tr></table>`,
+					`<div style="display:grid;grid-template-columns:auto auto"><div style="width:min-content">XY ab</div><div>b</div></div>`,
+					`<div style="position:relative">q<div style="position:absolute;top:0;right:0;width:min-content">XY ab</div></div>`,
+					`<div style="height:min-content">XY</div>b`)+" / "+
+					kwForms(`;">XY<br>ab`, `;white-space:nowrap">XY ab`, `;max-width:25px">XY ab cd`, `;white-space:nowrap">XY ab`,
+						`<div style="float:right">XY<br>ab</div><div style="clear:both;float:right">XY<br>ab</div>`,
+						`<div style="float:right">XY ab</div><div style="clear:both;float:right">XY ab</div><div style="clear:both;float:right">XY ab</div>`,
+						`<div style="float:right">XY ab</div>`,
+						`<table><tr><td>XY<br>ab</td><td>b</td></tr></table>`,
+						`<table style="white-space:nowrap"><tr><td>XY ab</td><td>b</td></tr></table>`,
+						`<div style="display:grid;grid-template-columns:auto auto"><div>XY<br>ab</div><div>b</div></div>`,
+						`<div style="position:relative">q<div style="position:absolute;top:0;right:0">XY<br>ab</div></div>`,
+						`<div>XY</div>b`),
+				"0,21 5,9 5,21 18,21 | 0,9 0,21 0,33 | 0,9 0,21 13,9 | 0,9 0,21 13,9 | 0,9 27,9 | 386,9 386,21 386,33 386,45 | 372,9 372,21 372,33 | 372,9 | 0,33 5,9 5,21 5,33 30,33 | 0,9 0,21 0,33 | 3,17 3,35 28,26 | 3,17 51,17 | 0,9 0,21 203,9 | 0,9 386,9 386,21 | 0,9 0,21 / 0,21 5,9 5,21 18,21 | 0,9 0,21 0,33 | 0,9 0,21 13,9 | 0,9 0,21 13,9 | 0,9 27,9 | 386,9 386,21 386,33 386,45 | 372,9 372,21 372,33 | 372,9 | 0,33 5,9 5,21 5,33 30,33 | 0,9 0,21 0,33 | 3,17 3,35 28,26 | 3,17 51,17 | 0,9 0,21 203,9 | 0,9 386,9 386,21 | 0,9 0,21")
+			// D2061 (note §69): AN ATOMIC INLINE'S LINE ADVANCE IS ITS
+			// CLAMPED SIZE (CSS 2.1 10.4), as layout draws it: `width: 0;
+			// min-width: 14px` drew `b` over the box (5), `width: 100px;
+			// max-width: 14px` left a hole (105). Each against `width:
+			// 14px`, and an empty one's minimum against an empty `width:
+			// 14px` one.
+			check("D2061 an atomic inline advances its line by its size clamped by min-width and max-width (a minimum over width:0, a maximum under 100px, an empty one), as at the clamped width",
+				body(`a`+ib+`;width:0;min-width:14px">XY</span>b`)+" | "+body(`a`+ib+`;width:100px;max-width:14px">XY</span>b`)+" | "+
+					body(`a`+ib+`;min-width:14px"></span>b`)+" / "+
+					body(`a`+ib+`;width:14px">XY</span>b`)+" | "+body(`a`+ib+`;width:14px">XY</span>b`)+" | "+
+					body(`a`+ib+`;width:14px"></span>b`),
+				"0,9 5,9 19,9 | 0,9 5,9 19,9 | 0,9 19,9 / 0,9 5,9 19,9 | 0,9 5,9 19,9 | 0,9 19,9")
+			// D2060 (note §69): 12.6 GROWS EVERY ROW WITH A GROWTH LIMIT, not
+			// only an `auto`-minimum one (D1846): a `minmax(10px, 30px)` row
+			// in a 60px grid (`align-content: start`) stayed at its item's
+			// 12px (`z` at 21) and so did one in an `auto`-height grid, whose
+			// free space is infinite (12.6: sized under a max-content
+			// constraint). Each against the row at its limit: `30px`; two
+			// such rows and an `auto` one (12px, its limit) share a 50px
+			// grid's free space equally, 50 - (10 + 10 + 12) = 18, so
+			// `19px 19px`; `minmax(auto, 30px)` too. Controls already right: a column
+			// (`gt-maximise`), `fit-content(30px)` and `minmax(min-content,
+			// max-content)` rows, whose limits are their content (`auto`).
+			grid := func(tpl, style, items string) string {
+				return body(`<div style="display:grid;` + tpl + `;` + style + `">` + items + `</div>`)
+			}
+			az := `<div>a</div><div>z</div>`
+			rowLimits := func(r1030, r2, rauto, col, fit, mm string) string {
+				return grid("grid-template-rows:"+r1030+" auto", "height:60px;align-content:start", az) + " | " +
+					grid("grid-template-rows:"+r1030+" auto", "", az) + " | " +
+					grid("grid-template-rows:"+r2+" auto", "height:50px;align-content:start", `<div>a</div><div>b</div><div>z</div>`) + " | " +
+					grid("grid-template-rows:"+rauto+" auto", "height:60px;align-content:start", az) + " | " +
+					grid("grid-template-rows:"+rauto+" auto", "", az) + " | " +
+					grid("grid-template-columns:"+col+" auto", "width:100px;justify-content:start", az) + " | " +
+					grid("grid-template-rows:"+fit+" auto", "", az) + " | " +
+					grid("grid-template-rows:"+mm+" auto", "", az)
+			}
+			check("D2060 a grid row with a length maximum grows to it (minmax(10px,30px) at a definite and an auto height, two sharing a definite height, minmax(auto,30px) both ways; controls: a column, fit-content(30px), minmax(min-content,max-content)), as at that length",
+				rowLimits("minmax(10px,30px)", "minmax(10px,30px) minmax(10px,30px)", "minmax(auto,30px)", "minmax(10px,30px)", "fit-content(30px)", "minmax(min-content,max-content)")+" / "+
+					rowLimits("30px", "19px 19px", "30px", "30px", "auto", "auto"),
+				"0,9 0,39 | 0,9 0,39 | 0,9 0,28 0,47 | 0,9 0,39 | 0,9 0,39 | 0,9 30,9 | 0,9 0,21 | 0,9 0,21 / 0,9 0,39 | 0,9 0,39 | 0,9 0,28 0,47 | 0,9 0,39 | 0,9 0,39 | 0,9 30,9 | 0,9 0,21 | 0,9 0,21")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

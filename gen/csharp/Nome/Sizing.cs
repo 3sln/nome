@@ -17,6 +17,18 @@ internal static class Sizing {
         }
         return 0;
     }
+    public static int SzKwMin() {
+        return 1;
+    }
+    public static int SzKwMax() {
+        return 2;
+    }
+    public static int SzKwFit() {
+        return 3;
+    }
+    public static int SzKwFitArg() {
+        return 4;
+    }
     public static int SzSize() {
         return 0;
     }

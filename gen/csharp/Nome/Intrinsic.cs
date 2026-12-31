@@ -257,6 +257,17 @@ internal static class Intrinsic {
         }
         return InIsFloat(facts, model, kid);
     }
+    internal static int InOwnSaid(Port.Cells model, int box) {
+        // D2059: box `box`'s inline size as ITS OWN row reads it: `auto`
+        // where an intrinsic keyword wrote it (`rd-kw-of`), which
+        // is its content's and so is decided from this row again each
+        // pass; its parent's fold still takes the written size
+        // (`in-contrib`), the keyword's contribution (css-sizing-3 5.2).
+        if (Blocklayout.BmKwInline(model, box) > 0) {
+            return Sizing.SzAuto();
+        }
+        return Blocklayout.BmInlineOf(model, box);
+    }
     internal static int InSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
         // Whether in-flow child `kid` sits beside a float run before it.
         if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
@@ -418,7 +429,7 @@ internal static class Intrinsic {
         if (Blocklayout.BmOrthoMode(model, box) >= 0) {
             return InAt(intr, box, field);
         }
-        int said = Blocklayout.BmInlineOf(model, box);
+        int said = InOwnSaid(model, box);
         if (Sizing.SzIsAuto(said) == 0) {
             if (field == InMin()) {
                 if (Blocklayout.BmCompressible(model, box) == 1) {
@@ -451,7 +462,7 @@ internal static class Intrinsic {
         // replaced element's (its natural size; its suggestions are
         // `ar-flex-minimum`'s). A size-contained box with a `width` is not
         // seen here (its content would count; it should be nought).
-        if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1) {
+        if (Sizing.SzIsAuto(InOwnSaid(model, box)) == 1) {
             return InAt(intr, box, InMin());
         }
         if (Blocklayout.BmOrthoMode(model, box) >= 0) {
@@ -532,14 +543,14 @@ internal static class Intrinsic {
         // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
         // cell holding blocks (a paragraph's row was already its text). Not an
         // orthogonal cell, whose row is its turned border box (D1359).
-        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1)) {
+        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && (Sizing.SzIsAuto(InOwnSaid(model, box)) == 1)) {
             Port.Cells tw = Port.NewCells();
             if (Tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
                 InSet(intr, box, Port.CellsAt(tw, 0), Port.CellsAt(tw, 1));
                 return 1;
             }
         }
-        int said = Blocklayout.BmInlineOf(model, box);
+        int said = InOwnSaid(model, box);
         if ((Sizing.SzIsAuto(said) == 0) && ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItTableCell()) || (Blocklayout.BmOrthoMode(model, box) >= 0))) {
             if (Blocklayout.BmCompressible(model, box) == 1) {
                 InSet(intr, box, 0, Lu.LuClamp(said));

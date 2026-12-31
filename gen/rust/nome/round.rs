@@ -3477,6 +3477,139 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
     }
     return 1;
 }
+pub(crate) fn rd_kw_of(model: &mut crate::port::Cells, intr: &mut crate::port::Cells, b: i32, kw: i32, avail: i32) -> i32 {
+    // Keyword `kw`'s content size for box `b`, `avail` the stretch-fit
+    // content size (-1 unknown: `max-content`'s).
+    let lo: i32 = bl_in_at(intr, b, bl_in_min());
+    let hi: i32 = bl_in_at(intr, b, bl_in_max());
+    let mut room: i32 = avail;
+    if kw == sz_kw_min() {
+        return lo;
+    }
+    if kw == sz_kw_max() {
+        return hi;
+    }
+    if kw == sz_kw_fit_arg() {
+        let mut arg: i32 = bm_at(model, b, bm_fit_arg());
+        if bm_is_border_box(model, b) == 1 {
+            arg -= lu_clamp(bm_at(model, b, bm_edges_inline_start())) + lu_clamp(bm_at(model, b, bm_edges_inline_end()));
+        }
+        room = arg;
+    }
+    if room < 0 {
+        if kw == sz_kw_fit_arg() {
+            room = 0;
+        } else {
+            return hi;
+        }
+    }
+    if lo > room {
+        room = lo;
+    }
+    if room > hi {
+        return hi;
+    }
+    return room;
+}
+pub(crate) fn rd_kw_bounds(mut model: &mut crate::port::Cells, intr: &mut crate::port::Cells, b: i32, avail: i32) -> i32 {
+    // Box `b`'s keyword clamps written from its rows; 1 where one moved.
+    let code: i32 = bm_at(model, b, bm_size_kw());
+    let nkw: i32 = (code / 8) % 4;
+    let xkw: i32 = (code / 32) % 4;
+    let row: i32 = b * bm_stride();
+    let mut add: i32 = 0;
+    let mut moved: i32 = 0;
+    // Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`
+    // clamp, which that walk will take the edges off.
+    if (crate::port::cells_at(model, row + bm_border_box()) & 1) == 1 {
+        add = lu_clamp(bm_at(model, b, bm_edges_inline_start())) + lu_clamp(bm_at(model, b, bm_edges_inline_end()));
+    }
+    if nkw > 0 {
+        let v: i32 = rd_kw_of(model, intr, b, nkw, avail) + add;
+        if v != bm_at(model, b, bm_min_inline_size()) {
+            td_cold_put(model, row, bm_min_inline_size(), v);
+            moved = 1;
+        }
+    }
+    if xkw > 0 {
+        let v: i32 = rd_kw_of(model, intr, b, xkw, avail) + add;
+        if v != bm_at(model, b, bm_max_inline_size()) {
+            td_cold_put(model, row, bm_max_inline_size(), v);
+            moved = 1;
+        }
+    }
+    return moved;
+}
+pub(crate) fn rd_kw_self_sized(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+    // 1 where box `b`'s `fit-content` inline size is what its `auto`
+    // already is -- an atomic inline, a float, an out-of-flow box -- so
+    // only the keywords that are not shrink-to-fit are written for it.
+    if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) != it_flow()) {
+        return 1;
+    }
+    if bm_at(model, b, bm_float()) != 0 {
+        return 1;
+    }
+    if af_at(facts, b, af_flow()) != 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_keyword_one(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, widths: &mut crate::port::Cells, b: i32) -> i32 {
+    // Box `b`'s keyword clamps and keyword inline size written from
+    // its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for
+    // the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor
+    // a box whose size is no longer `auto` or this pass's.
+    if (bm_at(model, b, bm_size_kw()) == 0) || (bm_ortho_mode(model, b) >= 0) {
+        return 0;
+    }
+    if bx_at(boxes, b, bf_inner()) == it_table() {
+        return 0;
+    }
+    let mut avail: i32 = -1;
+    let kw: i32 = bm_kw_inline(model, b);
+    if b < crate::port::cells_len(widths) {
+        avail = crate::port::cells_at(widths, b);
+    }
+    rd_kw_bounds(model, intr, b, avail);
+    if (kw > 0) && ((sz_is_auto(bm_inline_of(model, b)) == 1) || (bm_at(model, b, bm_shrunk()) == 1)) {
+        if (kw != sz_kw_fit()) || ((avail >= 0) && (rd_kw_self_sized(boxes, facts, model, b) == 0)) {
+            let kwsize: i32 = rd_kw_of(model, intr, b, kw, avail);
+            let mut used: i32 = bm_clamp_inline(model, b, kwsize);
+            if used < 0 {
+                used = 0;
+            }
+            crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
+            td_cold_put(model, b * bm_stride(), bm_shrunk(), 1);
+        }
+    }
+    return 0;
+}
+pub fn rd_keyword_items(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, widths: &mut crate::port::Cells) -> i32 {
+    // Every flex and grid item's keyword size and clamps
+    // (`rd-keyword-one`) before their containers size them: a flex
+    // item's is its base size and clamps (css-flexbox-1 9.2 step 3), a
+    // grid item's no `auto` one to stretch (css-grid-2 6.2). Every other
+    // box's is `rd-shrink-inline-blocks`'s, which counts it.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let inner: i32 = bx_at(boxes, b, bf_inner());
+        if (inner == it_flex()) || (inner == it_grid()) {
+            let many: i32 = bx_at(boxes, b, bf_count());
+            let mut c: i32 = 0;
+            while c < many {
+                let kid: i32 = bx_kid(boxes, kids, b, c);
+                if (kid >= 0) && (kid < n) {
+                    rd_keyword_one(model, boxes, facts, intr, widths, kid);
+                }
+                c += 1;
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub fn rd_atomic_stride() -> i32 {
     return 6;
 }
@@ -3511,8 +3644,9 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         crate::port::cells_push(widths, bm_at(model, b, bm_inline_size()));
         // ONLY ITS OWN (D1240): an absolutely positioned box's
         // pre-solved width (`rd-abs-widths`) is that function's to redo.
+        // D2059: and a keyword size's, decided again below.
         if bm_at(model, b, bm_shrunk()) == 1 {
-            if (bx_at(boxes, b, bf_outer()) == ot_inline()) || (bm_at(model, b, bm_float()) != 0) {
+            if ((bx_at(boxes, b, bf_outer()) == ot_inline()) || (bm_at(model, b, bm_float()) != 0)) || (bm_kw_inline(model, b) > 0) {
                 crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), sz_auto());
             }
         }
@@ -3524,9 +3658,18 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         ratio_box += 1;
     }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    // D2059: the keyword clamps first, which the sizes below meet.
+    b = 0;
+    while b < n {
+        if (bm_at(model, b, bm_size_kw()) >= 8) && (bm_ortho_mode(model, b) < 0) {
+            wrote += rd_kw_bounds(model, intr, b, crate::port::cells_at(widths, b));
+        }
+        b += 1;
+    }
     b = 0;
     while b < n {
         let mut shrinks: i32 = 0;
+        let kw: i32 = bm_kw_inline(model, b);
         // AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
         // S1): `float` blockifies, so a float's own OUTER is
         // block and this is the one place that has to ask
@@ -3538,6 +3681,19 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         }
         if bm_at(model, b, bm_float()) != 0 {
             shrinks = 1;
+        }
+        // D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,
+        // of any kind, empty too (its rows are nought): `fit-content`
+        // a block's or a flex or grid item's as an inline-block's `auto`
+        // (css-sizing-3 3.2), the others `rd-kw-of`'s. Not an
+        // out-of-flow box's `fit-content`, which is its `auto`.
+        // A table's is `tl-widths`' (`tl-one-width`).
+        if kw > 0 {
+            if (kw != sz_kw_fit()) || (af_at(facts, b, af_flow()) == 1) {
+                if bx_at(boxes, b, bf_inner()) != it_table() {
+                    shrinks = 2;
+                }
+            }
         }
         // NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
         // placed as a block at its column's foot, so it fills the
@@ -3551,7 +3707,7 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
             shrinks = 0;
         }
         if shrinks > 0 {
-            if bx_at(boxes, b, bf_count()) > 0 {
+            if (bx_at(boxes, b, bf_count()) > 0) || (shrinks == 2) {
                 if (sz_is_auto(bm_inline_of(model, b)) + bm_at(model, b, bm_shrunk())) > 0 {
                     let hi: i32 = bl_in_at(intr, b, bl_in_max());
                     let mut lo: i32 = bl_in_at(intr, b, bl_in_min());
@@ -3561,6 +3717,9 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
                     // 3.5): its base and its annotations do not break.
                     if bx_at(boxes, b, bf_inner()) == it_ruby_segment() {
                         lo = hi;
+                    }
+                    if (kw > 0) && (kw != sz_kw_fit()) {
+                        used = rd_kw_of(model, intr, b, kw, used);
                     }
                     if used < lo {
                         used = lo;
@@ -4235,8 +4394,15 @@ pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port
         if ((sz_is_auto(bm_pct_of(model, r#box)) == 1) && (bm_ortho_mode(model, r#box) < 0)) && ((bm_at(model, r#box, bm_shrunk()) == 1) || (sz_is_auto(bm_inline_of(model, r#box)) == 1)) {
             let ls: i32 = mp_eval(model, r#box, 102, wide, rd_fx_inset(rows, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), wide));
             let le: i32 = mp_eval(model, r#box, 103, wide, rd_fx_inset(rows, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), wide));
+            let akw: i32 = bm_kw_inline(model, r#box);
+            let mut asize: i32 = sz_auto();
+            // D2059: a keyword width other than `fit-content` is its
+            // size (`rd-kw-of`), solved as a given `width` (10.3.7).
+            if (akw > 0) && (akw != sz_kw_fit()) {
+                asize = rd_kw_of(model, intr, r#box, akw, -1);
+            }
             if (ls != po_auto()) || (le != po_auto()) {
-                po_inline(wide, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), sz_auto(), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), 0, bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), 0, poi);
+                po_inline(wide, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), asize, ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), 0, bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), 0, poi);
                 let mut used: i32 = bm_clamp_inline(model, r#box, po_size(poi));
                 if used < 0 {
                     used = 0;
@@ -4334,6 +4500,10 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
             }
             if (kid >= 0) && (bm_ortho_mode(model, kid) < 0) {
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, m));
+                // D2059: a keyword base size flexed is no keyword's now.
+                if bm_kw_inline(model, kid) > 0 {
+                    td_cold_put(model, kid * bm_stride(), bm_shrunk(), 0);
+                }
                 mp_owned(model, kid, 0);
                 // THE FLEXED WIDTH IS THE USED ONE, a percentage
                 // `width` too (D1298; css-flexbox-1 9.7): left a
@@ -4559,6 +4729,9 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
         ratio_box += 1;
     }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    // D2059: a flex or grid item's keyword size and clamps first
+    // (`rd-keyword-items`).
+    rd_keyword_items(model, boxes, kids, facts, intr, widths);
     let gridded: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut gb: i32 = 0;
     let mut rgb: i32 = 0;
@@ -9912,6 +10085,14 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
     return filled;
 }
 pub(crate) fn rd_fx_size(model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
+    // D2059: a keyword width other than `fit-content` is its written
+    // size, which no containing block changes (`rd-kw-of`).
+    let kw: i32 = bm_kw_inline(model, r#box);
+    if (kw > 0) && (kw != sz_kw_fit()) {
+        if sz_is_auto(bm_inline_of(model, r#box)) == 0 {
+            return bm_inline_of(model, r#box);
+        }
+    }
     if bm_at(model, r#box, bm_shrunk()) == 1 {
         return sz_auto();
     }
