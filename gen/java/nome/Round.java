@@ -8127,6 +8127,47 @@ final class Round {
         }
         return save;
     }
+    public static int rdPushOwner(Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells ix, int para) {
+        int pp = rdBixFirst(ix, para);
+        int owner = para;
+        int going = 1;
+        if (pp < 0) {
+            return para;
+        }
+        while (going == 1) {
+            int parent = rdBixParent(ix, owner);
+            going = 0;
+            if ((parent >= 0) && (Adjoin.afAt(facts, parent, Adjoin.afRoot()) == 0)) {
+                int cp = rdBixFirst(ix, parent);
+                int j = 0;
+                int before = 0;
+                int at = -1;
+                while (j < Boxtree.bxAt(boxes, parent, Boxtree.bfCount())) {
+                    int s = Boxtree.bxKid(boxes, kids, parent, j);
+                    if (s == owner) {
+                        at = j;
+                    }
+                    if ((at < 0) && ((Adjoin.afAt(facts, s, Adjoin.afFlow()) == 1) && (rdIsFloat(facts, model, s) == 0))) {
+                        before = 1;
+                    }
+                    j += 1;
+                }
+                if (((at >= 0) && (before == 0)) && ((cp >= 0) && ((rdFpAt(placed, cp, rdFpPage()) == rdFpAt(placed, pp, rdFpPage())) && (rdFpAt(placed, cp, rdFpBlock()) == 0)))) {
+                    owner = parent;
+                    going = 1;
+                }
+            }
+        }
+        return owner;
+    }
+    public static int rdWidowPushed(Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells model, int para, int room) {
+        int total = Blocklayout.blLineCount(lines, para);
+        int fits = Blocklayout.blLinesFit(heights, Blocklayout.blLineFirst(lines, para), room - Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart()), 0, total);
+        if ((fits < total) && ((fits >= Blocklayout.blBreakAt(brk, para, Blocklayout.blOrphans())) && ((total - fits) < Blocklayout.blBreakAt(brk, para, Blocklayout.blWidows())))) {
+            return 1;
+        }
+        return 0;
+    }
     public static int rdAvoidProbeDrops(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells out) {
         Port.cellsDrop(out, 0);
         if (rdBandsCount(bands) == 0) {
@@ -8144,12 +8185,22 @@ final class Round {
                 int pp = rdBixFirst(ix, para);
                 int b = rdBixParent(ix, para);
                 int owner = -1;
+                int alone = 0;
                 while ((b >= 0) && (owner < 0)) {
                     if (Breaks.bkAvoids(Blocklayout.blBreakAt(brk, b, Blocklayout.blInside()), Breaks.bkTypePage()) == 1) {
                         owner = b;
                     } else {
                         b = rdBixParent(ix, b);
                     }
+                }
+                // D2041: OR THE PARAGRAPH ITSELF, pushed whole by its widows
+                // (the widows test below, at the place it would have started),
+                // with each container it starts at its page's top
+                // (`rd-push-owner`): the anonymous block of a `div` whose float
+                // comes first is that `div`'s, and the float its.
+                if ((owner < 0) && ((Blocklayout.blLineCount(lines, para) > 1) && ((Blocklayout.blBreakAt(brk, para, Blocklayout.blOrphans()) > 1) || (Blocklayout.blBreakAt(brk, para, Blocklayout.blWidows()) > 1)))) {
+                    owner = rdPushOwner(placed, boxes, kids, facts, model, ix, para);
+                    alone = 1;
                 }
                 if ((owner >= 0) && (pp >= 0)) {
                     int bp = rdBixFirst(ix, owner);
@@ -8161,7 +8212,7 @@ final class Round {
                             int pw = Fragment.frAt(frags, pf, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd()));
                             int bsize = Fragment.frAt(frags, rdFpAt(placed, bp, rdFpFrag()), Fragment.ffBlockSize());
                             // And it could fit there at that width (`rd-rows-saving`).
-                            if ((y0 > 0) && ((y0 < Port.cellsAt(budget, page - 1)) && (((y0 + bsize) - rdRowsSaving(heights, lines, bands, para, pw)) <= Port.cellsAt(budget, page - 1)))) {
+                            if (((y0 > 0) && ((y0 < Port.cellsAt(budget, page - 1)) && (((y0 + bsize) - rdRowsSaving(heights, lines, bands, para, pw)) <= Port.cellsAt(budget, page - 1)))) && ((alone == 0) || (rdWidowPushed(lines, heights, brk, model, para, Port.cellsAt(budget, page - 1) - (y0 + (rdFpAt(placed, pp, rdFpBlock()) - rdFpAt(placed, bp, rdFpBlock())))) == 1))) {
                                 int y = y0 + (rdFpAt(placed, pp, rdFpBlock()) - rdFpAt(placed, bp, rdFpBlock()));
                                 int pbfc = para;
                                 if (Adjoin.afAt(facts, para, Adjoin.afBfc()) == 0) {

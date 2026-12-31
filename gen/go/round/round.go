@@ -8645,6 +8645,49 @@ func rdRowsSaving(heights *port.Cells, lines *port.Cells, bands *port.Cells, par
 	return save
 }
 
+func rdPushOwner(placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, ix *port.Cells, para int32) int32 {
+	var pp int32 = RdBixFirst(ix, para)
+	var owner int32 = para
+	var going int32 = 1
+	if pp < 0 {
+		return para
+	}
+	for going == 1 {
+		var parent int32 = RdBixParent(ix, owner)
+		going = 0
+		if (parent >= 0) && (adjoin.AfAt(facts, parent, adjoin.AfRoot()) == 0) {
+			var cp int32 = RdBixFirst(ix, parent)
+			var j int32 = 0
+			var before int32 = 0
+			var at int32 = -1
+			for j < boxtree.BxAt(boxes, parent, boxtree.BfCount()) {
+				var s int32 = boxtree.BxKid(boxes, kids, parent, j)
+				if s == owner {
+					at = j
+				}
+				if (at < 0) && ((adjoin.AfAt(facts, s, adjoin.AfFlow()) == 1) && (RdIsFloat(facts, model, s) == 0)) {
+					before = 1
+				}
+				j += 1
+			}
+			if ((at >= 0) && (before == 0)) && ((cp >= 0) && ((RdFpAt(placed, cp, RdFpPage()) == RdFpAt(placed, pp, RdFpPage())) && (RdFpAt(placed, cp, RdFpBlock()) == 0))) {
+				owner = parent
+				going = 1
+			}
+		}
+	}
+	return owner
+}
+
+func rdWidowPushed(lines *port.Cells, heights *port.Cells, brk *port.Cells, model *port.Cells, para int32, room int32) int32 {
+	var total int32 = blocklayout.BlLineCount(lines, para)
+	var fits int32 = blocklayout.BlLinesFit(heights, blocklayout.BlLineFirst(lines, para), room-blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart()), 0, total)
+	if (fits < total) && ((fits >= blocklayout.BlBreakAt(brk, para, blocklayout.BlOrphans())) && ((total - fits) < blocklayout.BlBreakAt(brk, para, blocklayout.BlWidows()))) {
+		return 1
+	}
+	return 0
+}
+
 func RdAvoidProbeDrops(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, budget *port.Cells, probed *port.Cells, bands *port.Cells, out *port.Cells) int32 {
 	budgetV := budget.V
 	probedV := probed.V
@@ -8664,12 +8707,22 @@ func RdAvoidProbeDrops(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 			var pp int32 = RdBixFirst(ix, para)
 			var b int32 = RdBixParent(ix, para)
 			var owner int32 = -1
+			var alone int32 = 0
 			for (b >= 0) && (owner < 0) {
 				if breaks.BkAvoids(blocklayout.BlBreakAt(brk, b, blocklayout.BlInside()), breaks.BkTypePage()) == 1 {
 					owner = b
 				} else {
 					b = RdBixParent(ix, b)
 				}
+			}
+			// D2041: OR THE PARAGRAPH ITSELF, pushed whole by its widows
+			// (the widows test below, at the place it would have started),
+			// with each container it starts at its page's top
+			// (`rd-push-owner`): the anonymous block of a `div` whose float
+			// comes first is that `div`'s, and the float its.
+			if (owner < 0) && ((blocklayout.BlLineCount(lines, para) > 1) && ((blocklayout.BlBreakAt(brk, para, blocklayout.BlOrphans()) > 1) || (blocklayout.BlBreakAt(brk, para, blocklayout.BlWidows()) > 1))) {
+				owner = rdPushOwner(placed, boxes, kids, facts, model, ix, para)
+				alone = 1
 			}
 			if (owner >= 0) && (pp >= 0) {
 				var bp int32 = RdBixFirst(ix, owner)
@@ -8681,7 +8734,7 @@ func RdAvoidProbeDrops(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 						var pw int32 = fragment.FrAt(frags, pf, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
 						var bsize int32 = fragment.FrAt(frags, RdFpAt(placed, bp, RdFpFrag()), fragment.FfBlockSize())
 						// And it could fit there at that width (`rd-rows-saving`).
-						if (y0 > 0) && ((y0 < budgetV[page-1]) && (((y0 + bsize) - rdRowsSaving(heights, lines, bands, para, pw)) <= budgetV[page-1])) {
+						if ((y0 > 0) && ((y0 < budgetV[page-1]) && (((y0 + bsize) - rdRowsSaving(heights, lines, bands, para, pw)) <= budgetV[page-1]))) && ((alone == 0) || (rdWidowPushed(lines, heights, brk, model, para, budgetV[page-1]-(y0+(RdFpAt(placed, pp, RdFpBlock())-RdFpAt(placed, bp, RdFpBlock())))) == 1)) {
 							var y int32 = y0 + (RdFpAt(placed, pp, RdFpBlock()) - RdFpAt(placed, bp, RdFpBlock()))
 							var pbfc int32 = para
 							if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 0 {

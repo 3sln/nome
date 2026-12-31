@@ -7958,6 +7958,46 @@
         (set i (+ i 1))))
     (return save)))
 
+;; D2041: the box a paragraph pushed whole moved with: the paragraph, or
+;; the outermost container whose first placement is at the top of the
+;; paragraph's first page and in which nothing in flow comes before it (a
+;; float may: it is placed apart). Not past a root.
+(defn ^I32 rd-push-owner [^Cells placed ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^Cells ix ^I32 para]
+  (let [^I32 pp (rd-bix-first ix para) ^:mut ^I32 owner para ^:mut ^I32 going 1]
+    (if (< pp 0) (return para))
+    (while (== going 1)
+      (let [^I32 parent (rd-bix-parent ix owner)]
+        (set going 0)
+        (if (and (>= parent 0) (== (af-at facts parent (af-root)) 0))
+          (let [^I32 cp (rd-bix-first ix parent) ^:mut ^I32 j 0 ^:mut ^I32 before 0 ^:mut ^I32 at -1]
+            (while (< j (bx-at boxes parent (bf-count)))
+              (let [^I32 s (bx-kid boxes kids parent j)]
+                (if (== s owner) (set at j))
+                (if (and (< at 0) (and (== (af-at facts s (af-flow)) 1) (== (rd-is-float facts model s) 0)))
+                  (set before 1))
+                (set j (+ j 1))))
+            (if (and (and (>= at 0) (== before 0))
+                     (and (>= cp 0)
+                          (and (== (rd-fp-at placed cp (rd-fp-page)) (rd-fp-at placed pp (rd-fp-page)))
+                               (== (rd-fp-at placed cp (rd-fp-block)) 0))))
+              (do (set owner parent) (set going 1)))))))
+    (return owner)))
+
+;; D2041: whether `para`'s present lines, in `room` from its border box's
+;; start, are refused by its widows alone: as many as fit there meet
+;; `orphans` and leave fewer than `widows` (D1994's test; css-break-3 4.4).
+(defn ^I32 rd-widow-pushed [^Cells lines ^Cells heights ^Cells brk ^Cells model
+                            ^I32 para ^I32 room]
+  (let [^I32 total (bl-line-count lines para)
+        ^I32 fits (bl-lines-fit heights (bl-line-first lines para)
+                                (- room (bm-at model para (bm-edges-block-start))) 0 total)]
+    (if (and (< fits total)
+             (and (>= fits (bl-break-at brk para (bl-orphans)))
+                  (< (- total fits) (bl-break-at brk para (bl-widows)))))
+      (return 1)))
+  (return 0))
+
 (defn ^:pub ^I32 rd-avoid-probe-drops [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
                                        ^Cells facts ^Cells model ^Cells lines ^Cells heights
                                        ^Cells brk ^Cells windows
@@ -7972,11 +8012,21 @@
       (let [^I32 para (rd-bands-at bands r (rd-bands-para))]
         (if (and (!= para last) (or (>= para (cells-len probed)) (== (cells-at probed para) 0)))
           (let [^I32 pp (rd-bix-first ix para)
-                ^:mut ^I32 b (rd-bix-parent ix para) ^:mut ^I32 owner -1]
+                ^:mut ^I32 b (rd-bix-parent ix para) ^:mut ^I32 owner -1 ^:mut ^I32 alone 0]
             (while (and (>= b 0) (< owner 0))
               (do (if (== (bk-avoids (bl-break-at brk b (bl-inside)) (bk-type-page)) 1)
                     (set owner b)
                     (set b (rd-bix-parent ix b)))))
+            (comment "D2041: OR THE PARAGRAPH ITSELF, pushed whole by its widows")
+            (comment "(the widows test below, at the place it would have started),")
+            (comment "with each container it starts at its page's top")
+            (comment "(`rd-push-owner`): the anonymous block of a `div` whose float")
+            (comment "comes first is that `div`'s, and the float its.")
+            (if (and (< owner 0)
+                     (and (> (bl-line-count lines para) 1)
+                          (or (> (bl-break-at brk para (bl-orphans)) 1)
+                              (> (bl-break-at brk para (bl-widows)) 1))))
+              (do (set owner (rd-push-owner placed boxes kids facts model ix para)) (set alone 1)))
             (if (and (>= owner 0) (>= pp 0))
               (let [^I32 bp (rd-bix-first ix owner)]
                 (if (>= bp 0)
@@ -7996,10 +8046,16 @@
                                           (bm-at model para (bm-edges-inline-end))))
                             ^I32 bsize (fr-at frags (rd-fp-at placed bp (rd-fp-frag)) (ff-block-size))]
                         (comment "And it could fit there at that width (`rd-rows-saving`).")
-                        (if (and (> y0 0)
-                                 (and (< y0 (cells-at budget (- page 1)))
-                                      (<= (- (+ y0 bsize) (rd-rows-saving heights lines bands para pw))
-                                          (cells-at budget (- page 1)))))
+                        (if (and (and (> y0 0)
+                                      (and (< y0 (cells-at budget (- page 1)))
+                                           (<= (- (+ y0 bsize) (rd-rows-saving heights lines bands para pw))
+                                               (cells-at budget (- page 1)))))
+                                 (or (== alone 0)
+                                     (== (rd-widow-pushed lines heights brk model para
+                                                          (- (cells-at budget (- page 1))
+                                                             (+ y0 (- (rd-fp-at placed pp (rd-fp-block))
+                                                                      (rd-fp-at placed bp (rd-fp-block))))))
+                                         1)))
                           (let [^I32 y (+ y0 (- (rd-fp-at placed pp (rd-fp-block)) (rd-fp-at placed bp (rd-fp-block))))
                                 ^:mut ^I32 pbfc para]
                             (if (== (af-at facts para (af-bfc)) 0) (set pbfc (rd-bfc-of ix facts para)))

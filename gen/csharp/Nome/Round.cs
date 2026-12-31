@@ -8127,6 +8127,47 @@ internal static class Round {
         }
         return save;
     }
+    internal static int RdPushOwner(Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells ix, int para) {
+        int pp = RdBixFirst(ix, para);
+        int owner = para;
+        int going = 1;
+        if (pp < 0) {
+            return para;
+        }
+        while (going == 1) {
+            int parent = RdBixParent(ix, owner);
+            going = 0;
+            if ((parent >= 0) && (Adjoin.AfAt(facts, parent, Adjoin.AfRoot()) == 0)) {
+                int cp = RdBixFirst(ix, parent);
+                int j = 0;
+                int before = 0;
+                int at = -1;
+                while (j < Boxtree.BxAt(boxes, parent, Boxtree.BfCount())) {
+                    int s = Boxtree.BxKid(boxes, kids, parent, j);
+                    if (s == owner) {
+                        at = j;
+                    }
+                    if ((at < 0) && ((Adjoin.AfAt(facts, s, Adjoin.AfFlow()) == 1) && (RdIsFloat(facts, model, s) == 0))) {
+                        before = 1;
+                    }
+                    j += 1;
+                }
+                if (((at >= 0) && (before == 0)) && ((cp >= 0) && ((RdFpAt(placed, cp, RdFpPage()) == RdFpAt(placed, pp, RdFpPage())) && (RdFpAt(placed, cp, RdFpBlock()) == 0)))) {
+                    owner = parent;
+                    going = 1;
+                }
+            }
+        }
+        return owner;
+    }
+    internal static int RdWidowPushed(Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells model, int para, int room) {
+        int total = Blocklayout.BlLineCount(lines, para);
+        int fits = Blocklayout.BlLinesFit(heights, Blocklayout.BlLineFirst(lines, para), room - Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart()), 0, total);
+        if ((fits < total) && ((fits >= Blocklayout.BlBreakAt(brk, para, Blocklayout.BlOrphans())) && ((total - fits) < Blocklayout.BlBreakAt(brk, para, Blocklayout.BlWidows())))) {
+            return 1;
+        }
+        return 0;
+    }
     public static int RdAvoidProbeDrops(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells @out) {
         Port.CellsDrop(@out, 0);
         if (RdBandsCount(bands) == 0) {
@@ -8144,12 +8185,22 @@ internal static class Round {
                 int pp = RdBixFirst(ix, para);
                 int b = RdBixParent(ix, para);
                 int owner = -1;
+                int alone = 0;
                 while ((b >= 0) && (owner < 0)) {
                     if (Breaks.BkAvoids(Blocklayout.BlBreakAt(brk, b, Blocklayout.BlInside()), Breaks.BkTypePage()) == 1) {
                         owner = b;
                     } else {
                         b = RdBixParent(ix, b);
                     }
+                }
+                // D2041: OR THE PARAGRAPH ITSELF, pushed whole by its widows
+                // (the widows test below, at the place it would have started),
+                // with each container it starts at its page's top
+                // (`rd-push-owner`): the anonymous block of a `div` whose float
+                // comes first is that `div`'s, and the float its.
+                if ((owner < 0) && ((Blocklayout.BlLineCount(lines, para) > 1) && ((Blocklayout.BlBreakAt(brk, para, Blocklayout.BlOrphans()) > 1) || (Blocklayout.BlBreakAt(brk, para, Blocklayout.BlWidows()) > 1)))) {
+                    owner = RdPushOwner(placed, boxes, kids, facts, model, ix, para);
+                    alone = 1;
                 }
                 if ((owner >= 0) && (pp >= 0)) {
                     int bp = RdBixFirst(ix, owner);
@@ -8161,7 +8212,7 @@ internal static class Round {
                             int pw = Fragment.FrAt(frags, pf, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd()));
                             int bsize = Fragment.FrAt(frags, RdFpAt(placed, bp, RdFpFrag()), Fragment.FfBlockSize());
                             // And it could fit there at that width (`rd-rows-saving`).
-                            if ((y0 > 0) && ((y0 < Port.CellsAt(budget, page - 1)) && (((y0 + bsize) - RdRowsSaving(heights, lines, bands, para, pw)) <= Port.CellsAt(budget, page - 1)))) {
+                            if (((y0 > 0) && ((y0 < Port.CellsAt(budget, page - 1)) && (((y0 + bsize) - RdRowsSaving(heights, lines, bands, para, pw)) <= Port.CellsAt(budget, page - 1)))) && ((alone == 0) || (RdWidowPushed(lines, heights, brk, model, para, Port.CellsAt(budget, page - 1) - (y0 + (RdFpAt(placed, pp, RdFpBlock()) - RdFpAt(placed, bp, RdFpBlock())))) == 1))) {
                                 int y = y0 + (RdFpAt(placed, pp, RdFpBlock()) - RdFpAt(placed, bp, RdFpBlock()));
                                 int pbfc = para;
                                 if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 0) {
