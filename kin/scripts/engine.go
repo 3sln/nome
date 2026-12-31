@@ -13163,18 +13163,22 @@ func main() {
 			// In a 60px positioned block, `bottom: 0`: `min-height: 50%`
 			// (30px, `x` at 39; it was 57, 12px), `height: 100px;
 			// max-height: 50%` (39; it was -31), `max-height: 10%` (6px,
-			// 63; it was 57); a fixed box's `min-height: 50%` of the 100px
-			// page area (59; it was 97). Each against `height` at the length.
+			// 63; it was 57); and a fixed box at the 100px page area's
+			// foot, its clamps lengths (a fixed box's percentage HEIGHT is
+			// not resolved at all, note §54.5): `min-height: 50px` (59; it
+			// was 97) and `height: 100px; max-height: 50px` (59; it was 9).
+			// Each against `height` at the length.
 			abs := func(css string) string {
 				return body(`<div style="height:60px;position:relative"><div style="position:absolute;bottom:0;` + css + `">x</div></div>`)
 			}
-			fixed := func(css string) string {
+			fixedAt := func(css string) string {
 				return body(`<div style="position:fixed;bottom:0;` + css + `">x</div>`)
 			}
-			check("D2015 an absolutely positioned box placed by bottom takes its percentage min-height and max-height (min; max; a max below its content; fixed), as at the length",
-				abs("min-height:50%")+" | "+abs("height:100px;max-height:50%")+" | "+abs("max-height:10%")+" | "+fixed("min-height:50%")+" / "+
-					abs("height:30px")+" | "+abs("height:30px")+" | "+abs("height:6px")+" | "+fixed("height:50px"),
-				"0,39 | 0,39 | 0,63 | 0,59 / 0,39 | 0,39 | 0,63 | 0,59")
+			check("D2015 an absolutely positioned box placed by bottom takes its percentage min-height and max-height (min; max; a max below its content; a fixed box's length clamps), as at the length",
+				abs("min-height:50%")+" | "+abs("height:100px;max-height:50%")+" | "+abs("max-height:10%")+" | "+
+					fixedAt("min-height:50px")+" | "+fixedAt("height:100px;max-height:50px")+" / "+
+					abs("height:30px")+" | "+abs("height:30px")+" | "+abs("height:6px")+" | "+fixedAt("height:50px")+" | "+fixedAt("height:50px"),
+				"0,39 | 0,39 | 0,63 | 0,59 | 0,59 / 0,39 | 0,39 | 0,63 | 0,59 | 0,59")
 			// D2016: A MARGIN BOX's ALIGNMENT DOES NOT CHANGE ITS CONTAINING
 			// BLOCK. `middle` and `bottom` (css-page-3 5.1) were carried as
 			// padding the box's height holds, so a relative box whose
