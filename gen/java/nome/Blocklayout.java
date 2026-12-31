@@ -16803,6 +16803,42 @@ final class Blocklayout {
         }
         return Lu.luMax(Lu.luOne(), room);
     }
+    public static int blMcFloatsOpen(Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells tokens, int box) {
+        // D2053: 1 where a float in `box`'s subtree whose reference is not
+        // the column (`float-reference: page`, or another) is not yet placed
+        // (its token is not `fr-pf-placed`): it reserves room on a page the
+        // cut's single unbounded column has none of, so `bl-mc-cut`'s bound is
+        // not proven. A column float is: the cut's column lays it out at its
+        // place, and the balanced columns hold it whole in one of them, so
+        // both count its size once, and a measure without a room defers
+        // nothing past its last column. Floats placed on an earlier
+        // fragment, and those outside the box, are no part of the measure.
+        int nb = Boxtree.bxCount(boxes);
+        int meta = blPfMetadata(brk, nb);
+        Port.Cells stack = Port.newCells();
+        if (meta < 0) {
+            return 0;
+        }
+        Port.cellsPush(stack, box);
+        while (Port.cellsLen(stack) > 0) {
+            int top = Port.cellsLen(stack) - 1;
+            int b = Port.cellsAt(stack, top);
+            int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int k = 0;
+            Port.cellsDrop(stack, top);
+            if (((blPfStyleAt(brk, meta, b, 0) > 0) && (blPfStyleAt(brk, meta, b, 0) != (Breaks.bkTypeColumn() + 1))) && (blTokenAt(tokens, b) != Fragment.frPfPlaced())) {
+                return 1;
+            }
+            while (k < n) {
+                int c = Boxtree.bxKid(boxes, kids, b, k);
+                if ((c >= 0) && (c < nb)) {
+                    Port.cellsPush(stack, c);
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
     public static int blMcCut(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int isize, int ncol, int ebs, int mcap, int mode, int dir) {
         // A cut fragment for `box`'s measure past `mcap`, or -1 (above).
         int nb = Boxtree.bxCount(boxes);
@@ -16816,7 +16852,11 @@ final class Blocklayout {
         if (need < 1) {
             need = 1;
         }
-        if (blPfMetadata(brk, nb) >= 0) {
+        // D2053: only a float still to place in this box that is not a
+        // column float refuses (it was any page float in the document, so
+        // a multicol spine holding column floats balanced all its rest
+        // twice a page: fuzz 90185).
+        if (blMcFloatsOpen(boxes, kids, brk, tokens, box) == 1) {
             return -1;
         }
         if (ncol > 64) {

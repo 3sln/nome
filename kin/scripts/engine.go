@@ -1501,6 +1501,25 @@ func main() {
 		// 250 -> 1,000 paragraphs: fixed 3.8x, `bl-mc-cut` never cutting
 		// (D1652's mutant) 15.1x.
 		ratio("multicol columns (ST21)", multicol, 250, 4, 7.6)
+		// D2053 (fuzz 90185): AND WITH COLUMN FLOATS IN IT. `bl-mc-cut`
+		// refused every measure of a document holding any page float, so a
+		// multicol with a `float-reference: column` float balanced all its
+		// rest twice a page; now only a float in the box still to place that
+		// is not a column float refuses.
+		multicolFloats := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>` + base + `.mc{columns:3;column-gap:10px;column-fill:balance}p{margin:4px 0}` +
+				`.cf{float:top;float-reference:column;height:30px;border:1px solid}</style><div class=mc>`)
+			for i := 0; i < n; i++ {
+				fl := ""
+				if i%50 == 7 {
+					fl = "<div class=cf>f</div>"
+				}
+				fmt.Fprintf(&b, "<p>%d %s%s</p>", i, words(i, 12+i%9), fl)
+			}
+			return b.String() + "</div>"
+		}
+		ratio("multicol columns with column floats (D2053)", multicolFloats, 250, 4, 7.6)
 		// 100 -> 800 sections: fixed 7.4x, the geometry slots never found
 		// (D1654's mutant) 31.2x.
 		ratio("alternating page geometry (ST22)", breaks, 100, 8, 15.2)
@@ -26369,6 +26388,39 @@ func main() {
 				st(`<div class="s">a</div>`+cont+`<span class="s">b</span><p>c</p>`)+" | "+
 					st(`<div class="s">a</div>`+cont+`<div class="s">b</div><p>c</p>`),
 				"68@0,-2880 | 68@0,-2880")
+			// D2054 (§65.6): AN OUTLINE TITLE READS THE SAME PAGE. A bookmark
+			// label's `string(hd, start)` takes each box's last page from its
+			// placements (`ef-bookmarks`' `rd-box-last`), the margin box from
+			// the fragments; on page 1 behind the continued `cont` both are
+			// the entry value `a`, where the page's first element assigns
+			// both are its `b`. The heading carries no string of its own.
+			// Before D2047 the first title was `b`.
+			bt := func(body string) string {
+				pdf := string(renderText(`<html><head><style>` + fontCSS +
+					`html{font:32px A;line-height:40px}body{margin:0}p,div,h2{margin:0}h2{font:inherit}` +
+					`@page{size:400px 300px;margin:50px}.s{string-set:hd content()}` +
+					`h2{bookmark-level:1;bookmark-label:string(hd,start)}` +
+					`</style></head><body><p>c</p>` + body + more + `</body></html>`))
+				var ts []string
+				for _, m := range regexp.MustCompile(`<</Title \(([^)]*)\)`).FindAllStringSubmatch(pdf, -1) {
+					ts = append(ts, m[1])
+				}
+				return strings.Join(ts, ",")
+			}
+			// The margin box's glyph ids, without their places.
+			ids := func(ops string) string {
+				var out []string
+				for _, op := range strings.Fields(ops) {
+					out = append(out, strings.SplitN(op, "@", 2)[0])
+				}
+				return strings.Join(out, " ")
+			}
+			check("D2054 outline: a title's string(start) after a block continued onto the page is the entry value, as the margin box's; where its page's first element assigns, its own ("+how+")",
+				bt(`<div class="s">a</div>`+cont+`<span class="s">b</span><h2>h</h2><p>c</p>`)+" "+
+					ids(st(`<div class="s">a</div>`+cont+`<span class="s">b</span><h2>h</h2><p>c</p>`))+" | "+
+					bt(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><h2>h</h2><p>c</p>`)+" "+
+					ids(st(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><h2>h</h2><p>c</p>`)),
+				"a 68 | b 69")
 			check("D2047 string: start where the assigning element is the page's first is its value (a box, a boxless span; "+how+")",
 				st(`<div class="s">a</div>`+cs(3)+`<div class="s">b</div><p>c</p>`)+" | "+
 					st(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><p>c</p>`),

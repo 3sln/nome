@@ -17675,6 +17675,43 @@ func BlFragmentRoom(room int32) int32 {
 	return lu.LuMax(lu.LuOne(), room)
 }
 
+func blMcFloatsOpen(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, box int32) int32 {
+	// D2053: 1 where a float in `box`'s subtree whose reference is not
+	// the column (`float-reference: page`, or another) is not yet placed
+	// (its token is not `fr-pf-placed`): it reserves room on a page the
+	// cut's single unbounded column has none of, so `bl-mc-cut`'s bound is
+	// not proven. A column float is: the cut's column lays it out at its
+	// place, and the balanced columns hold it whole in one of them, so
+	// both count its size once, and a measure without a room defers
+	// nothing past its last column. Floats placed on an earlier
+	// fragment, and those outside the box, are no part of the measure.
+	var nb int32 = boxtree.BxCount(boxes)
+	var meta int32 = blPfMetadata(brk, nb)
+	var stack *port.Cells = port.NewCells()
+	if meta < 0 {
+		return 0
+	}
+	port.CellsPush(stack, box)
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var b int32 = port.CellsAt(stack, top)
+		var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var k int32 = 0
+		port.CellsDrop(stack, top)
+		if ((blPfStyleAt(brk, meta, b, 0) > 0) && (blPfStyleAt(brk, meta, b, 0) != (breaks.BkTypeColumn() + 1))) && (BlTokenAt(tokens, b) != fragment.FrPfPlaced()) {
+			return 1
+		}
+		for k < n {
+			var c int32 = boxtree.BxKid(boxes, kids, b, k)
+			if (c >= 0) && (c < nb) {
+				port.CellsPush(stack, c)
+			}
+			k += 1
+		}
+	}
+	return 0
+}
+
 func blMcCut(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, isize int32, ncol int32, ebs int32, mcap int32, mode int32, dir int32) int32 {
 	// A cut fragment for `box`'s measure past `mcap`, or -1 (above).
 	var nb int32 = boxtree.BxCount(boxes)
@@ -17688,7 +17725,11 @@ func blMcCut(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	if need < 1 {
 		need = 1
 	}
-	if blPfMetadata(brk, nb) >= 0 {
+	// D2053: only a float still to place in this box that is not a
+	// column float refuses (it was any page float in the document, so
+	// a multicol spine holding column floats balanced all its rest
+	// twice a page: fuzz 90185).
+	if blMcFloatsOpen(boxes, kids, brk, tokens, box) == 1 {
 		return -1
 	}
 	if ncol > 64 {

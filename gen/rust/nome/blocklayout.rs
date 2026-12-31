@@ -16826,6 +16826,42 @@ pub fn bl_fragment_room(room: i32) -> i32 {
     }
     return lu_max(lu_one(), room);
 }
+pub(crate) fn bl_mc_floats_open(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2053: 1 where a float in `box`'s subtree whose reference is not
+    // the column (`float-reference: page`, or another) is not yet placed
+    // (its token is not `fr-pf-placed`): it reserves room on a page the
+    // cut's single unbounded column has none of, so `bl-mc-cut`'s bound is
+    // not proven. A column float is: the cut's column lays it out at its
+    // place, and the balanced columns hold it whole in one of them, so
+    // both count its size once, and a measure without a room defers
+    // nothing past its last column. Floats placed on an earlier
+    // fragment, and those outside the box, are no part of the measure.
+    let nb: i32 = bx_count(boxes);
+    let meta: i32 = bl_pf_metadata(brk, nb);
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if meta < 0 {
+        return 0;
+    }
+    crate::port::cells_push(stack, r#box);
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let b: i32 = crate::port::cells_at(stack, top);
+        let n: i32 = bx_at(boxes, b, bf_count());
+        let mut k: i32 = 0;
+        crate::port::cells_drop(stack, top);
+        if ((bl_pf_style_at(brk, meta, b, 0) > 0) && (bl_pf_style_at(brk, meta, b, 0) != (bk_type_column() + 1))) && (bl_token_at(tokens, b) != fr_pf_placed()) {
+            return 1;
+        }
+        while k < n {
+            let c: i32 = bx_kid(boxes, kids, b, k);
+            if (c >= 0) && (c < nb) {
+                crate::port::cells_push(stack, c);
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
 pub(crate) fn bl_mc_cut(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, isize: i32, ncol: i32, ebs: i32, mcap: i32, mode: i32, dir: i32) -> i32 {
     // A cut fragment for `box`'s measure past `mcap`, or -1 (above).
     let nb: i32 = bx_count(boxes);
@@ -16839,7 +16875,11 @@ pub(crate) fn bl_mc_cut(mut frags: &mut crate::port::Cells, mut links: &mut crat
     if need < 1 {
         need = 1;
     }
-    if bl_pf_metadata(brk, nb) >= 0 {
+    // D2053: only a float still to place in this box that is not a
+    // column float refuses (it was any page float in the document, so
+    // a multicol spine holding column floats balanced all its rest
+    // twice a page: fuzz 90185).
+    if bl_mc_floats_open(boxes, kids, brk, tokens, r#box) == 1 {
         return -1;
     }
     if ncol > 64 {
