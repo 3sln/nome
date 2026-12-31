@@ -3506,8 +3506,18 @@ its page at the top, is placed there once and complete, carries a float of
 its own on that page and could have started on the page before, where the
 paragraph has no rows, has its rows dropped; the next round lays it out at
 the earlier page's width, and if the box still does not fit it moves again
-and its float's rows come back. The probes share D1967's widow probe's one
-run.
+and its float's rows come back. So does A PARAGRAPH ITS WIDOWS PUSH WHOLE
+BESIDE ITS OWN FLOAT (D2042): where no `break-inside: avoid` ancestor holds
+it, the box pushed is the paragraph with each container it starts at its
+page's top, nothing in flow before it there (the anonymous block of a `div`
+whose float comes first is the `div`'s, and the float the `div`'s), and the
+probe is taken only where its present lines, at the place it would have
+started on the page before, meet `orphans` and leave fewer than `widows`.
+Beside its own float its lines are narrowed and more; at that page's width
+they may fit, with the float, which does not, deferred to the next page --
+what a single sequential pass gives and flow 0's page-local fit finds (fuzz
+108527, D2041: the two flows settled on these two fixpoints). The probes
+share D1967's widow probe's one run.
 A frame restores each box's style inputs from the raw model, but not what
 the passes after that model own: a table cell's inline size is the table's
 (css-tables-3 3.10.2: forced to the columns it spans; D1926, a `border-box`

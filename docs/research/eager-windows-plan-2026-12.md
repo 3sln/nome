@@ -9449,3 +9449,114 @@ run of the set on 540e9427f, 52949707461, was cancelled when main moved.)
   not the link); and css-flexbox-1 4.5's automatic minimum is
   not held for a column item with a `height` shorter than its content
   (`height: 10px` beside a shrinking 80px item shrinks to 4px, on main too).
+
+## 63. (ad) 108527: the frame path finds the sequential fixpoint (D2041-D2043)
+
+§61.4 left fuzz 108527 (`--units 176 --only headings,floats,pfloat,breaks`)
+with the whole render's two flows on two fixpoints of the round map: u174,
+which opens with its own 62 mm left float at the foot of a page with two
+lines' room, keeps two full-width lines there with the float deferred to the
+next page on flow 0, and three lines narrowed beside the float on the next
+page on flow 1 (the frame path), the page before ending a unit earlier.
+
+### 63.1 Which answer (D2041)
+
+The sequential one, flow 0's. A single pass lays u174's lines where they fit
+and moves on the float that does not (CSS 2.1 9.5.1); both flows give that in
+the simple case (a spacer and u174 at the page foot); flow 1's answer is a
+fixpoint only because its first correction read rows a round late: round 0
+laid u174 unbanded beside the end of an earlier 108 mm float, round 1 broke
+it into three lines against those rows, three lines do not fit in two lines'
+room (2|1 is refused by `widows: 2`), it moved whole, and its own float then
+narrowed it there for good. Flow 0 is left as it is; the frame path is made
+to find flow 0's answer.
+
+Not by the page-local fit on the frame path: `fl-run` lays the frame path's
+page tree (named pages, margin boxes, footnotes) whole, with no page step
+and no unwind (`rd-pages-step`, `rd-page-unwind` are `rd-printed-break`'s),
+so that is a rewrite of the frame path's layout. The frame path already
+reaches flow 0's answers by probes taken at a fixpoint (D1967 a split
+paragraph's widow, D1994 a paragraph pushed whole by its widows beside the
+floats it left, D2001 an avoid box pushed whole beside its own float), each
+keeping the answer a fixpoint of the round map. This one is D2001's case
+with the widows, not `break-inside: avoid`, doing the push.
+
+### 63.2 The probe (D2042)
+
+Instrumented (the Go arm, `rd-avoid-probe-drops` at the settled round): u174's
+paragraph is box 62, the ANONYMOUS block of u174's inline content (CSS 2.1
+9.2.1.1: the `div` holds the float box and an inline run), whose parent box
+58 (u174) holds the float. D1994's push probe skips it (it has rows of its
+own on its page); D2001's finds no avoid ancestor. Taken as its own owner it
+failed both of D2001's tests that read the box pushed: the float's parent is
+58, not 62 (`rd-holds-float-on`), and the place it would have started is
+read past its previous sibling, the float (`rd-push-probe-y` answers -1).
+
+`rd-avoid-probe-drops` now takes, where no avoid ancestor holds the paragraph
+and its `orphans` or `widows` is above one, the box its widows pushed:
+`rd-push-owner`, the paragraph and each container it starts at the top of
+its first page with nothing in flow before it (a float may come first: it is
+placed apart), not past a root. Then D2001's tests as they were (the box at
+its page's top, placed there once and complete, holding a float of its own
+on that page, able to start on the page before, the paragraph without rows
+at that offset there, the box fitting at the full width by
+`rd-rows-saving`'s estimate), plus D1994's widows test at that place
+(`rd-widow-pushed`: as many present lines as fit meet `orphans` and leave
+fewer than `widows`). The probe drops the paragraph's rows; the next round
+breaks it at the full width, two lines, which fit; the float, which does
+not, is deferred, the rows stay none, and the loop settles on flow 0's
+answer. Where the lines still do not fit, the box moves again and its
+float's rows come back: the loop settles where it was. Frame path only, as
+D1994 and D2001 (`widths` non-empty): flow 0's bytes cannot change.
+
+SPEC 2.2.1 (the probes' paragraph) says so. kin: a local named `self` is
+emitted `r#self` for Rust, which rustc refuses (3sln/kin#14); named `alone`.
+
+### 63.3 Fixtures, mutants
+
+* `block/fuzz-108527` (`kin/scripts/blockdoc.py`, `bb eagerwin --loop`'s
+  block group): the 176-unit document. 29 and 18 windows, equal, routed
+  equal, on Go, Rust, Java and C#. Before the fix (round.kin at efe332d1a):
+  unequal at 1- and 2-page windows and routed, every host. RED.
+* `fuzz-known.txt`: 108527 a `fixed` row (was `repro`).
+* The 10-unit cut of it (units 165-174, ddmin over its unit lines with the
+  flows differential): the declared-page copy is the document's after the
+  fix, not before.
+* Mutant `rd-push-owner` answering the paragraph (no climb): the 176-unit
+  document's two flows differ again, and the 10-unit cut's. RED.
+* Mutant `rd-widow-pushed` answering 1: survives. It is the case's
+  definition, not its outcome: without it a paragraph at a page top that a
+  forced break or a full page put there is probed too, its rows dropped, and
+  the next round moves it back where it was -- the same bytes a round later.
+  A guard on rounds, as D2001's `rd-rows-saving` is.
+
+### 63.4 Gates, inventory
+
+Rebased onto main 9baae993e (D2038-D2040; the generated code re-emitted,
+unchanged by the rebase). Run 52963212245: `engine`, `unit`, `identity`, `limits`, `floats`, `driver`, `harnesses`, `eagerwin:--loop` (8 of 8 groups, block/fuzz-108527 among them), `eagerwin:--fuzz` (the 108527 `fixed` row passes), `eagerwin:--flows`, `bg-stream`, `bglazy`, `cascade`, `computed`, `shape` (`bb ci reach` for `nome.round`): PASS, no `FAIL`.
+Inventory against 9baae993e (the same run): 1,915 inputs, 1,915
+byte-identical, the four hosts agree, VERDICT PASS -- no tracked input has a
+paragraph its widows push whole beside its own float on the frame path, and
+flow 0 cannot change. Run 52953944911 (before the rebase, against
+efe332d1a): the same gates and verdict. Locally: `bb unit` (1,963 laws a
+language), `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
+
+### 63.5 (ai) (D2043)
+
+css-gcpm-3 1.1 `start`: "If the element is the first element on the page,
+the value of the first assignment is used. Otherwise the entry value is
+used." A block continued onto the page (its fragment heads the page) is an
+element on the page before the assigning one, and not its ancestor; so the
+assigning element is not first, and `start` reads the entry value. That is
+the reading, not a spec sentence: the spec does not say how a continued
+fragment counts. `rn-leads` is built from `state`, each box's FIRST page
+(`fr-box-state`), in `mg-assigned-scan` and `mg-assign-index`; a fix needs
+each box's last page (or each page's continued boxes) threaded through the
+string and running tables (`mg-string-table`, `mg-running-table`, the
+window's `mg-held-tables` and `mg-string-carried`), and the windows must
+read it alike. Not done here; parking lot (ai) stays, with the reading.
+
+### 63.6 Left
+
+* (ai) as 63.5.
+* (ac) 106802: not diagnosed.
