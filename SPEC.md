@@ -1766,8 +1766,12 @@ This stage owns:
   an `auto`-height item's that outer size, else its content -- and as growth
   limit their outer sizes, and 12.6 shares the room the height leaves equally
   among the non-flexible such rows up to their limits before the flexible rows
-  and the stretch take the rest; without a definite height the free space is
-  infinite and every row is its limit, as before -- unless the grid's
+  and the stretch take the rest -- and (D2060) among the rows whose maximum is
+  a length, up to that length (12.4: a fixed maximum is the growth limit), so
+  a `minmax(10px, 30px)` or `minmax(auto, 30px)` row is 30px and not its
+  item's 12px where the height leaves room; without a definite height the
+  free space is infinite (12.6: the grid is sized under a max-content
+  constraint) and every row is its limit, a length maximum's too -- unless the grid's
   `max-height` is definite and the limits pass it, where 12.6 is redone
   against that maximum (D1857: `redo this step, treating the available grid
   space as equal to the grid container's inner size when it's sized to its
@@ -6755,6 +6759,30 @@ nought (a minimum). A compressible picture's minimum stays nought, a box
 `rd-shrink-inline-blocks` shrank contributes its last used width (as every
 other box already did), and an orthogonal flow root its turned border box --
 turned whether or not its inline size is definite (D1867).
+
+An INTRINSIC SIZE KEYWORD (css-sizing-3 3.2; D2059) -- `min-content`,
+`max-content`, `fit-content`, `fit-content(<length>)` -- on an inline size,
+`min-width` or `max-width` is the box's content's: `min-content` its
+min-content size, `max-content` its max-content size, `fit-content`
+`min(max-content, max(min-content, stretch-fit))` (an `auto` inline-block's,
+float's or absolutely positioned box's shrink-to-fit, so the same as `auto`
+for them; a block's, flex or grid item's instead of stretching), and
+`fit-content(L)` that with `L` (of the `box-sizing` box) for the stretch-fit
+size; then clamped (CSS 2.1 10.4). The box's own intrinsic row is still its
+content's, its parent folds the keyword's size (css-sizing-3 5.2) -- a
+paragraph's measure too, for a keyword inline-block or float. A flex
+item's keyword size is its base size and clamps (css-flexbox-1 9.2), a grid
+item's is no `auto` one to stretch, a table's is its columns' min-content or
+max-content width, an absolutely positioned box's a given `width` in 10.3.7.
+A replaced element's keyword is `auto` (its natural size). In the BLOCK axis
+a keyword is the automatic size (css-sizing-3 3.2: `height: min-content` is
+`auto`), a minimum's nought and a maximum's `none` -- not the content height
+Chrome clamps an explicit `height` to (parking lot). `fit-content()` of a
+percentage is `fit-content` (it had panicked); a bound's `fit-content()` is
+`fit-content`. They had been lengths of nought: `width: min-content` took no
+room on a line or in a flex container, `max-width: max-content` collapsed a
+block. An ATOMIC INLINE'S LINE ADVANCE is its size clamped by `min-width` and
+`max-width` (D2061, 10.4), as layout draws it.
 
 A percentage `height`, `min-height` or `max-height` is of the containing
 block's USED height where that is definite (CSS 2.1 §10.5, §10.7; D2021): a

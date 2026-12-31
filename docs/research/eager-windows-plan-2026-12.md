@@ -10313,3 +10313,178 @@ refuses (E0499); bound to a local.)
 - `rd-static-in-atomic` on `sideways-*` pages and for an orthogonal parent.
 - The intrinsic `width` keyword on an atomic, float or flex item, and the
   `minmax()` row, above.
+
+## 69. §68.6's two finds: an intrinsic size keyword is its content's size, a grid row with a length maximum grows to it; an atomic inline's advance clamped (D2059-D2061)
+
+### 69.1 An intrinsic size keyword (D2059)
+
+css-sizing-3 3.2: `min-content`, `max-content`, `fit-content` and
+`fit-content(<length-percentage>)` on `width`, `min-width`, `max-width` are
+the box's content's sizes. The grammar accepted them and `ul-eval-text`
+evaluated them as nought: `a<span style="display:inline-block;
+width:min-content">XY ab</span>b` drew `b` at 5, not 18; a float or a flex
+item the same; a block's `max-width: max-content` collapsed it;
+`fit-content(50%)` panicked in `abs-length-split` (a percentage kept for the
+second walk that was no length).
+
+The fix, in four places:
+
+- READ (`usedlen`): `ul-size-kw-at` names the keyword (`kwt-size-keyword`,
+  ASCII folded; `fit-content(` ... `)` by its name and closing parenthesis).
+  `ul-eval-slot` gives a keyword an invalid value for the four inline slots,
+  `fit-content(L)`'s argument evaluated as a length; `ul-size`/`ul-min`/
+  `ul-max` read it as `auto`/nought/`none`; `ul-close-node` keeps no
+  percentage for one.
+- RECORD (`layoutfill`): `bm-size-kw` (cold field 60) holds the size's,
+  minimum's and maximum's keyword, `bm-fit-arg` (61) `fit-content(L)`'s
+  length. Not for a replaced element (its natural size is `auto`'s).
+- SIZE (`round`): `rd-kw-of` is the keyword's size from the box's intrinsic
+  row (min-content, max-content, `fit-content(L)` clamped between them, `L`
+  of the `box-sizing` box); `rd-kw-bounds` writes keyword clamps.
+  `rd-shrink-inline-blocks` sizes every non-table box with a keyword width
+  (an atomic, float or out-of-flow box's `fit-content` is its shrink-to-fit,
+  a block's and an item's instead of stretching), marking it shrunk so the
+  loop decides it again; `rd-keyword-items` does a flex or grid item's before
+  its container lays it out (its base size, css-flexbox-1 9.2; no `auto` to
+  stretch, css-grid-2 6.2), not counted in `rd-flex-widths`' tracks.
+  `rd-flex-lines` clears the shrunk mark once flexed. `rd-abs-widths` and
+  `rd-fx-size` solve an absolutely positioned box's keyword as a given
+  `width` (10.3.7). `tl-one-width` takes a table's from its columns' minimum
+  or maximum (`fit-content` is `auto`'s already).
+- CONTRIBUTE (`intrinsic`): `in-own-said` reads a keyword box's own size as
+  `auto`, so its intrinsic row is its content's, not the size written from
+  it (css-sizing-3 5.2: the keyword's contribution is that row).
+  `mg-any-shrinks` counts a keyword box. In a paragraph's measure
+  (`tp-atomics-to`, the float fold) `in-atomic-inner` gives a keyword
+  inline-block or float its keyword's size for both contributions, from its
+  content: a `min-content` inline-block in a `max-content` float or flex item
+  had been measured at its own max-content (`b` at 33, not 19), a
+  `max-content` one in a `min-content` float at its min-content (13, not
+  27). Found by mutant M9 surviving (below): no row nested keywords.
+
+In the block axis a keyword is the automatic size (`height: min-content` is
+`auto`), a minimum's nought and a maximum's `none`. Before, a `max-height`
+keyword collapsed the box to nought. Chrome clamps `height: 50px;
+max-height: min-content` to the content height; left (§69.5). `fit-content()`
+of a percentage is `fit-content`.
+
+### 69.2 A grid row with a length maximum (D2060)
+
+css-grid-2 12.4: a fixed maximum is the growth limit; 12.6: positive free
+space is distributed equally to all tracks, frozen at their limits. D1846's
+`bl-grid-maximise-rows` grew only split rows (an `auto` minimum with an
+intrinsic maximum), so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed
+at their item's 12px in a 60px grid (`z` at 21, not 39). `bl-grid-grows`
+takes every non-flexible row with a length maximum too, `bl-grid-limit` its
+length. Without a definite height or maximum `bl-grid-maximise-in` had
+returned nought; the grid is sized under a max-content constraint, the free
+space infinite (12.6), so every such row is set to its limit
+(`bl-grid-maximise-rows` with -1). Columns were right (`gt-maximise`);
+`fit-content(30px)` and `minmax(min-content, max-content)` rows already are
+their content (their limits).
+
+### 69.3 An atomic inline's advance (D2061)
+
+Found on the way: `tp-atomic-width` advanced the line by the authored
+`width`, unclamped, while layout drew the clamped box -- `width: 0;
+min-width: 14px` drew `b` over the box (at 5), `width: 100px; max-width:
+14px` left an 86px hole. Now clamped (`bm-clamp-inline`, CSS 2.1 10.4).
+Not caused by D2059; it shows because a keyword minimum is now a clamp.
+
+### 69.4 Rows, mutants, gates
+
+Rows (kin/scripts/engine.go, each form against an equivalent explicit one):
+D2059 fifteen forms -- `min-content` on an inline-block, a float, a flex item
+against `XY<br>ab`; `max-content` on an inline-block and a no-shrink flex
+item in a 20px box against `white-space: nowrap`; a block's `min-content`,
+`max-content`, `fit-content`, `max-width: max-content`/`min-content`,
+`fit-content(50%)` with `margin-left: auto` against right floats;
+`fit-content(25px)` against `max-width: 25px`; `width: 0; min-width:
+max-content` against `nowrap`; a table's `min-content`/`max-content` against
+`XY<br>ab` and `nowrap` tables; a grid item; an absolute box at `right: 0`;
+`height: min-content` against `auto`; and three nested ones (a
+`min-content` inline-block in a `max-content` float and flex item, a
+`max-content` one in a `min-content` float) against `auto` forms. B14's Thai
+`width: min-content` row pinned the nought width (every break opportunity
+taken, `ที่|มี`); it now compares with a `width: 1px` table cell's lines
+(its min-content width, css-tables-3 3.9), where `ที่มี` fits. D2061 `width: 0; min-width: 14px`,
+`width: 100px; max-width: 14px`, an empty `min-width: 14px` against `width:
+14px`. D2060 `minmax(10px, 30px)` at a 60px and an `auto` height,
+`minmax(auto, 30px)` both ways against `30px`; two `minmax(10px, 30px)` rows
+and an `auto` one in 50px against `19px 19px` (18px free shared, 9 each);
+controls a column, `fit-content(30px)`, `minmax(min-content, max-content)`.
+Laws: `test-size-keywords` (usedlentest), the min-content slot `auto`, the
+arenas 86, the keyword tables 80.
+
+Mutants, each in a throwaway worktree off the code commit (M1-M10 0fb1c31d5,
+M9 again and M11 17020dca4), in the kin source, run remotely
+(`engine:D20`). A first batch put the mutants in `gen/go` alone; the
+engine script emits before it builds, so a fresh worktree (no
+`.emit-stamp`) rebuilt `gen/` from the unmutated source and two of them
+"survived" (runs 53038863787, 53039085291); discarded, every mutant redone
+in `kin/`.
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `ul-size-kw-at` answers none | 53041061580 | D2059 |
+| M2 `rd-keyword-items` does nothing | 53041092884 | D2059 |
+| M3 `rd-kw-of` reads `min-content` as `max-content` | 53041120808 | D2059 |
+| M4 `tl-one-width` ignores the keyword | 53041152558 | D2059 |
+| M5 `rd-abs-widths` solves a keyword width as `auto` | 53041181474 | D2059 |
+| M6 `bl-grid-grows` leaves a length maximum's row | 53041210267 | D2060 |
+| M7 an `auto`-height grid's rows not grown | 53041238964 | D2060 |
+| M8 `tp-atomic-width` unclamped | 53041267609 | D2059, D2061 |
+| M9 `in-own-said` reads the written size | 53041298739, 53045988752 | survived: the written size is the keyword's size of the same row, a fixpoint; it would differ only where a keyword box's content moves between rounds, which no form here does. Its first run is what found §69.1's nested contribution |
+| M10 `rd-fx-size` ignores the keyword | 53041331036 | D2059 |
+| M11 `in-atomic-inner` is `in-inner` | 53046026253 | D2059 (nested) |
+
+Gates: run 53052894104 on the final tree rebased on main ee36dba27 (code
+commits 334746e8e, 0d28476c0): every gate PASS -- `engine`, `unit`,
+`identity`, `limits`, the grid and flex gates (`gridplace`, `gridtrack`,
+`gridline`, `gridgap`, `subgrid`, `flexline`, `flexcross`, `flexmain`),
+`linebox`, `automin`, `driver`, `harnesses`, all 8 `eagerwin:--loop` groups,
+`eagerwin:--fuzz`, `eagerwin:--flows`, `bb ci reach`'s (`positioned`,
+`absolute`, `annot`, `bg-stream`, `bglazy`, `blend`, `cascade`, `color`,
+`computed`, `counters`, `cssparse`, `driverrows`, `fontface`, `fontmatch`,
+`fontpick`, `fontrun`, `imageset`, `lines`, `namedpage`, `pagesel`,
+`pdfimage`, `selectors`, `shape`, `softmask`, `supports`, `values`),
+`fragassert`, `driverboxtree`, `driverdocs` (cascade, computed), `check`,
+`tables`, `running`, `pagebox`, `xref`, `footnote`, `logical`, `multicol`
+(`jp2` not run: it fails on the runner on main). Locally on the rebased
+tree: `bb unit`, `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no FAIL.
+Earlier runs: 53038544043 (0fb1c31d5: all PASS but `engine`'s B14 Thai
+`min-content` row, rewritten above), 53046090556 (17020dca4, cancelled:
+its `driverrows` runner hung past an hour; the same gate passed in 53052894104
+on the same code).
+
+Inventory (data/d2059/inventory-summary.json): 1,916 inputs, 5 changed, the
+four hosts agree. Each uses `width: min-content`, which was nought and is now
+the content's min-content width; before/after PDFs compared:
+
+- `test/acceptance/textinput/probes.html`: the `min-*` and `space-*`
+  `width: min-content` inline-block probes, which broke at every letter in a
+  nought-wide box: `min-break-word` and `min-nowrap` are now `AAAA` on one
+  line (`overflow-wrap: break-word` does not lower min-content, css-text-3
+  5.5), `min-anywhere` stays a letter a line (it does).
+- `test/driver/render/doc.html`: the `width: min-content; max-width: 150px`
+  block (`and a` on one line, no longer a word a line); the rest of the page
+  moves up by the lines it saved.
+- `test/wpt/css/css-multicol/multicol-width-004.html`: the bordered
+  `width: min-content` multicol is its content's 100px, not nought (same
+  glyphs; WPT expects 80px and 150px, a multicol's own min-content -- §69.5).
+- `test/wpt/css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html`
+  and its reference: the bordered `width: min-content` boxes are their
+  longest word wide, not nought (same glyphs).
+
+### 69.5 Left
+
+- `max-height`/`min-height` keywords against an explicit `height` (Chrome
+  clamps to the content height; css-sizing-3 3.2 makes the block-axis
+  keywords the automatic size, so nome's `none` is defensible).
+- `fit-content(<percentage>)` read as `fit-content`.
+- A keyword inside a shrink-to-fit parent reads the parent's width of the
+  pass before (decided again by the loop, at most 4 rounds).
+- A multicol's own min-content width (css-multicol-1: its column width, not
+  its content's; multicol-width-004 expects 80px, nome gives 100px).
+- M9 (`in-own-said`) survives: no form moves a keyword box's content between
+  rounds.
