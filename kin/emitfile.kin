@@ -70,7 +70,7 @@
             [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key tp-uni-slot]]
             [nome.emitloop :refer [ep-held-mode ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-pages-file ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
-            [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
+            [nome.pagectx :refer [pcx-inline-anchors pcx-inline-count pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-page-counter]]
             [nome.pageref :refer [xp-page-index xp-fwd-on xp-fwd-target xp-fwd-page-in xp-fwd-total-in
                                   xp-fwd-which xp-fwd-text-in]]
@@ -317,7 +317,12 @@
           (set ri (+ ri 1)))))
   (return 0))
 
-(defn ^:pub ^I32 ef-anchor-places [^Cells boxes ^Cells nodes ^Cells placed ^:mut ^Cells out]
+(defn ^:pub ^I32 ef-inline-ref [^I32 i]
+  (comment "D2023: an `anchors` cell naming inline record `i`, past every")
+  (comment "placement index and -1 (none).")
+  (return (- -10 i)))
+
+(defn ^:pub ^I32 ef-anchor-places [^Cells boxes ^Cells nodes ^Cells placed ^Cells geo ^:mut ^Cells out]
   (comment "Where a link to each node lands: `rd-anchor-places` (its first box's")
   (comment "first placement, else its nearest placed ancestor's), and D2019: a")
   (comment "node with no box of its own (`display: contents`) at the first")
@@ -344,6 +349,38 @@
                         (if (< c (cells-len out)) (cells-set out c (cells-at fp b))))
                       (set k (- k 1)))))))
           (set ri (+ ri 1)))))
+  (comment "D2023: AN INLINE TARGET with no placement of its own (nothing paints")
+  (comment "it) lands on its line (`xp-inline-places`' records in `geo`), not at")
+  (comment "its paragraph's first placement: `ef-inline-ref` of the record.")
+  (let [^I32 at (pcx-inline-anchors geo) ^I32 n (pcx-inline-count geo) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 node (cells-at geo (+ at (* i 4)))]
+            (if (and (>= node 0) (< node (cells-len out)))
+              (let [^I32 q (cells-at out node) ^:mut ^I32 own 0]
+                (if (>= q 0)
+                  (let [^I32 qb (rd-fp-at placed q (rd-fp-box))]
+                    (if (and (>= qb 0) (< qb (bx-count boxes)))
+                      (if (== (bx-at boxes qb (bf-el)) node) (set own 1)))))
+                (if (== own 0) (cells-set out node (ef-inline-ref i))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ef-anchor-dest [^Cells placed ^Cells geo ^I32 prog ^I32 q ^:mut ^Cells out]
+  (comment "Where `anchors` cell `q` lands: `out` the page and the top (the")
+  (comment "flipped block offset). Answers 1, or 0 for none.")
+  (cells-drop out 0)
+  (if (>= q 0)
+    (let [^I32 tp (rd-fp-at placed q (rd-fp-page))]
+      (cells-push out tp)
+      (cells-push out (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block))))
+      (return 1)))
+  (if (<= q -10)
+    (let [^I32 at (pcx-inline-anchors geo) ^I32 i (- -10 q)]
+      (if (and (>= at 0) (< i (pcx-inline-count geo)))
+        (let [^I32 r (+ at (* i 4)) ^I32 tp (cells-at geo (+ r 1))]
+          (cells-push out tp)
+          (cells-push out (- (ep-flip geo prog tp) (cells-at geo (+ r 3))))
+          (return 1)))))
   (return 0))
 
 (defn ^:pub ^I32 ef-anchor [^Cells ids ^Cells nodes ^Cells attrs ^Cells text
@@ -403,7 +440,7 @@
     (if (and (< from to) (== (cells-at text from) 35))
       (do (if (== (cells-at state 0) 0)
             (do (ef-anchor-index boxes nodes attrs text ids)
-                (ef-anchor-places boxes nodes placed anchors) (cells-set state 0 1)))
+                (ef-anchor-places boxes nodes placed geo anchors) (cells-set state 0 1)))
           (let [^I32 target (ef-anchor ids nodes attrs text (+ from 1) (- (- to from) 1))]
             (if (>= target 0)
               (let [^I32 q (cells-at anchors target) ^Cells foot (new-cells)]
@@ -414,10 +451,8 @@
                         ^I32 ft (- (ep-flip geo prog (cells-at foot 0))
                                    (cells-at foot 2))]
                     (ep-link-row pg (lk-goto) rect fp ft el annots tags))
-                  (if (>= q 0)
-                    (let [^I32 tp (rd-fp-at placed q (rd-fp-page))
-                          ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
-                      (ep-link-row pg (lk-goto) rect tp top el annots tags))))))))
+                  (if (== (ef-anchor-dest placed geo prog q foot) 1)
+                    (ep-link-row pg (lk-goto) rect (cells-at foot 0) (cells-at foot 1) el annots tags)))))))
       (let [^Bytes ref (new-bytes) ^Cells u (new-cells) ^:mut ^I32 c from]
         (while (< c to) (do (ef-utf8 ref (cells-at text c)) (set c (+ c 1))))
         (let [^Blob rb (bytes-blob ref) ^I32 n (ef-resolve-url base rb u)]
@@ -721,8 +756,12 @@
                               (if (>= ptarget 0)
                                 (let [^:mut ^I32 pv pages ^:mut ^I32 tpage 0]
                                   (if (and (== fon 0) (== (cells-len pindex) 0))
-                                    (let [^I32 pnn (node-count nodes)]
-                                      (xp-page-index boxes nodes state (new-cells) pnn pages pindex)))
+                                    (let [^I32 pnn (node-count nodes) ^Cells ianch (new-cells)
+                                          ^I32 iat (pcx-inline-anchors geo) ^I32 icount (pcx-inline-count geo)]
+                                      (comment "D2023: an inline target's page is its line's.")
+                                      (if (>= iat 0)
+                                        (cells-append ianch geo iat (* 4 icount)))
+                                      (xp-page-index boxes nodes state ianch pnn pages pindex)))
                                   (if (and (== fon 0) (< ptarget (cells-len pindex)))
                                     (set tpage (cells-at pindex ptarget)))
                                   (if (< tpage 0) (set tpage 0))
@@ -764,13 +803,13 @@
                             ^:mut ^Cells pindex ^:mut ^Cells strings-read ^:mut ^Cells strings
                             ^:mut ^Cells names ^:mut ^Cells values ^I32 el ^I32 q]
   (comment "Element `el`'s outline record at placement `q`, if it has a level.")
-  (let [^I64 level (ut-integer t rows el (us-bookmark-level))]
+  (let [^I64 level (ut-integer t rows el (us-bookmark-level)) ^Cells dst (new-cells)]
     (if (and (>= level (i64 1)) (<= level (i64 2147483647)))
-      (if (>= q 0)
+      (if (== (ef-anchor-dest placed geo prog q dst) 1)
         (let [^I32 si (ut-at rows el (us-bookmark-state))
               ^:mut ^I32 mark-state (bo-open)
-              ^I32 tp (rd-fp-at placed q (rd-fp-page))
-              ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
+              ^I32 tp (cells-at dst 0)
+              ^I32 top (cells-at dst 1)]
           (if (== (kw-index t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))) (kwt-bookmark-state)) 0)
             (set mark-state (bo-closed)))
           (let [^I32 at (cells-len data)
@@ -788,10 +827,17 @@
                                ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids]
   (let [^Cells seen (new-cells) ^Cells strings-read (new-cells) ^Cells pindex (new-cells)
         ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
-        ^Cells chain (new-cells)
+        ^Cells chain (new-cells) ^Cells irec (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 rb 0]
     (comment "D1667: the bookmarks in document order (ranks).")
     (while (< b (node-count nodes)) (do (cells-push seen 0) (set b (+ b 1))))
+    (comment "D2023: an inline element nothing paints is at its line's record.")
+    (let [^I32 at (pcx-inline-anchors geo) ^I32 n (pcx-inline-count geo) ^:mut ^I32 i 0]
+      (if (> n 0) (cells-fill irec (node-count nodes) -1))
+      (while (< i n)
+        (do (let [^I32 node (cells-at geo (+ at (* i 4)))]
+              (if (and (>= node 0) (< node (cells-len irec))) (cells-set irec node i)))
+            (set i (+ i 1)))))
     (set b 0)
     (while (< rb (bx-count boxes))
       (do (set b (bx-ranked boxes rb))
@@ -831,7 +877,9 @@
                   (do (cells-set seen el 1)
                       (let [^I64 level (ut-integer t rows el (us-bookmark-level))]
                         (if (and (>= level (i64 1)) (<= level (i64 2147483647)))
-                          (let [^I32 eq (rd-first-placement placed b)]
+                          (let [^:mut ^I32 eq (rd-first-placement placed b)]
+                            (if (and (< eq 0) (< el (cells-len irec)))
+                              (if (>= (cells-at irec el) 0) (set eq (ef-inline-ref (cells-at irec el)))))
                             (ef-bookmark-one boxes nodes attrs text t rows placed geo prog pages kids pgen gcx
                                              state marks data pcarry cursor-state fwd fids pindex strings-read
                                              strings names values el eq)))))))))
@@ -912,7 +960,7 @@
   (let [^Cells ids (new-cells) ^Cells anchors (new-cells) ^Cells none (new-cells)
         ^:mut ^I32 slot 0 ^:mut ^I32 added 0]
     (ef-anchor-index boxes nodes attrs text ids)
-    (ef-anchor-places boxes nodes placed anchors)
+    (ef-anchor-places boxes nodes placed geo anchors)
     (while (< slot (cells-len ids))
       (let [^I32 el (cells-at ids slot)]
         (if (>= el 0)
@@ -921,9 +969,9 @@
               (do (set tp (cells-at foot 0))
                   (set top (- (ep-flip geo prog (cells-at foot 0)) (cells-at foot 2))))
               (let [^I32 q (cells-at anchors el)]
-                (if (>= q 0)
-                  (do (set tp (rd-fp-at placed q (rd-fp-page)))
-                      (set top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block))))))))
+                (if (== (ef-anchor-dest placed geo prog q foot) 1)
+                  (do (set tp (cells-at foot 0))
+                      (set top (cells-at foot 1))))))
             (if (and (>= tp skip) (< tp stop))
               (let [^I32 a (ef-id-attr nodes attrs text el)]
                 (ef-wl-row wlinks wlbytes 2 (+ tp off) top none 0 text

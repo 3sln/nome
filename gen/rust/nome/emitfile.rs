@@ -386,7 +386,12 @@ pub fn ef_anchor_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     }
     return 0;
 }
-pub fn ef_anchor_places(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn ef_inline_ref(i: i32) -> i32 {
+    // D2023: an `anchors` cell naming inline record `i`, past every
+    // placement index and -1 (none).
+    return -10 - i;
+}
+pub fn ef_anchor_places(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, placed: &mut crate::port::Cells, geo: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Where a link to each node lands: `rd-anchor-places` (its first box's
     // first placement, else its nearest placed ancestor's), and D2019: a
     // node with no box of its own (`display: contents`) at the first
@@ -427,6 +432,54 @@ pub fn ef_anchor_places(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
             }
         }
         ri += 1;
+    }
+    // D2023: AN INLINE TARGET with no placement of its own (nothing paints
+    // it) lands on its line (`xp-inline-places`' records in `geo`), not at
+    // its paragraph's first placement: `ef-inline-ref` of the record.
+    let at: i32 = pcx_inline_anchors(geo);
+    let n: i32 = pcx_inline_count(geo);
+    let mut i: i32 = 0;
+    while i < n {
+        let node: i32 = crate::port::cells_at(geo, at + (i * 4));
+        if (node >= 0) && (node < crate::port::cells_len(out)) {
+            let q: i32 = crate::port::cells_at(out, node);
+            let mut own: i32 = 0;
+            if q >= 0 {
+                let qb: i32 = rd_fp_at(placed, q, rd_fp_box());
+                if (qb >= 0) && (qb < bx_count(boxes)) {
+                    if bx_at(boxes, qb, bf_el()) == node {
+                        own = 1;
+                    }
+                }
+            }
+            if own == 0 {
+                crate::port::cells_set(out, node, ef_inline_ref(i));
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn ef_anchor_dest(placed: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, q: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Where `anchors` cell `q` lands: `out` the page and the top (the
+    // flipped block offset). Answers 1, or 0 for none.
+    crate::port::cells_drop(out, 0);
+    if q >= 0 {
+        let tp: i32 = rd_fp_at(placed, q, rd_fp_page());
+        crate::port::cells_push(out, tp);
+        crate::port::cells_push(out, ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block()));
+        return 1;
+    }
+    if q <= -10 {
+        let at: i32 = pcx_inline_anchors(geo);
+        let i: i32 = -10 - q;
+        if (at >= 0) && (i < pcx_inline_count(geo)) {
+            let r: i32 = at + (i * 4);
+            let tp: i32 = crate::port::cells_at(geo, r + 1);
+            crate::port::cells_push(out, tp);
+            crate::port::cells_push(out, ep_flip(geo, prog, tp) - crate::port::cells_at(geo, r + 3));
+            return 1;
+        }
     }
     return 0;
 }
@@ -502,7 +555,7 @@ pub(crate) fn ef_link_to(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     if (from < to) && (crate::port::cells_at(text, from) == 35) {
         if crate::port::cells_at(state, 0) == 0 {
             ef_anchor_index(boxes, nodes, attrs, text, ids);
-            ef_anchor_places(boxes, nodes, placed, anchors);
+            ef_anchor_places(boxes, nodes, placed, geo, anchors);
             crate::port::cells_set(state, 0, 1);
         }
         let target: i32 = ef_anchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
@@ -513,10 +566,8 @@ pub(crate) fn ef_link_to(boxes: &mut crate::port::Cells, nodes: &mut crate::port
                 let fp: i32 = crate::port::cells_at(foot, 0);
                 let ft: i32 = ep_flip(geo, prog, crate::port::cells_at(foot, 0)) - crate::port::cells_at(foot, 2);
                 ep_link_row(pg, lk_goto(), rect, fp, ft, el, annots, tags);
-            } else if q >= 0 {
-                let tp: i32 = rd_fp_at(placed, q, rd_fp_page());
-                let top: i32 = ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block());
-                ep_link_row(pg, lk_goto(), rect, tp, top, el, annots, tags);
+            } else if ef_anchor_dest(placed, geo, prog, q, foot) == 1 {
+                ep_link_row(pg, lk_goto(), rect, crate::port::cells_at(foot, 0), crate::port::cells_at(foot, 1), el, annots, tags);
             }
         }
     } else {
@@ -897,7 +948,14 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                             let mut tpage: i32 = 0;
                             if (fon == 0) && (crate::port::cells_len(pindex) == 0) {
                                 let pnn: i32 = node_count(nodes);
-                                xp_page_index(boxes, nodes, state, &mut crate::port::Cells::new(), pnn, pages, pindex);
+                                let ianch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                let iat: i32 = pcx_inline_anchors(geo);
+                                let icount: i32 = pcx_inline_count(geo);
+                                // D2023: an inline target's page is its line's.
+                                if iat >= 0 {
+                                    crate::port::cells_append(ianch, geo, iat, 4 * icount);
+                                }
+                                xp_page_index(boxes, nodes, state, ianch, pnn, pages, pindex);
                             }
                             if (fon == 0) && (ptarget < crate::port::cells_len(pindex)) {
                                 tpage = crate::port::cells_at(pindex, ptarget);
@@ -956,12 +1014,13 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
 pub(crate) fn ef_bookmark_one(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pages: i32, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut data: &mut crate::port::Cells, pcarry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, fwd: &mut crate::port::Cells, fids: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut strings_read: &mut crate::port::Cells, mut strings: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut values: &mut crate::port::Cells, el: i32, q: i32) -> i32 {
     // Element `el`'s outline record at placement `q`, if it has a level.
     let level: i64 = ut_integer(t, rows, el, us_bookmark_level());
+    let dst: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if (level >= (1 as i64)) && (level <= (2147483647 as i64)) {
-        if q >= 0 {
+        if ef_anchor_dest(placed, geo, prog, q, dst) == 1 {
             let si: i32 = ut_at(rows, el, us_bookmark_state());
             let mut mark_state: i32 = bo_open();
-            let tp: i32 = rd_fp_at(placed, q, rd_fp_page());
-            let top: i32 = ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block());
+            let tp: i32 = crate::port::cells_at(dst, 0);
+            let top: i32 = crate::port::cells_at(dst, 1);
             if kw_index(t, crate::port::cells_at(rows, si), crate::port::cells_at(rows, si) + crate::port::cells_at(rows, si + 1), kwt_bookmark_state()) == 0 {
                 mark_state = bo_closed();
             }
@@ -981,12 +1040,27 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let irec: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut rb: i32 = 0;
     // D1667: the bookmarks in document order (ranks).
     while b < node_count(nodes) {
         crate::port::cells_push(seen, 0);
         b += 1;
+    }
+    // D2023: an inline element nothing paints is at its line's record.
+    let at: i32 = pcx_inline_anchors(geo);
+    let n: i32 = pcx_inline_count(geo);
+    let mut i: i32 = 0;
+    if n > 0 {
+        crate::port::cells_fill(irec, node_count(nodes), -1);
+    }
+    while i < n {
+        let node: i32 = crate::port::cells_at(geo, at + (i * 4));
+        if (node >= 0) && (node < crate::port::cells_len(irec)) {
+            crate::port::cells_set(irec, node, i);
+        }
+        i += 1;
     }
     b = 0;
     while rb < bx_count(boxes) {
@@ -1033,7 +1107,12 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 crate::port::cells_set(seen, el, 1);
                 let level: i64 = ut_integer(t, rows, el, us_bookmark_level());
                 if (level >= (1 as i64)) && (level <= (2147483647 as i64)) {
-                    let eq: i32 = rd_first_placement(placed, b);
+                    let mut eq: i32 = rd_first_placement(placed, b);
+                    if (eq < 0) && (el < crate::port::cells_len(irec)) {
+                        if crate::port::cells_at(irec, el) >= 0 {
+                            eq = ef_inline_ref(crate::port::cells_at(irec, el));
+                        }
+                    }
                     ef_bookmark_one(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursor_state, fwd, fids, pindex, strings_read, strings, names, values, el, eq);
                 }
             }
@@ -1099,7 +1178,7 @@ pub fn ef_dests_window(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let mut slot: i32 = 0;
     let mut added: i32 = 0;
     ef_anchor_index(boxes, nodes, attrs, text, ids);
-    ef_anchor_places(boxes, nodes, placed, anchors);
+    ef_anchor_places(boxes, nodes, placed, geo, anchors);
     while slot < crate::port::cells_len(ids) {
         let el: i32 = crate::port::cells_at(ids, slot);
         if el >= 0 {
@@ -1111,9 +1190,9 @@ pub fn ef_dests_window(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 top = ep_flip(geo, prog, crate::port::cells_at(foot, 0)) - crate::port::cells_at(foot, 2);
             } else {
                 let q: i32 = crate::port::cells_at(anchors, el);
-                if q >= 0 {
-                    tp = rd_fp_at(placed, q, rd_fp_page());
-                    top = ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block());
+                if ef_anchor_dest(placed, geo, prog, q, foot) == 1 {
+                    tp = crate::port::cells_at(foot, 0);
+                    top = crate::port::cells_at(foot, 1);
                 }
             }
             if (tp >= skip) && (tp < stop) {

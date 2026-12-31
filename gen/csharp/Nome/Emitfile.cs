@@ -326,7 +326,12 @@ internal static class Emitfile {
         }
         return 0;
     }
-    public static int EfAnchorPlaces(Port.Cells boxes, Port.Cells nodes, Port.Cells placed, Port.Cells @out) {
+    public static int EfInlineRef(int i) {
+        // D2023: an `anchors` cell naming inline record `i`, past every
+        // placement index and -1 (none).
+        return -10 - i;
+    }
+    public static int EfAnchorPlaces(Port.Cells boxes, Port.Cells nodes, Port.Cells placed, Port.Cells geo, Port.Cells @out) {
         // Where a link to each node lands: `rd-anchor-places` (its first box's
         // first placement, else its nearest placed ancestor's), and D2019: a
         // node with no box of its own (`display: contents`) at the first
@@ -367,6 +372,54 @@ internal static class Emitfile {
                 }
             }
             ri += 1;
+        }
+        // D2023: AN INLINE TARGET with no placement of its own (nothing paints
+        // it) lands on its line (`xp-inline-places`' records in `geo`), not at
+        // its paragraph's first placement: `ef-inline-ref` of the record.
+        int at = Pagectx.PcxInlineAnchors(geo);
+        int n = Pagectx.PcxInlineCount(geo);
+        int i = 0;
+        while (i < n) {
+            int node = Port.CellsAt(geo, at + (i * 4));
+            if ((node >= 0) && (node < Port.CellsLen(@out))) {
+                int q = Port.CellsAt(@out, node);
+                int own = 0;
+                if (q >= 0) {
+                    int qb = Round.RdFpAt(placed, q, Round.RdFpBox());
+                    if ((qb >= 0) && (qb < Boxtree.BxCount(boxes))) {
+                        if (Boxtree.BxAt(boxes, qb, Boxtree.BfEl()) == node) {
+                            own = 1;
+                        }
+                    }
+                }
+                if (own == 0) {
+                    Port.CellsSet(@out, node, EfInlineRef(i));
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int EfAnchorDest(Port.Cells placed, Port.Cells geo, int prog, int q, Port.Cells @out) {
+        // Where `anchors` cell `q` lands: `out` the page and the top (the
+        // flipped block offset). Answers 1, or 0 for none.
+        Port.CellsDrop(@out, 0);
+        if (q >= 0) {
+            int tp = Round.RdFpAt(placed, q, Round.RdFpPage());
+            Port.CellsPush(@out, tp);
+            Port.CellsPush(@out, Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock()));
+            return 1;
+        }
+        if (q <= -10) {
+            int at = Pagectx.PcxInlineAnchors(geo);
+            int i = -10 - q;
+            if ((at >= 0) && (i < Pagectx.PcxInlineCount(geo))) {
+                int r = at + (i * 4);
+                int tp = Port.CellsAt(geo, r + 1);
+                Port.CellsPush(@out, tp);
+                Port.CellsPush(@out, Emitloop.EpFlip(geo, prog, tp) - Port.CellsAt(geo, r + 3));
+                return 1;
+            }
         }
         return 0;
     }
@@ -442,7 +495,7 @@ internal static class Emitfile {
         if ((from < to) && (Port.CellsAt(text, from) == 35)) {
             if (Port.CellsAt(state, 0) == 0) {
                 EfAnchorIndex(boxes, nodes, attrs, text, ids);
-                EfAnchorPlaces(boxes, nodes, placed, anchors);
+                EfAnchorPlaces(boxes, nodes, placed, geo, anchors);
                 Port.CellsSet(state, 0, 1);
             }
             int target = EfAnchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
@@ -453,10 +506,8 @@ internal static class Emitfile {
                     int fp = Port.CellsAt(foot, 0);
                     int ft = Emitloop.EpFlip(geo, prog, Port.CellsAt(foot, 0)) - Port.CellsAt(foot, 2);
                     Emitloop.EpLinkRow(pg, Link.LkGoto(), rect, fp, ft, el, annots, tags);
-                } else if (q >= 0) {
-                    int tp = Round.RdFpAt(placed, q, Round.RdFpPage());
-                    int top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
-                    Emitloop.EpLinkRow(pg, Link.LkGoto(), rect, tp, top, el, annots, tags);
+                } else if (EfAnchorDest(placed, geo, prog, q, foot) == 1) {
+                    Emitloop.EpLinkRow(pg, Link.LkGoto(), rect, Port.CellsAt(foot, 0), Port.CellsAt(foot, 1), el, annots, tags);
                 }
             }
         } else {
@@ -837,7 +888,14 @@ internal static class Emitfile {
                                 int tpage = 0;
                                 if ((fon == 0) && (Port.CellsLen(pindex) == 0)) {
                                     int pnn = Dom.NodeCount(nodes);
-                                    Pageref.XpPageIndex(boxes, nodes, state, Port.NewCells(), pnn, pages, pindex);
+                                    Port.Cells ianch = Port.NewCells();
+                                    int iat = Pagectx.PcxInlineAnchors(geo);
+                                    int icount = Pagectx.PcxInlineCount(geo);
+                                    // D2023: an inline target's page is its line's.
+                                    if (iat >= 0) {
+                                        Port.CellsAppend(ianch, geo, iat, 4 * icount);
+                                    }
+                                    Pageref.XpPageIndex(boxes, nodes, state, ianch, pnn, pages, pindex);
                                 }
                                 if ((fon == 0) && (ptarget < Port.CellsLen(pindex))) {
                                     tpage = Port.CellsAt(pindex, ptarget);
@@ -896,12 +954,13 @@ internal static class Emitfile {
     internal static int EfBookmarkOne(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, int el, int q) {
         // Element `el`'s outline record at placement `q`, if it has a level.
         long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
+        Port.Cells dst = Port.NewCells();
         if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
-            if (q >= 0) {
+            if (EfAnchorDest(placed, geo, prog, q, dst) == 1) {
                 int si = Usedtext.UtAt(rows, el, Usedtext.UsBookmarkState());
                 int markState = Bookmark.BoOpen();
-                int tp = Round.RdFpAt(placed, q, Round.RdFpPage());
-                int top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
+                int tp = Port.CellsAt(dst, 0);
+                int top = Port.CellsAt(dst, 1);
                 if (Kwtable.KwIndex(t, Port.CellsAt(rows, si), Port.CellsAt(rows, si) + Port.CellsAt(rows, si + 1), Kwtable.KwtBookmarkState()) == 0) {
                     markState = Bookmark.BoClosed();
                 }
@@ -921,12 +980,27 @@ internal static class Emitfile {
         Port.Cells names = Port.NewCells();
         Port.Cells values = Port.NewCells();
         Port.Cells chain = Port.NewCells();
+        Port.Cells irec = Port.NewCells();
         int b = 0;
         int rb = 0;
         // D1667: the bookmarks in document order (ranks).
         while (b < Dom.NodeCount(nodes)) {
             Port.CellsPush(seen, 0);
             b += 1;
+        }
+        // D2023: an inline element nothing paints is at its line's record.
+        int at = Pagectx.PcxInlineAnchors(geo);
+        int n = Pagectx.PcxInlineCount(geo);
+        int i = 0;
+        if (n > 0) {
+            Port.CellsFill(irec, Dom.NodeCount(nodes), -1);
+        }
+        while (i < n) {
+            int node = Port.CellsAt(geo, at + (i * 4));
+            if ((node >= 0) && (node < Port.CellsLen(irec))) {
+                Port.CellsSet(irec, node, i);
+            }
+            i += 1;
         }
         b = 0;
         while (rb < Boxtree.BxCount(boxes)) {
@@ -974,6 +1048,11 @@ internal static class Emitfile {
                     long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
                     if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
                         int eq = Round.RdFirstPlacement(placed, b);
+                        if ((eq < 0) && (el < Port.CellsLen(irec))) {
+                            if (Port.CellsAt(irec, el) >= 0) {
+                                eq = EfInlineRef(Port.CellsAt(irec, el));
+                            }
+                        }
                         EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq);
                     }
                 }
@@ -1039,7 +1118,7 @@ internal static class Emitfile {
         int slot = 0;
         int added = 0;
         EfAnchorIndex(boxes, nodes, attrs, text, ids);
-        EfAnchorPlaces(boxes, nodes, placed, anchors);
+        EfAnchorPlaces(boxes, nodes, placed, geo, anchors);
         while (slot < Port.CellsLen(ids)) {
             int el = Port.CellsAt(ids, slot);
             if (el >= 0) {
@@ -1051,9 +1130,9 @@ internal static class Emitfile {
                     top = Emitloop.EpFlip(geo, prog, Port.CellsAt(foot, 0)) - Port.CellsAt(foot, 2);
                 } else {
                     int q = Port.CellsAt(anchors, el);
-                    if (q >= 0) {
-                        tp = Round.RdFpAt(placed, q, Round.RdFpPage());
-                        top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
+                    if (EfAnchorDest(placed, geo, prog, q, foot) == 1) {
+                        tp = Port.CellsAt(foot, 0);
+                        top = Port.CellsAt(foot, 1);
                     }
                 }
                 if ((tp >= skip) && (tp < stop)) {

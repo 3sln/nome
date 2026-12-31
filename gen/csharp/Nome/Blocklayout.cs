@@ -1844,6 +1844,13 @@ internal static class Blocklayout {
         Tabledata.TdColdPut(model, box * BmStride(), BmAnchorBefore(), before);
         return box;
     }
+    public static int BmInlineWanted() {
+        return -2;
+    }
+    public static int BmSetInlineLine(Port.Cells model, int box, int line) {
+        Tabledata.TdColdPut(model, box * BmStride(), BmAnchorLine(), line);
+        return box;
+    }
     public static int BmSetBaselines(Port.Cells model, int box, int first, int last) {
         // A paragraph's two baselines from its content top (D968).
         Port.CellsSet(model, (box * BmStride()) + BmBaseFirst(), first);

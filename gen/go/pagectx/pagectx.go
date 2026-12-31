@@ -1345,6 +1345,68 @@ func PcxHeldMarginMarker() int32 {
 	return -1150
 }
 
+func PcxInlineAnchorMarker() int32 {
+	return -1151
+}
+
+func PcxInlineAnchors(geo *port.Cells) int32 {
+	geoV := geo.V
+	// Where the inline targets' first record is in `geo`, or -1 (none).
+	var n int32 = int32(len(geoV))
+	var tail int32 = n - 1
+	if n < 3 {
+		return -1
+	}
+	var h int32 = geoV[tail]
+	if ((h >= 1) && (h < tail)) && (geoV[h] == PcxHeldMarginMarker()) {
+		tail = h - 1
+	}
+	var at int32 = geoV[tail]
+	if (at < 0) || ((at + 1) >= tail) {
+		return -1
+	}
+	if geoV[at] != PcxInlineAnchorMarker() {
+		return -1
+	}
+	if ((at + 2) + (4 * geoV[at+1])) != tail {
+		return -1
+	}
+	return at + 2
+}
+
+func PcxInlineCount(geo *port.Cells) int32 {
+	geoV := geo.V
+	var at int32 = PcxInlineAnchors(geo)
+	if at < 0 {
+		return 0
+	}
+	return geoV[at-1]
+}
+
+func PcxInlineAnchor(geo *port.Cells, node int32, out *port.Cells) int32 {
+	geoV := geo.V
+	// `fpd-anchor`'s answer for an inline target: `out` its page, inline
+	// and block offset, and 1; 0 for a node with no record.
+	port.CellsDrop(out, 0)
+	var at int32 = PcxInlineAnchors(geo)
+	if at < 0 {
+		return 0
+	}
+	var n int32 = geoV[at-1]
+	var i int32 = 0
+	for i < n {
+		var r int32 = at + (i * 4)
+		if geoV[r] == node {
+			port.CellsPush(out, geoV[r+1])
+			port.CellsPush(out, geoV[r+2])
+			port.CellsPush(out, geoV[r+3])
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func PcxPageBorderStride() int32 {
 	return 20
 }

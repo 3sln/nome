@@ -1271,6 +1271,61 @@ final class Pagectx {
     public static int pcxHeldMarginMarker() {
         return -1150;
     }
+    public static int pcxInlineAnchorMarker() {
+        return -1151;
+    }
+    public static int pcxInlineAnchors(Port.Cells geo) {
+        // Where the inline targets' first record is in `geo`, or -1 (none).
+        int n = Port.cellsLen(geo);
+        int tail = n - 1;
+        if (n < 3) {
+            return -1;
+        }
+        int h = Port.cellsAt(geo, tail);
+        if (((h >= 1) && (h < tail)) && (Port.cellsAt(geo, h) == pcxHeldMarginMarker())) {
+            tail = h - 1;
+        }
+        int at = Port.cellsAt(geo, tail);
+        if ((at < 0) || ((at + 1) >= tail)) {
+            return -1;
+        }
+        if (Port.cellsAt(geo, at) != pcxInlineAnchorMarker()) {
+            return -1;
+        }
+        if (((at + 2) + (4 * Port.cellsAt(geo, at + 1))) != tail) {
+            return -1;
+        }
+        return at + 2;
+    }
+    public static int pcxInlineCount(Port.Cells geo) {
+        int at = pcxInlineAnchors(geo);
+        if (at < 0) {
+            return 0;
+        }
+        return Port.cellsAt(geo, at - 1);
+    }
+    public static int pcxInlineAnchor(Port.Cells geo, int node, Port.Cells out) {
+        // `fpd-anchor`'s answer for an inline target: `out` its page, inline
+        // and block offset, and 1; 0 for a node with no record.
+        Port.cellsDrop(out, 0);
+        int at = pcxInlineAnchors(geo);
+        if (at < 0) {
+            return 0;
+        }
+        int n = Port.cellsAt(geo, at - 1);
+        int i = 0;
+        while (i < n) {
+            int r = at + (i * 4);
+            if (Port.cellsAt(geo, r) == node) {
+                Port.cellsPush(out, Port.cellsAt(geo, r + 1));
+                Port.cellsPush(out, Port.cellsAt(geo, r + 2));
+                Port.cellsPush(out, Port.cellsAt(geo, r + 3));
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int pcxPageBorderStride() {
         return 20;
     }

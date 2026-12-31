@@ -3136,6 +3136,132 @@ pub(crate) fn tp_ortho_atomics(boxes: &mut crate::port::Cells, model: &mut crate
     }
     return 0;
 }
+pub(crate) fn tp_box_under(up: &mut crate::port::Cells, r#box: i32, ancestor: i32) -> i32 {
+    // 1 when `box` is `ancestor` or below it in the box tree.
+    let mut at: i32 = r#box;
+    let mut hops: i32 = 0;
+    let n: i32 = crate::port::cells_len(up);
+    while (at >= 0) && (hops < n) {
+        if at == ancestor {
+            return 1;
+        }
+        if at >= n {
+            return 0;
+        }
+        at = crate::port::cells_at(up, at);
+        hops += 1;
+    }
+    return 0;
+}
+pub fn tp_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut model: &mut crate::port::Cells, owner: &mut crate::port::Cells, out: &mut crate::port::Cells, up: &mut crate::port::Cells, b: i32, count: i32) -> i32 {
+    // D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON
+    // (`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):
+    // the line holding its first character -- the first whose owner is
+    // the box or under it, or is a node after it in the tree -- so an
+    // empty `<a id>` is on the line of what follows it, and one at the
+    // paragraph's end on its last line. A page reference to it reads that
+    // line's page (`xp-inline-anchors`), not the next block's. Written
+    // where the paragraph is broken, so a replayed paragraph keeps the
+    // cell it wrote, as a float's anchor (`tp-para-anchors`). The walk
+    // is the paragraph's own inline boxes, not into an atomic inline
+    // (its own paragraph). Answers how many it wrote.
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let at: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut late: i32 = node_count(nodes);
+    let mut x: i32 = 0;
+    let mut guard: i32 = 0;
+    let mut wrote: i32 = 0;
+    crate::port::cells_push(stack, b);
+    crate::port::cells_push(at, 0);
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let r#box: i32 = crate::port::cells_at(stack, top);
+        let k: i32 = crate::port::cells_at(at, top);
+        if k >= bx_at(boxes, r#box, bf_count()) {
+            crate::port::cells_drop(stack, top);
+            crate::port::cells_drop(at, top);
+        } else {
+            let kid: i32 = bx_kid(boxes, kids, r#box, k);
+            crate::port::cells_set(at, top, k + 1);
+            if (bx_at(boxes, kid, bf_outer()) == ot_inline()) && (pa_atomic_box(boxes, kid) == 0) {
+                if bm_at(model, kid, bm_anchor_line()) < -1 {
+                    crate::port::cells_push(want, kid);
+                }
+                if bm_at(model, kid, bm_anchor_line()) >= 0 {
+                    crate::port::cells_push(want, kid);
+                }
+                if bx_at(boxes, kid, bf_count()) > 0 {
+                    crate::port::cells_push(stack, kid);
+                    crate::port::cells_push(at, 0);
+                }
+            }
+        }
+    }
+    if crate::port::cells_len(want) == 0 {
+        return 0;
+    }
+    // The nodes made after the tree (`xp-late-from`): a pseudo-element's
+    // text is counted at its nearest ancestor made in order.
+    if late > 0 {
+        while (node_at(nodes, x, nf_last()) >= 0) && (guard < late) {
+            x = node_at(nodes, x, nf_last());
+            guard += 1;
+        }
+        late = x + 1;
+    }
+    let nc: i32 = crate::port::cells_len(owner);
+    let nl: i32 = ln_line_count(out);
+    let mut c: i32 = 0;
+    let mut line: i32 = 0;
+    let mut wi: i32 = 0;
+    let mut last: i32 = count - 1;
+    if last > (nl - 1) {
+        last = nl - 1;
+    }
+    if last < 0 {
+        last = 0;
+    }
+    while (c < nc) && (wi < crate::port::cells_len(want)) {
+        let o: i32 = crate::port::cells_at(owner, c);
+        let mut n: i32 = -1;
+        let mut hops: i32 = 0;
+        let mut more: i32 = 1;
+        while (line < last) && (c >= ln_line_end(out, line)) {
+            line += 1;
+        }
+        if o >= 0 {
+            n = bx_at(boxes, o, bf_el());
+        }
+        while (n >= late) && (hops < late) {
+            n = node_at(nodes, n, nf_parent());
+            hops += 1;
+        }
+        while (more == 1) && (wi < crate::port::cells_len(want)) {
+            let w: i32 = crate::port::cells_at(want, wi);
+            let wn: i32 = bx_at(boxes, w, bf_el());
+            if ((o >= 0) && (tp_box_under(up, o, w) == 1)) || ((n >= 0) && (n > wn)) {
+                if bm_at(model, w, bm_anchor_line()) != line {
+                    bm_set_inline_line(model, w, line);
+                }
+                wrote += 1;
+                wi += 1;
+            } else {
+                more = 0;
+            }
+        }
+        c += 1;
+    }
+    while wi < crate::port::cells_len(want) {
+        let w: i32 = crate::port::cells_at(want, wi);
+        if bm_at(model, w, bm_anchor_line()) != last {
+            bm_set_inline_line(model, w, last);
+        }
+        wrote += 1;
+        wi += 1;
+    }
+    return wrote;
+}
 pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, mut counts: &mut crate::port::Cells, cut: i32, amin: i32, amax: i32, lc_limit: i32, lc_follow: i32, only_intr: i32, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells) -> i32 {
     // Paragraph `b`: its lines into `lines` and `heights`, its height
     // into the model where it is `auto`, its baselines, its atomics'
@@ -3704,6 +3830,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if crate::port::cells_len(consumed) > 0 {
         tcx_trace(boxes, consumed, owner, out, b, trace, counts);
     }
+    tp_inline_anchors(boxes, kids, nodes, model, owner, out, up, b, count);
     let arow0: i32 = crate::port::cells_len(atomics);
     let said: i32 = tp_para_lines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, last_base, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, crate::port::cells_len(consumed), rects, feature_mode, clamped, initial, orient, cjk, emph, hangable);
     tp_ortho_atomics(boxes, model, owidths, atomics, arow0);

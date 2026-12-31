@@ -326,7 +326,12 @@ final class Emitfile {
         }
         return 0;
     }
-    public static int efAnchorPlaces(Port.Cells boxes, Port.Cells nodes, Port.Cells placed, Port.Cells out) {
+    public static int efInlineRef(int i) {
+        // D2023: an `anchors` cell naming inline record `i`, past every
+        // placement index and -1 (none).
+        return -10 - i;
+    }
+    public static int efAnchorPlaces(Port.Cells boxes, Port.Cells nodes, Port.Cells placed, Port.Cells geo, Port.Cells out) {
         // Where a link to each node lands: `rd-anchor-places` (its first box's
         // first placement, else its nearest placed ancestor's), and D2019: a
         // node with no box of its own (`display: contents`) at the first
@@ -367,6 +372,54 @@ final class Emitfile {
                 }
             }
             ri += 1;
+        }
+        // D2023: AN INLINE TARGET with no placement of its own (nothing paints
+        // it) lands on its line (`xp-inline-places`' records in `geo`), not at
+        // its paragraph's first placement: `ef-inline-ref` of the record.
+        int at = Pagectx.pcxInlineAnchors(geo);
+        int n = Pagectx.pcxInlineCount(geo);
+        int i = 0;
+        while (i < n) {
+            int node = Port.cellsAt(geo, at + (i * 4));
+            if ((node >= 0) && (node < Port.cellsLen(out))) {
+                int q = Port.cellsAt(out, node);
+                int own = 0;
+                if (q >= 0) {
+                    int qb = Round.rdFpAt(placed, q, Round.rdFpBox());
+                    if ((qb >= 0) && (qb < Boxtree.bxCount(boxes))) {
+                        if (Boxtree.bxAt(boxes, qb, Boxtree.bfEl()) == node) {
+                            own = 1;
+                        }
+                    }
+                }
+                if (own == 0) {
+                    Port.cellsSet(out, node, efInlineRef(i));
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int efAnchorDest(Port.Cells placed, Port.Cells geo, int prog, int q, Port.Cells out) {
+        // Where `anchors` cell `q` lands: `out` the page and the top (the
+        // flipped block offset). Answers 1, or 0 for none.
+        Port.cellsDrop(out, 0);
+        if (q >= 0) {
+            int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
+            Port.cellsPush(out, tp);
+            Port.cellsPush(out, Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock()));
+            return 1;
+        }
+        if (q <= -10) {
+            int at = Pagectx.pcxInlineAnchors(geo);
+            int i = -10 - q;
+            if ((at >= 0) && (i < Pagectx.pcxInlineCount(geo))) {
+                int r = at + (i * 4);
+                int tp = Port.cellsAt(geo, r + 1);
+                Port.cellsPush(out, tp);
+                Port.cellsPush(out, Emitloop.epFlip(geo, prog, tp) - Port.cellsAt(geo, r + 3));
+                return 1;
+            }
         }
         return 0;
     }
@@ -442,7 +495,7 @@ final class Emitfile {
         if ((from < to) && (Port.cellsAt(text, from) == 35)) {
             if (Port.cellsAt(state, 0) == 0) {
                 efAnchorIndex(boxes, nodes, attrs, text, ids);
-                efAnchorPlaces(boxes, nodes, placed, anchors);
+                efAnchorPlaces(boxes, nodes, placed, geo, anchors);
                 Port.cellsSet(state, 0, 1);
             }
             int target = efAnchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
@@ -453,10 +506,8 @@ final class Emitfile {
                     int fp = Port.cellsAt(foot, 0);
                     int ft = Emitloop.epFlip(geo, prog, Port.cellsAt(foot, 0)) - Port.cellsAt(foot, 2);
                     Emitloop.epLinkRow(pg, Link.lkGoto(), rect, fp, ft, el, annots, tags);
-                } else if (q >= 0) {
-                    int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
-                    int top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
-                    Emitloop.epLinkRow(pg, Link.lkGoto(), rect, tp, top, el, annots, tags);
+                } else if (efAnchorDest(placed, geo, prog, q, foot) == 1) {
+                    Emitloop.epLinkRow(pg, Link.lkGoto(), rect, Port.cellsAt(foot, 0), Port.cellsAt(foot, 1), el, annots, tags);
                 }
             }
         } else {
@@ -837,7 +888,14 @@ final class Emitfile {
                                 int tpage = 0;
                                 if ((fon == 0) && (Port.cellsLen(pindex) == 0)) {
                                     int pnn = Dom.nodeCount(nodes);
-                                    Pageref.xpPageIndex(boxes, nodes, state, Port.newCells(), pnn, pages, pindex);
+                                    Port.Cells ianch = Port.newCells();
+                                    int iat = Pagectx.pcxInlineAnchors(geo);
+                                    int icount = Pagectx.pcxInlineCount(geo);
+                                    // D2023: an inline target's page is its line's.
+                                    if (iat >= 0) {
+                                        Port.cellsAppend(ianch, geo, iat, 4 * icount);
+                                    }
+                                    Pageref.xpPageIndex(boxes, nodes, state, ianch, pnn, pages, pindex);
                                 }
                                 if ((fon == 0) && (ptarget < Port.cellsLen(pindex))) {
                                     tpage = Port.cellsAt(pindex, ptarget);
@@ -896,12 +954,13 @@ final class Emitfile {
     public static int efBookmarkOne(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, int el, int q) {
         // Element `el`'s outline record at placement `q`, if it has a level.
         long level = Usedtext.utInteger(t, rows, el, Usedtext.usBookmarkLevel());
+        Port.Cells dst = Port.newCells();
         if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
-            if (q >= 0) {
+            if (efAnchorDest(placed, geo, prog, q, dst) == 1) {
                 int si = Usedtext.utAt(rows, el, Usedtext.usBookmarkState());
                 int markState = Bookmark.boOpen();
-                int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
-                int top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
+                int tp = Port.cellsAt(dst, 0);
+                int top = Port.cellsAt(dst, 1);
                 if (Kwtable.kwIndex(t, Port.cellsAt(rows, si), Port.cellsAt(rows, si) + Port.cellsAt(rows, si + 1), Kwtable.kwtBookmarkState()) == 0) {
                     markState = Bookmark.boClosed();
                 }
@@ -921,12 +980,27 @@ final class Emitfile {
         Port.Cells names = Port.newCells();
         Port.Cells values = Port.newCells();
         Port.Cells chain = Port.newCells();
+        Port.Cells irec = Port.newCells();
         int b = 0;
         int rb = 0;
         // D1667: the bookmarks in document order (ranks).
         while (b < Dom.nodeCount(nodes)) {
             Port.cellsPush(seen, 0);
             b += 1;
+        }
+        // D2023: an inline element nothing paints is at its line's record.
+        int at = Pagectx.pcxInlineAnchors(geo);
+        int n = Pagectx.pcxInlineCount(geo);
+        int i = 0;
+        if (n > 0) {
+            Port.cellsFill(irec, Dom.nodeCount(nodes), -1);
+        }
+        while (i < n) {
+            int node = Port.cellsAt(geo, at + (i * 4));
+            if ((node >= 0) && (node < Port.cellsLen(irec))) {
+                Port.cellsSet(irec, node, i);
+            }
+            i += 1;
         }
         b = 0;
         while (rb < Boxtree.bxCount(boxes)) {
@@ -974,6 +1048,11 @@ final class Emitfile {
                     long level = Usedtext.utInteger(t, rows, el, Usedtext.usBookmarkLevel());
                     if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
                         int eq = Round.rdFirstPlacement(placed, b);
+                        if ((eq < 0) && (el < Port.cellsLen(irec))) {
+                            if (Port.cellsAt(irec, el) >= 0) {
+                                eq = efInlineRef(Port.cellsAt(irec, el));
+                            }
+                        }
                         efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq);
                     }
                 }
@@ -1039,7 +1118,7 @@ final class Emitfile {
         int slot = 0;
         int added = 0;
         efAnchorIndex(boxes, nodes, attrs, text, ids);
-        efAnchorPlaces(boxes, nodes, placed, anchors);
+        efAnchorPlaces(boxes, nodes, placed, geo, anchors);
         while (slot < Port.cellsLen(ids)) {
             int el = Port.cellsAt(ids, slot);
             if (el >= 0) {
@@ -1051,9 +1130,9 @@ final class Emitfile {
                     top = Emitloop.epFlip(geo, prog, Port.cellsAt(foot, 0)) - Port.cellsAt(foot, 2);
                 } else {
                     int q = Port.cellsAt(anchors, el);
-                    if (q >= 0) {
-                        tp = Round.rdFpAt(placed, q, Round.rdFpPage());
-                        top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
+                    if (efAnchorDest(placed, geo, prog, q, foot) == 1) {
+                        tp = Port.cellsAt(foot, 0);
+                        top = Port.cellsAt(foot, 1);
                     }
                 }
                 if ((tp >= skip) && (tp < stop)) {

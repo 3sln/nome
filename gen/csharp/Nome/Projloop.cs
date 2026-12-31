@@ -2908,6 +2908,28 @@ internal static class Projloop {
         }
         return made;
     }
+    internal static int PjInlineAnchors(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells fanchors, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        Port.CellsAppend(@out, fanchors, 0, Port.CellsLen(fanchors));
+        if (Port.CellsLen(want) == 0) {
+            return 0;
+        }
+        if (Port.CellsLen(up) < Boxtree.BxCount(boxes)) {
+            Textfaces.TfBoxParents(boxes, kids, up);
+        }
+        return Pageref.XpInlineAnchors(boxes, model, frags, pages, lines, up, want, @out);
+    }
+    internal static int PjInlineSection(Port.Cells geo, Port.Cells recs) {
+        if (Port.CellsLen(recs) == 0) {
+            return 0;
+        }
+        int at = Port.CellsLen(geo);
+        Port.CellsPush(geo, Pagectx.PcxInlineAnchorMarker());
+        Port.CellsPush(geo, Port.CellsLen(recs) / 4);
+        Port.CellsAppend(geo, recs, 0, Port.CellsLen(recs));
+        Port.CellsPush(geo, at);
+        return 1;
+    }
     internal static int PjHeldSection(Port.Cells geo, Port.Cells held) {
         if (Port.CellsLen(held) == 0) {
             return 0;
@@ -2993,6 +3015,9 @@ internal static class Projloop {
         Port.Cells flinks = Port.NewCells();
         Port.Cells fanchors = Port.NewCells();
         Port.Cells funi = Port.NewCells();
+        Port.Cells xwant = Port.NewCells();
+        Port.Cells xanch = Port.NewCells();
+        Port.Cells xplace = Port.NewCells();
         Port.Bytes ptext = Port.NewBytes();
         Port.Cells pnames = Port.NewCells();
         Port.Cells pused = Port.NewCells();
@@ -3108,6 +3133,9 @@ internal static class Projloop {
         // D1625: the raw copy is whole only until the table pass has
         // rewritten its parts, then packed (`fg-raw-packed`); the whole
         // copy is this block's and goes with it.
+        // D2023: and the inline boxes a page position may be asked of,
+        // marked before the raw copy and every text pass (`xp-inline-mark`).
+        Pageref.XpInlineMark(boxes, nodes, attrs, text, t, rows, model, xwant);
         Port.Cells rawdense = Port.NewCells();
         if (flow == 1) {
             Flowpage.FgRaw(model, rawdense);
@@ -3590,7 +3618,9 @@ internal static class Projloop {
                     Pageref.XpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, fanchor, fvals);
                     Pull.PlNotesApply(cursorState, fdropped, fvals);
                 }
-                xchanged = Pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, Port.CellsLen(pagefrags), tdirty, fanchors, gcx, fvals, fwd);
+                // D2023: a target inside inline content on its line's page.
+                PjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch);
+                xchanged = Pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, Port.CellsLen(pagefrags), tdirty, xanch, gcx, fvals, fwd);
             }
             if (width == 0) {
                 width = Port.CellsLen(state);
@@ -3824,7 +3854,8 @@ internal static class Projloop {
             // the window commits (D1945: the value, which a page context's
             // reset or increment no longer refuses), and D1944's texts.
             if (Pageref.XpFwdOn(fwd) == 1) {
-                Pageref.XpFwdRecord(fwd, boxes, @out, fanchors, nodes, Port.CellsLen(pagefrags), Port.CellsAt(cursorState, 5), Port.CellsAt(cursorState, 6), Port.CellsAt(cursorState, 2), Pull.PlLast(cursorState), wpgc);
+                PjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch);
+                Pageref.XpFwdRecord(fwd, boxes, @out, xanch, nodes, Port.CellsLen(pagefrags), Port.CellsAt(cursorState, 5), Port.CellsAt(cursorState, 6), Port.CellsAt(cursorState, 2), Pull.PlLast(cursorState), wpgc);
                 Pageref.XpFwdTexts(fwd, boxes, kids, nodes, text);
             }
             // EW7 (e) (D1925): the footnote counter's state at the next
@@ -4131,6 +4162,14 @@ internal static class Projloop {
             Port.CellsPush(uni, Port.CellsAt(funi, u));
             u += 1;
         }
+        // D2023: where a link to an inline target, and its outline entry,
+        // lands (`xp-inline-places`), for the geometry's section below.
+        if (Port.CellsLen(xwant) > 0) {
+            if (Port.CellsLen(xup) < Boxtree.BxCount(boxes)) {
+                Textfaces.TfBoxParents(boxes, kids, xup);
+            }
+            Pageref.XpInlinePlaces(boxes, model, frags, placed, lines, heights, brk, xup, xwant, xplace);
+        }
         // D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
         // given back before the margin boxes: every placement above is made,
         // and nothing below reads them (the margin boxes lay out on arenas
@@ -4326,6 +4365,9 @@ internal static class Projloop {
         }
         // D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,
         // after everything (`ep-held-base` finds them by the last cell).
+        // D2023: AND THE INLINE TARGETS' PLACES (`pcx-inline-anchor-marker`),
+        // before the held section, whose last cell finds it.
+        PjInlineSection(geo, xplace);
         PjHeldSection(geo, hmtape);
         // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
         // once every pair the projection makes is made.

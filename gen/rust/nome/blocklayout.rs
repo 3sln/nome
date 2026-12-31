@@ -1867,6 +1867,13 @@ pub fn bm_set_anchor(mut model: &mut crate::port::Cells, r#box: i32, line: i32, 
     td_cold_put(model, r#box * bm_stride(), bm_anchor_before(), before);
     return r#box;
 }
+pub fn bm_inline_wanted() -> i32 {
+    return -2;
+}
+pub fn bm_set_inline_line(mut model: &mut crate::port::Cells, r#box: i32, line: i32) -> i32 {
+    td_cold_put(model, r#box * bm_stride(), bm_anchor_line(), line);
+    return r#box;
+}
 pub fn bm_set_baselines(mut model: &mut crate::port::Cells, r#box: i32, first: i32, last: i32) -> i32 {
     // A paragraph's two baselines from its content top (D968).
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_base_first(), first);

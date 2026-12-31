@@ -5385,8 +5385,18 @@ are additions rather than rewrites.
   1.1.1, `would have been created`). Nodes made after the tree (a
   pseudo-element's span, `<details>`' shadow tree) count at their nearest
   ancestor made in it, not at their ids (D2019). A target inside inline
-  content (an inline element, text) has no placed box during the rounds, so
-  it reads the first block after it.
+  content -- an inline element with an `id` or a `bookmark-level` -- is on
+  the page of the LINE holding its first character (the first whose owner is
+  the element or inside it, or a node after it in the tree), so an empty
+  `<a id>` is on the line of what follows it, or its paragraph's last line
+  (D2023): the text pass writes that line where it breaks the paragraph, and
+  each round reads the page of the paragraph's fragment holding the line (a
+  fragment holds the lines from where the one before stopped). A link to it,
+  and its outline entry, land at the top of that line on that page, unless a
+  placement of its own (an inline box something paints) is there to land on
+  (D2024); the places ride in the geometry (`pcx-inline-anchor-marker`). An
+  inline target inside an atomic inline (an inline-block's own lines, laid
+  out after the loop) still reads the first block after it.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests

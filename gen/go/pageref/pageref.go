@@ -4,6 +4,7 @@
 package pageref
 
 import (
+	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/contentlist"
 	"nome/counterdata"
@@ -11,11 +12,14 @@ import (
 	"nome/counters"
 	"nome/counterstyle"
 	"nome/csstokens"
+	"nome/display"
 	"nome/dom"
 	"nome/footnote"
+	"nome/fragment"
 	"nome/generated"
 	"nome/margin"
 	"nome/port"
+	"nome/round"
 	"nome/stringset"
 	"nome/textfaces"
 	"nome/textpass"
@@ -1165,6 +1169,317 @@ func XpPageIndex(boxes *port.Cells, nodes *port.Cells, state *port.Cells, anchor
 		a -= 4
 	}
 	return visited
+}
+
+func XpInlineBox(boxes *port.Cells, b int32) int32 {
+	// 1 when box `b` is an inline element's box in its parent's line:
+	// outer `inline` with a `flow` inner display, not an atomic inline.
+	if (b < 0) || (b >= boxtree.BxCount(boxes)) {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
+		return 0
+	}
+	return 1
+}
+
+func XpInlineMark(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, model *port.Cells, want *port.Cells) int32 {
+	// Marks every inline element box with an `id` or a `bookmark-level`
+	// (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
+	// how many. A box the text pass gave a line keeps it.
+	port.CellsDrop(want, 0)
+	var nb int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < nb {
+		if XpInlineBox(boxes, b) == 1 {
+			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+			if (el >= 0) && (el < dom.NodeCount(nodes)) {
+				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+					var asked int32 = 0
+					if xref.XrIdOf(nodes, attrs, text, el) >= 0 {
+						asked = 1
+					}
+					if asked == 0 {
+						var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
+						if (level >= int64(1)) && (level <= int64(2147483647)) {
+							asked = 1
+						}
+					}
+					if asked == 1 {
+						if blocklayout.BmAt(model, b, blocklayout.BmAnchorLine()) == -1 {
+							blocklayout.BmSetInlineLine(model, b, blocklayout.BmInlineWanted())
+						}
+						port.CellsPush(want, b)
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return port.CellsLen(want)
+}
+
+func XpInlinePara(boxes *port.Cells, up *port.Cells, b int32) int32 {
+	upV := up.V
+	// The block container whose lines inline box `b` is on: its nearest
+	// ancestor that is not an inline box (`up`, `tf-box-parents`).
+	var at int32 = b
+	var hops int32 = 0
+	var n int32 = int32(len(upV))
+	for ((at >= 0) && (at < n)) && (hops < n) {
+		if XpInlineBox(boxes, at) == 0 {
+			return at
+		}
+		at = upV[at]
+		hops += 1
+	}
+	return -1
+}
+
+func XpInlineAnchors(boxes *port.Cells, model *port.Cells, frags *port.Cells, pages *port.Cells, lines *port.Cells, up *port.Cells, want *port.Cells, out *port.Cells) int32 {
+	pagesV := pages.V
+	wantV := want.V
+	// Appends `[node page 0 0]` for every listed box whose line is
+	// known: the earliest page a fragment of its paragraph holding that
+	// line is placed on (`pages`, one cell a fragment row; a row in no
+	// page tree, measured only, is -1 and holds no page). A row pushed
+	// whole or deferred holds no line; a finished row ends the box's
+	// layout, and a later row of it (laid out again) starts at line
+	// nought. O(fragments + listed boxes). Answers the records added.
+	var nw int32 = int32(len(wantV))
+	var nb int32 = boxtree.BxCount(boxes)
+	var pidx *port.Cells = port.NewCells()
+	var plist *port.Cells = port.NewCells()
+	var lstart *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var nextw *port.Cells = port.NewCells()
+	var wline *port.Cells = port.NewCells()
+	var wpage *port.Cells = port.NewCells()
+	var i int32 = 0
+	var any int32 = 0
+	var added int32 = 0
+	if nw == 0 {
+		return 0
+	}
+	for i < nw {
+		var w int32 = wantV[i]
+		var l int32 = blocklayout.BmAt(model, w, blocklayout.BmAnchorLine())
+		port.CellsPush(wline, l)
+		port.CellsPush(wpage, -1)
+		port.CellsPush(nextw, -1)
+		if l >= 0 {
+			any = 1
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	port.CellsFill(pidx, nb, -1)
+	i = 0
+	for i < nw {
+		if port.CellsAt(wline, i) >= 0 {
+			var p int32 = XpInlinePara(boxes, up, wantV[i])
+			if (p >= 0) && (p < nb) {
+				if blocklayout.BlLineCount(lines, p) > port.CellsAt(wline, i) {
+					var k int32 = port.CellsAt(pidx, p)
+					if k < 0 {
+						k = port.CellsLen(plist)
+						port.CellsSet(pidx, p, k)
+						port.CellsPush(plist, p)
+						port.CellsPush(lstart, 0)
+						port.CellsPush(head, -1)
+					}
+					port.CellsSet(nextw, i, port.CellsAt(head, k))
+					port.CellsSet(head, k, i)
+				}
+			}
+		}
+		i += 1
+	}
+	if port.CellsLen(plist) == 0 {
+		return 0
+	}
+	var nr int32 = fragment.FrCount(frags)
+	var r int32 = 0
+	for r < nr {
+		var rb int32 = fragment.FrAt(frags, r, fragment.FfBox())
+		if (rb >= 0) && (rb < nb) {
+			var k int32 = port.CellsAt(pidx, rb)
+			var tok int32 = fragment.FrAt(frags, r, fragment.FfBreak())
+			if (k >= 0) && (tok >= fragment.FrComplete()) {
+				var from int32 = port.CellsAt(lstart, k)
+				var end int32 = blocklayout.BlLineCount(lines, rb)
+				var pg int32 = -1
+				var q int32 = port.CellsAt(head, k)
+				if tok >= 0 {
+					end = tok
+				}
+				if r < int32(len(pagesV)) {
+					pg = pagesV[r]
+				}
+				if pg >= 0 {
+					for q >= 0 {
+						var l int32 = port.CellsAt(wline, q)
+						var had int32 = port.CellsAt(wpage, q)
+						if (l >= from) && (l < end) {
+							if (had < 0) || (pg < had) {
+								port.CellsSet(wpage, q, pg)
+							}
+						}
+						q = port.CellsAt(nextw, q)
+					}
+				}
+				if tok >= 0 {
+					port.CellsSet(lstart, k, tok)
+				} else {
+					port.CellsSet(lstart, k, 0)
+				}
+			}
+		}
+		r += 1
+	}
+	i = 0
+	for i < nw {
+		if port.CellsAt(wpage, i) >= 0 {
+			port.CellsPush(out, boxtree.BxAt(boxes, wantV[i], boxtree.BfEl()))
+			port.CellsPush(out, port.CellsAt(wpage, i))
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			added += 1
+		}
+		i += 1
+	}
+	return added
+}
+
+func XpInlinePlaces(boxes *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, up *port.Cells, want *port.Cells, out *port.Cells) int32 {
+	wantV := want.V
+	// After the loop, where a link to each listed box, and its outline
+	// entry, lands: `[node page inline block]` (the footnote anchors'
+	// shape, `fpd-anchor`), the top of its line in the first placement
+	// of its paragraph holding that line -- the placement's block offset,
+	// the border and padding that fragment carries, and the lines before
+	// it there. Placements in row order, each from where the one before
+	// stopped, as `rd-line-windows` reads them. Answers the records.
+	port.CellsDrop(out, 0)
+	var nw int32 = int32(len(wantV))
+	var nb int32 = boxtree.BxCount(boxes)
+	var pidx *port.Cells = port.NewCells()
+	var lstart *port.Cells = port.NewCells()
+	var nfrag *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var nextw *port.Cells = port.NewCells()
+	var wline *port.Cells = port.NewCells()
+	var wq *port.Cells = port.NewCells()
+	var wfrom *port.Cells = port.NewCells()
+	var i int32 = 0
+	var any int32 = 0
+	var np int32 = 0
+	if nw == 0 {
+		return 0
+	}
+	for i < nw {
+		var l int32 = blocklayout.BmAt(model, wantV[i], blocklayout.BmAnchorLine())
+		port.CellsPush(wline, l)
+		port.CellsPush(wq, -1)
+		port.CellsPush(wfrom, 0)
+		port.CellsPush(nextw, -1)
+		if l >= 0 {
+			any = 1
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	port.CellsFill(pidx, nb, -1)
+	i = 0
+	for i < nw {
+		if port.CellsAt(wline, i) >= 0 {
+			var para int32 = XpInlinePara(boxes, up, wantV[i])
+			if (para >= 0) && (para < nb) {
+				if blocklayout.BlLineCount(lines, para) > port.CellsAt(wline, i) {
+					var k int32 = port.CellsAt(pidx, para)
+					if k < 0 {
+						k = np
+						np += 1
+						port.CellsSet(pidx, para, k)
+						port.CellsPush(lstart, 0)
+						port.CellsPush(nfrag, 0)
+						port.CellsPush(head, -1)
+					}
+					port.CellsSet(nextw, i, port.CellsAt(head, k))
+					port.CellsSet(head, k, i)
+				}
+			}
+		}
+		i += 1
+	}
+	if np == 0 {
+		return 0
+	}
+	var n int32 = round.RdFpCount(placed)
+	var p int32 = 0
+	for p < n {
+		var pb int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		if (pb >= 0) && (pb < nb) {
+			var k int32 = port.CellsAt(pidx, pb)
+			if k >= 0 {
+				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+				var tok int32 = fragment.FrComplete()
+				var from int32 = port.CellsAt(lstart, k)
+				var end int32 = blocklayout.BlLineCount(lines, pb)
+				var q int32 = port.CellsAt(head, k)
+				if (f >= 0) && (f < fragment.FrCount(frags)) {
+					tok = fragment.FrAt(frags, f, fragment.FfBreak())
+				}
+				if tok >= fragment.FrComplete() {
+					if tok >= 0 {
+						end = tok
+					}
+					if round.RdFpAt(placed, p, round.RdFpPage()) >= 0 {
+						for q >= 0 {
+							var l int32 = port.CellsAt(wline, q)
+							if ((l >= from) && (l < end)) && (port.CellsAt(wq, q) < 0) {
+								port.CellsSet(wq, q, p)
+								port.CellsSet(wfrom, q, from)
+							}
+							q = port.CellsAt(nextw, q)
+						}
+					}
+					if tok >= 0 {
+						port.CellsSet(lstart, k, tok)
+					} else {
+						port.CellsSet(lstart, k, 0)
+					}
+				}
+			}
+		}
+		p += 1
+	}
+	i = 0
+	for i < nw {
+		var q int32 = port.CellsAt(wq, i)
+		if q >= 0 {
+			var w int32 = wantV[i]
+			var pb int32 = round.RdFpAt(placed, q, round.RdFpBox())
+			var from int32 = port.CellsAt(wfrom, i)
+			var resumed int32 = 0
+			if from > 0 {
+				resumed = 1
+			}
+			port.CellsPush(out, boxtree.BxAt(boxes, w, boxtree.BfEl()))
+			port.CellsPush(out, round.RdFpAt(placed, q, round.RdFpPage()))
+			port.CellsPush(out, round.RdFpAt(placed, q, round.RdFpInline()))
+			port.CellsPush(out, (round.RdFpAt(placed, q, round.RdFpBlock())+blocklayout.BlEdgeStart(model, brk, pb, resumed))+blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pb), from, port.CellsAt(wline, i)-from))
+		}
+		i += 1
+	}
+	return port.CellsLen(out) / 4
 }
 
 func XpFwdRecord(fwd *port.Cells, boxes *port.Cells, state *port.Cells, anchors *port.Cells, nodes *port.Cells, pages int32, start int32, stop int32, base int32, last int32, pgc *port.Cells) int32 {

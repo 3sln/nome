@@ -2052,6 +2052,15 @@ func BmSetAnchor(model *port.Cells, box int32, line int32, before int32) int32 {
 	return box
 }
 
+func BmInlineWanted() int32 {
+	return -2
+}
+
+func BmSetInlineLine(model *port.Cells, box int32, line int32) int32 {
+	tabledata.TdColdPut(model, box*BmStride(), BmAnchorLine(), line)
+	return box
+}
+
 func BmSetBaselines(model *port.Cells, box int32, first int32, last int32) int32 {
 	modelV := model.V
 	// A paragraph's two baselines from its content top (D968).

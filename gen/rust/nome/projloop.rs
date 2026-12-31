@@ -2961,6 +2961,28 @@ pub(crate) fn pj_blank_recheck(mut frags: &mut crate::port::Cells, mut links: &m
     }
     return made;
 }
+pub(crate) fn pj_inline_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut up: &mut crate::port::Cells, want: &mut crate::port::Cells, fanchors: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_append(out, fanchors, 0, crate::port::cells_len(fanchors));
+    if crate::port::cells_len(want) == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(up) < bx_count(boxes) {
+        tf_box_parents(boxes, kids, up);
+    }
+    return xp_inline_anchors(boxes, model, frags, pages, lines, up, want, out);
+}
+pub(crate) fn pj_inline_section(mut geo: &mut crate::port::Cells, recs: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(recs) == 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_len(geo);
+    crate::port::cells_push(geo, pcx_inline_anchor_marker());
+    crate::port::cells_push(geo, crate::port::cells_len(recs) / 4);
+    crate::port::cells_append(geo, recs, 0, crate::port::cells_len(recs));
+    crate::port::cells_push(geo, at);
+    return 1;
+}
 pub(crate) fn pj_held_section(mut geo: &mut crate::port::Cells, mut held: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_len(held) == 0 {
         return 0;
@@ -3046,6 +3068,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let flinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fanchors: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let funi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xwant: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xanch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xplace: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ptext: &mut Vec<u8> = &mut Vec::<u8>::new();
     let pnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pused: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3161,6 +3186,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // D1625: the raw copy is whole only until the table pass has
     // rewritten its parts, then packed (`fg-raw-packed`); the whole
     // copy is this block's and goes with it.
+    // D2023: and the inline boxes a page position may be asked of,
+    // marked before the raw copy and every text pass (`xp-inline-mark`).
+    xp_inline_mark(boxes, nodes, attrs, text, t, rows, model, xwant);
     let rawdense: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if flow == 1 {
         fg_raw(model, rawdense);
@@ -3643,7 +3671,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 xp_footnote_values_from(nodes, text, notes, fcalled, fresets, cursor_state, 97, fanchor, fvals);
                 pl_notes_apply(cursor_state, fdropped, fvals);
             }
-            xchanged = xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, crate::port::cells_len(pagefrags), tdirty, fanchors, gcx, fvals, fwd);
+            // D2023: a target inside inline content on its line's page.
+            pj_inline_anchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch);
+            xchanged = xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, crate::port::cells_len(pagefrags), tdirty, xanch, gcx, fvals, fwd);
         }
         if width == 0 {
             width = crate::port::cells_len(state);
@@ -3877,7 +3907,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // the window commits (D1945: the value, which a page context's
         // reset or increment no longer refuses), and D1944's texts.
         if xp_fwd_on(fwd) == 1 {
-            xp_fwd_record(fwd, boxes, out, fanchors, nodes, crate::port::cells_len(pagefrags), crate::port::cells_at(cursor_state, 5), crate::port::cells_at(cursor_state, 6), crate::port::cells_at(cursor_state, 2), pl_last(cursor_state), wpgc);
+            pj_inline_anchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch);
+            xp_fwd_record(fwd, boxes, out, xanch, nodes, crate::port::cells_len(pagefrags), crate::port::cells_at(cursor_state, 5), crate::port::cells_at(cursor_state, 6), crate::port::cells_at(cursor_state, 2), pl_last(cursor_state), wpgc);
             xp_fwd_texts(fwd, boxes, kids, nodes, text);
         }
         // EW7 (e) (D1925): the footnote counter's state at the next
@@ -4184,6 +4215,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         crate::port::cells_push(uni, crate::port::cells_at(funi, u));
         u += 1;
     }
+    // D2023: where a link to an inline target, and its outline entry,
+    // lands (`xp-inline-places`), for the geometry's section below.
+    if crate::port::cells_len(xwant) > 0 {
+        if crate::port::cells_len(xup) < bx_count(boxes) {
+            tf_box_parents(boxes, kids, xup);
+        }
+        xp_inline_places(boxes, model, frags, placed, lines, heights, brk, xup, xwant, xplace);
+    }
     // D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
     // given back before the margin boxes: every placement above is made,
     // and nothing below reads them (the margin boxes lay out on arenas
@@ -4379,6 +4418,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     // D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,
     // after everything (`ep-held-base` finds them by the last cell).
+    // D2023: AND THE INLINE TARGETS' PLACES (`pcx-inline-anchor-marker`),
+    // before the held section, whose last cell finds it.
+    pj_inline_section(geo, xplace);
     pj_held_section(geo, hmtape);
     // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
     // once every pair the projection makes is made.

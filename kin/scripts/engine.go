@@ -19571,6 +19571,67 @@ func main() {
 		check("D2019 loose words between blocks are drawn in tree order",
 			fmt.Sprint(loose != "" && loose == runs(ce(``, `<div>abc</div><div>Loose words</div><div>def</div><div>more</div><div>ghi</div>`))),
 			"true")
+		// D2023 D2024 D2025 (note §57): A TARGET INSIDE INLINE CONTENT IS ON ITS
+		// LINE'S PAGE. Each document holds a page reference to (and a link to)
+		// a target in the middle of a paragraph that runs from page one to page
+		// three or later, on a line of its own (`<br>` either side); the
+		// cross-check is the same document with the target a block on that
+		// line, the same lines either way. The page reference's number is read
+		// by rendering the document again with that number written as a
+		// string, which must be the same bytes. Before D2023 an inline target
+		// read the first block after it -- the paragraph's end, a later page --
+		// its link landed on the paragraph's first placement (page one), and an
+		// inline bookmark had no outline entry at all.
+		{
+			long := func(n int) string {
+				var sb strings.Builder
+				for i := 1; i <= n; i++ {
+					fmt.Fprintf(&sb, " w%d aaaa bbbb", i)
+				}
+				return sb.String()
+			}
+			ip := `p{orphans:1;widows:1}.blk{display:block}.bm{bookmark-level:1;bookmark-label:'B'}`
+			idoc := func(ref, target string) []byte {
+				return ce(ip+`a.r::after{content:`+ref+`}`,
+					`<p><a class=r href="#t" data-h="#t">see </a></p><p>`+long(270)+`<br>`+target+` tail<br>`+long(270)+`</p><p>after</p>`)
+			}
+			pageOf := func(target string) string {
+				got := idoc(`target-counter(attr(data-h),page)`, target)
+				for n := 1; n <= 6; n++ {
+					if same(got, idoc(fmt.Sprintf("'%d'", n), target)) == "true" {
+						return fmt.Sprint(n)
+					}
+				}
+				return "none"
+			}
+			span := `<span id=t class=bm>TARGET</span>`
+			block := `<span id=t class="bm blk">TARGET</span>`
+			check("D2023 a page reference to a span mid-paragraph names its line's page, as with the span a block there",
+				pageOf(span)+" "+pageOf(block), "2 2")
+			check("D2023 and an empty <a id> the page of the line it sits on",
+				pageOf(`<a id=t></a>TARGET`)+" "+pageOf(`<a id=t class=blk></a>TARGET`), "2 2")
+			dests := func(pdf []byte) string {
+				s := string(pdf)
+				pageNo := map[string]int{}
+				for k, m := range regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(s, -1) {
+					pageNo[m[1]] = k + 1
+				}
+				var out []string
+				for _, m := range regexp.MustCompile(`(/Title|/Subtype /Link)[^\n]*?/Dest \[([0-9]+) 0 R /XYZ [^ ]+ ([^ \]]+)`).FindAllStringSubmatch(s, -1) {
+					kind := "link"
+					if m[1] == "/Title" {
+						kind = "outline"
+					}
+					out = append(out, fmt.Sprintf("%s p%d %s", kind, pageNo[m[2]], m[3]))
+				}
+				sort.Strings(out)
+				return strings.Join(out, ", ")
+			}
+			lspan := dests(idoc(`'x'`, span))
+			check("D2024 a link to the span lands on its line, the block's place; an outline entry is there too",
+				fmt.Sprint(strings.Contains(lspan, "link p2 ") && strings.Contains(lspan, "outline p2 "),
+					lspan == dests(idoc(`'x'`, block))), "true true")
+		}
 		check("and a document with no heading has no outline",
 			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.

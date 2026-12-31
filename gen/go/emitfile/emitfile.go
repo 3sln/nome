@@ -414,7 +414,14 @@ func EfAnchorIndex(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 	return 0
 }
 
-func EfAnchorPlaces(boxes *port.Cells, nodes *port.Cells, placed *port.Cells, out *port.Cells) int32 {
+func EfInlineRef(i int32) int32 {
+	// D2023: an `anchors` cell naming inline record `i`, past every
+	// placement index and -1 (none).
+	return -10 - i
+}
+
+func EfAnchorPlaces(boxes *port.Cells, nodes *port.Cells, placed *port.Cells, geo *port.Cells, out *port.Cells) int32 {
+	geoV := geo.V
 	// Where a link to each node lands: `rd-anchor-places` (its first box's
 	// first placement, else its nearest placed ancestor's), and D2019: a
 	// node with no box of its own (`display: contents`) at the first
@@ -455,6 +462,56 @@ func EfAnchorPlaces(boxes *port.Cells, nodes *port.Cells, placed *port.Cells, ou
 			}
 		}
 		ri += 1
+	}
+	// D2023: AN INLINE TARGET with no placement of its own (nothing paints
+	// it) lands on its line (`xp-inline-places`' records in `geo`), not at
+	// its paragraph's first placement: `ef-inline-ref` of the record.
+	var at int32 = pagectx.PcxInlineAnchors(geo)
+	var n int32 = pagectx.PcxInlineCount(geo)
+	var i int32 = 0
+	for i < n {
+		var node int32 = geoV[at+(i*4)]
+		if (node >= 0) && (node < port.CellsLen(out)) {
+			var q int32 = port.CellsAt(out, node)
+			var own int32 = 0
+			if q >= 0 {
+				var qb int32 = round.RdFpAt(placed, q, round.RdFpBox())
+				if (qb >= 0) && (qb < boxtree.BxCount(boxes)) {
+					if boxtree.BxAt(boxes, qb, boxtree.BfEl()) == node {
+						own = 1
+					}
+				}
+			}
+			if own == 0 {
+				port.CellsSet(out, node, EfInlineRef(i))
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func EfAnchorDest(placed *port.Cells, geo *port.Cells, prog int32, q int32, out *port.Cells) int32 {
+	geoV := geo.V
+	// Where `anchors` cell `q` lands: `out` the page and the top (the
+	// flipped block offset). Answers 1, or 0 for none.
+	port.CellsDrop(out, 0)
+	if q >= 0 {
+		var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
+		port.CellsPush(out, tp)
+		port.CellsPush(out, emitloop.EpFlip(geo, prog, tp)-round.RdFpAt(placed, q, round.RdFpBlock()))
+		return 1
+	}
+	if q <= -10 {
+		var at int32 = pagectx.PcxInlineAnchors(geo)
+		var i int32 = -10 - q
+		if (at >= 0) && (i < pagectx.PcxInlineCount(geo)) {
+			var r int32 = at + (i * 4)
+			var tp int32 = geoV[r+1]
+			port.CellsPush(out, tp)
+			port.CellsPush(out, emitloop.EpFlip(geo, prog, tp)-geoV[r+3])
+			return 1
+		}
 	}
 	return 0
 }
@@ -536,7 +593,7 @@ func efLinkTo(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	if (from < to) && (port.CellsAt(text, from) == 35) {
 		if stateV[0] == 0 {
 			EfAnchorIndex(boxes, nodes, attrs, text, ids)
-			EfAnchorPlaces(boxes, nodes, placed, anchors)
+			EfAnchorPlaces(boxes, nodes, placed, geo, anchors)
 			stateV[0] = 1
 		}
 		var target int32 = EfAnchor(ids, nodes, attrs, text, from+1, (to-from)-1)
@@ -547,10 +604,8 @@ func efLinkTo(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 				var fp int32 = port.CellsAt(foot, 0)
 				var ft int32 = emitloop.EpFlip(geo, prog, port.CellsAt(foot, 0)) - port.CellsAt(foot, 2)
 				emitloop.EpLinkRow(pg, link.LkGoto(), rect, fp, ft, el, annots, tags)
-			} else if q >= 0 {
-				var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
-				var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
-				emitloop.EpLinkRow(pg, link.LkGoto(), rect, tp, top, el, annots, tags)
+			} else if EfAnchorDest(placed, geo, prog, q, foot) == 1 {
+				emitloop.EpLinkRow(pg, link.LkGoto(), rect, port.CellsAt(foot, 0), port.CellsAt(foot, 1), el, annots, tags)
 			}
 		}
 	} else {
@@ -940,7 +995,14 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 							var tpage int32 = 0
 							if (fon == 0) && (port.CellsLen(pindex) == 0) {
 								var pnn int32 = dom.NodeCount(nodes)
-								pageref.XpPageIndex(boxes, nodes, state, port.NewCells(), pnn, pages, pindex)
+								var ianch *port.Cells = port.NewCells()
+								var iat int32 = pagectx.PcxInlineAnchors(geo)
+								var icount int32 = pagectx.PcxInlineCount(geo)
+								// D2023: an inline target's page is its line's.
+								if iat >= 0 {
+									port.CellsAppend(ianch, geo, iat, 4*icount)
+								}
+								pageref.XpPageIndex(boxes, nodes, state, ianch, pnn, pages, pindex)
 							}
 							if (fon == 0) && (ptarget < port.CellsLen(pindex)) {
 								tpage = port.CellsAt(pindex, ptarget)
@@ -1000,12 +1062,13 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 func efBookmarkOne(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, marks *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, el int32, q int32) int32 {
 	// Element `el`'s outline record at placement `q`, if it has a level.
 	var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
+	var dst *port.Cells = port.NewCells()
 	if (level >= int64(1)) && (level <= int64(2147483647)) {
-		if q >= 0 {
+		if EfAnchorDest(placed, geo, prog, q, dst) == 1 {
 			var si int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkState())
 			var markState int32 = bookmark.BoOpen()
-			var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
-			var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
+			var tp int32 = port.CellsAt(dst, 0)
+			var top int32 = port.CellsAt(dst, 1)
 			if kwtable.KwIndex(t, port.CellsAt(rows, si), port.CellsAt(rows, si)+port.CellsAt(rows, si+1), kwtable.KwtBookmarkState()) == 0 {
 				markState = bookmark.BoClosed()
 			}
@@ -1026,12 +1089,27 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var names *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
 	var chain *port.Cells = port.NewCells()
+	var irec *port.Cells = port.NewCells()
 	var b int32 = 0
 	var rb int32 = 0
 	// D1667: the bookmarks in document order (ranks).
 	for b < dom.NodeCount(nodes) {
 		port.CellsPush(seen, 0)
 		b += 1
+	}
+	// D2023: an inline element nothing paints is at its line's record.
+	var at int32 = pagectx.PcxInlineAnchors(geo)
+	var n int32 = pagectx.PcxInlineCount(geo)
+	var i int32 = 0
+	if n > 0 {
+		port.CellsFill(irec, dom.NodeCount(nodes), -1)
+	}
+	for i < n {
+		var node int32 = port.CellsAt(geo, at+(i*4))
+		if (node >= 0) && (node < port.CellsLen(irec)) {
+			port.CellsSet(irec, node, i)
+		}
+		i += 1
 	}
 	b = 0
 	for rb < boxtree.BxCount(boxes) {
@@ -1079,6 +1157,11 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 				var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
 				if (level >= int64(1)) && (level <= int64(2147483647)) {
 					var eq int32 = round.RdFirstPlacement(placed, b)
+					if (eq < 0) && (el < port.CellsLen(irec)) {
+						if port.CellsAt(irec, el) >= 0 {
+							eq = EfInlineRef(port.CellsAt(irec, el))
+						}
+					}
 					efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq)
 				}
 			}
@@ -1149,7 +1232,7 @@ func EfDestsWindow(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 	var slot int32 = 0
 	var added int32 = 0
 	EfAnchorIndex(boxes, nodes, attrs, text, ids)
-	EfAnchorPlaces(boxes, nodes, placed, anchors)
+	EfAnchorPlaces(boxes, nodes, placed, geo, anchors)
 	for slot < port.CellsLen(ids) {
 		var el int32 = port.CellsAt(ids, slot)
 		if el >= 0 {
@@ -1161,9 +1244,9 @@ func EfDestsWindow(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 				top = emitloop.EpFlip(geo, prog, port.CellsAt(foot, 0)) - port.CellsAt(foot, 2)
 			} else {
 				var q int32 = port.CellsAt(anchors, el)
-				if q >= 0 {
-					tp = round.RdFpAt(placed, q, round.RdFpPage())
-					top = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
+				if EfAnchorDest(placed, geo, prog, q, foot) == 1 {
+					tp = port.CellsAt(foot, 0)
+					top = port.CellsAt(foot, 1)
 				}
 			}
 			if (tp >= skip) && (tp < stop) {

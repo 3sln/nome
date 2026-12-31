@@ -1844,6 +1844,13 @@ final class Blocklayout {
         Tabledata.tdColdPut(model, box * bmStride(), bmAnchorBefore(), before);
         return box;
     }
+    public static int bmInlineWanted() {
+        return -2;
+    }
+    public static int bmSetInlineLine(Port.Cells model, int box, int line) {
+        Tabledata.tdColdPut(model, box * bmStride(), bmAnchorLine(), line);
+        return box;
+    }
     public static int bmSetBaselines(Port.Cells model, int box, int first, int last) {
         // A paragraph's two baselines from its content top (D968).
         Port.cellsSet(model, (box * bmStride()) + bmBaseFirst(), first);

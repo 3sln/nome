@@ -3341,6 +3341,136 @@ func tpOrthoAtomics(boxes *port.Cells, model *port.Cells, owidths *port.Cells, a
 	return 0
 }
 
+func tpBoxUnder(up *port.Cells, box int32, ancestor int32) int32 {
+	upV := up.V
+	// 1 when `box` is `ancestor` or below it in the box tree.
+	var at int32 = box
+	var hops int32 = 0
+	var n int32 = int32(len(upV))
+	for (at >= 0) && (hops < n) {
+		if at == ancestor {
+			return 1
+		}
+		if at >= n {
+			return 0
+		}
+		at = upV[at]
+		hops += 1
+	}
+	return 0
+}
+
+func TpInlineAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, model *port.Cells, owner *port.Cells, out *port.Cells, up *port.Cells, b int32, count int32) int32 {
+	ownerV := owner.V
+	// D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON
+	// (`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):
+	// the line holding its first character -- the first whose owner is
+	// the box or under it, or is a node after it in the tree -- so an
+	// empty `<a id>` is on the line of what follows it, and one at the
+	// paragraph's end on its last line. A page reference to it reads that
+	// line's page (`xp-inline-anchors`), not the next block's. Written
+	// where the paragraph is broken, so a replayed paragraph keeps the
+	// cell it wrote, as a float's anchor (`tp-para-anchors`). The walk
+	// is the paragraph's own inline boxes, not into an atomic inline
+	// (its own paragraph). Answers how many it wrote.
+	var want *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var at *port.Cells = port.NewCells()
+	var late int32 = dom.NodeCount(nodes)
+	var x int32 = 0
+	var guard int32 = 0
+	var wrote int32 = 0
+	port.CellsPush(stack, b)
+	port.CellsPush(at, 0)
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var box int32 = port.CellsAt(stack, top)
+		var k int32 = port.CellsAt(at, top)
+		if k >= boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+			port.CellsDrop(stack, top)
+			port.CellsDrop(at, top)
+		} else {
+			var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+			port.CellsSet(at, top, k+1)
+			if (boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtInline()) && (para.PaAtomicBox(boxes, kid) == 0) {
+				if blocklayout.BmAt(model, kid, blocklayout.BmAnchorLine()) < -1 {
+					port.CellsPush(want, kid)
+				}
+				if blocklayout.BmAt(model, kid, blocklayout.BmAnchorLine()) >= 0 {
+					port.CellsPush(want, kid)
+				}
+				if boxtree.BxAt(boxes, kid, boxtree.BfCount()) > 0 {
+					port.CellsPush(stack, kid)
+					port.CellsPush(at, 0)
+				}
+			}
+		}
+	}
+	if port.CellsLen(want) == 0 {
+		return 0
+	}
+	// The nodes made after the tree (`xp-late-from`): a pseudo-element's
+	// text is counted at its nearest ancestor made in order.
+	if late > 0 {
+		for (dom.NodeAt(nodes, x, dom.NfLast()) >= 0) && (guard < late) {
+			x = dom.NodeAt(nodes, x, dom.NfLast())
+			guard += 1
+		}
+		late = x + 1
+	}
+	var nc int32 = int32(len(ownerV))
+	var nl int32 = lines.LnLineCount(out)
+	var c int32 = 0
+	var line int32 = 0
+	var wi int32 = 0
+	var last int32 = count - 1
+	if last > (nl - 1) {
+		last = nl - 1
+	}
+	if last < 0 {
+		last = 0
+	}
+	for (c < nc) && (wi < port.CellsLen(want)) {
+		var o int32 = ownerV[c]
+		var n int32 = -1
+		var hops int32 = 0
+		var more int32 = 1
+		for (line < last) && (c >= lines.LnLineEnd(out, line)) {
+			line += 1
+		}
+		if o >= 0 {
+			n = boxtree.BxAt(boxes, o, boxtree.BfEl())
+		}
+		for (n >= late) && (hops < late) {
+			n = dom.NodeAt(nodes, n, dom.NfParent())
+			hops += 1
+		}
+		for (more == 1) && (wi < port.CellsLen(want)) {
+			var w int32 = port.CellsAt(want, wi)
+			var wn int32 = boxtree.BxAt(boxes, w, boxtree.BfEl())
+			if ((o >= 0) && (tpBoxUnder(up, o, w) == 1)) || ((n >= 0) && (n > wn)) {
+				if blocklayout.BmAt(model, w, blocklayout.BmAnchorLine()) != line {
+					blocklayout.BmSetInlineLine(model, w, line)
+				}
+				wrote += 1
+				wi += 1
+			} else {
+				more = 0
+			}
+		}
+		c += 1
+	}
+	for wi < port.CellsLen(want) {
+		var w int32 = port.CellsAt(want, wi)
+		if blocklayout.BmAt(model, w, blocklayout.BmAnchorLine()) != last {
+			blocklayout.BmSetInlineLine(model, w, last)
+		}
+		wrote += 1
+		wi += 1
+	}
+	return wrote
+}
+
 func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, counts *port.Cells, cut int32, amin int32, amax int32, lcLimit int32, lcFollow int32, onlyIntr int32, bix *port.Cells, blist *port.Cells) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
@@ -3917,6 +4047,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace, counts)
 	}
+	TpInlineAnchors(boxes, kids, nodes, model, owner, out, up, b, count)
 	var arow0 int32 = port.CellsLen(atomics)
 	var said int32 = TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable)
 	tpOrthoAtomics(boxes, model, owidths, atomics, arow0)

@@ -101,7 +101,7 @@
             [nome.running :refer [rn-bg-oracle]]
             [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-held-pass mg-carry-out mg-rows-carried mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values mg-page-counter-base mg-page-counter-next]]
-            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
+            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end xp-inline-mark xp-inline-anchors xp-inline-places
                                   xp-footnote-values xp-footnote-values-from xp-footnote-carry
                                   xp-fwd-on xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-texts xp-fwd-spans
                                   xp-fwd-labels]]
@@ -110,7 +110,7 @@
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride pcx-page-border-marker pcx-page-border-stride
                                   pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride
-                                  pcx-page-count-marker]]
+                                  pcx-page-count-marker pcx-inline-anchor-marker]]
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
@@ -2464,6 +2464,27 @@
 ;; D1914: in one growth, and the tape given back: it is every held page's
 ;; margin boxes (3.8 KB a ledger page), and a quarter at a time `geo` was
 ;; copied at each step with the tape beside it.
+;; D2023: THE PAGE-REFERENCE ANCHORS, the footnote bodies' (`fanchors`) and
+;; then the inline targets' (`xp-inline-anchors`) -- the footnote record
+;; stands where both name a node, as it stood alone.
+(defn ^I32 pj-inline-anchors [^Cells boxes ^Cells kids ^Cells model ^Cells frags ^Cells pages
+                              ^Cells lines ^:mut ^Cells up ^Cells want ^Cells fanchors
+                              ^:mut ^Cells out]
+  (cells-drop out 0)
+  (cells-append out fanchors 0 (cells-len fanchors))
+  (if (== (cells-len want) 0) (return 0))
+  (if (< (cells-len up) (bx-count boxes)) (tf-box-parents boxes kids up))
+  (return (xp-inline-anchors boxes model frags pages lines up want out)))
+
+(defn ^I32 pj-inline-section [^:mut ^Cells geo ^Cells recs]
+  (if (== (cells-len recs) 0) (return 0))
+  (let [^I32 at (cells-len geo)]
+    (cells-push geo (pcx-inline-anchor-marker))
+    (cells-push geo (quot (cells-len recs) 4))
+    (cells-append geo recs 0 (cells-len recs))
+    (cells-push geo at)
+    (return 1)))
+
 (defn ^I32 pj-held-section [^:mut ^Cells geo ^:mut ^Cells held]
   (if (== (cells-len held) 0) (return 0))
   (let [^I32 at (cells-len geo)]
@@ -2553,6 +2574,7 @@
         ^Cells arects (new-cells)
         ^Cells footer (new-cells) ^Cells flinks (new-cells)
         ^Cells fanchors (new-cells) ^Cells funi (new-cells)
+        ^Cells xwant (new-cells) ^Cells xanch (new-cells) ^Cells xplace (new-cells)
         ^Bytes ptext (new-bytes) ^Cells pnames (new-cells) ^Cells pused (new-cells)
         ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells palt (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pinsets (new-cells)
@@ -2631,6 +2653,9 @@
     (comment "D1625: the raw copy is whole only until the table pass has")
     (comment "rewritten its parts, then packed (`fg-raw-packed`); the whole")
     (comment "copy is this block's and goes with it.")
+    (comment "D2023: and the inline boxes a page position may be asked of,")
+    (comment "marked before the raw copy and every text pass (`xp-inline-mark`).")
+    (xp-inline-mark boxes nodes attrs text t rows model xwant)
     (let [^Cells rawdense (new-cells)]
       (if (== flow 1) (fg-raw model rawdense))
       (comment "D1412: the binding-relative insets each frame's model takes.")
@@ -3091,8 +3116,10 @@
                         (xp-footnote-values-from nodes text notes fcalled fresets cursor-state 97
                                                  fanchor fvals)
                         (pl-notes-apply cursor-state fdropped fvals))))
+                (comment "D2023: a target inside inline content on its line's page.")
+                (pj-inline-anchors boxes kids model frags pages lines xup xwant fanchors xanch)
                 (set xchanged (xp-apply-plan boxes kids nodes text xsave xplan xup state
-                                    xpgc (cells-len pagefrags) tdirty fanchors gcx fvals fwd))))
+                                    xpgc (cells-len pagefrags) tdirty xanch gcx fvals fwd))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))
@@ -3291,7 +3318,8 @@
             (comment "the window commits (D1945: the value, which a page context's")
             (comment "reset or increment no longer refuses), and D1944's texts.")
             (if (== (xp-fwd-on fwd) 1)
-              (do (xp-fwd-record fwd boxes out fanchors nodes (cells-len pagefrags)
+              (do (pj-inline-anchors boxes kids model frags pages lines xup xwant fanchors xanch)
+                  (xp-fwd-record fwd boxes out xanch nodes (cells-len pagefrags)
                                  (cells-at cursor-state 5) (cells-at cursor-state 6)
                                  (cells-at cursor-state 2) (pl-last cursor-state) wpgc)
                   (xp-fwd-texts fwd boxes kids nodes text))))
@@ -3546,6 +3574,11 @@
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))
         (do (cells-push uni (cells-at funi u)) (set u (+ u 1)))))
+    (comment "D2023: where a link to an inline target, and its outline entry,")
+    (comment "lands (`xp-inline-places`), for the geometry's section below.")
+    (if (> (cells-len xwant) 0)
+      (do (if (< (cells-len xup) (bx-count boxes)) (tf-box-parents boxes kids xup))
+          (xp-inline-places boxes model frags placed lines heights brk xup xwant xplace)))
     (comment "D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS")
     (comment "given back before the margin boxes: every placement above is made,")
     (comment "and nothing below reads them (the margin boxes lay out on arenas")
@@ -3680,6 +3713,9 @@
         (fpd-frames geo pframes pmask)))
     (comment "D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,")
     (comment "after everything (`ep-held-base` finds them by the last cell).")
+    (comment "D2023: AND THE INLINE TARGETS' PLACES (`pcx-inline-anchor-marker`),")
+    (comment "before the held section, whose last cell finds it.")
+    (pj-inline-section geo xplace)
     (pj-held-section geo hmtape)
     (comment "AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),")
     (comment "once every pair the projection makes is made.")

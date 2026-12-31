@@ -3175,6 +3175,31 @@ func pjBlankRecheck(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return made
 }
 
+func pjInlineAnchors(boxes *port.Cells, kids *port.Cells, model *port.Cells, frags *port.Cells, pages *port.Cells, lines *port.Cells, up *port.Cells, want *port.Cells, fanchors *port.Cells, out *port.Cells) int32 {
+	wantV := want.V
+	port.CellsDrop(out, 0)
+	port.CellsAppend(out, fanchors, 0, port.CellsLen(fanchors))
+	if int32(len(wantV)) == 0 {
+		return 0
+	}
+	if port.CellsLen(up) < boxtree.BxCount(boxes) {
+		textfaces.TfBoxParents(boxes, kids, up)
+	}
+	return pageref.XpInlineAnchors(boxes, model, frags, pages, lines, up, want, out)
+}
+
+func pjInlineSection(geo *port.Cells, recs *port.Cells) int32 {
+	if port.CellsLen(recs) == 0 {
+		return 0
+	}
+	var at int32 = port.CellsLen(geo)
+	port.CellsPush(geo, pagectx.PcxInlineAnchorMarker())
+	port.CellsPush(geo, port.CellsLen(recs)/4)
+	port.CellsAppend(geo, recs, 0, port.CellsLen(recs))
+	port.CellsPush(geo, at)
+	return 1
+}
+
 func pjHeldSection(geo *port.Cells, held *port.Cells) int32 {
 	if port.CellsLen(held) == 0 {
 		return 0
@@ -3262,6 +3287,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var flinks *port.Cells = port.NewCells()
 	var fanchors *port.Cells = port.NewCells()
 	var funi *port.Cells = port.NewCells()
+	var xwant *port.Cells = port.NewCells()
+	var xanch *port.Cells = port.NewCells()
+	var xplace *port.Cells = port.NewCells()
 	var ptext *port.Bytes = port.NewBytes()
 	var pnames *port.Cells = port.NewCells()
 	var pused *port.Cells = port.NewCells()
@@ -3377,6 +3405,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// D1625: the raw copy is whole only until the table pass has
 	// rewritten its parts, then packed (`fg-raw-packed`); the whole
 	// copy is this block's and goes with it.
+	// D2023: and the inline boxes a page position may be asked of,
+	// marked before the raw copy and every text pass (`xp-inline-mark`).
+	pageref.XpInlineMark(boxes, nodes, attrs, text, t, rows, model, xwant)
 	var rawdense *port.Cells = port.NewCells()
 	if flow == 1 {
 		flowpage.FgRaw(model, rawdense)
@@ -3859,7 +3890,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				pageref.XpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, fanchor, fvals)
 				pull.PlNotesApply(cursorState, fdropped, fvals)
 			}
-			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, fanchors, gcx, fvals, fwd)
+			// D2023: a target inside inline content on its line's page.
+			pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch)
+			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, xanch, gcx, fvals, fwd)
 		}
 		if width == 0 {
 			width = port.CellsLen(state)
@@ -4093,7 +4126,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// the window commits (D1945: the value, which a page context's
 		// reset or increment no longer refuses), and D1944's texts.
 		if pageref.XpFwdOn(fwd) == 1 {
-			pageref.XpFwdRecord(fwd, boxes, out, fanchors, nodes, port.CellsLen(pagefrags), cursorStateV[5], cursorStateV[6], cursorStateV[2], pull.PlLast(cursorState), wpgc)
+			pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch)
+			pageref.XpFwdRecord(fwd, boxes, out, xanch, nodes, port.CellsLen(pagefrags), cursorStateV[5], cursorStateV[6], cursorStateV[2], pull.PlLast(cursorState), wpgc)
 			pageref.XpFwdTexts(fwd, boxes, kids, nodes, text)
 		}
 		// EW7 (e) (D1925): the footnote counter's state at the next
@@ -4400,6 +4434,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsPush(uni, port.CellsAt(funi, u))
 		u += 1
 	}
+	// D2023: where a link to an inline target, and its outline entry,
+	// lands (`xp-inline-places`), for the geometry's section below.
+	if port.CellsLen(xwant) > 0 {
+		if port.CellsLen(xup) < boxtree.BxCount(boxes) {
+			textfaces.TfBoxParents(boxes, kids, xup)
+		}
+		pageref.XpInlinePlaces(boxes, model, frags, placed, lines, heights, brk, xup, xwant, xplace)
+	}
 	// D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
 	// given back before the margin boxes: every placement above is made,
 	// and nothing below reads them (the margin boxes lay out on arenas
@@ -4595,6 +4637,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	// D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,
 	// after everything (`ep-held-base` finds them by the last cell).
+	// D2023: AND THE INLINE TARGETS' PLACES (`pcx-inline-anchor-marker`),
+	// before the held section, whose last cell finds it.
+	pjInlineSection(geo, xplace)
 	pjHeldSection(geo, hmtape)
 	// AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
 	// once every pair the projection makes is made.

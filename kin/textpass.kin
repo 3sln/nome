@@ -42,7 +42,7 @@
                                   bf-inner bf-count bf-marker bx-rank bx-ranked]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.pjwindow :refer [pw-flush-text]]
-            [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
+            [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nf-last nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
             [nome.display :refer [ot-inline it-flow it-ruby-segment it-flex it-table-cell]]
@@ -147,7 +147,7 @@
                                       bm-edges-block-end bm-border-box
                                       bm-compressible
                                       bm-margin-block-start
-                                      bm-margin-block-end bm-set-anchor bm-anchor-line
+                                      bm-margin-block-end bm-set-anchor bm-anchor-line bm-set-inline-line
                                       bm-set-baselines bl-content-inline
                                       bl-lines-stride bl-line-count bl-line-first bl-line-height-at]]
             [nome.linebox :refer [lb-stride lb-above lb-atomic-ascent
@@ -2846,6 +2846,80 @@
         (set at (+ at 6)))))
   (return 0))
 
+(defn ^I32 tp-box-under [^Cells up ^I32 box ^I32 ancestor]
+  (comment "1 when `box` is `ancestor` or below it in the box tree.")
+  (let [^:mut ^I32 at box ^:mut ^I32 hops 0 ^I32 n (cells-len up)]
+    (while (and (>= at 0) (< hops n))
+      (do (if (== at ancestor) (return 1))
+          (if (>= at n) (return 0))
+          (set at (cells-at up at))
+          (set hops (+ hops 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tp-inline-anchors [^Cells boxes ^Cells kids ^Cells nodes ^:mut ^Cells model
+                                    ^Cells owner ^Cells out ^Cells up ^I32 b ^I32 count]
+  (comment "D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON")
+  (comment "(`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):")
+  (comment "the line holding its first character -- the first whose owner is")
+  (comment "the box or under it, or is a node after it in the tree -- so an")
+  (comment "empty `<a id>` is on the line of what follows it, and one at the")
+  (comment "paragraph's end on its last line. A page reference to it reads that")
+  (comment "line's page (`xp-inline-anchors`), not the next block's. Written")
+  (comment "where the paragraph is broken, so a replayed paragraph keeps the")
+  (comment "cell it wrote, as a float's anchor (`tp-para-anchors`). The walk")
+  (comment "is the paragraph's own inline boxes, not into an atomic inline")
+  (comment "(its own paragraph). Answers how many it wrote.")
+  (let [^Cells want (new-cells) ^Cells stack (new-cells) ^Cells at (new-cells)
+        ^:mut ^I32 late (node-count nodes) ^:mut ^I32 x 0 ^:mut ^I32 guard 0
+        ^:mut ^I32 wrote 0]
+    (cells-push stack b) (cells-push at 0)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1) ^I32 box (cells-at stack top) ^I32 k (cells-at at top)]
+        (if (>= k (bx-at boxes box (bf-count)))
+          (do (cells-drop stack top) (cells-drop at top))
+          (let [^I32 kid (bx-kid boxes kids box k)]
+            (cells-set at top (+ k 1))
+            (if (and (== (bx-at boxes kid (bf-outer)) (ot-inline)) (== (pa-atomic-box boxes kid) 0))
+              (do (if (< (bm-at model kid (bm-anchor-line)) -1)
+                    (cells-push want kid))
+                  (if (>= (bm-at model kid (bm-anchor-line)) 0)
+                    (cells-push want kid))
+                  (if (> (bx-at boxes kid (bf-count)) 0)
+                    (do (cells-push stack kid) (cells-push at 0)))))))))
+    (if (== (cells-len want) 0) (return 0))
+    (comment "The nodes made after the tree (`xp-late-from`): a pseudo-element's")
+    (comment "text is counted at its nearest ancestor made in order.")
+    (if (> late 0)
+      (do (while (and (>= (node-at nodes x (nf-last)) 0) (< guard late))
+            (do (set x (node-at nodes x (nf-last))) (set guard (+ guard 1))))
+          (set late (+ x 1))))
+    (let [^I32 nc (cells-len owner) ^I32 nl (ln-line-count out)
+          ^:mut ^I32 c 0 ^:mut ^I32 line 0 ^:mut ^I32 wi 0 ^:mut ^I32 last (- count 1)]
+      (if (> last (- nl 1)) (set last (- nl 1)))
+      (if (< last 0) (set last 0))
+      (while (and (< c nc) (< wi (cells-len want)))
+        (let [^I32 o (cells-at owner c) ^:mut ^I32 n -1 ^:mut ^I32 hops 0 ^:mut ^I32 more 1]
+          (while (and (< line last) (>= c (ln-line-end out line))) (set line (+ line 1)))
+          (if (>= o 0) (set n (bx-at boxes o (bf-el))))
+          (while (and (>= n late) (< hops late))
+            (do (set n (node-at nodes n (nf-parent))) (set hops (+ hops 1))))
+          (while (and (== more 1) (< wi (cells-len want)))
+            (let [^I32 w (cells-at want wi) ^I32 wn (bx-at boxes w (bf-el))]
+              (if (or (and (>= o 0) (== (tp-box-under up o w) 1)) (and (>= n 0) (> n wn)))
+                (do (if (!= (bm-at model w (bm-anchor-line)) line)
+                      (bm-set-inline-line model w line))
+                    (set wrote (+ wrote 1))
+                    (set wi (+ wi 1)))
+                (set more 0))))
+          (set c (+ c 1))))
+      (while (< wi (cells-len want))
+        (let [^I32 w (cells-at want wi)]
+          (if (!= (bm-at model w (bm-anchor-line)) last)
+            (bm-set-inline-line model w last))
+          (set wrote (+ wrote 1))
+          (set wi (+ wi 1)))))
+    (return wrote)))
+
 (defn ^:pub ^I32 tp-paragraph [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
                                ^Cells sizes ^Cells lens ^Blobs faces
@@ -3324,6 +3398,7 @@
                       (set paint-line (+ paint-line 1)))))
               (if (> (cells-len consumed) 0)
                 (tcx-trace boxes consumed owner out b trace counts))
+              (tp-inline-anchors boxes kids nodes model owner out up b count)
               (let [^I32 arow0 (cells-len atomics)
                     ^I32 said (tp-para-lines boxes nodes attrs text t rows sizes lens
                                              faces memo facts model lns heights texts

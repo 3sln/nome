@@ -1074,6 +1074,308 @@ internal static class Pageref {
         }
         return visited;
     }
+    public static int XpInlineBox(Port.Cells boxes, int b) {
+        // 1 when box `b` is an inline element's box in its parent's line:
+        // outer `inline` with a `flow` inner display, not an atomic inline.
+        if ((b < 0) || (b >= Boxtree.BxCount(boxes))) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int XpInlineMark(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want) {
+        // Marks every inline element box with an `id` or a `bookmark-level`
+        // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
+        // how many. A box the text pass gave a line keeps it.
+        Port.CellsDrop(want, 0);
+        int nb = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < nb) {
+            if (XpInlineBox(boxes, b) == 1) {
+                int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+                if ((el >= 0) && (el < Dom.NodeCount(nodes))) {
+                    if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                        int asked = 0;
+                        if (Xref.XrIdOf(nodes, attrs, text, el) >= 0) {
+                            asked = 1;
+                        }
+                        if (asked == 0) {
+                            long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
+                            if ((level >= ((long) 1)) && (level <= ((long) 2147483647))) {
+                                asked = 1;
+                            }
+                        }
+                        if (asked == 1) {
+                            if (Blocklayout.BmAt(model, b, Blocklayout.BmAnchorLine()) == -1) {
+                                Blocklayout.BmSetInlineLine(model, b, Blocklayout.BmInlineWanted());
+                            }
+                            Port.CellsPush(want, b);
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return Port.CellsLen(want);
+    }
+    public static int XpInlinePara(Port.Cells boxes, Port.Cells up, int b) {
+        // The block container whose lines inline box `b` is on: its nearest
+        // ancestor that is not an inline box (`up`, `tf-box-parents`).
+        int at = b;
+        int hops = 0;
+        int n = Port.CellsLen(up);
+        while (((at >= 0) && (at < n)) && (hops < n)) {
+            if (XpInlineBox(boxes, at) == 0) {
+                return at;
+            }
+            at = Port.CellsAt(up, at);
+            hops += 1;
+        }
+        return -1;
+    }
+    public static int XpInlineAnchors(Port.Cells boxes, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells @out) {
+        // Appends `[node page 0 0]` for every listed box whose line is
+        // known: the earliest page a fragment of its paragraph holding that
+        // line is placed on (`pages`, one cell a fragment row; a row in no
+        // page tree, measured only, is -1 and holds no page). A row pushed
+        // whole or deferred holds no line; a finished row ends the box's
+        // layout, and a later row of it (laid out again) starts at line
+        // nought. O(fragments + listed boxes). Answers the records added.
+        int nw = Port.CellsLen(want);
+        int nb = Boxtree.BxCount(boxes);
+        Port.Cells pidx = Port.NewCells();
+        Port.Cells plist = Port.NewCells();
+        Port.Cells lstart = Port.NewCells();
+        Port.Cells head = Port.NewCells();
+        Port.Cells nextw = Port.NewCells();
+        Port.Cells wline = Port.NewCells();
+        Port.Cells wpage = Port.NewCells();
+        int i = 0;
+        int any = 0;
+        int added = 0;
+        if (nw == 0) {
+            return 0;
+        }
+        while (i < nw) {
+            int w = Port.CellsAt(want, i);
+            int l = Blocklayout.BmAt(model, w, Blocklayout.BmAnchorLine());
+            Port.CellsPush(wline, l);
+            Port.CellsPush(wpage, -1);
+            Port.CellsPush(nextw, -1);
+            if (l >= 0) {
+                any = 1;
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Port.CellsFill(pidx, nb, -1);
+        i = 0;
+        while (i < nw) {
+            if (Port.CellsAt(wline, i) >= 0) {
+                int p = XpInlinePara(boxes, up, Port.CellsAt(want, i));
+                if ((p >= 0) && (p < nb)) {
+                    if (Blocklayout.BlLineCount(lines, p) > Port.CellsAt(wline, i)) {
+                        int k = Port.CellsAt(pidx, p);
+                        if (k < 0) {
+                            k = Port.CellsLen(plist);
+                            Port.CellsSet(pidx, p, k);
+                            Port.CellsPush(plist, p);
+                            Port.CellsPush(lstart, 0);
+                            Port.CellsPush(head, -1);
+                        }
+                        Port.CellsSet(nextw, i, Port.CellsAt(head, k));
+                        Port.CellsSet(head, k, i);
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (Port.CellsLen(plist) == 0) {
+            return 0;
+        }
+        int nr = Fragment.FrCount(frags);
+        int r = 0;
+        while (r < nr) {
+            int rb = Fragment.FrAt(frags, r, Fragment.FfBox());
+            if ((rb >= 0) && (rb < nb)) {
+                int k = Port.CellsAt(pidx, rb);
+                int tok = Fragment.FrAt(frags, r, Fragment.FfBreak());
+                if ((k >= 0) && (tok >= Fragment.FrComplete())) {
+                    int from = Port.CellsAt(lstart, k);
+                    int end = Blocklayout.BlLineCount(lines, rb);
+                    int pg = -1;
+                    int q = Port.CellsAt(head, k);
+                    if (tok >= 0) {
+                        end = tok;
+                    }
+                    if (r < Port.CellsLen(pages)) {
+                        pg = Port.CellsAt(pages, r);
+                    }
+                    if (pg >= 0) {
+                        while (q >= 0) {
+                            int l = Port.CellsAt(wline, q);
+                            int had = Port.CellsAt(wpage, q);
+                            if ((l >= from) && (l < end)) {
+                                if ((had < 0) || (pg < had)) {
+                                    Port.CellsSet(wpage, q, pg);
+                                }
+                            }
+                            q = Port.CellsAt(nextw, q);
+                        }
+                    }
+                    if (tok >= 0) {
+                        Port.CellsSet(lstart, k, tok);
+                    } else {
+                        Port.CellsSet(lstart, k, 0);
+                    }
+                }
+            }
+            r += 1;
+        }
+        i = 0;
+        while (i < nw) {
+            if (Port.CellsAt(wpage, i) >= 0) {
+                Port.CellsPush(@out, Boxtree.BxAt(boxes, Port.CellsAt(want, i), Boxtree.BfEl()));
+                Port.CellsPush(@out, Port.CellsAt(wpage, i));
+                Port.CellsPush(@out, 0);
+                Port.CellsPush(@out, 0);
+                added += 1;
+            }
+            i += 1;
+        }
+        return added;
+    }
+    public static int XpInlinePlaces(Port.Cells boxes, Port.Cells model, Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells up, Port.Cells want, Port.Cells @out) {
+        // After the loop, where a link to each listed box, and its outline
+        // entry, lands: `[node page inline block]` (the footnote anchors'
+        // shape, `fpd-anchor`), the top of its line in the first placement
+        // of its paragraph holding that line -- the placement's block offset,
+        // the border and padding that fragment carries, and the lines before
+        // it there. Placements in row order, each from where the one before
+        // stopped, as `rd-line-windows` reads them. Answers the records.
+        Port.CellsDrop(@out, 0);
+        int nw = Port.CellsLen(want);
+        int nb = Boxtree.BxCount(boxes);
+        Port.Cells pidx = Port.NewCells();
+        Port.Cells lstart = Port.NewCells();
+        Port.Cells nfrag = Port.NewCells();
+        Port.Cells head = Port.NewCells();
+        Port.Cells nextw = Port.NewCells();
+        Port.Cells wline = Port.NewCells();
+        Port.Cells wq = Port.NewCells();
+        Port.Cells wfrom = Port.NewCells();
+        int i = 0;
+        int any = 0;
+        int np = 0;
+        if (nw == 0) {
+            return 0;
+        }
+        while (i < nw) {
+            int l = Blocklayout.BmAt(model, Port.CellsAt(want, i), Blocklayout.BmAnchorLine());
+            Port.CellsPush(wline, l);
+            Port.CellsPush(wq, -1);
+            Port.CellsPush(wfrom, 0);
+            Port.CellsPush(nextw, -1);
+            if (l >= 0) {
+                any = 1;
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Port.CellsFill(pidx, nb, -1);
+        i = 0;
+        while (i < nw) {
+            if (Port.CellsAt(wline, i) >= 0) {
+                int para = XpInlinePara(boxes, up, Port.CellsAt(want, i));
+                if ((para >= 0) && (para < nb)) {
+                    if (Blocklayout.BlLineCount(lines, para) > Port.CellsAt(wline, i)) {
+                        int k = Port.CellsAt(pidx, para);
+                        if (k < 0) {
+                            k = np;
+                            np += 1;
+                            Port.CellsSet(pidx, para, k);
+                            Port.CellsPush(lstart, 0);
+                            Port.CellsPush(nfrag, 0);
+                            Port.CellsPush(head, -1);
+                        }
+                        Port.CellsSet(nextw, i, Port.CellsAt(head, k));
+                        Port.CellsSet(head, k, i);
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (np == 0) {
+            return 0;
+        }
+        int n = Round.RdFpCount(placed);
+        int p = 0;
+        while (p < n) {
+            int pb = Round.RdFpAt(placed, p, Round.RdFpBox());
+            if ((pb >= 0) && (pb < nb)) {
+                int k = Port.CellsAt(pidx, pb);
+                if (k >= 0) {
+                    int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
+                    int tok = Fragment.FrComplete();
+                    int from = Port.CellsAt(lstart, k);
+                    int end = Blocklayout.BlLineCount(lines, pb);
+                    int q = Port.CellsAt(head, k);
+                    if ((f >= 0) && (f < Fragment.FrCount(frags))) {
+                        tok = Fragment.FrAt(frags, f, Fragment.FfBreak());
+                    }
+                    if (tok >= Fragment.FrComplete()) {
+                        if (tok >= 0) {
+                            end = tok;
+                        }
+                        if (Round.RdFpAt(placed, p, Round.RdFpPage()) >= 0) {
+                            while (q >= 0) {
+                                int l = Port.CellsAt(wline, q);
+                                if (((l >= from) && (l < end)) && (Port.CellsAt(wq, q) < 0)) {
+                                    Port.CellsSet(wq, q, p);
+                                    Port.CellsSet(wfrom, q, from);
+                                }
+                                q = Port.CellsAt(nextw, q);
+                            }
+                        }
+                        if (tok >= 0) {
+                            Port.CellsSet(lstart, k, tok);
+                        } else {
+                            Port.CellsSet(lstart, k, 0);
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        i = 0;
+        while (i < nw) {
+            int q = Port.CellsAt(wq, i);
+            if (q >= 0) {
+                int w = Port.CellsAt(want, i);
+                int pb = Round.RdFpAt(placed, q, Round.RdFpBox());
+                int from = Port.CellsAt(wfrom, i);
+                int resumed = 0;
+                if (from > 0) {
+                    resumed = 1;
+                }
+                Port.CellsPush(@out, Boxtree.BxAt(boxes, w, Boxtree.BfEl()));
+                Port.CellsPush(@out, Round.RdFpAt(placed, q, Round.RdFpPage()));
+                Port.CellsPush(@out, Round.RdFpAt(placed, q, Round.RdFpInline()));
+                Port.CellsPush(@out, (Round.RdFpAt(placed, q, Round.RdFpBlock()) + Blocklayout.BlEdgeStart(model, brk, pb, resumed)) + Blocklayout.BlLinesSpan(heights, Blocklayout.BlLineFirst(lines, pb), from, Port.CellsAt(wline, i) - from));
+            }
+            i += 1;
+        }
+        return Port.CellsLen(@out) / 4;
+    }
     public static int XpFwdRecord(Port.Cells fwd, Port.Cells boxes, Port.Cells state, Port.Cells anchors, Port.Cells nodes, int pages, int start, int stop, int @base, int last, Port.Cells pgc) {
         // T out from a window's settled pages `state`: each kept node whose
         // page (`xp-page-index`, the reading the whole render's references

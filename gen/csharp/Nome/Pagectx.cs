@@ -1271,6 +1271,61 @@ internal static class Pagectx {
     public static int PcxHeldMarginMarker() {
         return -1150;
     }
+    public static int PcxInlineAnchorMarker() {
+        return -1151;
+    }
+    public static int PcxInlineAnchors(Port.Cells geo) {
+        // Where the inline targets' first record is in `geo`, or -1 (none).
+        int n = Port.CellsLen(geo);
+        int tail = n - 1;
+        if (n < 3) {
+            return -1;
+        }
+        int h = Port.CellsAt(geo, tail);
+        if (((h >= 1) && (h < tail)) && (Port.CellsAt(geo, h) == PcxHeldMarginMarker())) {
+            tail = h - 1;
+        }
+        int at = Port.CellsAt(geo, tail);
+        if ((at < 0) || ((at + 1) >= tail)) {
+            return -1;
+        }
+        if (Port.CellsAt(geo, at) != PcxInlineAnchorMarker()) {
+            return -1;
+        }
+        if (((at + 2) + (4 * Port.CellsAt(geo, at + 1))) != tail) {
+            return -1;
+        }
+        return at + 2;
+    }
+    public static int PcxInlineCount(Port.Cells geo) {
+        int at = PcxInlineAnchors(geo);
+        if (at < 0) {
+            return 0;
+        }
+        return Port.CellsAt(geo, at - 1);
+    }
+    public static int PcxInlineAnchor(Port.Cells geo, int node, Port.Cells @out) {
+        // `fpd-anchor`'s answer for an inline target: `out` its page, inline
+        // and block offset, and 1; 0 for a node with no record.
+        Port.CellsDrop(@out, 0);
+        int at = PcxInlineAnchors(geo);
+        if (at < 0) {
+            return 0;
+        }
+        int n = Port.CellsAt(geo, at - 1);
+        int i = 0;
+        while (i < n) {
+            int r = at + (i * 4);
+            if (Port.CellsAt(geo, r) == node) {
+                Port.CellsPush(@out, Port.CellsAt(geo, r + 1));
+                Port.CellsPush(@out, Port.CellsAt(geo, r + 2));
+                Port.CellsPush(@out, Port.CellsAt(geo, r + 3));
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int PcxPageBorderStride() {
         return 20;
     }

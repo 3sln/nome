@@ -1277,6 +1277,61 @@ pub fn pcx_page_border_marker() -> i32 {
 pub fn pcx_held_margin_marker() -> i32 {
     return -1150;
 }
+pub fn pcx_inline_anchor_marker() -> i32 {
+    return -1151;
+}
+pub fn pcx_inline_anchors(geo: &mut crate::port::Cells) -> i32 {
+    // Where the inline targets' first record is in `geo`, or -1 (none).
+    let n: i32 = crate::port::cells_len(geo);
+    let mut tail: i32 = n - 1;
+    if n < 3 {
+        return -1;
+    }
+    let h: i32 = crate::port::cells_at(geo, tail);
+    if ((h >= 1) && (h < tail)) && (crate::port::cells_at(geo, h) == pcx_held_margin_marker()) {
+        tail = h - 1;
+    }
+    let at: i32 = crate::port::cells_at(geo, tail);
+    if (at < 0) || ((at + 1) >= tail) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, at) != pcx_inline_anchor_marker() {
+        return -1;
+    }
+    if ((at + 2) + (4 * crate::port::cells_at(geo, at + 1))) != tail {
+        return -1;
+    }
+    return at + 2;
+}
+pub fn pcx_inline_count(geo: &mut crate::port::Cells) -> i32 {
+    let at: i32 = pcx_inline_anchors(geo);
+    if at < 0 {
+        return 0;
+    }
+    return crate::port::cells_at(geo, at - 1);
+}
+pub fn pcx_inline_anchor(geo: &mut crate::port::Cells, node: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `fpd-anchor`'s answer for an inline target: `out` its page, inline
+    // and block offset, and 1; 0 for a node with no record.
+    crate::port::cells_drop(out, 0);
+    let at: i32 = pcx_inline_anchors(geo);
+    if at < 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(geo, at - 1);
+    let mut i: i32 = 0;
+    while i < n {
+        let r: i32 = at + (i * 4);
+        if crate::port::cells_at(geo, r) == node {
+            crate::port::cells_push(out, crate::port::cells_at(geo, r + 1));
+            crate::port::cells_push(out, crate::port::cells_at(geo, r + 2));
+            crate::port::cells_push(out, crate::port::cells_at(geo, r + 3));
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn pcx_page_border_stride() -> i32 {
     return 20;
 }

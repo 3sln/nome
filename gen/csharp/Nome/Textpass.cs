@@ -3077,6 +3077,132 @@ internal static class Textpass {
         }
         return 0;
     }
+    internal static int TpBoxUnder(Port.Cells up, int box, int ancestor) {
+        // 1 when `box` is `ancestor` or below it in the box tree.
+        int at = box;
+        int hops = 0;
+        int n = Port.CellsLen(up);
+        while ((at >= 0) && (hops < n)) {
+            if (at == ancestor) {
+                return 1;
+            }
+            if (at >= n) {
+                return 0;
+            }
+            at = Port.CellsAt(up, at);
+            hops += 1;
+        }
+        return 0;
+    }
+    public static int TpInlineAnchors(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells model, Port.Cells owner, Port.Cells @out, Port.Cells up, int b, int count) {
+        // D2023: THE LINE EACH WANTED INLINE BOX OF PARAGRAPH `b` STARTS ON
+        // (`bm-inline-wanted`, marked before the loop by `xp-inline-mark`):
+        // the line holding its first character -- the first whose owner is
+        // the box or under it, or is a node after it in the tree -- so an
+        // empty `<a id>` is on the line of what follows it, and one at the
+        // paragraph's end on its last line. A page reference to it reads that
+        // line's page (`xp-inline-anchors`), not the next block's. Written
+        // where the paragraph is broken, so a replayed paragraph keeps the
+        // cell it wrote, as a float's anchor (`tp-para-anchors`). The walk
+        // is the paragraph's own inline boxes, not into an atomic inline
+        // (its own paragraph). Answers how many it wrote.
+        Port.Cells want = Port.NewCells();
+        Port.Cells stack = Port.NewCells();
+        Port.Cells at = Port.NewCells();
+        int late = Dom.NodeCount(nodes);
+        int x = 0;
+        int guard = 0;
+        int wrote = 0;
+        Port.CellsPush(stack, b);
+        Port.CellsPush(at, 0);
+        while (Port.CellsLen(stack) > 0) {
+            int top = Port.CellsLen(stack) - 1;
+            int box = Port.CellsAt(stack, top);
+            int k = Port.CellsAt(at, top);
+            if (k >= Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+                Port.CellsDrop(stack, top);
+                Port.CellsDrop(at, top);
+            } else {
+                int kid = Boxtree.BxKid(boxes, kids, box, k);
+                Port.CellsSet(at, top, k + 1);
+                if ((Boxtree.BxAt(boxes, kid, Boxtree.BfOuter()) == Display.OtInline()) && (Para.PaAtomicBox(boxes, kid) == 0)) {
+                    if (Blocklayout.BmAt(model, kid, Blocklayout.BmAnchorLine()) < -1) {
+                        Port.CellsPush(want, kid);
+                    }
+                    if (Blocklayout.BmAt(model, kid, Blocklayout.BmAnchorLine()) >= 0) {
+                        Port.CellsPush(want, kid);
+                    }
+                    if (Boxtree.BxAt(boxes, kid, Boxtree.BfCount()) > 0) {
+                        Port.CellsPush(stack, kid);
+                        Port.CellsPush(at, 0);
+                    }
+                }
+            }
+        }
+        if (Port.CellsLen(want) == 0) {
+            return 0;
+        }
+        // The nodes made after the tree (`xp-late-from`): a pseudo-element's
+        // text is counted at its nearest ancestor made in order.
+        if (late > 0) {
+            while ((Dom.NodeAt(nodes, x, Dom.NfLast()) >= 0) && (guard < late)) {
+                x = Dom.NodeAt(nodes, x, Dom.NfLast());
+                guard += 1;
+            }
+            late = x + 1;
+        }
+        int nc = Port.CellsLen(owner);
+        int nl = Lines.LnLineCount(@out);
+        int c = 0;
+        int line = 0;
+        int wi = 0;
+        int last = count - 1;
+        if (last > (nl - 1)) {
+            last = nl - 1;
+        }
+        if (last < 0) {
+            last = 0;
+        }
+        while ((c < nc) && (wi < Port.CellsLen(want))) {
+            int o = Port.CellsAt(owner, c);
+            int n = -1;
+            int hops = 0;
+            int more = 1;
+            while ((line < last) && (c >= Lines.LnLineEnd(@out, line))) {
+                line += 1;
+            }
+            if (o >= 0) {
+                n = Boxtree.BxAt(boxes, o, Boxtree.BfEl());
+            }
+            while ((n >= late) && (hops < late)) {
+                n = Dom.NodeAt(nodes, n, Dom.NfParent());
+                hops += 1;
+            }
+            while ((more == 1) && (wi < Port.CellsLen(want))) {
+                int w = Port.CellsAt(want, wi);
+                int wn = Boxtree.BxAt(boxes, w, Boxtree.BfEl());
+                if (((o >= 0) && (TpBoxUnder(up, o, w) == 1)) || ((n >= 0) && (n > wn))) {
+                    if (Blocklayout.BmAt(model, w, Blocklayout.BmAnchorLine()) != line) {
+                        Blocklayout.BmSetInlineLine(model, w, line);
+                    }
+                    wrote += 1;
+                    wi += 1;
+                } else {
+                    more = 0;
+                }
+            }
+            c += 1;
+        }
+        while (wi < Port.CellsLen(want)) {
+            int w = Port.CellsAt(want, wi);
+            if (Blocklayout.BmAt(model, w, Blocklayout.BmAnchorLine()) != last) {
+                Blocklayout.BmSetInlineLine(model, w, last);
+            }
+            wrote += 1;
+            wi += 1;
+        }
+        return wrote;
+    }
     public static int TpParagraph(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, byte[][] faces, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells widths, Port.Cells lmetrics, Port.Cells lbs, Port.Cells lastBase, Port.Cells up, Port.Cells bparents, Port.Cells ubidi, Port.Cells bface, Port.Cells seen, Port.Cells owidths, Port.Cells wrote, int b, int root, Port.Cells pd, Port.Cells wc, Port.Cells consumed, Port.Cells trace, Port.Cells rects, Port.Cells counts, int cut, int amin, int amax, int lcLimit, int lcFollow, int onlyIntr, Port.Cells bix, Port.Cells blist) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
@@ -3645,6 +3771,7 @@ internal static class Textpass {
         if (Port.CellsLen(consumed) > 0) {
             Textcursor.TcxTrace(boxes, consumed, owner, @out, b, trace, counts);
         }
+        TpInlineAnchors(boxes, kids, nodes, model, owner, @out, up, b, count);
         int arow0 = Port.CellsLen(atomics);
         int said = TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, Port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable);
         TpOrthoAtomics(boxes, model, owidths, atomics, arow0);
