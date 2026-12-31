@@ -9108,3 +9108,149 @@ bookmark into an atomic inline. Locally on the rebased tree: `bb unit`,
   inline-block takes the inline-block's line (correct: the float is laid
   out with it), but a target in an inline-block inside an abspos box inside
   another inline-block takes the outer inline-block's -- not probed.
+
+## 61. The plain hunt's repros, and the two flows' fixpoints (D2035-D2037)
+
+Parking lot (ac)-(ah) (§59.7, §59.8): the repros of D2031's hunts that gave
+wrong bytes on the production route. Each reproduced on main 05d52ed20 with
+the Go arm built alone from the tree (`ewslice.go`'s `--fuzz` and `--flows`
+rows on one document), then cut down: ewfuzz.py's feature ddmin, then a
+ddmin over the document's unit lines.
+
+### 61.1 (ah) 100336: a `::before` in an anonymous block (D2035)
+
+Minimized to `100336 --units 207 --only bm-labels,slot`, then to two units:
+
+    a.bm1 { display: block; bookmark-level: 2;
+            bookmark-label: target-text(attr(href), before) }
+    .dcn::before { content: 'X. ' }
+    <div id=u206 class=dcn>ipsum <a class=bm1 href='#u206'>eiusmod</a></div>
+
+The whole render titles the outline entry `X.`; every window, the
+production route included, writes an empty title. The whole render reads a
+label's `target-text()` from the generated node (`ef-label-source`); a
+window writes T in, which the window holding the target recorded from the
+`::before` BOX (`xp-fwd-texts` -> `mg-pseudo-child`). The label's `a` is a
+block, so u206's inline run -- the `::before` box among it -- is an
+anonymous block's (CSS 2.1 9.2.1.1), a grandchild of u206's box, and
+`mg-pseudo-child` looked only at the box's children. Not window-only: a
+content list's `target-text(url, before)` of such a target was empty in the
+whole render as well (`ref [X.]` against `ref []`).
+
+Fix: `mg-pseudo-child` looks into the anonymous blocks (box element -1) of
+the element's box. SPEC 2.3 (the outline titles) says where the text is read.
+Fixture `block/bm-target-before` (`kin/scripts/blockdoc.py`, in `bb
+eagerwin --loop`'s block group): odd units label their own `::before`, even
+ones a far unit's; 29 and 18 windows, equal at both sizes and routed; before
+the fix unequal at both and routed. `fuzz-known.txt`: `fixed` 100336.
+
+### 61.2 (ag) 100227 and (ae) 109182: a late node's box (D2036)
+
+(ag) minimized to `100227 --units 193 --only strings,text-transform,forms`,
+then 15 units: `.sp { string-set: part content(before) ' ' content() }`,
+`.sf { string-set: part content(first-letter) }` on an inline `<span>`
+(which assigns the empty string: a span has no `::first-letter`), and a
+`<details open>` before the spans. `@top-center { content: string(part,
+start) }` on page 2: whole a run of the page's text, windows `1. Part 131`.
+(ae) `109182 --units 74 --only strings,forms` is the same document class.
+
+Cause: an element with no box of its own (the span: its boxes are its
+lines') is assigned at the first box, in box order, of a node at or after it
+(`mg-assigned-scan`, `mg-assign-index`'s suffix minimum), by NODE ID.
+`<details>`' shadow tree is made after the tree (`sr-ua-details`): ids past
+every element, boxes early in rank. So every boxless assignment after a
+details element was on the details' page -- D1996 (q)(3) fixed it for an
+element WITH a box and left the boxless ones. D2019 had fixed the same for
+page references (`xp-page-index`): a late node counts at its nearest ancestor
+made in order. Fix: the same in both assignment readers (`mg-late-from`,
+`mg-in-order`; a late element with no box reads its in-order ancestor's).
+Named strings and running elements alike (`mg-assigned-of`). SPEC 2.3's
+paragraph on nodes made after the tree says so.
+
+Law: `test-an-assignment-is-on-its-own-box-s-page` (margintest) extended --
+a late node before the boxless element in the tree is not after it (the
+last page, where it was the late node's page 0), and one inside it counts
+there; the walk and the index alike. `fuzz-known.txt`: `fixed` 100227 and
+109182.
+
+Left, not a window difference: `start`'s "first element on the page"
+(`rn-leads`) asks only the boxes whose FIRST page is the page, so a block
+continued from the page before does not stop a later boxless element from
+leading it (109182's span leads page 4 behind u71's continued lines, both
+routes alike). Parking lot.
+
+### 61.3 30328
+
+`repro 30328 --units 203 --only forms,rows` is equal at 1- and 2-page
+windows and routed on main 05d52ed20 (D2031's fixed run saw it): now a
+`fixed` row, its fix not bisected (`forms` writes a `<details>`; D1996
+(q)(3) is the likely one).
+
+### 61.4 (ad) 108527: two fixpoints, not fixed (D2037)
+
+Minimized (unit ddmin) to 11 units of `108527 --units 176 --only
+headings,floats,pfloat,breaks`, then a word/rule ddmin; the repro needs page
+floats (`float-reference: page`, top and bottom), two left floats that
+break across pages (108 and 62 mm, 30% wide) and a right one. The last
+unit, u174, opens with its own 62 mm left float, at the foot of page 3 (two
+lines' room).
+
+* Flow 0 (the whole render): u174's two lines full width on page 3, its float
+  deferred to page 4.
+* Flow 1 (the named-page flow, every window): u174's three narrowed lines on
+  page 4 beside the float, page 3 ending a unit earlier.
+
+Both are fixpoints of the round map. With `pj-page-local-on` answering 0
+(no page-local fit, D1471/D1676) flow 0 settles where flow 1 does, on the
+repro and on the whole 176-unit document: the difference is the path. The
+Go arm instrumented (each round's bands, each page-local re-fit): round 0
+lays u174 out unbanded beside the rest of the earlier 108 mm float, rows
+(-17955, 2457) on both flows. Flow 1 corrects a whole round later: broken
+against those rows, u174 has three lines, does not fit, moves whole to page
+4, where its own float bands it (0, 14997); rounds 3-5 cycle through (0,
+3215) and settle on (0, 14997) at round 6. Flow 0's page-local fit inside
+round 1 re-breaks u174 against the rows of page 4 (1890, 16887), the
+re-break moves it back to page 3 whole, and the fit re-breaks it against
+page 3's rows -- none, its float deferred -- which give none back: settled
+at round 2.
+
+The sequential answer (CSS 2.1 9.5.1: lines after a float that moved on
+stay where they fit, as a single pass lays them; nome's own simple case, a
+spacer and u174 at the page foot, puts the lines on page 1 and the float on
+page 2 on both flows) is flow 0's. Making the frame path find it needs the
+page-local fit on the frame path, or a tie-break between fixpoints that both
+flows apply -- a design change to the round loop, not attempted here. The
+repro stays a `repro` row, its reason updated; ROADMAP parking lot (ad).
+
+### 61.5 (ac) 106802
+
+ewfuzz.py's minimizer leaves it as recorded (`--units 460 --only
+sides,spread,footnotes,floats,long,line-height`, 39 probes, none smaller
+failing). Unequal at 1- and 2-page windows, routed equal; not diagnosed.
+
+### 61.6 Mutants, gates, inventory
+
+* D2035 removed (the tree before it): block/bm-target-before unequal at 1-
+  and 2-page windows and routed, `fixed` 100336 unequal. RED.
+* D2036 removed: `fixed` 100227 and 109182 unequal. RED. `mg-in-order`
+  answering its own node: the two rows survive (a late node's box is still
+  kept out of the suffix minimum, which is what they need), and the
+  extended margintest law goes RED (`kin/scripts/unit go`).
+
+Rebased onto main 540e9427f (D2032-D2034; the generated code unchanged by
+the rebase). Run 52943513784: `engine`, `unit`, `identity`, `limits`,
+`driver`, `eagerwin:--loop` (8 of 8 groups), `eagerwin:--fuzz`,
+`eagerwin:--flows`, `bg-stream`, `bglazy` (what `bb ci reach` names for
+`nome.margin`): PASS, no `FAIL`; the fixed run's four new `fixed` rows pass,
+106802 and 108527 reported known. Inventory against 540e9427f (the same run):
+1,915 inputs, 1,915 byte-identical, the four hosts agree, VERDICT PASS -- no
+tracked input has a block-child target of `target-text(url, before)` or a
+boxless assignment after a `<details>`. Locally: `bb unit` (1,963 laws a
+language), `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
+
+### 61.7 Left
+
+* (ad): two fixpoints; the page-local fit on the frame path, or a tie-break
+  both flows apply (61.4).
+* (ac) 106802: not diagnosed.
+* (ai): `start`'s leading test and a block continued onto the page (61.2).
