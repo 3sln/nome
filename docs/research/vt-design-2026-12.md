@@ -1,0 +1,741 @@
+# VT design: a morph timeline, media, frames and encoders (2026-12-31)
+
+**Status: DESIGN, branch `vt`.** Follows the D1710 spike
+([html-video-spike-2026-12.md](html-video-spike-2026-12.md)), the owner's
+input and decisions of 2026-12-22 (ROADMAP, "VT -- HTML to video") and the
+owner's request of 2026-12-31: a **morph timeline** that changes the page as
+time passes, media play/pause by morphing standard attributes or by side
+commands, and formats an editor can be built on (random access, a frame at
+any time, a drawable timeline). Owner guidance of the same day: **reuse the
+interfaces and patterns already in place** -- §1 lists every VT need against
+the interface it reuses.
+
+Decisions are numbered VT-1, VT-2, ... and collected in §11. Nothing here is
+engine code; the draft contract is [SPEC-VT.md](../../SPEC-VT.md).
+
+## 0. The model in one paragraph
+
+A **scene** is a base HTML document plus a **timeline**: a JSON list of
+**cues**, each `(time, target selector, operation)`. The document at time
+`t` is a pure function of `(base, timeline, t)`: start from the base, apply
+every cue event with time `<= t` in a defined order, then evaluate the CSS
+animations and transitions those changes started -- each started at its
+cue's time -- against a **render timeline** whose current time is `t`
+(Web Animations' timing model, the wall clock replaced by an input). A
+`<video>`'s picture and an `<audio>`'s place in the output are likewise
+functions of the cue history (§4). A frame is page 1 of that document
+projected onto a frame-sized medium and rasterised by the existing PNG path.
+A video is frames at `start + i/fps` handed, with an audio segment list, to
+an **encoder** port; GIF and APNG encoders are kin. nome decodes no media,
+mixes no audio and reads no clock.
+
+```json
+{
+  "nome-timeline": 1,
+  "fps": 30,
+  "size": "1280x720",
+  "duration": "6s",
+  "marks": { "chart": "1.5s", "outro": "5s" },
+  "lanes": [
+    { "id": "titles", "label": "Titles" },
+    { "id": "media", "label": "Media" }
+  ],
+  "cues": [
+    { "id": "title", "at": "0s", "dur": "2.5s", "lane": "titles",
+      "target": "#stage", "op": "insert", "template": "#title-card" },
+    { "id": "bars", "at": "chart", "target": ".bar", "op": "class", "add": ["grow"] },
+    { "id": "total", "at": "chart+0.8s", "target": "#total", "op": "text", "text": "1,284" },
+    { "id": "clip", "at": "2s", "dur": "3s", "lane": "media",
+      "target": "#broll", "op": "play" },
+    { "id": "lower", "at": "2.5s", "lane": "titles", "target": "#stage", "op": "insert",
+      "html": "<x-lower-third name=\"Ada Lovelace\" role=\"Analyst\"></x-lower-third>" },
+    { "id": "out", "at": "outro", "target": "body", "op": "class", "add": ["outro"] }
+  ]
+}
+```
+
+At 1.5 s the bars gain `grow`, so a `.bar.grow { animation: rise 600ms
+ease-out both }` rule starts its animation at 1.5 s; the title card, inserted
+at 0 s, plays its entry animation (or `@starting-style` transition) from 0 s
+and is removed at 2.5 s; `#broll` plays from 2 s to 5 s, its media time
+running 0..3 s; the lower third is a custom element expanded by stage 0 as
+any other.
+
+## 1. Reused interfaces
+
+Every VT need, the interface or pattern it reuses, and what that interface
+must gain. A **new** interface is justified in one line.
+
+| VT need | Reuses | Extension needed |
+| --- | --- | --- |
+| Fetching the timeline file, external templates, video and audio bytes | the `Resource` port, scheme-dispatched resolvers (SPEC §5.2, §5.3: `config.resolver("file", ...)`, `--root`, `--allow-host`, the eight rules) | none to the port; media URLs are ordinary URLs and are charged to the existing resource byte grants (§5.5). The CLI's `file` resolver already streams; a host `Blob` may be file-backed, so a 2 GB clip is not copied |
+| Decoding video pictures | the **raster backend port's shape** (SPEC "The raster port", docs/raster-backend.md: `name`, `capabilities`, one call a unit, premultiplied RGBA8 rows top to bottom, a failure refuses with a named diagnostic, `notice`) | **new port `MediaDecoder`** (`name`, `capabilities`, `probe(blob)`, `frame(blob, media_time, w, h)`): nome must not decode video (owner decision) and no existing port answers "picture at media time"; it receives the `Blob` the `Resource` port loaded, never a URL |
+| Pictures before a frame exists (`poster`) and absent media | the replaced-element rules for `video` (SPEC §2.2, D1564/D1565: poster fetched as an `img`'s `src`, 300x150 with no natural size, `width`/`height` mapped) | the poster rule extended by HTML's "show poster flag" (§4.3) |
+| Encoding video | the raster port's shape again, and the **sink** pattern of `emitTo`/`renderTo` (SPEC §8, BG1a) | **new port `Encoder`** (`name`, `begin(header)`, `frame(...)`, `finish()`, writing to the caller's writer): the owner's encoder seam; no existing port consumes a frame sequence |
+| GIF, APNG writers | kin's `nome.deflate`, `nome.gif` (decoder; its LZW tables), the PNG writer (SPEC §5.2: compression in kin for §7) | two kin encoders installed as built-in `Encoder`s; the APNG writer reuses the PNG chunk writer |
+| Frame pixels | the existing PNG page path: `rr-render`, the kin raster backend, `raster-dpi`, premultiplied RGBA8, `pixels-total` a page (D1713, D1714) | expose a page's RGBA buffer before PNG encoding (an internal split of the existing path) |
+| Frames in parallel | the executor's windows over PNG pages (`raster-each`, a window of 16, D1714; SPEC §6) | the window's units become frames; merge in index order (PP0's contract unchanged) |
+| Frame size and page model | the medium's page geometry as the default under `@page` (SPEC §2.2, D959) | a frame medium: page = `size`, margins 0; the document's `@page` still wins, by the existing rule |
+| Inserted custom elements, generator output | stage 0 expansion, expanders and generators (SPEC §2.0, §2.0.5), the `Provider` port | inserted subtrees are expanded like any element; memo key adds the cue and match (§3.6) |
+| Parsing inserted HTML | the HTML fragment parser with declarative shadow roots allowed (SPEC §2.0.1 "Expansion output must be parsed with declarative shadow roots allowed") | none |
+| Selectors | the cascade's selector matcher (`nome.cascade`) | match against a document arena that the morph mutates (§3.4) |
+| Inline style edits | the `style` attribute's declaration parser (`nome.cssparse`) | a deterministic re-serialiser for set/remove of one declaration |
+| Single-frame render on every host, Wasm and pod | the existing **settings** plumbing (`config.setting(name, value)`, `--setting`, kin-owned validation, `setting-refused`) | new settings `time`, `fps`, `frame-size`; the in-document timeline (§5) makes `render(source, medium)` produce frame `t` with no new API |
+| Diagnostics, errors | errors-not-panics (SPEC §8 "A library never panics", D1484): six kinds, `name: sentence` from `nome.diag`; the projection's warnings | VT names (`vt-...`) in `nome.diag`; a timeline diagnostic also carries a JSON pointer and line/column (§6.5) |
+| Limits | §5.5's limits table generated from kin, `pixels-total` a page, `stage-ms` | one new limit `frames` (frames a render may produce); a frame is charged as a page |
+| CLI | the one parser (`host/cli/src/main.rs`), format inferred from `-o` (D2007), `--setting`, `--threads`, the `exec:["PROGRAM","ARG",...]` argv rule of `--generator` (BG3b, `rows.rs::parse_spec`), subcommands like `nome resources` | `--timeline`, `--at`, `--fps`, `--size`, `--range`, `--encoder`, `--decoder`; extensions `.gif`/`.apng`/video containers in D2007's table; a `nome timeline check|fmt|summary` subcommand |
+| JSON | the CLI's host-side `Json` (rows.rs) is not shared by the libraries | **new kin module `nome.json`**: the timeline is parsed on every host and in Wasm and its diagnostics (with positions) must be byte-identical, so the parser is kin's, as every other input parser is |
+| Time arithmetic | the fixed-point discipline of §7 (64 units a pixel, no host floats) | **new kin `nome.vtime`**: exact rationals for times (29.97 fps is `30000/1001`); one line: no existing type is exact for frame times |
+| Animation and transition evaluation | `animation-*`/`transition-*` longhands and shorthands already parse (`kin/shorthand.kin`, D550); `@property` registration exists; the property table (`kin/scripts/properties.py`) | `@keyframes`, `@starting-style`, the timing model, interpolation: the spike's tier 1, new evaluators over existing tables; the property table gains each property's animation type and a `paint-only` bit |
+| API surface parity | `bb embedders` + `host/api-differences.txt` (SPEC §8.1) | the `Scene` surface (§6) listed there so a missing accessor in one host is a gate failure |
+
+Not reused, on purpose: the spike's OTIO-subset manifest is not an input
+format (VT-12); `--frame` is taken (the generator frame file), so the single
+time flag is `--at`.
+
+## 2. Timeline format
+
+### 2.1 Document
+
+A timeline is one JSON object (RFC 8259, UTF-8, no comments; VT-3):
+
+| key | type | meaning |
+| --- | --- | --- |
+| `nome-timeline` | `1` | format version; required, first in canonical form |
+| `fps` | number or `"N/D"` | default frame rate (`30`, `"30000/1001"`); needed for `f` times and sequences; CLI `--fps` overrides |
+| `size` | `"WxH"` (CSS px) | default frame size; CLI `--size` overrides; absent: the document's `@page` size |
+| `duration` | time | the scene's length; absent: the latest cue event or span end (VT-9) |
+| `marks` | object name → time | named times (`"chart": "1.5s"`); a mark may not reference a mark |
+| `lanes` | array of `{id, label?, meta?}` | display grouping for editors; no semantics |
+| `cues` | array of cue | the morph list |
+| `meta` | object | preserved verbatim, never read by nome (editor state) |
+
+Unknown top-level or cue keys are errors (`vt-key-unknown`): typos caught
+early serve agents better than leniency (VT-3).
+
+### 2.2 Times
+
+A time is a string: `"2.5s"`, `"250ms"`, `"75f"` (frames at the timeline's
+`fps`; `vt-fps-required` without one), a mark name, or a mark with an
+offset (`"chart+0.8s"`, `"outro-200ms"`). Decimal numbers are read exactly
+into a rational (`nome.vtime`, i64 numerator and denominator, reduced;
+`vt-time-range` past ±2^40 s or a denominator past 2^31). Negative resolved
+times are errors. A frame index `i` of a sequence at `fps = N/D` starting at
+`s` has time `s + i*D/N`, exact. (VT-4)
+
+No syncbase times (`"intro.end"`): a cue cannot reference another cue's
+time, so the time graph has no edges and no cycles (SMIL's lesson, spike
+§1.1). Marks give agents and editors the one level of naming they need.
+
+### 2.3 Cues
+
+    { "id": "lower", "at": "2.5s", "dur": "3s", "lane": "titles",
+      "target": "#stage", "op": "insert", "html": "...", "note": "...", "meta": {} }
+
+| key | required | meaning |
+| --- | --- | --- |
+| `id` | in canonical form | stable identity, `[a-z0-9][a-z0-9-]*`, unique (`vt-cue-id-duplicate`); `nome timeline fmt` assigns missing ones (§6.6) |
+| `at` | yes | start time |
+| `dur` | no | makes the cue a **span** (§2.5) |
+| `lane` | no | a declared lane id (`vt-lane-unknown`) |
+| `target` | yes | a selector string, or `{"cue": ID, "select"?: SELECTOR}` (§3.4) |
+| `op` | yes | one of the operations below |
+| op parameters | per op | below |
+| `note` | no | free text for humans, preserved |
+| `meta` | no | preserved verbatim |
+
+### 2.4 Operations
+
+| `op` | parameters | effect on each target element |
+| --- | --- | --- |
+| `insert` | exactly one source: `html` (markup), `template` (`"#id"` of a `<template>` in the base document, or `"url#id"` of one in another document, loaded through `Resource`); `position`: `append` (default), `prepend`, `before`, `after` | parses the source as a fragment in the target's context (HTML fragment parsing, declarative shadow roots allowed) or clones the template's content, and inserts it; the new nodes **belong to the cue** |
+| `replace` | as `insert`, no `position` | inserts the source `before` the target, then removes the target |
+| `remove` | -- | detaches the target and its subtree |
+| `attr` | `set`: object name → string or `null` (remove) | sets/removes content attributes in key order |
+| `class` | `add`, `remove`, `toggle`: arrays of class names (a string is read as one) | `classList` semantics, applied add, remove, toggle |
+| `style` | `set`: object property → value or `null`; `important` optional array | sets or removes declarations in the `style` attribute; custom properties (`--hue`) are properties here |
+| `text` | `text`: string | replaces the target's children with one text node |
+| `play`, `pause` | -- | media commands (§4) |
+| `seek` | `to`: time (media time) | media command |
+| `rate` | `rate`: number, `> 0`, at most 3 decimals | media command (`playbackRate`) |
+| `volume` | `volume`: number in [0, 1], at most 3 decimals | media command (`volume`) |
+
+"Generator output" is reached by inserting the generator's custom element
+(`"html": "<x-rows src=...>"`): stage 0 expands it with the registered
+generator, so there is no third source kind (VT-7). Template parameters are
+custom-element attributes for the same reason.
+
+### 2.5 Spans
+
+A cue with `dur` is a **span**: its start event applies the op at `at`, and
+an end event at `at + dur` **undoes exactly what the start changed, on the
+nodes it changed, that are still connected** (VT-8):
+
+| op | end event |
+| --- | --- |
+| `insert` | removes the cue's own nodes that are still connected |
+| `class` | removes the classes the start added, adds back those it removed, re-toggles what it toggled -- only the ones whose state the start actually changed |
+| `attr`, `style` | restores each name's value captured just before the start (absent stays absent) |
+| `text` | restores the children the start removed (the same nodes, identity kept) |
+| `play` | `pause` |
+
+Spans of `remove`, `replace`, `pause`, `seek`, `rate`, `volume` are errors
+(`vt-span-op`): they have no single obvious inverse. If another cue changes
+the same attribute, property or class on the same node inside a span, the
+end still restores the captured value and the validator warns
+(`vt-span-overlap`). A span is visible for `t` in `[at, at + dur)`:
+half-open, so back-to-back clips never share a frame.
+
+## 3. Morph semantics
+
+### 3.1 Events and their order
+
+The timeline compiles to an **event list**. Each cue gives a start event;
+each span also an end event. Events are ordered by (VT-5):
+
+1. resolved time, ascending;
+2. at equal time, **end events before start events** (a clip ending at 3 s
+   is gone before the one starting at 3 s arrives);
+3. end events among themselves in **reverse** order of their starts (undo
+   nests like a stack);
+4. start events among themselves in **file order** (array index in `cues`).
+
+File order is part of the meaning, so canonical form sorts cues by resolved
+`at` with a **stable** sort (§6.6): equal-time cues keep their relative
+order, and a canonical file applies top to bottom.
+
+The events with time `<= t` that share one time form an **event group**;
+the state at `t` is the base after every group `<= t`, applied in order.
+
+### 3.2 Base document and time zero
+
+The base document is expanded and resolved once. It behaves as if inserted
+at time 0: its elements' animations start at 0 and `@starting-style`
+applies to them at 0, as it does to a browser's first style update. A render
+without a `time` setting (and without the `Scene` API) is the base document
+exactly as today: no morph, no animation, print unchanged (VT-2).
+
+### 3.3 Applying a cue
+
+For a start event: resolve the target against the current (morphed) tree,
+giving elements in tree order with duplicates removed; apply the op to each.
+For an end event: act on the node set the start recorded, never a fresh
+match.
+
+### 3.4 Targets
+
+- **A selector string** is a selector list matched like `querySelectorAll`
+  on the morphed document at the moment the event applies, including nodes
+  earlier events in the same group inserted. Light-tree only: it does not
+  pierce shadow roots (the outer-selector rule of §2.0.5).
+- **`{"cue": "lower"}`** names the roots that cue inserted and that are still
+  connected; **`{"cue": "lower", "select": ".name"}`** matches the selector
+  inside those roots (`:scope` is each root). This is how a later cue
+  addresses inserted content without ids, and without nome stamping
+  attributes into the author's tree (VT-6). A `cue` reference must name an
+  insert or replace cue with an earlier event (`vt-cue-ref`).
+- **No match** is not fatal: the event is a no-op and the render's warnings
+  carry `vt-target-missing: cue lower at 2.5s matched nothing (#stage)`. A
+  cue may say `"optional": true` to silence it. `nome timeline check
+  --strict` and the `strict-timeline` setting make it a refusal (VT-10).
+- **Wrong kind** (a media command on a non-media element, a `text` on a void
+  element): skipped for that element, `vt-target-kind` warning.
+
+### 3.5 Node identity
+
+Every node has a stable identity for caching, the editor and diagnostics
+(VT-6): a base node is `b<n>` (its pre-order index in the expanded base);
+an inserted node is `<cue id>.<match k>.<n>` (the k-th target the cue
+matched, the n-th node of the inserted fragment in pre-order). Identities
+are never reused: a removed node's identity is gone, and a span's end
+reattaching `text` children reattaches the same identities.
+
+### 3.6 Expansion of inserted nodes
+
+An inserted subtree is expanded by stage 0 exactly as the base was (the
+expansion context of §2.0.2 is the insertion point's). Expansion is a pure
+function of (source, config, context), so its result is memoised by (cue
+id, match k, context digest) and reused by every frame and every random
+access. Resources named by inserted content are resolved up front: before
+frame 0 the scene scans every `html` and `template` source and resolves
+the union with the base's (§2.1's resolve phase, unchanged), so every
+frame's document is resolved and `resolve-required` never fires
+mid-sequence. Expanders that name resources late go through §2.0.3's
+continuation as today.
+
+### 3.7 Animation start times
+
+At each event group at time `T`, the cascade (without animations) is
+recomputed for the morphed document and compared with the previous group's
+(VT-13):
+
+- **CSS animations**: for each element, an `animation-name` entry that is
+  new (css-animations-1's matching by name and position in the list)
+  starts an animation with **start time `T`**; an entry that persists keeps
+  its start time; one that disappears is cancelled. An element inserted at
+  `T` starts all its animations at `T`. `animation-play-state` changes at
+  `T` set or clear the animation's hold time at `T` (Web Animations' pause),
+  so pause/resume via a class is exact.
+- **CSS transitions**: for each element connected before and after the
+  group, the before-change style is its computed style at `T` just before
+  the group (animations and running transitions evaluated at `T`) and the
+  after-change style is after it; css-transitions-1/2 then start, cancel,
+  reverse (with the reversing shortening factor) or complete transitions
+  with start time `T`, `transition-behavior: allow-discrete` included.
+- **`@starting-style`**: an element with no previous style at `T` (inserted
+  at `T`, or leaving `display: none` at `T`) uses its starting style as the
+  before-change style, so entry transitions start at `T`.
+- `animation-*` and `transition-*` are read from the **group cascade only**:
+  nothing between groups can change them (they are not animatable), so the
+  set of running animations and transitions is constant between groups and
+  known from the event list alone.
+
+At time `t` each running animation and transition is evaluated with Web
+Animations' timing model (local time `t - start`, delay, end delay,
+iterations, direction, fill, easing) against the render timeline, and
+composited (`animation-composition`) over the group cascade. Progress is a
+rational converted once to fixed point (2^-30); interpolation is in the
+existing fixed-point units, so frames are byte-identical on every host.
+
+Removing an element cancels its animations immediately (as the web does).
+An exit animation is a class cue followed by a `remove` (or a span end) a
+little later; `nome timeline check` notes a `remove` whose target has a
+running `animation` that would be cut (`vt-exit-cut`, info).
+
+## 4. Media
+
+### 4.1 Standard attributes first
+
+`<video>` and `<audio>` are driven by their standard content attributes
+wherever HTML gives one, by side commands otherwise (VT-14):
+
+| HTML handle | how a timeline uses it |
+| --- | --- |
+| `src` (and `<source>` children) | set by `attr` or present at insertion; a change runs HTML's load algorithm: position 0 (or the media fragment's start), paused unless `autoplay`, show-poster flag set |
+| `#t=a,b` media fragment on `src` | start position `a`; playback pauses at `b` (Media Fragments URI 1.0, temporal dimension) -- the standard in/out point |
+| `autoplay` | present when the element is connected or loads: playback starts at that event's time. Adding `autoplay` later does nothing, as in HTML |
+| `loop` | read live, as HTML reads it at the end of the media |
+| `muted` | **live**: a cue setting or removing `muted` also sets the `muted` IDL state (nome has no script to set it, so the attribute is its only declarative handle); HTML reads the content attribute only at load |
+| `poster` | as today; shown while the show-poster flag is set |
+| `preload`, `controls`, `playsinline`, `crossorigin` | no effect on frames (`controls` draws nothing: no UI in a frame) |
+| `currentTime`, `paused`, `playbackRate`, `volume` | IDL-only: the side commands `seek`, `play`/`pause`, `rate`, `volume` |
+
+### 4.2 The media clock
+
+Each media element carries a playback record updated only at events:
+`(playing, anchor T0, position M0, rate, volume, muted, loop)`. At time `t`
+its media position is
+
+    m(t) = M0 + rate * (t - T0)        if playing
+    m(t) = M0                          if paused
+
+with `loop` wrapping modulo the media's duration, and without `loop`
+playback reaching the end (or a fragment's end) **pauses there and is
+ended** -- the event is synthesised at the exact rational time
+`T0 + (end - M0)/rate`. Every `play`, `pause`, `seek`, `rate`, `src` or
+`loop` change re-anchors (`T0 = T`, `M0 = m(T)`). The duration comes from
+`MediaDecoder.probe` (§4.4); with no decoder, media has no duration, never
+ends and never wraps (`vt-media-duration` warning if `loop` is used). So a
+media element's position is a pure function of the event list, and random
+access computes it in O(events of that element).
+
+### 4.3 Pictures
+
+A `<video>` at frame time `t` shows (HTML's rules, determinism added):
+
+1. the poster, while the show-poster flag is set (load until the first
+   `play` or `seek`), when it has one;
+2. otherwise `MediaDecoder.frame(blob, m(t), w, h)` -- the decoder's frame
+   with the greatest presentation time `<= m(t)` (decoder contract);
+3. otherwise the poster, then the empty 300x150 replaced box: the existing
+   missing-picture fallback.
+
+The picture is a replaced image like any other `img` for layout and paint
+(`object-fit`, filters, transforms apply). `w, h` is the used content box in
+device pixels, a hint the decoder may ignore; nome scales what it receives.
+Requests are memoised by `(url, m)` per render.
+
+### 4.4 The `MediaDecoder` port
+
+Shaped like the raster backend (docs/raster-backend.md):
+
+| part | meaning |
+| --- | --- |
+| `name` | for diagnostics |
+| `capabilities` | words (`video`, `audio-probe`); unknown ones ignored |
+| `probe(blob, url)` | `{duration (rational), width, height, has_audio}` or absent |
+| `frame(blob, url, media_time, w, h)` | `w' * h' * 4` premultiplied RGBA8 bytes and their size, or absent; an error fails the render with `media-decoder-failed` |
+| `notice(sentence)` | optional |
+
+`blob` is what the `Resource` port returned for the URL (nome resolved it,
+under the embedder's resolver policy); `url` is for the decoder's own cache.
+Absent decoder: posters only. The CLI offers `--decoder exec:[...]`
+(argv-only, BG3b's rule) with a stock ffmpeg recipe (`--decoder ffmpeg`)
+that extracts the requested frame; Wasm users supply WebCodecs. Frame
+identity across hosts holds when the decoder is deterministic; the stock
+decoders say whether they are (VT-15).
+
+### 4.5 Audio: a segment list, nome mixes nothing
+
+nome produces no samples (VT-16). Every media element with audio
+(`probe.has_audio`, or every `<audio>`) contributes **segments**: maximal
+intervals in which it is connected, playing, unmuted, with constant
+rate and volume. Each segment is
+
+    { "url": ..., "node": "b12", "start": "2s", "end": "5s",
+      "in": "0s", "rate": "1", "gain": "0.8" }
+
+(`start`/`end` timeline time, `in` media time at `start`, all exact; loops
+are split at wrap points). The list, plus each URL's `Blob`, goes to the
+encoder's `begin`; the encoder (ffmpeg's `atrim`/`adelay`/`atempo`/`volume`/
+`amix`, WebAudio's `OfflineAudioContext`) mixes. Background music is an
+`<audio autoplay>` in the base document; a voice-over is an inserted
+`<audio>`. No ramps in v1: a fade is a sequence of `volume` cues; a `dur`
+ramp on `volume` is a later extension (§9).
+
+## 5. Where the timeline lives
+
+**Canonical: a separate JSON file** (`*.timeline.json`), passed to the
+`Scene` API or `--timeline`. **Convenience: in the document**, as
+
+    <script type="application/nome-timeline+json"> {...} </script>
+
+or `<script type="application/nome-timeline+json" src="intro.timeline.json">`
+(fetched through `Resource`). Same JSON either way, so moving between them
+is a copy (VT-11). Why:
+
+- **Editor round-trip**: an editor rewrites a JSON file it owns and never
+  re-serialises the author's HTML (nome's HTML serialiser normalises, which
+  would churn a hand-written document). For an inline script, the editor
+  replaces only the script's text range.
+- **Agents**: one JSON file is the easiest thing to generate and diff; one
+  HTML file with an inline timeline is the easiest thing to hand over
+  ("a GIF in one file") and makes the existing single-frame `render()` path
+  work on every host, Wasm and the pod with only a `time` setting.
+- **Precedence**: an explicit timeline wins over an in-document one, with
+  a `vt-timeline-shadowed` warning. Two in-document timelines are an error.
+  `<script>` is never executed (§4: nome runs no script); nome reads this
+  one type as data, as browsers do for `application/ld+json`, and a browser
+  preview ignores it.
+
+**The OTIO-subset manifest is not an input** (VT-12). The morph timeline
+subsumes it inside and across scenes: a clip is a span `insert` on a lane,
+a cut is a span end plus a start at the same time, a crossfade is two
+overlapping spans with entry/exit animations on `opacity`, a scene from
+another file is `"template": "scenes/intro.html#main"`, a video clip is a
+`<video>` with a `#t=` fragment and a `play` span, audio is `<audio>`. One
+evaluator, one diagnostics path, one editor model. OTIO stays useful as
+interchange: `nome timeline summary --format otio` exports the summary's
+lanes as OTIO tracks (§10, VT8), import is not planned.
+
+## 6. Editor-facing surface
+
+### 6.1 Random access
+
+`render_frame(t)` never renders `0..t`. It:
+
+1. takes the nearest **checkpoint** at or before `t` (a snapshot of the
+   morphed document arena, the group cascade's animation/transition sets
+   and the media records; one is kept every 16 event groups and at every
+   group a sequence passes);
+2. applies the remaining event groups `<= t` (DOM edits plus one cascade a
+   group, §3.7);
+3. evaluates animations, transitions and media at `t`, then projects and
+   rasterises one page.
+
+Cost: O(event groups `<= t`) cascades on a cold scene, O(16) with
+checkpoints, plus one frame. No layout or raster runs for skipped groups.
+
+### 6.2 Sequential stepping
+
+`frames(range, fps)` keeps a live state and applies event groups as frame
+times pass them, so a sequence costs one cascade per group plus one
+evaluation per frame (§7 for what a frame re-uses). Executor windows (§8.3)
+start from checkpoints.
+
+### 6.3 API (every host, same shape; Rust spelling)
+
+    engine.scene(source, timeline: Option<&str>) -> Scene     expand + resolve once
+    scene.diagnostics() -> Vec<Diagnostic>                    §6.5
+    scene.canonical() -> String                               §6.6
+    scene.summary() -> String (JSON)                          §6.4
+    scene.state_at(t) -> Document                             the morphed document (for inspection, or a PDF of frame t)
+    scene.render_frame(t, format) -> bytes                    png | svg | pdf
+    scene.frames(range, fps) -> FrameIter                     Frame { index, time, rgba, width, height, repeat_of }
+    scene.encode(range, fps, encoder, writer)                 Encoder port, sink pattern
+    scene.audio(range) -> Vec<AudioSegment>                   §4.5
+    scene.thumbnails(times, max_width) -> Vec<bytes>          PNG at a reduced raster-dpi
+    scene.node_origin(node_id) -> { cue?, inserted_at?, removed_at? }
+
+Times are `Time` values (`Time::parse("2.5s")`, `Time::frames(i, fps)`), so
+an editor never round-trips through floats. Errors are values (D1484): Go
+`(…, error)`, Rust `Result`, Java/C# `NomeException`, Wasm rejects; kinds
+and names from `nome.diag`. `bb embedders` checks the surface on all hosts.
+
+### 6.4 `summary()`: what a timeline UI draws
+
+```json
+{
+  "duration": "6s", "fps": "30", "size": "1280x720",
+  "marks": [ { "name": "chart", "time": "1.5s" } ],
+  "lanes": [ { "id": "titles", "label": "Titles", "kind": "cues" },
+             { "id": "media:b12", "label": "video#broll", "kind": "media" },
+             { "id": "audio", "label": "Audio", "kind": "audio" } ],
+  "cues": [ { "id": "title", "lane": "titles", "op": "insert", "start": "0s", "end": "2.5s",
+              "target": "#stage", "matched": 1, "loc": { "line": 13, "col": 7, "pointer": "/cues/0" } } ],
+  "media": [ { "node": "b12", "lane": "media:b12", "url": "broll.mp4",
+               "segments": [ { "start": "2s", "end": "5s", "in": "0s", "rate": "1", "playing": true } ] } ],
+  "audio": [ ...§4.5 segments... ],
+  "animations": [ { "node": "title.0.3", "name": "slide-in", "start": "0s", "end": "0.6s",
+                    "iterations": "1", "cue": "title", "keyframes": ["0s", "0.3s", "0.6s"] } ],
+  "transitions": [ { "node": "b7", "property": "opacity", "start": "5s", "end": "5.4s", "cue": "out" } ],
+  "diagnostics": [ ... ]
+}
+```
+
+Everything a lane view needs is here: spans and points per lane, media
+clips with their in-points, animation and transition bars with keyframe
+ticks (first iteration; `"end": null` for infinite), marks, and which cue
+caused what. Cues without a `lane` go to a lane per op family (`morph`,
+`media`). Computing it walks the event list with the §3.7 cascades and no
+layout. An infinite animation does not extend `duration`.
+
+### 6.5 Diagnostics
+
+`{ name, severity: error|warning|info, message, cue?, pointer, line, col }`.
+`pointer` is the RFC 6901 JSON pointer (`/cues/3/at`); `line`/`col` are
+1-based, columns in code points, from `nome.json`'s positions; for an
+in-document timeline, positions are the HTML source's (the script text's
+offset added). Errors refuse the scene (kind `refused`, name `vt-...`);
+warnings go to the projection's warnings as today. Messages are kin's, so
+every host prints the same sentence.
+
+### 6.6 Canonical serialisation
+
+`scene.canonical()` and `nome timeline fmt` write: keys in a fixed order
+(top level: `nome-timeline`, `fps`, `size`, `duration`, `marks`, `lanes`,
+`cues`, `meta`; cue: `id`, `at`, `dur`, `lane`, `optional`, `target`, `op`,
+op parameters in table order, `note`, `meta`; inside `meta`, keys sorted);
+cues stably sorted by resolved `at`; times keep the author's form (unit and
+mark reference) with numbers normalised (`"1.50s"` → `"1.5s"`, `"0.5s"`
+stays `"0.5s"`); class lists as arrays; two-space indent, one cue per
+object block, LF, trailing newline. Missing ids are filled with the lowest
+unused `<op>-<n>`. Gates: `fmt` is idempotent and `parse(fmt(x))` has the
+same event list as `parse(x)` (§10). An editor that writes through
+`canonical()` never produces churn beyond its own edit.
+
+### 6.7 Edits
+
+A changed timeline is a new `Scene`, but the expanded base, the template
+memo (§3.6) and all checkpoints before the earliest changed event time are
+reused when the base document is unchanged (`engine.scene_edit(scene,
+timeline)`), so scrubbing after an edit near the end is cheap.
+
+## 7. Output
+
+### 7.1 Frames are pages
+
+A frame is page 1 of the morphed document projected onto a **frame
+medium**: page size = the timeline's `size` (or `--size`), margins 0,
+`raster-dpi` 96 so CSS px are pixels; the document's `@page` rules apply
+over it by D959's existing rule (so a document's own `@page { size }`
+wins, and the validator warns if it disagrees with `size`:
+`vt-size-conflict`). Media queries see the medium as today (type `print`;
+VT-17). Content that fragments past page 1 is not shown, with
+`vt-frame-overflow` once per scene. PNG frames are 8-bit sRGB RGBA, with
+the transparent canvas: a frame without a background is transparent, which
+is what overlay/lower-third output wants.
+
+### 7.2 The `Encoder` port
+
+| part | meaning |
+| --- | --- |
+| `name` | for diagnostics |
+| `begin(header, writer)` | `{ width, height, fps: "N/D", frames, alpha, audio: [segments + Blobs] }` |
+| `frame(index, time, rgba, repeat_of)` | frames in index order; premultiplied RGBA8 (the raster port's pixel contract); `repeat_of` names an earlier identical frame (§8.2) so GIF/APNG extend a delay instead of storing it |
+| `finish()` | flushes; an error fails with `encoder-failed` |
+
+Built-ins in kin: **`gif`** (median-cut palette per frame in integer
+arithmetic, Bayer 8x8 ordered dithering -- stable across frames, so deltas
+stay small and nothing shimmers; changed-rectangle deltas with a transparent
+index; 1-bit alpha at 50%; delays in centiseconds rounded on cumulative time
+so 30 fps does not drift) and **`apng`** (`acTL`/`fcTL`/`fdAT` around the
+existing PNG writer and deflater; exact `N/D` delays; full alpha;
+changed-rectangle frames). Both are byte-identical on every host and in
+Wasm. The library default with no encoder is none: `encode` needs one; the
+CLI picks the built-in from the extension (owner question 2).
+
+### 7.3 CLI
+
+The existing render command gains the flags; no new top-level verb (VT-18):
+
+    nome in.html --at 3.2s -o frame.png                  one frame (PNG, SVG or PDF by D2007)
+    nome in.html --timeline t.json --at 3.2s -o f.pdf    the document at 3.2 s, printable
+    nome in.html --timeline t.json -o out.gif            whole scene, built-in GIF
+    nome in.html --timeline t.json -o out.apng --fps 25 --size 600x400
+    nome in.html --timeline t.json -o frames.png         a PNG a frame: frames-1.png ... (the existing page naming)
+    nome in.html --timeline t.json -o out.mp4 --fps 30 --size 1920x1080 --encoder exec:ffmpeg
+    nome in.html --timeline t.json -o out.webm --encoder 'exec:["ffmpeg","-f","rawvideo","-pix_fmt","rgba","-s","{width}x{height}","-r","{fps}","-i","-","{audio}","{output}"]'
+    nome in.html --timeline t.json --range 2s..4s -o part.gif --threads 8
+    nome timeline check t.json [--html in.html] [--strict]
+    nome timeline fmt t.json [-w]
+    nome timeline summary t.json --html in.html [--format json|otio]
+
+- D2007's extension table grows: `.gif`, `.apng` select the built-ins;
+  `.mp4`, `.webm`, `.mov`, `.mkv` require `--encoder` (`vt-encoder-required`
+  otherwise); `--format` still wins.
+- `--encoder exec:[...]` follows `--generator`'s argv-only rule, plus
+  placeholders `{width} {height} {fps} {frames} {output} {audio}`; the
+  program reads straight-alpha RGBA frames on standard input. `exec:ffmpeg`
+  (one bare program, no arguments) means the CLI's stock ffmpeg recipe:
+  container from the extension, audio segments as inputs with the filter
+  graph built from §4.5, each `Blob` passed as a temporary file.
+- `--at` without `--timeline` uses the in-document timeline (or none:
+  animations of the base at `t`). `--at` is the `time` setting; `--setting
+  time=3.2s` is the same thing.
+- `--threads` frames in parallel; `--limit frames=N` bounds a render.
+
+## 8. Determinism, caching, speed
+
+### 8.1 What is pure
+
+The frame at `t` is a function of (base source, config, timeline, `t`,
+the decoder's answers). Time is rational, animation progress fixed-point,
+interpolation in layout units; the event order is total (§3.1); expansion
+and resources are resolved before frame 0; the decoder's answers are
+memoised per render, so a non-deterministic decoder affects only its own
+pixels. Thread count changes no byte.
+
+### 8.2 What is cached between frames
+
+| level | key | reused while |
+| --- | --- | --- |
+| expanded base, resolved resources, template memo | the scene | always |
+| morphed document + group cascade (no animations) | event group index | `t` is inside the group |
+| layout (box tree, fragments) | group + the values of layout-affecting animated properties at `t` | no animated layout property changes value |
+| display list | the above + paint-only animated values | paint values unchanged |
+| encoded frame | the frame fingerprint (group, every animated value, every picture's identity) | identical: the frame is a `repeat_of` |
+
+The property table's new `paint-only` bit (`transform`, `opacity`, colours,
+`filter`, `clip-path`, `mask`, `background-position`, SVG paint, the
+registered custom properties that feed only those -- decided per use site by
+the cascade, conservatively layout-affecting otherwise) decides the second
+row: when every animation running in a group touches only paint-only
+properties, layout runs once a group and each frame rebuilds only the
+display list with the overlay (VT-19). Static holds -- the commonest stretch
+of a motion graphic -- cost a fingerprint and no raster at all.
+
+### 8.3 Speed
+
+RQ9 already made the raster bounded (D1713: 1080p chart frame 1,315 → 440 ms
+serial) and executor-parallel (D1714: 108 ms a frame at 8 threads). Frames
+reuse D1714's windows: a window of 16 consecutive frames is one unit,
+stepping incrementally inside the window from a checkpoint, merged in index
+order. The engine side is ~3-6 ms a frame (spike §3). Targets for the vt
+branch, measured with `bb bench-doc`-style runs on the spike's scene: 720p
+at 8 threads >= 20 frames a second; paint-only stretches >= 2x a full
+frame; static holds ~0 raster.
+
+## 9. Deferred, deliberately
+
+`volume`/`rate` ramps over a `dur`; `"isolate": true` inserts (another
+document's head styles in a declarative shadow root); animated `<img>`
+GIF/APNG/WebP on the render timeline (decoders are already kin's); WebVTT
+captions as a cue source; SVG SMIL on the render timeline; named marks
+usable from CSS (`animation-delay: mark(chart)`); hit testing
+(`scene.hit(t, x, y)`); animated WebP output; OTIO import.
+
+## 10. Phased plan for branch `vt`
+
+Each slice is a vertical cut that lands with its gates green on all four
+hosts (and Wasm where it has a surface). Golden frames are PNG fixtures
+under `test/vt/` checked **byte-identical across Go, Rust, Java and C#**
+by a new `bb vt` task (each fixture: base HTML, timeline, a list of times
+and their expected PNG SHA-256s, plus diagnostics' expected text); every
+kin change also runs `bb limits` (memory: gate selection), raster/dlbuild
+changes `bb identity`, property-table changes `bb ua`; new settings
+reach `bb settings`, new public surface `bb embedders`/`bb api-diff`, and
+Wasm surface `bb wasm`.
+
+| # | slice | contents | gates | size |
+| --- | --- | --- | --- | --- |
+| VT1 | **Morph + one frame** | `nome.json` (positions), `nome.vtime`, timeline parse/validate/canonical, events and ordering, ops `insert` (html, local template) / `remove` / `replace` / `attr` / `class` / `style` / `text`, targets incl. `{cue}`, node identity, `time`/`frame-size` settings, in-document script, `Scene` with `state_at`/`render_frame`/`diagnostics`/`canonical` on 4 hosts, CLI `--timeline --at --size`, `nome timeline check|fmt`; base animations NOT evaluated yet | `bb vt` goldens (one frame each of ~12 morph fixtures), diagnostics text identical on 4 hosts, `fmt` idempotence + event-list equality over every fixture, `bb embedders`, `bb limits`, `bb cli` additions | M |
+| VT2 | **Spans and marks** | `dur`, end events and undo rules, `marks`, `lanes`, `vt-span-*` diagnostics, external `template: url#id` via `Resource` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`), overlap warnings | S |
+| VT3 | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
+| VT4 | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
+| VT5 | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
+| VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
+| VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
+| VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]`, a deck card with an inline Wasm scrubber (memory: deck site) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
+| VT9 | **Paint-only fast path** | `paint-only` bit, layout reuse within a group, display-list overlay | `bb identity` + `bb vt`: fast path bytes == full path bytes over every fixture (a check setting forces the full path); bench | L |
+
+VT1 is the smallest useful slice: an agent can already write a base
+document and a timeline and get golden frames at any time. VT1-VT5 give the
+"quick GIF" product; VT6-VT7 production video; VT8 the editor; VT9 speed.
+A mutation-style check accompanies each gate (memory: mutation-testing
+norm): every golden fixture must fail when its timeline's decisive cue is
+deleted.
+
+## 11. Decisions
+
+- **VT-1 Morph timeline is the VT model.** Base document + cue list +
+  render timeline; state at `t` is a pure function. (Owner request.)
+- **VT-2 Opt-in by time.** Without a `time` setting or the `Scene` API a
+  render is today's, even with an in-document timeline. Print never moves.
+- **VT-3 JSON, strict.** RFC 8259, unknown keys are errors, `note`/`meta`
+  for free text. Agents and editors both handle JSON; strictness catches
+  agent typos.
+- **VT-4 Exact rational time**, strings with `s`/`ms`/`f`/marks; fixed
+  point only at animation progress.
+- **VT-5 Event order**: time, ends before starts, ends LIFO, starts in file
+  order; canonical form sorts stably so file order stays meaningful.
+- **VT-6 Identity without stamping**: `{cue}` targets and pre-order node
+  ids; nome never writes marker attributes into the tree.
+- **VT-7 Two sources** (`html`, `template`); generators and parameters are
+  custom elements through stage 0.
+- **VT-8 Spans undo exactly what they did**; no spans for ops without one
+  inverse.
+- **VT-9 Duration** explicit, else the last event; infinite animations do
+  not extend it.
+- **VT-10 Missing target is a warning**, `optional` silences, `--strict` /
+  `strict-timeline` refuses.
+- **VT-11 Canonical file, optional inline script**, same JSON; explicit
+  wins.
+- **VT-12 No OTIO input**; the morph timeline subsumes scenes and clips;
+  OTIO export from the summary later.
+- **VT-13 Animation start times are cue times**, read from per-group
+  cascades; `animation-*`/`transition-*` only change at groups.
+- **VT-14 Media: standard attributes where HTML has them** (`src`, `#t=`,
+  `autoplay` at connection/load, `loop` live, `muted` live as a declared
+  deviation), side commands for IDL-only state.
+- **VT-15 `MediaDecoder` port**, raster-port-shaped, fed `Blob`s from
+  `Resource`; no decoder means posters.
+- **VT-16 nome mixes nothing**: audio is a segment list for the encoder.
+- **VT-17 Frame medium** = page 1 at `size`, margins 0, 96 dpi; `@page`
+  still wins (D959); media type stays `print`.
+- **VT-18 Extend the existing CLI command** (D2007 inference, `exec:` argv
+  rule) rather than a `nome video` verb; `nome timeline` for tooling.
+- **VT-19 Paint-only frames skip layout**, decided by a property-table bit;
+  equivalence with the full path is gated.
+- **VT-20 GIF quantiser**: per-frame median cut + ordered dithering in kin,
+  for identity and stable deltas (answers the spike's question 5).
+
+## 12. Owner questions (each has a default; work proceeds on it)
+
+1. **CLI verb.** `nome in.html --timeline t.json -o out.mp4` (extending the
+   existing command, D2007) or a separate `nome video ...`? *Default: extend
+   the existing command; `nome video` could be added later as an alias.*
+2. **Library default encoder** (open since 2026-12-22): should `encode`
+   default to the built-in GIF/APNG by output format, or require an
+   encoder? *Default: require one in the libraries (explicit), built-ins
+   one call away (`Encoder::gif()`); the CLI chooses by extension.*
+3. **Media type of frames.** Authors preview scenes in a browser (`screen`);
+   nome matches `print`. Keep `print`, or make frames match `screen`?
+   *Default: `print` (one cascade behaviour); revisit if templates written
+   for browsers misrender.*
+4. **WPT scope for VT3/VT4.** The timing model and the first property set,
+   or every animatable property? *Default: timing model + first property
+   set; widen per demand.*
+5. **An editor of our own?** Is a nome timeline editor (Wasm, on the deck
+   site) in scope for VT, or only the API an editor needs? *Default: API +
+   a small scrubber card in VT8; a full editor is a separate track.*
