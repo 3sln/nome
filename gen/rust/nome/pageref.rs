@@ -1266,7 +1266,7 @@ pub(crate) fn xp_proxy_of(boxes: &mut crate::port::Cells, nodes: &mut crate::por
     }
     return xp_proxy_first(nb, -1);
 }
-pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut want: &mut crate::port::Cells) -> i32 {
+pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut want: &mut crate::port::Cells, mut wox: &mut crate::port::Cells) -> i32 {
     // Marks every inline element box with an `id` or a `bookmark-level`
     // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
     // how many. A box the text pass gave a line keeps it.
@@ -1281,7 +1281,10 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     // the holder the box itself where it is in no atomic.
     // D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own
     // (`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.
+    // D2050: `wox` one cell a pair: a proxy pair's out-of-flow box X, else -1
+    // (`xp-proxy-feedback` reads X's placement).
     crate::port::cells_drop(want, 0);
+    crate::port::cells_drop(wox, 0);
     let nb: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut atomics: i32 = 0;
@@ -1392,6 +1395,7 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
             let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let base: i32 = crate::port::cells_len(want);
             crate::port::cells_fill(seen, nb, 0);
+            crate::port::cells_fill(wox, base / 2, -1);
             i = 0;
             while i < base {
                 crate::port::cells_set(seen, crate::port::cells_at(want, i), 1);
@@ -1406,6 +1410,7 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                         let h: i32 = -1 - v;
                         crate::port::cells_push(want, b);
                         crate::port::cells_push(want, v);
+                        crate::port::cells_push(wox, x);
                         if (h >= 0) && (h < nb) {
                             if (h != x) && (bm_at(model, h, bm_anchor_line()) == -1) {
                                 bm_set_inline_line(model, h, bm_inline_wanted());
@@ -1425,6 +1430,7 @@ pub fn xp_inline_mark(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                                     }
                                     crate::port::cells_push(want, c);
                                     crate::port::cells_push(want, ch);
+                                    crate::port::cells_push(wox, -1);
                                 }
                             }
                         }
@@ -1475,7 +1481,14 @@ pub(crate) fn xp_holder_para(boxes: &mut crate::port::Cells, up: &mut crate::por
     }
     return xp_inline_para(boxes, up, h);
 }
-pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, up: &mut crate::port::Cells, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn xp_over_at(over: &mut crate::port::Cells, i: i32) -> i32 {
+    // D2050: pair `i`'s fed-back page (`xp-proxy-feedback`), or -1.
+    if i < crate::port::cells_len(over) {
+        return crate::port::cells_at(over, i);
+    }
+    return -1;
+}
+pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, up: &mut crate::port::Cells, want: &mut crate::port::Cells, over: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Appends `[node page 0 0]` for every listed box whose line is
     // known: the earliest page a fragment of its paragraph holding that
     // line is placed on (`pages`, one cell a fragment row; a row in no
@@ -1486,6 +1499,8 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
     // D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:
     // its containing block's record or first (last) fragment's page, or
     // its nearest ancestor's that has one; the first page for none.
+    // D2050: a proxy pair with a page in `over` (the box's placed page, fed
+    // back from a projection whose references named another) takes that page.
     let nw: i32 = crate::port::cells_len(want) / 2;
     let nb: i32 = bx_count(boxes);
     let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1508,7 +1523,7 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
     while i < nw {
         let lh: i32 = xp_line_holder(nb, crate::port::cells_at(want, (i * 2) + 1));
         let mut l: i32 = -1;
-        if lh >= 0 {
+        if (lh >= 0) && (xp_over_at(over, i) < 0) {
             l = bm_at(model, lh, bm_anchor_line());
         } else {
             pk += 1;
@@ -1623,7 +1638,14 @@ pub fn xp_inline_anchors(boxes: &mut crate::port::Cells, model: &mut crate::port
         i = 0;
         while i < nw {
             let v: i32 = crate::port::cells_at(want, (i * 2) + 1);
-            if xp_line_holder(nb, v) < 0 {
+            let ov: i32 = xp_over_at(over, i);
+            if (ov >= 0) && (v < 0) {
+                crate::port::cells_push(out, bx_at(boxes, crate::port::cells_at(want, i * 2), bf_el()));
+                crate::port::cells_push(out, ov);
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, 0);
+                added += 1;
+            } else if xp_line_holder(nb, v) < 0 {
                 let q: i32 = (-1 - v) - nb;
                 let last: i32 = q % 2;
                 let mut at: i32 = (q / 2) - 1;
@@ -1802,6 +1824,96 @@ pub fn xp_inline_places(boxes: &mut crate::port::Cells, model: &mut crate::port:
         i += 1;
     }
     return crate::port::cells_len(out) / 4;
+}
+pub fn xp_proxy_feedback(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, want: &mut crate::port::Cells, wox: &mut crate::port::Cells, anchors: &mut crate::port::Cells, placed: &mut crate::port::Cells, plan: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `out` one cell a pair: for a proxy pair whose node is a page
+    // reference's target (`plan` kind 0, `xp-plan-row`) and whose box X
+    // (`wox`) is placed, X's first placed page (the least, `placed`), else
+    // -1. Answers 1 where such a page differs from the page `anchors` (the
+    // last round's records, the first for a node standing) gave the node.
+    crate::port::cells_drop(out, 0);
+    let nw: i32 = crate::port::cells_len(want) / 2;
+    let nb: i32 = bx_count(boxes);
+    let nn: i32 = node_count(nodes);
+    let asked: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xpage: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let npage: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut any: i32 = 0;
+    let mut differs: i32 = 0;
+    crate::port::cells_fill(out, nw, -1);
+    if (nw == 0) || (crate::port::cells_len(wox) == 0) {
+        return 0;
+    }
+    crate::port::cells_fill(asked, nn, 0);
+    while (i + 2) < crate::port::cells_len(plan) {
+        if crate::port::cells_at(plan, i) == 0 {
+            let tg: i32 = crate::port::cells_at(plan, i + 1);
+            if (tg >= 0) && (tg < nn) {
+                crate::port::cells_set(asked, tg, 1);
+            }
+        }
+        i += 3;
+    }
+    crate::port::cells_fill(xpage, nb, -2);
+    i = 0;
+    while i < nw {
+        if i < crate::port::cells_len(wox) {
+            let x: i32 = crate::port::cells_at(wox, i);
+            let el: i32 = bx_at(boxes, crate::port::cells_at(want, i * 2), bf_el());
+            if ((x >= 0) && (x < nb)) && ((el >= 0) && (el < nn)) {
+                if crate::port::cells_at(asked, el) == 1 {
+                    crate::port::cells_set(xpage, x, -1);
+                    any = 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    let np: i32 = rd_fp_count(placed);
+    let mut p: i32 = 0;
+    while p < np {
+        let pb: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+        if ((pb >= 0) && (pb < nb)) && (pg >= 0) {
+            let had: i32 = crate::port::cells_at(xpage, pb);
+            if (had == -1) || ((had >= 0) && (pg < had)) {
+                crate::port::cells_set(xpage, pb, pg);
+            }
+        }
+        p += 1;
+    }
+    crate::port::cells_fill(npage, nn, -1);
+    i = 0;
+    while (i + 3) < crate::port::cells_len(anchors) {
+        let el: i32 = crate::port::cells_at(anchors, i);
+        if (el >= 0) && (el < nn) {
+            if crate::port::cells_at(npage, el) < 0 {
+                crate::port::cells_set(npage, el, crate::port::cells_at(anchors, i + 1));
+            }
+        }
+        i += 4;
+    }
+    i = 0;
+    while i < nw {
+        if i < crate::port::cells_len(wox) {
+            let x: i32 = crate::port::cells_at(wox, i);
+            let el: i32 = bx_at(boxes, crate::port::cells_at(want, i * 2), bf_el());
+            if ((x >= 0) && (x < nb)) && ((el >= 0) && (el < nn)) {
+                if (crate::port::cells_at(asked, el) == 1) && (crate::port::cells_at(xpage, x) >= 0) {
+                    crate::port::cells_set(out, i, crate::port::cells_at(xpage, x));
+                    if crate::port::cells_at(xpage, x) != crate::port::cells_at(npage, el) {
+                        differs = 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return differs;
 }
 pub fn xp_fwd_record(mut fwd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, anchors: &mut crate::port::Cells, nodes: &mut crate::port::Cells, pages: i32, start: i32, stop: i32, base: i32, last: i32, pgc: &mut crate::port::Cells) -> i32 {
     // T out from a window's settled pages `state`: each kept node whose

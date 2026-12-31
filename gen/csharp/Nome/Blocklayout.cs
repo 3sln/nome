@@ -1475,6 +1475,11 @@ internal static class Blocklayout {
                 kpend = 5;
             } else if (((pend & 2) == 2) && (Sizing.SzIsAuto(BmStretchedBlock(model, facts, box, 0)) == 0)) {
                 kpend = 5;
+                // D2052: a grid stretched so is held at its size
+                // (`bm-hold-grid`), as a column's flexed item is.
+                if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItGrid()) {
+                    BmSetFlexed(model, box);
+                }
             } else if (((pend & 8) == 8) && (BmGridWaits(model, facts, box) == 1)) {
                 kpend = 5;
                 if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, box * BmStride(), BmGridFrozen())) == 1) {
@@ -1617,6 +1622,34 @@ internal static class Blocklayout {
             }
         }
         return BmResolveKids(model, facts, boxes, kids, box, inner);
+    }
+    public static int BmHoldGrid(Port.Cells model, Port.Cells facts, Port.Cells boxes, int box, int size) {
+        // D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
+        // held at its laid-out border-box block size `size`: its `max-height`
+        // and `min-height` that size, as `bm-resolve-stretched` holds an item.
+        // Laid out again, its `auto` rows stretch to it (css-grid-2 12.8, the
+        // definite minimum), and its stretched items with them. 1 where that
+        // moved its minimum (a grid held already answers 0).
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItGrid()) {
+            return 0;
+        }
+        if ((Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 524288) == 0) {
+            return 0;
+        }
+        int inner = size - (Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd())));
+        int hi = BmBlockMaxOf(model, box);
+        if (inner <= 0) {
+            return 0;
+        }
+        if (BmAt(model, box, BmMinBlock()) >= inner) {
+            return 0;
+        }
+        if ((hi < 0) || (hi > inner)) {
+            Tabledata.TdColdPut(model, box * BmStride(), BmMaxBlock(), inner);
+        }
+        Tabledata.TdColdPut(model, box * BmStride(), BmMinBlock(), inner);
+        Adjoin.AfSet(facts, box, Adjoin.AfMinHeightZero(), 0);
+        return 1;
     }
     public static int BmSpendPending(Port.Cells model) {
         // D1457: every percentage still kept reads as `auto`, as

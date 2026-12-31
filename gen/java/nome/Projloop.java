@@ -2982,7 +2982,7 @@ final class Projloop {
         }
         return made;
     }
-    public static int pjInlineAnchors(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells fanchors, Port.Cells out) {
+    public static int pjInlineAnchors(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells over, Port.Cells fanchors, Port.Cells out) {
         Port.cellsDrop(out, 0);
         Port.cellsAppend(out, fanchors, 0, Port.cellsLen(fanchors));
         if (Port.cellsLen(want) == 0) {
@@ -2991,7 +2991,7 @@ final class Projloop {
         if (Port.cellsLen(up) < Boxtree.bxCount(boxes)) {
             Textfaces.tfBoxParents(boxes, kids, up);
         }
-        return Pageref.xpInlineAnchors(boxes, model, frags, pages, lines, up, want, out);
+        return Pageref.xpInlineAnchors(boxes, model, frags, pages, lines, up, want, over, out);
     }
     public static int pjInlineSection(Port.Cells geo, Port.Cells recs) {
         if (Port.cellsLen(recs) == 0) {
@@ -3016,7 +3016,7 @@ final class Projloop {
         Port.cellsRelease(held);
         return 1;
     }
-    public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry, Port.Cells wplain, Port.Cells fwd, Port.Cells fids) {
+    public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry, Port.Cells wplain, Port.Cells fwd, Port.Cells fids, Port.Cells xover, Port.Cells xfeed) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -3093,6 +3093,7 @@ final class Projloop {
         Port.Cells xwant = Port.newCells();
         Port.Cells xanch = Port.newCells();
         Port.Cells xplace = Port.newCells();
+        Port.Cells xwox = Port.newCells();
         Port.Bytes ptext = Port.newBytes();
         Port.Cells pnames = Port.newCells();
         Port.Cells pused = Port.newCells();
@@ -3210,7 +3211,7 @@ final class Projloop {
         // copy is this block's and goes with it.
         // D2023: and the inline boxes a page position may be asked of,
         // marked before the raw copy and every text pass (`xp-inline-mark`).
-        Pageref.xpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant);
+        Pageref.xpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant, xwox);
         Port.Cells rawdense = Port.newCells();
         if (flow == 1) {
             Flowpage.fgRaw(model, rawdense);
@@ -3694,7 +3695,7 @@ final class Projloop {
                     Pull.plNotesApply(cursorState, fdropped, fvals);
                 }
                 // D2023: a target inside inline content on its line's page.
-                pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch);
+                pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, xover, fanchors, xanch);
                 xchanged = Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, Port.cellsLen(pagefrags), tdirty, xanch, gcx, fvals, fwd);
             }
             if (width == 0) {
@@ -3944,7 +3945,7 @@ final class Projloop {
             // the window commits (D1945: the value, which a page context's
             // reset or increment no longer refuses), and D1944's texts.
             if (Pageref.xpFwdOn(fwd) == 1) {
-                pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch);
+                pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, xover, fanchors, xanch);
                 Pageref.xpFwdRecord(fwd, boxes, out, xanch, nodes, Port.cellsLen(pagefrags), Port.cellsAt(cursorState, 5), Port.cellsAt(cursorState, 6), Port.cellsAt(cursorState, 2), Pull.plLast(cursorState), wpgc);
                 Pageref.xpFwdTexts(fwd, boxes, kids, nodes, text);
             }
@@ -4259,6 +4260,23 @@ final class Projloop {
                 Textfaces.tfBoxParents(boxes, kids, xup);
             }
             Pageref.xpInlinePlaces(boxes, model, frags, placed, lines, heights, brk, xup, xwant, xplace);
+        }
+        // D2050: AND WHETHER A PAGE REFERENCE'S TARGET IN A SELF-PLACED
+        // OUT-OF-FLOW BOX IS ON THE PAGE THE REFERENCES NAMED: where not, the
+        // placed pages go back to `pj-step` (`xfeed`: 1, then a page a pair),
+        // which runs the projection again with them; a window declines.
+        Port.cellsDrop(xfeed, 0);
+        if ((Pageref.xpCount(xsave) > 0) && (Port.cellsLen(xwox) > 0)) {
+            Port.Cells fb = Port.newCells();
+            if (Pageref.xpProxyFeedback(boxes, nodes, xwant, xwox, xanch, placed, xplan, fb) == 1) {
+                if (Port.cellsLen(cursorState) > 0) {
+                    Port.cellsSet(cursorState, 8, Pull.plAbsFeedback());
+                    Pageref.xpEnd(nodes, text, xsave);
+                    return 0;
+                }
+                Port.cellsPush(xfeed, 1);
+                Port.cellsAppend(xfeed, fb, 0, Port.cellsLen(fb));
+            }
         }
         // D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
         // given back before the margin boxes: every placement above is made,
@@ -4583,6 +4601,77 @@ final class Projloop {
         Port.cellsTrim(uni);
         return Port.cellsLen(pagefrags);
     }
+    public static int pjFeedRowLess(Port.Cells hist, int width, int a, int b) {
+        // 1 where history row `a` is less than row `b`, cell by cell.
+        int c = 0;
+        while (c < width) {
+            int x = Port.cellsAt(hist, (a * width) + c);
+            int y = Port.cellsAt(hist, (b * width) + c);
+            if (x < y) {
+                return 1;
+            }
+            if (x > y) {
+                return 0;
+            }
+            c += 1;
+        }
+        return 0;
+    }
+    public static int pjFeedNext(Port.Cells hist, Port.Cells over, Port.Cells feed) {
+        // D2050: what `pj-step` does with a projection's feedback `feed` (1,
+        // then the placed page of each pair, -1 for a pair not fed back),
+        // the overrides `over` it ran with, and the overrides run so far
+        // (`hist`, one row a projection, the first all -1). Answers 1 to run
+        // again with `over` the placed pages; 2 to run once more with `over`
+        // the least row of a cycle (SPEC 2.2.1's smallest state), which then
+        // stands; 0 where the projection run stands (it is that least row).
+        int width = Port.cellsLen(feed) - 1;
+        int rows = 0;
+        int r = 0;
+        int hit = -1;
+        if (width <= 0) {
+            return 0;
+        }
+        if (Port.cellsLen(hist) == 0) {
+            Port.cellsFill(hist, width, -1);
+        }
+        rows = Port.cellsLen(hist) / width;
+        while ((r < rows) && (hit < 0)) {
+            int c = 0;
+            int eq = 1;
+            while ((c < width) && (eq == 1)) {
+                if (Port.cellsAt(hist, (r * width) + c) != Port.cellsAt(feed, c + 1)) {
+                    eq = 0;
+                }
+                c += 1;
+            }
+            if (eq == 1) {
+                hit = r;
+            }
+            r += 1;
+        }
+        if (hit < 0) {
+            Port.cellsDrop(over, 0);
+            Port.cellsAppend(over, feed, 1, width);
+            Port.cellsAppend(hist, feed, 1, width);
+            return 1;
+        }
+        // A cycle: rows `hit` to the last. The least of them stands.
+        int win = hit;
+        int k = hit + 1;
+        while (k < rows) {
+            if (pjFeedRowLess(hist, width, k, win) == 1) {
+                win = k;
+            }
+            k += 1;
+        }
+        if (win == (rows - 1)) {
+            return 0;
+        }
+        Port.cellsDrop(over, 0);
+        Port.cellsAppend(over, hist, win * width, width);
+        return 2;
+    }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics, int owned) {
         return pjStep(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, share, vw, vh, vp, cimg, skeys, spics, owned, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
@@ -4598,6 +4687,11 @@ final class Projloop {
         int carry = pjNoCarry();
         int got = -1;
         int tries = 0;
+        Port.Cells xover = Port.newCells();
+        Port.Cells xfeed = Port.newCells();
+        Port.Cells xhist = Port.newCells();
+        int feeds = 0;
+        int xfinal = 0;
         // D1758: the document's arenas, built before the projection and only
         // read by it, cut to their lengths: each grown past its size by
         // doubling, and held under every peak of the run after.
@@ -4616,8 +4710,10 @@ final class Projloop {
         Port.cellsTrim(share);
         Port.cellsTrim(facts);
         // D1709: twice where the first run stops for a carried root value.
-        while ((got < 0) && (tries < 2)) {
-            if ((pjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0)) {
+        // D2050: and again for each feedback of an out-of-flow target's
+        // placed page (`pj-feed-next`), at the viewport the run before set.
+        while ((got < 0) && (tries < (2 + feeds))) {
+            if ((feeds > 0) || ((pjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0))) {
                 Unitfaces.ufViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
                 Port.cellsDrop(facts, 0);
                 Port.cellsDrop(model, 0);
@@ -4630,9 +4726,22 @@ final class Projloop {
             if (owned == 1) {
                 pjFoldFacts(facts);
             }
-            got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned, cursorState, summary, pcarry, wplain, fwd, fids);
+            got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned, cursorState, summary, pcarry, wplain, fwd, fids, xover, xfeed);
             if (got < 0) {
                 carry = Port.cellsAt(info, 0);
+            } else if ((Port.cellsLen(xfeed) > 0) && (xfinal == 0)) {
+                int next = pjFeedNext(xhist, xover, xfeed);
+                if (next > 0) {
+                    feeds += 1;
+                    // Bounded as the rounds are (`lk-rounds`).
+                    if (feeds > Port.limitOf(Limits.lkRounds())) {
+                        Port.limitBreach(Limits.lkRounds(), feeds);
+                    }
+                    if (next == 2) {
+                        xfinal = 1;
+                    }
+                    got = -1;
+                }
             }
             tries += 1;
         }

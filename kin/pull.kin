@@ -1432,6 +1432,11 @@
 ;; 105 (D2029): a window pins a second paragraph past its cut while another is
 ;; carried: the cursor names one.
 (defn ^:pub ^I32 pl-pins-two [] (return 105))
+;; 128 (D2050): a window's page reference names a page other than the one its
+;; target's absolutely positioned box is placed on, which the whole render
+;; settles by laying the document out again (`xp-proxy-feedback`). A backstop:
+;; a window with an absolutely positioned or fixed box declines 56 first.
+(defn ^:pub ^I32 pl-abs-feedback [] (return 128))
 
 (defn ^:pub ^I32 pl-pin-clear [^:mut ^Cells st]
   (comment "D2029: no paragraph named to the next window yet.")

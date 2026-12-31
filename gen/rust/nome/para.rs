@@ -3264,6 +3264,14 @@ pub fn pa_outer_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return (size + bm_at(model, r#box, bm_edges_inline_start())) + (bm_at(model, r#box, bm_edges_inline_end()) + (bm_at(model, r#box, bm_margin_inline_start()) + bm_at(model, r#box, 3)));
 }
+pub(crate) fn pa_sized(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2051: 1 where box `box`'s inline size is known (not `auto`), nought
+    // included; `pa-outer-inline` answers nought for both.
+    if sz_is_auto(bm_at(model, r#box, bm_inline_size())) == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn pa_line_left_margin(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, ab: i32) -> i32 {
     if af_at(facts, ab, af_dir()) != wm_ltr() {
         return bm_at(model, ab, bm_margin_inline_end());
@@ -3292,9 +3300,13 @@ pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port
             // test for both rather than two. D2033: an in-flow
             // atomic a page position is asked of keeps its line
             // there too (`tp-inline-anchors`), so in flow is ordinary.
+            // D2051: and one of nought inline size is laid out too (an
+            // inline-block or inline flex holding only blocks or out-of-flow
+            // boxes, `width: 0`): its inline size is known (`pa-sized`), it
+            // only advances the line by nothing.
             if pa_atomic_box(boxes, ab) == 1 {
                 if (bm_at(model, ab, bm_anchor_line()) == -1) || (af_at(facts, ab, af_flow()) == 1) {
-                    if pa_outer_inline(model, ab) > 0 {
+                    if pa_sized(model, ab) == 1 {
                         if pa_extent_walk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
                             let x: i32 = crate::port::cells_at(ext, 0) + pa_line_left_margin(model, facts, ab);
                             let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));

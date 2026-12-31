@@ -3910,6 +3910,27 @@ final class Round {
         }
         return 0;
     }
+    public static int rdSpGridWaits(Port.Cells model, Port.Cells boxes, Port.Cells kids, int b) {
+        // D2052: 1 where grid `b` has an item with a kept percentage child.
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itGrid()) {
+            return 0;
+        }
+        int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < nk) {
+            int item = Boxtree.bxKid(boxes, kids, b, k);
+            int ni = Boxtree.bxAt(boxes, item, Boxtree.bfCount());
+            int j = 0;
+            while (j < ni) {
+                if (Blocklayout.bmPendingPct(model, Boxtree.bxKid(boxes, kids, item, j)) == 1) {
+                    return 1;
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int rdSpAny(Port.Cells model, int n) {
         // 1 where some box's percentage is still kept.
         int b = 0;
@@ -3975,6 +3996,19 @@ final class Round {
                             Blocklayout.bmResolveStretched(model, facts, boxes, kids, b, Port.cellsAt(sizes, b));
                             rdSpStale(boxes, kids, b, stale);
                             sized += 1;
+                        }
+                    } else {
+                        // D2052 (note §66): A GRID THAT IS A STRETCHED OR FLEXED
+                        // ITEM, with an item whose children wait: that item is
+                        // stretched to the grid's rows, which this layout sized
+                        // with the grid at its content (it is grown, not laid out
+                        // again). Held at its size, the next layout stretches its
+                        // `auto` rows and the item; the item waits for it (stale).
+                        if ((Port.cellsAt(stale, b) == 0) && (rdSpGridWaits(model, boxes, kids, b) == 1)) {
+                            if (Blocklayout.bmHoldGrid(model, facts, boxes, b, Port.cellsAt(sizes, b)) == 1) {
+                                rdSpStale(boxes, kids, b, stale);
+                                sized += 1;
+                            }
                         }
                     }
                 }
@@ -11645,7 +11679,35 @@ final class Round {
         }
         return (k * ((Fragment.frAt(frags, fp, Fragment.ffBlockSize()) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart())) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockEnd()))) / 2;
     }
-    public static int rdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
+    public static int rdStaticInAtomic(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells parents, Port.Cells posn, int box, int parent, int mode) {
+        // D2051: 1 where `parent`'s first fragment is in an atomic inline's own
+        // tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
+        // containing block is not in that tree: the atomic does not hold the
+        // box, and the static position must be carried through the atomic's
+        // flow placement. Horizontal pages only (a placement is physical).
+        if (Wm.wmVertical(mode) != 0) {
+            return 0;
+        }
+        int f0 = rdFirstIx(frags, fix, parent);
+        int cb = Positioned.poContainer(parents, posn, box);
+        if (f0 < 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, rdAtomicRoot(frags, links, pix, fix, parent), Boxtree.bfOuter()) != Display.otInline()) {
+            return 0;
+        }
+        int at = f0;
+        int steps = 0;
+        while ((at >= 0) && (steps < Fragment.frCount(frags))) {
+            if ((cb >= 0) && (Fragment.frAt(frags, at, Fragment.ffBox()) == cb)) {
+                return 0;
+            }
+            at = rdParentIx(frags, links, pix, at);
+            steps += 1;
+        }
+        return 1;
+    }
+    public static int rdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent, int mode) {
         // Row `i`'s static position re-read in the parent fragment it falls
         // in. Answers 1 when the row changed.
         // D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are
@@ -11672,6 +11734,9 @@ final class Round {
         int rcol = 0;
         int cbpage = -1;
         int f0page = -1;
+        int fprow = -1;
+        int f0row = -1;
+        int inatomic = rdStaticInAtomic(boxes, frags, links, pix, fix, parents, posn, box, parent, mode);
         int sole = rdSole(boxes, parent);
         if (f0 < 0) {
             return 0;
@@ -11707,6 +11772,7 @@ final class Round {
                     if (lstart <= aline) {
                         fp = f;
                         fpage = rdFpAt(flow, r, rdFpPage());
+                        fprow = r;
                         from = lstart;
                     }
                     int stop = Fragment.frAt(frags, f, Fragment.ffBreak());
@@ -11717,6 +11783,7 @@ final class Round {
                     int s = rdSlKid(boxes, frags, links, f, box, 1);
                     if (f == f0) {
                         f0page = rdFpAt(flow, r, rdFpPage());
+                        f0row = r;
                     }
                     // D2045: a flex or grid container's child is its sole
                     // item (D1557): in the first fragment, after no sibling.
@@ -11726,11 +11793,26 @@ final class Round {
                     if (s >= 0) {
                         fp = f;
                         fpage = rdFpAt(flow, r, rdFpPage());
+                        fprow = r;
                         slot = s;
                     }
                 }
             }
             r = rdFchNext(fch, r);
+        }
+        // D2051: A PARENT LAID OUT IN AN ATOMIC INLINE the box's containing
+        // block is outside (`rd-static-in-atomic`): its fragment is in the
+        // atomic's own tree, which `rd-statics` carried up to the atomic's
+        // root -- nought -- so the box sat at its offset inside the atomic
+        // from the containing block's corner. Its flow placement is where it
+        // is: read always, from the first fragment where no sibling is before.
+        if ((inatomic == 1) && ((fp < 0) && (f0row >= 0))) {
+            fp = f0;
+            fpage = f0page;
+            fprow = f0row;
+        }
+        if ((inatomic == 1) && (fprow < 0)) {
+            return 0;
         }
         // D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
         // edge, re-read only where that fragment is on a later page than
@@ -11748,7 +11830,7 @@ final class Round {
         int si = Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart());
         int sb = 0;
         if (aline >= 0) {
-            if ((fp == f0) && (fpage == cbpage)) {
+            if (((fp == f0) && (fpage == cbpage)) && (inatomic == 0)) {
                 return 0;
             }
             si += Blocklayout.bmAt(model, box, Blocklayout.bmAnchorBefore());
@@ -11763,7 +11845,7 @@ final class Round {
             }
         } else {
             int col = rdSlColumn(frags, links, model, fp, slot, 1 - rdLtrOf(facts, parent));
-            if (((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0)))) {
+            if ((((fp == f0) && (fpage == cbpage)) && (inatomic == 0)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0)))) {
                 return 0;
             }
             // D1493: where the static position is `rtl` (`ltr` 0) the
@@ -11781,13 +11863,18 @@ final class Round {
         // THE INITIAL CONTAINING BLOCK: the page's rooms before it.
         if (cb < 0) {
             int off = sb + rdCarryIx(frags, links, pix, fp, -1, 1);
+            int ioff = rdCarryIx(frags, links, pix, fp, -1, 0);
             int q = 0;
+            if (inatomic == 1) {
+                off = sb + rdFpAt(flow, fprow, rdFpBlock());
+                ioff = rdFpAt(flow, fprow, rdFpInline());
+            }
             while (q < fpage) {
                 off += rdPageRoom(sizes, q, next);
                 q += 1;
             }
             if (ltr == 1) {
-                Port.cellsSet(rows, at + rdFxInlineHypo(), si + rdCarryIx(frags, links, pix, fp, -1, 0));
+                Port.cellsSet(rows, at + rdFxInlineHypo(), si + ioff);
             } else {
                 int ih = Port.cellsAt(rows, at + rdFxInlineHypo()) + rcol;
                 Port.cellsSet(rows, at + rdFxInlineHypo(), ih);
@@ -11798,8 +11885,22 @@ final class Round {
         // AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and
         // the content extents of the ones before it (`rd-abs-move`'s).
         int cbk = fp;
-        while ((cbk >= 0) && (Fragment.frAt(frags, cbk, Fragment.ffBox()) != cb)) {
-            cbk = rdParentIx(frags, links, pix, cbk);
+        int cbrow = -1;
+        if (inatomic == 1) {
+            cbk = -1;
+            // D2051: the containing block's fragment on the atomic's page.
+            int k2 = rdFchHead(fch, cb);
+            while ((k2 >= 0) && (cbk < 0)) {
+                if (((rdFpAt(flow, k2, rdFpBox()) == cb) && (rdFpAt(flow, k2, rdFpPage()) == fpage)) && (rdFpCopy(frags, flow, k2) == 0)) {
+                    cbk = rdFpAt(flow, k2, rdFpFrag());
+                    cbrow = k2;
+                }
+                k2 = rdFchNext(fch, k2);
+            }
+        } else {
+            while ((cbk >= 0) && (Fragment.frAt(frags, cbk, Fragment.ffBox()) != cb)) {
+                cbk = rdParentIx(frags, links, pix, cbk);
+            }
         }
         if (cbk < 0) {
             return 0;
@@ -11817,13 +11918,19 @@ final class Round {
                     edge = bstart;
                 }
                 if (f == cbk) {
+                    int ci = rdCarryIx(frags, links, pix, fp, cbk, 0);
+                    int cbb = rdCarryIx(frags, links, pix, fp, cbk, 1);
+                    if (inatomic == 1) {
+                        ci = rdFpAt(flow, fprow, rdFpInline()) - rdFpAt(flow, cbrow, rdFpInline());
+                        cbb = rdFpAt(flow, fprow, rdFpBlock()) - rdFpAt(flow, cbrow, rdFpBlock());
+                    }
                     if (ltr == 1) {
-                        Port.cellsSet(rows, at + rdFxInlineHypo(), (si + rdCarryIx(frags, links, pix, fp, cbk, 0)) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart()));
+                        Port.cellsSet(rows, at + rdFxInlineHypo(), (si + ci) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart()));
                     } else {
                         int ih2 = Port.cellsAt(rows, at + rdFxInlineHypo()) + rcol;
                         Port.cellsSet(rows, at + rdFxInlineHypo(), ih2);
                     }
-                    Port.cellsSet(rows, at + rdFxBlockHypo(), ((c + (sb + rdCarryIx(frags, links, pix, fp, cbk, 1))) - edge) - mt);
+                    Port.cellsSet(rows, at + rdFxBlockHypo(), ((c + (sb + cbb)) - edge) - mt);
                     return 1;
                 }
                 c += ext - edge;
@@ -11859,7 +11966,7 @@ final class Round {
             // first, which it was not (`rd-static-later`'s `sole`).
             if (parent >= 0) {
                 if (rdOrthoRoot(model, parents, parent) < 0) {
-                    moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
+                    moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent, mode);
                 }
             }
             i += 1;

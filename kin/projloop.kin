@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-kind pl-rounds-window pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
+  (:require [nome.pull :refer [pl-kind pl-rounds-window pl-abs-feedback pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
                                  pl-token-unsettled pl-pin-lost pl-pins-two pl-pin-clear pl-pin-box pl-pin-keep pl-pin-name pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-box-last fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
@@ -101,7 +101,7 @@
             [nome.running :refer [rn-bg-oracle]]
             [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-held-pass mg-carry-out mg-rows-carried mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values mg-page-counter-base mg-page-counter-next]]
-            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end xp-inline-mark xp-inline-anchors xp-inline-places
+            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end xp-inline-mark xp-inline-anchors xp-inline-places xp-proxy-feedback
                                   xp-footnote-values xp-footnote-values-from xp-footnote-carry
                                   xp-fwd-on xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-texts xp-fwd-spans
                                   xp-fwd-labels]]
@@ -2515,13 +2515,13 @@
 ;; then the inline targets' (`xp-inline-anchors`) -- the footnote record
 ;; stands where both name a node, as it stood alone.
 (defn ^I32 pj-inline-anchors [^Cells boxes ^Cells kids ^Cells model ^Cells frags ^Cells pages
-                              ^Cells lines ^:mut ^Cells up ^Cells want ^Cells fanchors
+                              ^Cells lines ^:mut ^Cells up ^Cells want ^Cells over ^Cells fanchors
                               ^:mut ^Cells out]
   (cells-drop out 0)
   (cells-append out fanchors 0 (cells-len fanchors))
   (if (== (cells-len want) 0) (return 0))
   (if (< (cells-len up) (bx-count boxes)) (tf-box-parents boxes kids up))
-  (return (xp-inline-anchors boxes model frags pages lines up want out)))
+  (return (xp-inline-anchors boxes model frags pages lines up want over out)))
 
 (defn ^I32 pj-inline-section [^:mut ^Cells geo ^Cells recs]
   (if (== (cells-len recs) 0) (return 0))
@@ -2561,7 +2561,8 @@
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned ^:mut ^Cells cursor-state ^:mut ^Cells summary
-                             ^:mut ^Cells pcarry ^Cells wplain ^:mut ^Cells fwd ^Cells fids]
+                             ^:mut ^Cells pcarry ^Cells wplain ^:mut ^Cells fwd ^Cells fids
+                             ^Cells xover ^:mut ^Cells xfeed]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -2621,7 +2622,7 @@
         ^Cells arects (new-cells)
         ^Cells footer (new-cells) ^Cells flinks (new-cells)
         ^Cells fanchors (new-cells) ^Cells funi (new-cells)
-        ^Cells xwant (new-cells) ^Cells xanch (new-cells) ^Cells xplace (new-cells)
+        ^Cells xwant (new-cells) ^Cells xanch (new-cells) ^Cells xplace (new-cells) ^Cells xwox (new-cells)
         ^Bytes ptext (new-bytes) ^Cells pnames (new-cells) ^Cells pused (new-cells)
         ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells palt (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pinsets (new-cells)
@@ -2702,7 +2703,7 @@
     (comment "copy is this block's and goes with it.")
     (comment "D2023: and the inline boxes a page position may be asked of,")
     (comment "marked before the raw copy and every text pass (`xp-inline-mark`).")
-    (xp-inline-mark boxes kids nodes attrs text t rows model xwant)
+    (xp-inline-mark boxes kids nodes attrs text t rows model xwant xwox)
     (let [^Cells rawdense (new-cells)]
       (if (== flow 1) (fg-raw model rawdense))
       (comment "D1412: the binding-relative insets each frame's model takes.")
@@ -3164,7 +3165,7 @@
                                                  fanchor fvals)
                         (pl-notes-apply cursor-state fdropped fvals))))
                 (comment "D2023: a target inside inline content on its line's page.")
-                (pj-inline-anchors boxes kids model frags pages lines xup xwant fanchors xanch)
+                (pj-inline-anchors boxes kids model frags pages lines xup xwant xover fanchors xanch)
                 (set xchanged (xp-apply-plan boxes kids nodes text xsave xplan xup state
                                     xpgc (cells-len pagefrags) tdirty xanch gcx fvals fwd))))
           (if (== width 0)
@@ -3375,7 +3376,7 @@
             (comment "the window commits (D1945: the value, which a page context's")
             (comment "reset or increment no longer refuses), and D1944's texts.")
             (if (== (xp-fwd-on fwd) 1)
-              (do (pj-inline-anchors boxes kids model frags pages lines xup xwant fanchors xanch)
+              (do (pj-inline-anchors boxes kids model frags pages lines xup xwant xover fanchors xanch)
                   (xp-fwd-record fwd boxes out xanch nodes (cells-len pagefrags)
                                  (cells-at cursor-state 5) (cells-at cursor-state 6)
                                  (cells-at cursor-state 2) (pl-last cursor-state) wpgc)
@@ -3636,6 +3637,18 @@
     (if (> (cells-len xwant) 0)
       (do (if (< (cells-len xup) (bx-count boxes)) (tf-box-parents boxes kids xup))
           (xp-inline-places boxes model frags placed lines heights brk xup xwant xplace)))
+    (comment "D2050: AND WHETHER A PAGE REFERENCE'S TARGET IN A SELF-PLACED")
+    (comment "OUT-OF-FLOW BOX IS ON THE PAGE THE REFERENCES NAMED: where not, the")
+    (comment "placed pages go back to `pj-step` (`xfeed`: 1, then a page a pair),")
+    (comment "which runs the projection again with them; a window declines.")
+    (cells-drop xfeed 0)
+    (if (and (> (xp-count xsave) 0) (> (cells-len xwox) 0))
+      (let [^Cells fb (new-cells)]
+        (if (== (xp-proxy-feedback boxes nodes xwant xwox xanch placed xplan fb) 1)
+          (do (if (> (cells-len cursor-state) 0)
+                (do (cells-set cursor-state 8 (pl-abs-feedback)) (xp-end nodes text xsave) (return 0)))
+              (cells-push xfeed 1)
+              (cells-append xfeed fb 0 (cells-len fb))))))
     (comment "D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS")
     (comment "given back before the margin boxes: every placement above is made,")
     (comment "and nothing below reads them (the margin boxes lay out on arenas")
@@ -3874,6 +3887,51 @@
     (cells-trim uni)
     (return (cells-len pagefrags))))
 
+(defn ^I32 pj-feed-row-less [^Cells hist ^I32 width ^I32 a ^I32 b]
+  (comment "1 where history row `a` is less than row `b`, cell by cell.")
+  (let [^:mut ^I32 c 0]
+    (while (< c width)
+      (let [^I32 x (cells-at hist (+ (* a width) c)) ^I32 y (cells-at hist (+ (* b width) c))]
+        (if (< x y) (return 1))
+        (if (> x y) (return 0))
+        (set c (+ c 1)))))
+  (return 0))
+
+(defn ^I32 pj-feed-next [^:mut ^Cells hist ^:mut ^Cells over ^Cells feed]
+  (comment "D2050: what `pj-step` does with a projection's feedback `feed` (1,")
+  (comment "then the placed page of each pair, -1 for a pair not fed back),")
+  (comment "the overrides `over` it ran with, and the overrides run so far")
+  (comment "(`hist`, one row a projection, the first all -1). Answers 1 to run")
+  (comment "again with `over` the placed pages; 2 to run once more with `over`")
+  (comment "the least row of a cycle (SPEC 2.2.1's smallest state), which then")
+  (comment "stands; 0 where the projection run stands (it is that least row).")
+  (let [^I32 width (- (cells-len feed) 1) ^:mut ^I32 rows 0 ^:mut ^I32 r 0 ^:mut ^I32 hit -1]
+    (if (<= width 0) (return 0))
+    (if (== (cells-len hist) 0)
+      (cells-fill hist width -1))
+    (set rows (quot (cells-len hist) width))
+    (while (and (< r rows) (< hit 0))
+      (let [^:mut ^I32 c 0 ^:mut ^I32 eq 1]
+        (while (and (< c width) (== eq 1))
+          (do (if (!= (cells-at hist (+ (* r width) c)) (cells-at feed (+ c 1))) (set eq 0))
+              (set c (+ c 1))))
+        (if (== eq 1) (set hit r))
+        (set r (+ r 1))))
+    (if (< hit 0)
+      (do (cells-drop over 0)
+          (cells-append over feed 1 width)
+          (cells-append hist feed 1 width)
+          (return 1)))
+    (comment "A cycle: rows `hit` to the last. The least of them stands.")
+    (let [^:mut ^I32 win hit ^:mut ^I32 k (+ hit 1)]
+      (while (< k rows)
+        (do (if (== (pj-feed-row-less hist width k win) 1) (set win k))
+            (set k (+ k 1))))
+      (if (== win (- rows 1)) (return 0))
+      (cells-drop over 0)
+      (cells-append over hist (* win width) width)
+      (return 2))))
+
 (declarefn pj-step)
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
@@ -3929,7 +3987,9 @@
   (comment "shapes, and the loop at that viewport.")
   (let [^:mut ^I32 carry (pj-no-carry)
         ^:mut ^I32 got -1
-        ^:mut ^I32 tries 0]
+        ^:mut ^I32 tries 0
+        ^Cells xover (new-cells) ^Cells xfeed (new-cells) ^Cells xhist (new-cells)
+        ^:mut ^I32 feeds 0 ^:mut ^I32 xfinal 0]
     (comment "D1758: the document's arenas, built before the projection and only")
     (comment "read by it, cut to their lengths: each grown past its size by")
     (comment "doubling, and held under every peak of the run after.")
@@ -3937,12 +3997,15 @@
     (cells-trim rows) (cells-trim sizes) (cells-trim lens) (cells-trim wmd) (cells-trim imgs)
     (cells-trim style) (cells-trim sindex) (cells-trim share) (cells-trim facts)
     (comment "D1709: twice where the first run stops for a carried root value.")
-    (while (and (< got 0) (< tries 2))
-      (do (if (or (== (pj-viewport boxes kids nodes text t rows facts model pgen cpg cdt
-                                   cdx cdb style sindex cnames ctext broot inline first-room
-                                   next-room mode dir root vw vh vp carry)
-                       1)
-                  (> tries 0))
+    (comment "D2050: and again for each feedback of an out-of-flow target's")
+    (comment "placed page (`pj-feed-next`), at the viewport the run before set.")
+    (while (and (< got 0) (< tries (+ 2 feeds)))
+      (do (if (or (> feeds 0)
+                  (or (== (pj-viewport boxes kids nodes text t rows facts model pgen cpg cdt
+                                       cdx cdb style sindex cnames ctext broot inline first-room
+                                       next-room mode dir root vw vh vp carry)
+                           1)
+                      (> tries 0)))
             (do (uf-viewport-fill faces fdesc fspan t rows nodes sizes lens share root
                                   vw vh vp)
                 (cells-drop facts 0)
@@ -3959,7 +4022,17 @@
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline
-                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry wplain fwd fids))
-            (if (< got 0) (set carry (cells-at info 0))))
+                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry wplain fwd fids
+                             xover xfeed))
+            (if (< got 0)
+              (set carry (cells-at info 0))
+              (if (and (> (cells-len xfeed) 0) (== xfinal 0))
+                (let [^I32 next (pj-feed-next xhist xover xfeed)]
+                  (if (> next 0)
+                    (do (set feeds (+ feeds 1))
+                        (comment "Bounded as the rounds are (`lk-rounds`).")
+                        (if (> feeds (limit-of (lk-rounds))) (limit-breach (lk-rounds) feeds))
+                        (if (== next 2) (set xfinal 1))
+                        (set got -1)))))))
           (set tries (+ tries 1))))
     (return got)))

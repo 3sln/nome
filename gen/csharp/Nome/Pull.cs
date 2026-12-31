@@ -1778,6 +1778,9 @@ internal static class Pull {
     public static int PlPinsTwo() {
         return 105;
     }
+    public static int PlAbsFeedback() {
+        return 128;
+    }
     public static int PlPinClear(Port.Cells st) {
         // D2029: no paragraph named to the next window yet.
         Port.CellsSet(st, 284, 0);

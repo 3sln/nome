@@ -1475,6 +1475,11 @@ final class Blocklayout {
                 kpend = 5;
             } else if (((pend & 2) == 2) && (Sizing.szIsAuto(bmStretchedBlock(model, facts, box, 0)) == 0)) {
                 kpend = 5;
+                // D2052: a grid stretched so is held at its size
+                // (`bm-hold-grid`), as a column's flexed item is.
+                if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
+                    bmSetFlexed(model, box);
+                }
             } else if (((pend & 8) == 8) && (bmGridWaits(model, facts, box) == 1)) {
                 kpend = 5;
                 if (Sizing.szIsAuto(Tabledata.tdColdGet(model, box * bmStride(), bmGridFrozen())) == 1) {
@@ -1617,6 +1622,34 @@ final class Blocklayout {
             }
         }
         return bmResolveKids(model, facts, boxes, kids, box, inner);
+    }
+    public static int bmHoldGrid(Port.Cells model, Port.Cells facts, Port.Cells boxes, int box, int size) {
+        // D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
+        // held at its laid-out border-box block size `size`: its `max-height`
+        // and `min-height` that size, as `bm-resolve-stretched` holds an item.
+        // Laid out again, its `auto` rows stretch to it (css-grid-2 12.8, the
+        // definite minimum), and its stretched items with them. 1 where that
+        // moved its minimum (a grid held already answers 0).
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itGrid()) {
+            return 0;
+        }
+        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 524288) == 0) {
+            return 0;
+        }
+        int inner = size - (Lu.luClamp(bmAt(model, box, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, box, bmEdgesBlockEnd())));
+        int hi = bmBlockMaxOf(model, box);
+        if (inner <= 0) {
+            return 0;
+        }
+        if (bmAt(model, box, bmMinBlock()) >= inner) {
+            return 0;
+        }
+        if ((hi < 0) || (hi > inner)) {
+            Tabledata.tdColdPut(model, box * bmStride(), bmMaxBlock(), inner);
+        }
+        Tabledata.tdColdPut(model, box * bmStride(), bmMinBlock(), inner);
+        Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
+        return 1;
     }
     public static int bmSpendPending(Port.Cells model) {
         // D1457: every percentage still kept reads as `auto`, as

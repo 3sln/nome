@@ -3489,6 +3489,15 @@ func PaOuterInline(model *port.Cells, box int32) int32 {
 	return (size + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) + (blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, box, 3)))
 }
 
+func paSized(model *port.Cells, box int32) int32 {
+	// D2051: 1 where box `box`'s inline size is known (not `auto`), nought
+	// included; `pa-outer-inline` answers nought for both.
+	if sizing.SzIsAuto(blocklayout.BmAt(model, box, blocklayout.BmInlineSize())) == 1 {
+		return 0
+	}
+	return 1
+}
+
 func paLineLeftMargin(model *port.Cells, facts *port.Cells, ab int32) int32 {
 	if adjoin.AfAt(facts, ab, adjoin.AfDir()) != wm.WmLtr() {
 		return blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineEnd())
@@ -3521,9 +3530,13 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 			// test for both rather than two. D2033: an in-flow
 			// atomic a page position is asked of keeps its line
 			// there too (`tp-inline-anchors`), so in flow is ordinary.
+			// D2051: and one of nought inline size is laid out too (an
+			// inline-block or inline flex holding only blocks or out-of-flow
+			// boxes, `width: 0`): its inline size is known (`pa-sized`), it
+			// only advances the line by nothing.
 			if PaAtomicBox(boxes, ab) == 1 {
 				if (blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1) || (adjoin.AfAt(facts, ab, adjoin.AfFlow()) == 1) {
-					if PaOuterInline(model, ab) > 0 {
+					if paSized(model, ab) == 1 {
 						if paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
 							var x int32 = port.CellsAt(ext, 0) + paLineLeftMargin(model, facts, ab)
 							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))

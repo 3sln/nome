@@ -1402,7 +1402,10 @@
             (set kpend 5)
             (if (and (== (bit-and pend 2) 2)
                      (== (sz-is-auto (bm-stretched-block model facts box 0)) 0))
-              (set kpend 5)
+              (do (set kpend 5)
+                  (comment "D2052: a grid stretched so is held at its size")
+                  (comment "(`bm-hold-grid`), as a column's flexed item is.")
+                  (if (== (bx-at boxes box (bf-inner)) (it-grid)) (bm-set-flexed model box)))
               (if (and (== (bit-and pend 8) 8) (== (bm-grid-waits model facts box) 1))
                 (do (set kpend 5)
                     (if (== (sz-is-auto (td-cold-get model (* box (bm-stride)) (bm-grid-frozen))) 1)
@@ -1525,6 +1528,27 @@
         (do (td-cold-put model (* box (bm-stride)) (bm-min-block) inner)
             (if (> inner 0) (af-set facts box (af-min-height-zero) 0)))))
     (return (bm-resolve-kids model facts boxes kids box inner))))
+
+(defn ^:pub ^I32 bm-hold-grid [^:mut ^Cells model ^:mut ^Cells facts ^Cells boxes
+                               ^I32 box ^I32 size]
+  (comment "D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)")
+  (comment "held at its laid-out border-box block size `size`: its `max-height`")
+  (comment "and `min-height` that size, as `bm-resolve-stretched` holds an item.")
+  (comment "Laid out again, its `auto` rows stretch to it (css-grid-2 12.8, the")
+  (comment "definite minimum), and its stretched items with them. 1 where that")
+  (comment "moved its minimum (a grid held already answers 0).")
+  (if (!= (bx-at boxes box (bf-inner)) (it-grid)) (return 0))
+  (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 524288) 0) (return 0))
+  (let [^I32 inner (- size (+ (lu-clamp (bm-at model box (bm-edges-block-start)))
+                              (lu-clamp (bm-at model box (bm-edges-block-end)))))
+        ^I32 hi (bm-block-max-of model box)]
+    (if (<= inner 0) (return 0))
+    (if (>= (bm-at model box (bm-min-block)) inner) (return 0))
+    (if (or (< hi 0) (> hi inner))
+      (td-cold-put model (* box (bm-stride)) (bm-max-block) inner))
+    (td-cold-put model (* box (bm-stride)) (bm-min-block) inner)
+    (af-set facts box (af-min-height-zero) 0))
+  (return 1))
 
 (defn ^:pub ^I32 bm-spend-pending [^:mut ^Cells model]
   (comment "D1457: every percentage still kept reads as `auto`, as")

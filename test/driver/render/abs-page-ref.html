@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>A page reference into a box placed past its containing block's first page</title>
+<style>
+@font-face { font-family: A; src: url(fonts/LiberationSansBold.ttf) }
+@page { size: 300px 260px; margin: 20px;
+  @bottom-center { content: counter(page) "/" counter(pages) }
+}
+body, p, div { margin: 0; font: 16px A; line-height: 20px }
+a::after { content: " (p. " target-counter(attr(href), page) ")" }
+.cb { position: relative }
+.note { position: absolute; top: 400px; left: 0 }
+</style>
+</head>
+<body>
+<p><a href="#note">The note</a> and <a href="#inner">its line</a></p>
+<div class="cb">
+<p>One</p>
+<div class="note" id="note">Placed <span id="inner">later</span></div>
+<p>Two</p>
+</div>
+</body>
+</html>

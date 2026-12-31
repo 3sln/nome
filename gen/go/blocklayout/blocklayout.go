@@ -1666,6 +1666,11 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			kpend = 5
 		} else if ((pend & 2) == 2) && (sizing.SzIsAuto(bmStretchedBlock(model, facts, box, 0)) == 0) {
 			kpend = 5
+			// D2052: a grid stretched so is held at its size
+			// (`bm-hold-grid`), as a column's flexed item is.
+			if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
+				bmSetFlexed(model, box)
+			}
 		} else if ((pend & 8) == 8) && (bmGridWaits(model, facts, box) == 1) {
 			kpend = 5
 			if sizing.SzIsAuto(tabledata.TdColdGet(model, box*BmStride(), BmGridFrozen())) == 1 {
@@ -1814,6 +1819,35 @@ func BmResolveStretched(model *port.Cells, facts *port.Cells, boxes *port.Cells,
 		}
 	}
 	return bmResolveKids(model, facts, boxes, kids, box, inner)
+}
+
+func BmHoldGrid(model *port.Cells, facts *port.Cells, boxes *port.Cells, box int32, size int32) int32 {
+	// D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
+	// held at its laid-out border-box block size `size`: its `max-height`
+	// and `min-height` that size, as `bm-resolve-stretched` holds an item.
+	// Laid out again, its `auto` rows stretch to it (css-grid-2 12.8, the
+	// definite minimum), and its stretched items with them. 1 where that
+	// moved its minimum (a grid held already answers 0).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItGrid() {
+		return 0
+	}
+	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 524288) == 0 {
+		return 0
+	}
+	var inner int32 = size - (lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd())))
+	var hi int32 = BmBlockMaxOf(model, box)
+	if inner <= 0 {
+		return 0
+	}
+	if BmAt(model, box, BmMinBlock()) >= inner {
+		return 0
+	}
+	if (hi < 0) || (hi > inner) {
+		tabledata.TdColdPut(model, box*BmStride(), BmMaxBlock(), inner)
+	}
+	tabledata.TdColdPut(model, box*BmStride(), BmMinBlock(), inner)
+	adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
+	return 1
 }
 
 func BmSpendPending(model *port.Cells) int32 {

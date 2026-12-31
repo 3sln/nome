@@ -4233,6 +4233,28 @@ func rdSpStale(boxes *port.Cells, kids *port.Cells, b int32, stale *port.Cells) 
 	return 0
 }
 
+func rdSpGridWaits(model *port.Cells, boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	// D2052: 1 where grid `b` has an item with a kept percentage child.
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItGrid() {
+		return 0
+	}
+	var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < nk {
+		var item int32 = boxtree.BxKid(boxes, kids, b, k)
+		var ni int32 = boxtree.BxAt(boxes, item, boxtree.BfCount())
+		var j int32 = 0
+		for j < ni {
+			if blocklayout.BmPendingPct(model, boxtree.BxKid(boxes, kids, item, j)) == 1 {
+				return 1
+			}
+			j += 1
+		}
+		k += 1
+	}
+	return 0
+}
+
 func rdSpAny(model *port.Cells, n int32) int32 {
 	// 1 where some box's percentage is still kept.
 	var b int32 = 0
@@ -4300,6 +4322,19 @@ func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 						blocklayout.BmResolveStretched(model, facts, boxes, kids, b, port.CellsAt(sizes, b))
 						rdSpStale(boxes, kids, b, stale)
 						sized += 1
+					}
+				} else {
+					// D2052 (note §66): A GRID THAT IS A STRETCHED OR FLEXED
+					// ITEM, with an item whose children wait: that item is
+					// stretched to the grid's rows, which this layout sized
+					// with the grid at its content (it is grown, not laid out
+					// again). Held at its size, the next layout stretches its
+					// `auto` rows and the item; the item waits for it (stale).
+					if (port.CellsAt(stale, b) == 0) && (rdSpGridWaits(model, boxes, kids, b) == 1) {
+						if blocklayout.BmHoldGrid(model, facts, boxes, b, port.CellsAt(sizes, b)) == 1 {
+							rdSpStale(boxes, kids, b, stale)
+							sized += 1
+						}
 					}
 				}
 			}
@@ -12317,7 +12352,36 @@ func rdSoleShift(boxes *port.Cells, frags *port.Cells, model *port.Cells, fp int
 	return (k * ((fragment.FrAt(frags, fp, fragment.FfBlockSize()) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart())) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))) / 2
 }
 
-func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
+func rdStaticInAtomic(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, parents *port.Cells, posn *port.Cells, box int32, parent int32, mode int32) int32 {
+	// D2051: 1 where `parent`'s first fragment is in an atomic inline's own
+	// tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
+	// containing block is not in that tree: the atomic does not hold the
+	// box, and the static position must be carried through the atomic's
+	// flow placement. Horizontal pages only (a placement is physical).
+	if wm.WmVertical(mode) != 0 {
+		return 0
+	}
+	var f0 int32 = RdFirstIx(frags, fix, parent)
+	var cb int32 = positioned.PoContainer(parents, posn, box)
+	if f0 < 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, rdAtomicRoot(frags, links, pix, fix, parent), boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	var at int32 = f0
+	var steps int32 = 0
+	for (at >= 0) && (steps < fragment.FrCount(frags)) {
+		if (cb >= 0) && (fragment.FrAt(frags, at, fragment.FfBox()) == cb) {
+			return 0
+		}
+		at = RdParentIx(frags, links, pix, at)
+		steps += 1
+	}
+	return 1
+}
+
+func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32, mode int32) int32 {
 	rowsV := rows.V
 	// Row `i`'s static position re-read in the parent fragment it falls
 	// in. Answers 1 when the row changed.
@@ -12345,6 +12409,9 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 	var rcol int32 = 0
 	var cbpage int32 = -1
 	var f0page int32 = -1
+	var fprow int32 = -1
+	var f0row int32 = -1
+	var inatomic int32 = rdStaticInAtomic(boxes, frags, links, pix, fix, parents, posn, box, parent, mode)
 	var sole int32 = rdSole(boxes, parent)
 	if f0 < 0 {
 		return 0
@@ -12380,6 +12447,7 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				if lstart <= aline {
 					fp = f
 					fpage = RdFpAt(flow, r, RdFpPage())
+					fprow = r
 					from = lstart
 				}
 				var stop int32 = fragment.FrAt(frags, f, fragment.FfBreak())
@@ -12390,6 +12458,7 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				var s int32 = rdSlKid(boxes, frags, links, f, box, 1)
 				if f == f0 {
 					f0page = RdFpAt(flow, r, RdFpPage())
+					f0row = r
 				}
 				// D2045: a flex or grid container's child is its sole
 				// item (D1557): in the first fragment, after no sibling.
@@ -12399,11 +12468,26 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				if s >= 0 {
 					fp = f
 					fpage = RdFpAt(flow, r, RdFpPage())
+					fprow = r
 					slot = s
 				}
 			}
 		}
 		r = RdFchNext(fch, r)
+	}
+	// D2051: A PARENT LAID OUT IN AN ATOMIC INLINE the box's containing
+	// block is outside (`rd-static-in-atomic`): its fragment is in the
+	// atomic's own tree, which `rd-statics` carried up to the atomic's
+	// root -- nought -- so the box sat at its offset inside the atomic
+	// from the containing block's corner. Its flow placement is where it
+	// is: read always, from the first fragment where no sibling is before.
+	if (inatomic == 1) && ((fp < 0) && (f0row >= 0)) {
+		fp = f0
+		fpage = f0page
+		fprow = f0row
+	}
+	if (inatomic == 1) && (fprow < 0) {
+		return 0
 	}
 	// D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
 	// edge, re-read only where that fragment is on a later page than
@@ -12421,7 +12505,7 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 	var si int32 = blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineStart())
 	var sb int32 = 0
 	if aline >= 0 {
-		if (fp == f0) && (fpage == cbpage) {
+		if ((fp == f0) && (fpage == cbpage)) && (inatomic == 0) {
 			return 0
 		}
 		si += blocklayout.BmAt(model, box, blocklayout.BmAnchorBefore())
@@ -12436,7 +12520,7 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 		}
 	} else {
 		var col int32 = rdSlColumn(frags, links, model, fp, slot, 1-rdLtrOf(facts, parent))
-		if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0))) {
+		if (((fp == f0) && (fpage == cbpage)) && (inatomic == 0)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0))) {
 			return 0
 		}
 		// D1493: where the static position is `rtl` (`ltr` 0) the
@@ -12454,13 +12538,18 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 	// THE INITIAL CONTAINING BLOCK: the page's rooms before it.
 	if cb < 0 {
 		var off int32 = sb + rdCarryIx(frags, links, pix, fp, -1, 1)
+		var ioff int32 = rdCarryIx(frags, links, pix, fp, -1, 0)
 		var q int32 = 0
+		if inatomic == 1 {
+			off = sb + RdFpAt(flow, fprow, RdFpBlock())
+			ioff = RdFpAt(flow, fprow, RdFpInline())
+		}
 		for q < fpage {
 			off += RdPageRoom(sizes, q, next)
 			q += 1
 		}
 		if ltr == 1 {
-			rowsV[at+RdFxInlineHypo()] = (si + rdCarryIx(frags, links, pix, fp, -1, 0))
+			rowsV[at+RdFxInlineHypo()] = (si + ioff)
 		} else {
 			var ih int32 = rowsV[at+RdFxInlineHypo()] + rcol
 			rowsV[at+RdFxInlineHypo()] = ih
@@ -12471,8 +12560,22 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 	// AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and
 	// the content extents of the ones before it (`rd-abs-move`'s).
 	var cbk int32 = fp
-	for (cbk >= 0) && (fragment.FrAt(frags, cbk, fragment.FfBox()) != cb) {
-		cbk = RdParentIx(frags, links, pix, cbk)
+	var cbrow int32 = -1
+	if inatomic == 1 {
+		cbk = -1
+		// D2051: the containing block's fragment on the atomic's page.
+		var k2 int32 = RdFchHead(fch, cb)
+		for (k2 >= 0) && (cbk < 0) {
+			if ((RdFpAt(flow, k2, RdFpBox()) == cb) && (RdFpAt(flow, k2, RdFpPage()) == fpage)) && (rdFpCopy(frags, flow, k2) == 0) {
+				cbk = RdFpAt(flow, k2, RdFpFrag())
+				cbrow = k2
+			}
+			k2 = RdFchNext(fch, k2)
+		}
+	} else {
+		for (cbk >= 0) && (fragment.FrAt(frags, cbk, fragment.FfBox()) != cb) {
+			cbk = RdParentIx(frags, links, pix, cbk)
+		}
 	}
 	if cbk < 0 {
 		return 0
@@ -12490,13 +12593,19 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				edge = bstart
 			}
 			if f == cbk {
+				var ci int32 = rdCarryIx(frags, links, pix, fp, cbk, 0)
+				var cbb int32 = rdCarryIx(frags, links, pix, fp, cbk, 1)
+				if inatomic == 1 {
+					ci = RdFpAt(flow, fprow, RdFpInline()) - RdFpAt(flow, cbrow, RdFpInline())
+					cbb = RdFpAt(flow, fprow, RdFpBlock()) - RdFpAt(flow, cbrow, RdFpBlock())
+				}
 				if ltr == 1 {
-					rowsV[at+RdFxInlineHypo()] = ((si + rdCarryIx(frags, links, pix, fp, cbk, 0)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
+					rowsV[at+RdFxInlineHypo()] = ((si + ci) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
 				} else {
 					var ih2 int32 = rowsV[at+RdFxInlineHypo()] + rcol
 					rowsV[at+RdFxInlineHypo()] = ih2
 				}
-				rowsV[at+RdFxBlockHypo()] = (((c + (sb + rdCarryIx(frags, links, pix, fp, cbk, 1))) - edge) - mt)
+				rowsV[at+RdFxBlockHypo()] = (((c + (sb + cbb)) - edge) - mt)
 				return 1
 			}
 			c += ext - edge
@@ -12533,7 +12642,7 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 		// first, which it was not (`rd-static-later`'s `sole`).
 		if parent >= 0 {
 			if rdOrthoRoot(model, parents, parent) < 0 {
-				moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
+				moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent, mode)
 			}
 		}
 		i += 1

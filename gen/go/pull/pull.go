@@ -1975,6 +1975,10 @@ func PlPinsTwo() int32 {
 	return 105
 }
 
+func PlAbsFeedback() int32 {
+	return 128
+}
+
 func PlPinClear(st *port.Cells) int32 {
 	stV := st.V
 	// D2029: no paragraph named to the next window yet.

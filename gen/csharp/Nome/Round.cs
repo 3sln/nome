@@ -3910,6 +3910,27 @@ internal static class Round {
         }
         return 0;
     }
+    internal static int RdSpGridWaits(Port.Cells model, Port.Cells boxes, Port.Cells kids, int b) {
+        // D2052: 1 where grid `b` has an item with a kept percentage child.
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItGrid()) {
+            return 0;
+        }
+        int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int k = 0;
+        while (k < nk) {
+            int item = Boxtree.BxKid(boxes, kids, b, k);
+            int ni = Boxtree.BxAt(boxes, item, Boxtree.BfCount());
+            int j = 0;
+            while (j < ni) {
+                if (Blocklayout.BmPendingPct(model, Boxtree.BxKid(boxes, kids, item, j)) == 1) {
+                    return 1;
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
     internal static int RdSpAny(Port.Cells model, int n) {
         // 1 where some box's percentage is still kept.
         int b = 0;
@@ -3975,6 +3996,19 @@ internal static class Round {
                             Blocklayout.BmResolveStretched(model, facts, boxes, kids, b, Port.CellsAt(sizes, b));
                             RdSpStale(boxes, kids, b, stale);
                             sized += 1;
+                        }
+                    } else {
+                        // D2052 (note §66): A GRID THAT IS A STRETCHED OR FLEXED
+                        // ITEM, with an item whose children wait: that item is
+                        // stretched to the grid's rows, which this layout sized
+                        // with the grid at its content (it is grown, not laid out
+                        // again). Held at its size, the next layout stretches its
+                        // `auto` rows and the item; the item waits for it (stale).
+                        if ((Port.CellsAt(stale, b) == 0) && (RdSpGridWaits(model, boxes, kids, b) == 1)) {
+                            if (Blocklayout.BmHoldGrid(model, facts, boxes, b, Port.CellsAt(sizes, b)) == 1) {
+                                RdSpStale(boxes, kids, b, stale);
+                                sized += 1;
+                            }
                         }
                     }
                 }
@@ -11645,7 +11679,35 @@ internal static class Round {
         }
         return (k * ((Fragment.FrAt(frags, fp, Fragment.FfBlockSize()) - Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart())) - Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd()))) / 2;
     }
-    internal static int RdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
+    internal static int RdStaticInAtomic(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells parents, Port.Cells posn, int box, int parent, int mode) {
+        // D2051: 1 where `parent`'s first fragment is in an atomic inline's own
+        // tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
+        // containing block is not in that tree: the atomic does not hold the
+        // box, and the static position must be carried through the atomic's
+        // flow placement. Horizontal pages only (a placement is physical).
+        if (Wm.WmVertical(mode) != 0) {
+            return 0;
+        }
+        int f0 = RdFirstIx(frags, fix, parent);
+        int cb = Positioned.PoContainer(parents, posn, box);
+        if (f0 < 0) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, RdAtomicRoot(frags, links, pix, fix, parent), Boxtree.BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        int at = f0;
+        int steps = 0;
+        while ((at >= 0) && (steps < Fragment.FrCount(frags))) {
+            if ((cb >= 0) && (Fragment.FrAt(frags, at, Fragment.FfBox()) == cb)) {
+                return 0;
+            }
+            at = RdParentIx(frags, links, pix, at);
+            steps += 1;
+        }
+        return 1;
+    }
+    internal static int RdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent, int mode) {
         // Row `i`'s static position re-read in the parent fragment it falls
         // in. Answers 1 when the row changed.
         // D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are
@@ -11672,6 +11734,9 @@ internal static class Round {
         int rcol = 0;
         int cbpage = -1;
         int f0page = -1;
+        int fprow = -1;
+        int f0row = -1;
+        int inatomic = RdStaticInAtomic(boxes, frags, links, pix, fix, parents, posn, box, parent, mode);
         int sole = RdSole(boxes, parent);
         if (f0 < 0) {
             return 0;
@@ -11707,6 +11772,7 @@ internal static class Round {
                     if (lstart <= aline) {
                         fp = f;
                         fpage = RdFpAt(flow, r, RdFpPage());
+                        fprow = r;
                         from = lstart;
                     }
                     int stop = Fragment.FrAt(frags, f, Fragment.FfBreak());
@@ -11717,6 +11783,7 @@ internal static class Round {
                     int s = RdSlKid(boxes, frags, links, f, box, 1);
                     if (f == f0) {
                         f0page = RdFpAt(flow, r, RdFpPage());
+                        f0row = r;
                     }
                     // D2045: a flex or grid container's child is its sole
                     // item (D1557): in the first fragment, after no sibling.
@@ -11726,11 +11793,26 @@ internal static class Round {
                     if (s >= 0) {
                         fp = f;
                         fpage = RdFpAt(flow, r, RdFpPage());
+                        fprow = r;
                         slot = s;
                     }
                 }
             }
             r = RdFchNext(fch, r);
+        }
+        // D2051: A PARENT LAID OUT IN AN ATOMIC INLINE the box's containing
+        // block is outside (`rd-static-in-atomic`): its fragment is in the
+        // atomic's own tree, which `rd-statics` carried up to the atomic's
+        // root -- nought -- so the box sat at its offset inside the atomic
+        // from the containing block's corner. Its flow placement is where it
+        // is: read always, from the first fragment where no sibling is before.
+        if ((inatomic == 1) && ((fp < 0) && (f0row >= 0))) {
+            fp = f0;
+            fpage = f0page;
+            fprow = f0row;
+        }
+        if ((inatomic == 1) && (fprow < 0)) {
+            return 0;
         }
         // D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
         // edge, re-read only where that fragment is on a later page than
@@ -11748,7 +11830,7 @@ internal static class Round {
         int si = Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineStart());
         int sb = 0;
         if (aline >= 0) {
-            if ((fp == f0) && (fpage == cbpage)) {
+            if (((fp == f0) && (fpage == cbpage)) && (inatomic == 0)) {
                 return 0;
             }
             si += Blocklayout.BmAt(model, box, Blocklayout.BmAnchorBefore());
@@ -11763,7 +11845,7 @@ internal static class Round {
             }
         } else {
             int col = RdSlColumn(frags, links, model, fp, slot, 1 - RdLtrOf(facts, parent));
-            if (((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == RdSlKid(boxes, frags, links, fp, box, 0)))) {
+            if ((((fp == f0) && (fpage == cbpage)) && (inatomic == 0)) && ((col == 0) && (slot == RdSlKid(boxes, frags, links, fp, box, 0)))) {
                 return 0;
             }
             // D1493: where the static position is `rtl` (`ltr` 0) the
@@ -11781,13 +11863,18 @@ internal static class Round {
         // THE INITIAL CONTAINING BLOCK: the page's rooms before it.
         if (cb < 0) {
             int off = sb + RdCarryIx(frags, links, pix, fp, -1, 1);
+            int ioff = RdCarryIx(frags, links, pix, fp, -1, 0);
             int q = 0;
+            if (inatomic == 1) {
+                off = sb + RdFpAt(flow, fprow, RdFpBlock());
+                ioff = RdFpAt(flow, fprow, RdFpInline());
+            }
             while (q < fpage) {
                 off += RdPageRoom(sizes, q, next);
                 q += 1;
             }
             if (ltr == 1) {
-                Port.CellsSet(rows, at + RdFxInlineHypo(), si + RdCarryIx(frags, links, pix, fp, -1, 0));
+                Port.CellsSet(rows, at + RdFxInlineHypo(), si + ioff);
             } else {
                 int ih = Port.CellsAt(rows, at + RdFxInlineHypo()) + rcol;
                 Port.CellsSet(rows, at + RdFxInlineHypo(), ih);
@@ -11798,8 +11885,22 @@ internal static class Round {
         // AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and
         // the content extents of the ones before it (`rd-abs-move`'s).
         int cbk = fp;
-        while ((cbk >= 0) && (Fragment.FrAt(frags, cbk, Fragment.FfBox()) != cb)) {
-            cbk = RdParentIx(frags, links, pix, cbk);
+        int cbrow = -1;
+        if (inatomic == 1) {
+            cbk = -1;
+            // D2051: the containing block's fragment on the atomic's page.
+            int k2 = RdFchHead(fch, cb);
+            while ((k2 >= 0) && (cbk < 0)) {
+                if (((RdFpAt(flow, k2, RdFpBox()) == cb) && (RdFpAt(flow, k2, RdFpPage()) == fpage)) && (RdFpCopy(frags, flow, k2) == 0)) {
+                    cbk = RdFpAt(flow, k2, RdFpFrag());
+                    cbrow = k2;
+                }
+                k2 = RdFchNext(fch, k2);
+            }
+        } else {
+            while ((cbk >= 0) && (Fragment.FrAt(frags, cbk, Fragment.FfBox()) != cb)) {
+                cbk = RdParentIx(frags, links, pix, cbk);
+            }
         }
         if (cbk < 0) {
             return 0;
@@ -11817,13 +11918,19 @@ internal static class Round {
                     edge = bstart;
                 }
                 if (f == cbk) {
+                    int ci = RdCarryIx(frags, links, pix, fp, cbk, 0);
+                    int cbb = RdCarryIx(frags, links, pix, fp, cbk, 1);
+                    if (inatomic == 1) {
+                        ci = RdFpAt(flow, fprow, RdFpInline()) - RdFpAt(flow, cbrow, RdFpInline());
+                        cbb = RdFpAt(flow, fprow, RdFpBlock()) - RdFpAt(flow, cbrow, RdFpBlock());
+                    }
                     if (ltr == 1) {
-                        Port.CellsSet(rows, at + RdFxInlineHypo(), (si + RdCarryIx(frags, links, pix, fp, cbk, 0)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart()));
+                        Port.CellsSet(rows, at + RdFxInlineHypo(), (si + ci) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart()));
                     } else {
                         int ih2 = Port.CellsAt(rows, at + RdFxInlineHypo()) + rcol;
                         Port.CellsSet(rows, at + RdFxInlineHypo(), ih2);
                     }
-                    Port.CellsSet(rows, at + RdFxBlockHypo(), ((c + (sb + RdCarryIx(frags, links, pix, fp, cbk, 1))) - edge) - mt);
+                    Port.CellsSet(rows, at + RdFxBlockHypo(), ((c + (sb + cbb)) - edge) - mt);
                     return 1;
                 }
                 c += ext - edge;
@@ -11859,7 +11966,7 @@ internal static class Round {
             // first, which it was not (`rd-static-later`'s `sole`).
             if (parent >= 0) {
                 if (RdOrthoRoot(model, parents, parent) < 0) {
-                    moved += RdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
+                    moved += RdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent, mode);
                 }
             }
             i += 1;

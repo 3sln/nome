@@ -75,6 +75,12 @@
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so the same overflowing table, wrapper or row-spanning cell lies over different pages and the count moves with where the rows break."
   }
  },
+ "test/driver/render/abs-page-ref.html": {
+  "page-of": {
+   "count": 1,
+   "reason": "D2050: an absolutely positioned box whose offset carries it past its containing block's first page (`top: 400px`) is placed on page two, but the rounds' state -- which PageOf reads, and which the fixpoint compares -- has no fragment of it (its offset is not followed in the rounds; with `top: 100px` it is on page one in both). D2050 follows the placed page for page references after the rounds; the state itself is left (note §66)."
+  }
+ },
  "test/driver/render/table-invoice.html": {
   "outside-parent": {
    "count": 1,

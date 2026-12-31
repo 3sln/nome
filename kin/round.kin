@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bm-resolve-positioned bm-clear-content-block bm-set-content-block bm-align-pad-of bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bm-resolve-positioned bm-clear-content-block bm-set-content-block bm-align-pad-of bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-hold-grid bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell bl-slice-whole-cell
@@ -4053,6 +4053,18 @@
           (set k (+ k 1)))))
   (return 0))
 
+(defn ^I32 rd-sp-grid-waits [^Cells model ^Cells boxes ^Cells kids ^I32 b]
+  (comment "D2052: 1 where grid `b` has an item with a kept percentage child.")
+  (if (!= (bx-at boxes b (bf-inner)) (it-grid)) (return 0))
+  (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+    (while (< k nk)
+      (let [^I32 item (bx-kid boxes kids b k) ^I32 ni (bx-at boxes item (bf-count)) ^:mut ^I32 j 0]
+        (while (< j ni)
+          (do (if (== (bm-pending-pct model (bx-kid boxes kids item j)) 1) (return 1))
+              (set j (+ j 1))))
+        (set k (+ k 1)))))
+  (return 0))
+
 (defn ^I32 rd-sp-any [^Cells model ^I32 n]
   (comment "1 where some box's percentage is still kept.")
   (let [^:mut ^I32 b 0]
@@ -4106,7 +4118,17 @@
                       (set again 1)
                       (do (bm-resolve-stretched model facts boxes kids b (cells-at sizes b))
                           (rd-sp-stale boxes kids b stale)
-                          (set sized (+ sized 1)))))))
+                          (set sized (+ sized 1))))
+                    (do (comment "D2052 (note §66): A GRID THAT IS A STRETCHED OR FLEXED")
+                    (comment "ITEM, with an item whose children wait: that item is")
+                    (comment "stretched to the grid's rows, which this layout sized")
+                    (comment "with the grid at its content (it is grown, not laid out")
+                    (comment "again). Held at its size, the next layout stretches its")
+                    (comment "`auto` rows and the item; the item waits for it (stale).")
+                    (if (and (== (cells-at stale b) 0) (== (rd-sp-grid-waits model boxes kids b) 1))
+                      (if (== (bm-hold-grid model facts boxes b (cells-at sizes b)) 1)
+                        (do (rd-sp-stale boxes kids b stale)
+                            (set sized (+ sized 1)))))))))
               (set rsp (+ rsp 1))))
         (set pass (+ pass 1))))
     (bm-spend-pending model)
@@ -11467,11 +11489,32 @@
                           (bm-at model parent (bm-edges-block-end))))
                   2))))
 
+(defn ^I32 rd-static-in-atomic [^Cells boxes ^Cells frags ^Cells links ^:mut ^Cells pix
+                                ^:mut ^Cells fix ^Cells parents ^Cells posn ^I32 box ^I32 parent
+                                ^I32 mode]
+  (comment "D2051: 1 where `parent`'s first fragment is in an atomic inline's own")
+  (comment "tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s")
+  (comment "containing block is not in that tree: the atomic does not hold the")
+  (comment "box, and the static position must be carried through the atomic's")
+  (comment "flow placement. Horizontal pages only (a placement is physical).")
+  (if (!= (wm-vertical mode) 0) (return 0))
+  (let [^I32 f0 (rd-first-ix frags fix parent)
+        ^I32 cb (po-container parents posn box)]
+    (if (< f0 0) (return 0))
+    (if (!= (bx-at boxes (rd-atomic-root frags links pix fix parent) (bf-outer)) (ot-inline))
+      (return 0))
+    (let [^:mut ^I32 at f0 ^:mut ^I32 steps 0]
+      (while (and (>= at 0) (< steps (fr-count frags)))
+        (do (if (and (>= cb 0) (== (fr-at frags at (ff-box)) cb)) (return 0))
+            (set at (rd-parent-ix frags links pix at))
+            (set steps (+ steps 1))))))
+  (return 1))
+
 (defn ^I32 rd-static-later [^Cells boxes ^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells fch ^Cells model
                             ^Cells brk ^Cells posn ^Cells lines ^Cells heights
                             ^Cells facts ^Cells parents ^:mut ^Cells rows
                             ^Cells flow ^Cells sizes ^I32 next ^I32 i
-                            ^I32 box ^I32 parent]
+                            ^I32 box ^I32 parent ^I32 mode]
   (comment "Row `i`'s static position re-read in the parent fragment it falls")
   (comment "in. Answers 1 when the row changed.")
   (comment "D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are")
@@ -11498,6 +11541,9 @@
         ^:mut ^I32 rcol 0
         ^:mut ^I32 cbpage -1
         ^:mut ^I32 f0page -1
+        ^:mut ^I32 fprow -1
+        ^:mut ^I32 f0row -1
+        ^I32 inatomic (rd-static-in-atomic boxes frags links pix fix parents posn box parent mode)
         ^I32 sole (rd-sole boxes parent)]
     (if (< f0 0)
       (return 0))
@@ -11529,20 +11575,32 @@
                     (if (<= lstart aline)
                       (do (set fp f)
                           (set fpage (rd-fp-at flow r (rd-fp-page)))
+                          (set fprow r)
                           (set from lstart)))
                     (let [^I32 stop (fr-at frags f (ff-break))]
                       (if (and (>= stop 0) (< stop lcount))
                         (set lstart stop))))
                 (let [^:mut ^I32 s (rd-sl-kid boxes frags links f box 1)]
-                  (if (== f f0) (set f0page (rd-fp-at flow r (rd-fp-page))))
+                  (if (== f f0) (do (set f0page (rd-fp-at flow r (rd-fp-page))) (set f0row r)))
                   (comment "D2045: a flex or grid container's child is its sole")
                   (comment "item (D1557): in the first fragment, after no sibling.")
                   (if (== sole 1) (set s -1))
                   (if (>= s 0)
                     (do (set fp f)
                         (set fpage (rd-fp-at flow r (rd-fp-page)))
+                        (set fprow r)
                         (set slot s)))))))
           (set r (rd-fch-next fch r))))
+    (comment "D2051: A PARENT LAID OUT IN AN ATOMIC INLINE the box's containing")
+    (comment "block is outside (`rd-static-in-atomic`): its fragment is in the")
+    (comment "atomic's own tree, which `rd-statics` carried up to the atomic's")
+    (comment "root -- nought -- so the box sat at its offset inside the atomic")
+    (comment "from the containing block's corner. Its flow placement is where it")
+    (comment "is: read always, from the first fragment where no sibling is before.")
+    (if (and (== inatomic 1) (and (< fp 0) (>= f0row 0)))
+      (do (set fp f0) (set fpage f0page) (set fprow f0row)))
+    (if (and (== inatomic 1) (< fprow 0))
+      (return 0))
     (comment "D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content")
     (comment "edge, re-read only where that fragment is on a later page than")
     (comment "the containing block's first.")
@@ -11556,7 +11614,7 @@
           ^:mut ^I32 si (bm-at model pbox (bm-edges-inline-start))
           ^:mut ^I32 sb 0]
       (if (>= aline 0)
-        (do (if (and (== fp f0) (== fpage cbpage))
+        (do (if (and (and (== fp f0) (== fpage cbpage)) (== inatomic 0))
               (return 0))
             (set si (+ si (bm-at model box (bm-anchor-before))))
             (set sb (+ (bl-edge-start model brk pbox (rd-sl-resumed fp f0))
@@ -11572,7 +11630,7 @@
                     (set sb (+ sb (rd-sole-shift boxes frags model fp parent box 1))))))
         (let [^I32 col (rd-sl-column frags links model fp slot
                                      (- 1 (rd-ltr-of facts parent)))]
-          (if (and (and (== fp f0) (== fpage cbpage))
+          (if (and (and (and (== fp f0) (== fpage cbpage)) (== inatomic 0))
                    (and (== col 0) (== slot (rd-sl-kid boxes frags links fp box 0))))
             (return 0))
           (comment "D1493: where the static position is `rtl` (`ltr` 0) the")
@@ -11592,22 +11650,36 @@
         (comment "THE INITIAL CONTAINING BLOCK: the page's rooms before it.")
         (if (< cb 0)
           (let [^:mut ^I32 off (+ sb (rd-carry-ix frags links pix fp -1 1))
+                ^:mut ^I32 ioff (rd-carry-ix frags links pix fp -1 0)
                 ^:mut ^I32 q 0]
+            (if (== inatomic 1)
+              (do (set off (+ sb (rd-fp-at flow fprow (rd-fp-block))))
+                  (set ioff (rd-fp-at flow fprow (rd-fp-inline)))))
             (while (< q fpage)
               (do (set off (+ off (rd-page-room sizes q next)))
                   (set q (+ q 1))))
             (if (== ltr 1)
               (cells-set rows (+ at (rd-fx-inline-hypo))
-                         (+ si (rd-carry-ix frags links pix fp -1 0)))
+                         (+ si ioff))
               (let [^I32 ih (+ (cells-at rows (+ at (rd-fx-inline-hypo))) rcol)]
                 (cells-set rows (+ at (rd-fx-inline-hypo)) ih)))
             (cells-set rows (+ at (rd-fx-block-hypo)) (- off mt))
             (return 1)))
         (comment "AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and")
         (comment "the content extents of the ones before it (`rd-abs-move`'s).")
-        (let [^:mut ^I32 cbk fp]
-          (while (and (>= cbk 0) (!= (fr-at frags cbk (ff-box)) cb))
-            (set cbk (rd-parent-ix frags links pix cbk)))
+        (let [^:mut ^I32 cbk fp ^:mut ^I32 cbrow -1]
+          (if (== inatomic 1)
+            (do (set cbk -1)
+                (comment "D2051: the containing block's fragment on the atomic's page.")
+                (let [^:mut ^I32 k2 (rd-fch-head fch cb)]
+                  (while (and (>= k2 0) (< cbk 0))
+                    (do (if (and (and (== (rd-fp-at flow k2 (rd-fp-box)) cb)
+                                      (== (rd-fp-at flow k2 (rd-fp-page)) fpage))
+                                 (== (rd-fp-copy frags flow k2) 0))
+                          (do (set cbk (rd-fp-at flow k2 (rd-fp-frag))) (set cbrow k2)))
+                        (set k2 (rd-fch-next fch k2))))))
+            (while (and (>= cbk 0) (!= (fr-at frags cbk (ff-box)) cb))
+              (set cbk (rd-parent-ix frags links pix cbk))))
           (if (< cbk 0)
             (return 0))
           (let [^I32 bstart (bm-at model cb (bm-border-block-start))
@@ -11622,15 +11694,20 @@
                       (if (== seen 0)
                         (set edge bstart))
                       (if (== f cbk)
-                        (do (if (== ltr 1)
+                        (let [^:mut ^I32 ci (rd-carry-ix frags links pix fp cbk 0)
+                              ^:mut ^I32 cbb (rd-carry-ix frags links pix fp cbk 1)]
+                          (if (== inatomic 1)
+                            (do (set ci (- (rd-fp-at flow fprow (rd-fp-inline)) (rd-fp-at flow cbrow (rd-fp-inline))))
+                                (set cbb (- (rd-fp-at flow fprow (rd-fp-block)) (rd-fp-at flow cbrow (rd-fp-block))))))
+                          (if (== ltr 1)
                               (cells-set rows (+ at (rd-fx-inline-hypo))
-                                         (- (+ si (rd-carry-ix frags links pix fp cbk 0))
+                                         (- (+ si ci)
                                             (bm-at model cb (bm-border-inline-start))))
                               (let [^I32 ih2 (+ (cells-at rows (+ at (rd-fx-inline-hypo)))
                                                 rcol)]
                                 (cells-set rows (+ at (rd-fx-inline-hypo)) ih2)))
                             (cells-set rows (+ at (rd-fx-block-hypo))
-                                       (- (- (+ c (+ sb (rd-carry-ix frags links pix fp cbk 1)))
+                                       (- (- (+ c (+ sb cbb))
                                              edge)
                                           mt))
                             (return 1)))
@@ -11671,7 +11748,7 @@
                 (set moved (+ moved (rd-static-later boxes frags links pix fix fch model brk posn lines
                                                      heights facts parents rows
                                                      flow sizes next i box
-                                                     parent))))))
+                                                     parent mode))))))
           (set i (+ i 1))))
     (return moved)))
 

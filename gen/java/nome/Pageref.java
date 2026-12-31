@@ -1247,7 +1247,7 @@ final class Pageref {
         }
         return xpProxyFirst(nb, -1);
     }
-    public static int xpInlineMark(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want) {
+    public static int xpInlineMark(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want, Port.Cells wox) {
         // Marks every inline element box with an `id` or a `bookmark-level`
         // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
         // how many. A box the text pass gave a line keeps it.
@@ -1262,7 +1262,10 @@ final class Pageref {
         // the holder the box itself where it is in no atomic.
         // D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own
         // (`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.
+        // D2050: `wox` one cell a pair: a proxy pair's out-of-flow box X, else -1
+        // (`xp-proxy-feedback` reads X's placement).
         Port.cellsDrop(want, 0);
+        Port.cellsDrop(wox, 0);
         int nb = Boxtree.bxCount(boxes);
         int b = 0;
         int atomics = 0;
@@ -1373,6 +1376,7 @@ final class Pageref {
                 Port.Cells seen = Port.newCells();
                 int base = Port.cellsLen(want);
                 Port.cellsFill(seen, nb, 0);
+                Port.cellsFill(wox, base / 2, -1);
                 i = 0;
                 while (i < base) {
                     Port.cellsSet(seen, Port.cellsAt(want, i), 1);
@@ -1387,6 +1391,7 @@ final class Pageref {
                             int h = -1 - v;
                             Port.cellsPush(want, b);
                             Port.cellsPush(want, v);
+                            Port.cellsPush(wox, x);
                             if ((h >= 0) && (h < nb)) {
                                 if ((h != x) && (Blocklayout.bmAt(model, h, Blocklayout.bmAnchorLine()) == -1)) {
                                     Blocklayout.bmSetInlineLine(model, h, Blocklayout.bmInlineWanted());
@@ -1406,6 +1411,7 @@ final class Pageref {
                                         }
                                         Port.cellsPush(want, c);
                                         Port.cellsPush(want, ch);
+                                        Port.cellsPush(wox, -1);
                                     }
                                 }
                             }
@@ -1456,7 +1462,14 @@ final class Pageref {
         }
         return xpInlinePara(boxes, up, h);
     }
-    public static int xpInlineAnchors(Port.Cells boxes, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells out) {
+    public static int xpOverAt(Port.Cells over, int i) {
+        // D2050: pair `i`'s fed-back page (`xp-proxy-feedback`), or -1.
+        if (i < Port.cellsLen(over)) {
+            return Port.cellsAt(over, i);
+        }
+        return -1;
+    }
+    public static int xpInlineAnchors(Port.Cells boxes, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells over, Port.Cells out) {
         // Appends `[node page 0 0]` for every listed box whose line is
         // known: the earliest page a fragment of its paragraph holding that
         // line is placed on (`pages`, one cell a fragment row; a row in no
@@ -1467,6 +1480,8 @@ final class Pageref {
         // D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:
         // its containing block's record or first (last) fragment's page, or
         // its nearest ancestor's that has one; the first page for none.
+        // D2050: a proxy pair with a page in `over` (the box's placed page, fed
+        // back from a projection whose references named another) takes that page.
         int nw = Port.cellsLen(want) / 2;
         int nb = Boxtree.bxCount(boxes);
         Port.Cells pidx = Port.newCells();
@@ -1489,7 +1504,7 @@ final class Pageref {
         while (i < nw) {
             int lh = xpLineHolder(nb, Port.cellsAt(want, (i * 2) + 1));
             int l = -1;
-            if (lh >= 0) {
+            if ((lh >= 0) && (xpOverAt(over, i) < 0)) {
                 l = Blocklayout.bmAt(model, lh, Blocklayout.bmAnchorLine());
             } else {
                 pk += 1;
@@ -1604,7 +1619,14 @@ final class Pageref {
             i = 0;
             while (i < nw) {
                 int v = Port.cellsAt(want, (i * 2) + 1);
-                if (xpLineHolder(nb, v) < 0) {
+                int ov = xpOverAt(over, i);
+                if ((ov >= 0) && (v < 0)) {
+                    Port.cellsPush(out, Boxtree.bxAt(boxes, Port.cellsAt(want, i * 2), Boxtree.bfEl()));
+                    Port.cellsPush(out, ov);
+                    Port.cellsPush(out, 0);
+                    Port.cellsPush(out, 0);
+                    added += 1;
+                } else if (xpLineHolder(nb, v) < 0) {
                     int q = (-1 - v) - nb;
                     int last = q % 2;
                     int at = (q / 2) - 1;
@@ -1783,6 +1805,96 @@ final class Pageref {
             i += 1;
         }
         return Port.cellsLen(out) / 4;
+    }
+    public static int xpProxyFeedback(Port.Cells boxes, Port.Cells nodes, Port.Cells want, Port.Cells wox, Port.Cells anchors, Port.Cells placed, Port.Cells plan, Port.Cells out) {
+        // `out` one cell a pair: for a proxy pair whose node is a page
+        // reference's target (`plan` kind 0, `xp-plan-row`) and whose box X
+        // (`wox`) is placed, X's first placed page (the least, `placed`), else
+        // -1. Answers 1 where such a page differs from the page `anchors` (the
+        // last round's records, the first for a node standing) gave the node.
+        Port.cellsDrop(out, 0);
+        int nw = Port.cellsLen(want) / 2;
+        int nb = Boxtree.bxCount(boxes);
+        int nn = Dom.nodeCount(nodes);
+        Port.Cells asked = Port.newCells();
+        Port.Cells xpage = Port.newCells();
+        Port.Cells npage = Port.newCells();
+        int i = 0;
+        int any = 0;
+        int differs = 0;
+        Port.cellsFill(out, nw, -1);
+        if ((nw == 0) || (Port.cellsLen(wox) == 0)) {
+            return 0;
+        }
+        Port.cellsFill(asked, nn, 0);
+        while ((i + 2) < Port.cellsLen(plan)) {
+            if (Port.cellsAt(plan, i) == 0) {
+                int tg = Port.cellsAt(plan, i + 1);
+                if ((tg >= 0) && (tg < nn)) {
+                    Port.cellsSet(asked, tg, 1);
+                }
+            }
+            i += 3;
+        }
+        Port.cellsFill(xpage, nb, -2);
+        i = 0;
+        while (i < nw) {
+            if (i < Port.cellsLen(wox)) {
+                int x = Port.cellsAt(wox, i);
+                int el = Boxtree.bxAt(boxes, Port.cellsAt(want, i * 2), Boxtree.bfEl());
+                if (((x >= 0) && (x < nb)) && ((el >= 0) && (el < nn))) {
+                    if (Port.cellsAt(asked, el) == 1) {
+                        Port.cellsSet(xpage, x, -1);
+                        any = 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        int np = Round.rdFpCount(placed);
+        int p = 0;
+        while (p < np) {
+            int pb = Round.rdFpAt(placed, p, Round.rdFpBox());
+            int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
+            if (((pb >= 0) && (pb < nb)) && (pg >= 0)) {
+                int had = Port.cellsAt(xpage, pb);
+                if ((had == -1) || ((had >= 0) && (pg < had))) {
+                    Port.cellsSet(xpage, pb, pg);
+                }
+            }
+            p += 1;
+        }
+        Port.cellsFill(npage, nn, -1);
+        i = 0;
+        while ((i + 3) < Port.cellsLen(anchors)) {
+            int el = Port.cellsAt(anchors, i);
+            if ((el >= 0) && (el < nn)) {
+                if (Port.cellsAt(npage, el) < 0) {
+                    Port.cellsSet(npage, el, Port.cellsAt(anchors, i + 1));
+                }
+            }
+            i += 4;
+        }
+        i = 0;
+        while (i < nw) {
+            if (i < Port.cellsLen(wox)) {
+                int x = Port.cellsAt(wox, i);
+                int el = Boxtree.bxAt(boxes, Port.cellsAt(want, i * 2), Boxtree.bfEl());
+                if (((x >= 0) && (x < nb)) && ((el >= 0) && (el < nn))) {
+                    if ((Port.cellsAt(asked, el) == 1) && (Port.cellsAt(xpage, x) >= 0)) {
+                        Port.cellsSet(out, i, Port.cellsAt(xpage, x));
+                        if (Port.cellsAt(xpage, x) != Port.cellsAt(npage, el)) {
+                            differs = 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return differs;
     }
     public static int xpFwdRecord(Port.Cells fwd, Port.Cells boxes, Port.Cells state, Port.Cells anchors, Port.Cells nodes, int pages, int start, int stop, int base, int last, Port.Cells pgc) {
         // T out from a window's settled pages `state`: each kept node whose

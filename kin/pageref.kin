@@ -1045,7 +1045,8 @@
         (return (xp-proxy-first nb -1))))))
 
 (defn ^:pub ^I32 xp-inline-mark [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
-                                 ^Blob t ^Cells rows ^:mut ^Cells model ^:mut ^Cells want]
+                                 ^Blob t ^Cells rows ^:mut ^Cells model ^:mut ^Cells want
+                                 ^:mut ^Cells wox]
   (comment "Marks every inline element box with an `id` or a `bookmark-level`")
   (comment "(`bm-inline-wanted`) and lists them in `want`, in box order. Answers")
   (comment "how many. A box the text pass gave a line keeps it.")
@@ -1060,7 +1061,10 @@
   (comment "the holder the box itself where it is in no atomic.")
   (comment "D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own")
   (comment "(`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.")
+  (comment "D2050: `wox` one cell a pair: a proxy pair's out-of-flow box X, else -1")
+  (comment "(`xp-proxy-feedback` reads X's placement).")
   (cells-drop want 0)
+  (cells-drop wox 0)
   (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 atomics 0 ^:mut ^I32 oofs 0]
     (while (< b nb)
       (do (if (or (== (xp-inline-box boxes b) 1) (== (xp-in-flow-atomic boxes nodes t rows b) 1))
@@ -1133,6 +1137,7 @@
         (if (> oofs 0)
           (let [^Cells seen (new-cells) ^I32 base (cells-len want)]
             (cells-fill seen nb 0)
+            (cells-fill wox (quot base 2) -1)
             (set i 0)
             (while (< i base)
               (do (cells-set seen (cells-at want i) 1) (set i (+ i 2))))
@@ -1143,7 +1148,7 @@
                       (if (== (xp-asked boxes nodes attrs text t rows b) 1)
                         (let [^I32 v (xp-proxy-of boxes nodes t rows up outer x)
                               ^I32 h (- -1 v)]
-                          (cells-push want b) (cells-push want v)
+                          (cells-push want b) (cells-push want v) (cells-push wox x)
                           (if (and (>= h 0) (< h nb))
                             (if (and (!= h x) (== (bm-at model h (bm-anchor-line)) -1))
                               (bm-set-inline-line model h (bm-inline-wanted))))
@@ -1157,7 +1162,7 @@
                                     (if (>= (cells-at outer c) 0) (set ch (cells-at outer c)))
                                     (if (== (bm-at model ch (bm-anchor-line)) -1)
                                       (bm-set-inline-line model ch (bm-inline-wanted)))
-                                    (cells-push want c) (cells-push want ch))))))))))
+                                    (cells-push want c) (cells-push want ch) (cells-push wox -1))))))))))
                   (set b (+ b 1))))))))
     (return (quot (cells-len want) 2))))
 
@@ -1189,8 +1194,14 @@
         (return (xp-inline-para boxes up (cells-at up h)))))
   (return (xp-inline-para boxes up h)))
 
+(defn ^I32 xp-over-at [^Cells over ^I32 i]
+  (comment "D2050: pair `i`'s fed-back page (`xp-proxy-feedback`), or -1.")
+  (if (< i (cells-len over)) (return (cells-at over i)))
+  (return -1))
+
 (defn ^:pub ^I32 xp-inline-anchors [^Cells boxes ^Cells model ^Cells frags ^Cells pages
-                                    ^Cells lines ^Cells up ^Cells want ^:mut ^Cells out]
+                                    ^Cells lines ^Cells up ^Cells want ^Cells over
+                                    ^:mut ^Cells out]
   (comment "Appends `[node page 0 0]` for every listed box whose line is")
   (comment "known: the earliest page a fragment of its paragraph holding that")
   (comment "line is placed on (`pages`, one cell a fragment row; a row in no")
@@ -1201,6 +1212,8 @@
   (comment "D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:")
   (comment "its containing block's record or first (last) fragment's page, or")
   (comment "its nearest ancestor's that has one; the first page for none.")
+  (comment "D2050: a proxy pair with a page in `over` (the box's placed page, fed")
+  (comment "back from a projection whose references named another) takes that page.")
   (let [^I32 nw (quot (cells-len want) 2) ^I32 nb (bx-count boxes)
         ^Cells pidx (new-cells) ^Cells plist (new-cells) ^Cells lstart (new-cells)
         ^Cells head (new-cells) ^Cells nextw (new-cells) ^Cells wline (new-cells) ^Cells wpage (new-cells)
@@ -1210,7 +1223,9 @@
     (while (< i nw)
       (let [^I32 lh (xp-line-holder nb (cells-at want (+ (* i 2) 1)))
             ^:mut ^I32 l -1]
-        (if (>= lh 0) (set l (bm-at model lh (bm-anchor-line))) (set pk (+ pk 1)))
+        (if (and (>= lh 0) (< (xp-over-at over i) 0))
+          (set l (bm-at model lh (bm-anchor-line)))
+          (set pk (+ pk 1)))
         (cells-push wline l) (cells-push wpage -1) (cells-push nextw -1)
         (if (>= l 0) (set any 1))
         (set i (+ i 1))))
@@ -1269,7 +1284,11 @@
     (if (> pk 0)
       (do (set i 0)
           (while (< i nw)
-            (do (let [^I32 v (cells-at want (+ (* i 2) 1))]
+            (do (let [^I32 v (cells-at want (+ (* i 2) 1)) ^I32 ov (xp-over-at over i)]
+                  (if (and (>= ov 0) (< v 0))
+                    (do (cells-push out (bx-at boxes (cells-at want (* i 2)) (bf-el)))
+                        (cells-push out ov) (cells-push out 0) (cells-push out 0)
+                        (set added (+ added 1)))
                   (if (< (xp-line-holder nb v) 0)
                     (let [^I32 q (- (- -1 v) nb)
                           ^I32 last (rem q 2)
@@ -1286,7 +1305,7 @@
                       (if (< pg 0) (set pg 0))
                       (cells-push out (bx-at boxes (cells-at want (* i 2)) (bf-el)))
                       (cells-push out pg) (cells-push out 0) (cells-push out 0)
-                      (set added (+ added 1)))))
+                      (set added (+ added 1))))))
                 (set i (+ i 1))))))
     (return added)))
 
@@ -1378,6 +1397,76 @@
                                (bl-lines-span heights (bl-line-first lines pb) from (- (cells-at wline i) from))))))
         (set i (+ i 1))))
     (return (quot (cells-len out) 4))))
+
+;; D2050 (note §66): AN OFFSET THAT CARRIES THE BOX PAST ITS CONTAINING
+;; BLOCK'S FIRST PAGE. D2040's page proxy answers a box with `top` set by its
+;; containing block's first page, one with only `bottom` set by its last: CSS
+;; 2.1 10.6.4's box starts there only while its offset keeps it there, and
+;; `top: 900px`, a percentage inset, or a `bottom` box taller than the room
+;; above the block's end puts it on another page, which only its placement
+;; (`rd-absolute`, `rd-abs-pages`) finds. The rounds do not place it, and a
+;; second copy of placement inside them is the wrong shape, so the placement
+;; is read once the projection is done: where a page reference's target is at
+;; or in such a box X and X's placed page is not the page the references
+;; named, the projection is run again with X's placed page as the target's
+;; (`over`, read by `xp-inline-anchors`) -- the rounds' fixpoint discipline
+;; over one more input (`pj-step`). A document with no page reference to a
+;; target in a self-placed out-of-flow box never runs again.
+
+(defn ^:pub ^I32 xp-proxy-feedback [^Cells boxes ^Cells nodes ^Cells want ^Cells wox
+                                    ^Cells anchors ^Cells placed ^Cells plan
+                                    ^:mut ^Cells out]
+  (comment "`out` one cell a pair: for a proxy pair whose node is a page")
+  (comment "reference's target (`plan` kind 0, `xp-plan-row`) and whose box X")
+  (comment "(`wox`) is placed, X's first placed page (the least, `placed`), else")
+  (comment "-1. Answers 1 where such a page differs from the page `anchors` (the")
+  (comment "last round's records, the first for a node standing) gave the node.")
+  (cells-drop out 0)
+  (let [^I32 nw (quot (cells-len want) 2) ^I32 nb (bx-count boxes) ^I32 nn (node-count nodes)
+        ^Cells asked (new-cells) ^Cells xpage (new-cells) ^Cells npage (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 differs 0]
+    (cells-fill out nw -1)
+    (if (or (== nw 0) (== (cells-len wox) 0)) (return 0))
+    (cells-fill asked nn 0)
+    (while (< (+ i 2) (cells-len plan))
+      (do (if (== (cells-at plan i) 0)
+            (let [^I32 tg (cells-at plan (+ i 1))]
+              (if (and (>= tg 0) (< tg nn)) (cells-set asked tg 1))))
+          (set i (+ i 3))))
+    (cells-fill xpage nb -2)
+    (set i 0)
+    (while (< i nw)
+      (do (if (< i (cells-len wox))
+            (let [^I32 x (cells-at wox i) ^I32 el (bx-at boxes (cells-at want (* i 2)) (bf-el))]
+              (if (and (and (>= x 0) (< x nb)) (and (>= el 0) (< el nn)))
+                (if (== (cells-at asked el) 1)
+                  (do (cells-set xpage x -1) (set any 1))))))
+          (set i (+ i 1))))
+    (if (== any 0) (return 0))
+    (let [^I32 np (rd-fp-count placed) ^:mut ^I32 p 0]
+      (while (< p np)
+        (do (let [^I32 pb (rd-fp-at placed p (rd-fp-box)) ^I32 pg (rd-fp-at placed p (rd-fp-page))]
+              (if (and (and (>= pb 0) (< pb nb)) (>= pg 0))
+                (let [^I32 had (cells-at xpage pb)]
+                  (if (or (== had -1) (and (>= had 0) (< pg had))) (cells-set xpage pb pg)))))
+            (set p (+ p 1)))))
+    (cells-fill npage nn -1)
+    (set i 0)
+    (while (< (+ i 3) (cells-len anchors))
+      (do (let [^I32 el (cells-at anchors i)]
+            (if (and (>= el 0) (< el nn))
+              (if (< (cells-at npage el) 0) (cells-set npage el (cells-at anchors (+ i 1))))))
+          (set i (+ i 4))))
+    (set i 0)
+    (while (< i nw)
+      (do (if (< i (cells-len wox))
+            (let [^I32 x (cells-at wox i) ^I32 el (bx-at boxes (cells-at want (* i 2)) (bf-el))]
+              (if (and (and (>= x 0) (< x nb)) (and (>= el 0) (< el nn)))
+                (if (and (== (cells-at asked el) 1) (>= (cells-at xpage x) 0))
+                  (do (cells-set out i (cells-at xpage x))
+                      (if (!= (cells-at xpage x) (cells-at npage el)) (set differs 1)))))))
+          (set i (+ i 1))))
+    (return differs)))
 
 ;; EW8 (D1932): the table's records, by the whole render's reading.
 (defn ^:pub ^I32 xp-fwd-record [^:mut ^Cells fwd ^Cells boxes ^Cells state ^Cells anchors

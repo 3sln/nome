@@ -496,7 +496,9 @@ compare "--stage=faces " assert
 # `Page X of Y` footer in the page-margin boxes, which no other document
 # here has and which every host draws from `nome.margin`'s tape. AND A REPORT
 # (D1113): a running brand line, the section in a named string, and a table of
-# contents whose page numbers the projection's rounds write.
+# contents whose page numbers the projection's rounds write. AND A PAGE
+# REFERENCE INTO A BOX PLACED PAST ITS CONTAINING BLOCK'S FIRST PAGE (D2050):
+# the projection runs again with the placed page fed back, in every host.
 keepdoc=$doc keeproot=$root
 for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
            "$repo/test/driver/render/invoice.html" \
@@ -504,7 +506,8 @@ for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
            "$repo/test/driver/render/table-invoice.html" "$repo/test/driver/render/table-report.html" \
            "$repo/test/driver/render/footnote-report.html" \
            "$repo/test/driver/render/page-groups.html" \
-           "$repo/test/driver/render/blank-pages.html"; do
+           "$repo/test/driver/render/blank-pages.html" \
+           "$repo/test/driver/render/abs-page-ref.html"; do
   root="$repo/test"
   label="--stage=render $(basename "$doc")"
   run --stage=render

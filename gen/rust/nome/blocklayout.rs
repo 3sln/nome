@@ -1498,6 +1498,11 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             kpend = 5;
         } else if ((pend & 2) == 2) && (sz_is_auto(bm_stretched_block(model, facts, r#box, 0)) == 0) {
             kpend = 5;
+            // D2052: a grid stretched so is held at its size
+            // (`bm-hold-grid`), as a column's flexed item is.
+            if bx_at(boxes, r#box, bf_inner()) == it_grid() {
+                bm_set_flexed(model, r#box);
+            }
         } else if ((pend & 8) == 8) && (bm_grid_waits(model, facts, r#box) == 1) {
             kpend = 5;
             if sz_is_auto(td_cold_get(model, r#box * bm_stride(), bm_grid_frozen())) == 1 {
@@ -1640,6 +1645,34 @@ pub fn bm_resolve_stretched(mut model: &mut crate::port::Cells, mut facts: &mut 
         }
     }
     return bm_resolve_kids(model, facts, boxes, kids, r#box, inner);
+}
+pub fn bm_hold_grid(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, size: i32) -> i32 {
+    // D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
+    // held at its laid-out border-box block size `size`: its `max-height`
+    // and `min-height` that size, as `bm-resolve-stretched` holds an item.
+    // Laid out again, its `auto` rows stretch to it (css-grid-2 12.8, the
+    // definite minimum), and its stretched items with them. 1 where that
+    // moved its minimum (a grid held already answers 0).
+    if bx_at(boxes, r#box, bf_inner()) != it_grid() {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 524288) == 0 {
+        return 0;
+    }
+    let inner: i32 = size - (lu_clamp(bm_at(model, r#box, bm_edges_block_start())) + lu_clamp(bm_at(model, r#box, bm_edges_block_end())));
+    let hi: i32 = bm_block_max_of(model, r#box);
+    if inner <= 0 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_min_block()) >= inner {
+        return 0;
+    }
+    if (hi < 0) || (hi > inner) {
+        td_cold_put(model, r#box * bm_stride(), bm_max_block(), inner);
+    }
+    td_cold_put(model, r#box * bm_stride(), bm_min_block(), inner);
+    af_set(facts, r#box, af_min_height_zero(), 0);
+    return 1;
 }
 pub fn bm_spend_pending(mut model: &mut crate::port::Cells) -> i32 {
     // D1457: every percentage still kept reads as `auto`, as

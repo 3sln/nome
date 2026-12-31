@@ -1247,7 +1247,7 @@ internal static class Pageref {
         }
         return XpProxyFirst(nb, -1);
     }
-    public static int XpInlineMark(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want) {
+    public static int XpInlineMark(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells model, Port.Cells want, Port.Cells wox) {
         // Marks every inline element box with an `id` or a `bookmark-level`
         // (`bm-inline-wanted`) and lists them in `want`, in box order. Answers
         // how many. A box the text pass gave a line keeps it.
@@ -1262,7 +1262,10 @@ internal static class Pageref {
         // the holder the box itself where it is in no atomic.
         // D2040: AND EVERY TARGET AT OR IN AN OUT-OF-FLOW BOX placed on its own
         // (`xp-self-placed`), with a negative holder (`xp-proxy-of`), after them.
+        // D2050: `wox` one cell a pair: a proxy pair's out-of-flow box X, else -1
+        // (`xp-proxy-feedback` reads X's placement).
         Port.CellsDrop(want, 0);
+        Port.CellsDrop(wox, 0);
         int nb = Boxtree.BxCount(boxes);
         int b = 0;
         int atomics = 0;
@@ -1373,6 +1376,7 @@ internal static class Pageref {
                 Port.Cells seen = Port.NewCells();
                 int @base = Port.CellsLen(want);
                 Port.CellsFill(seen, nb, 0);
+                Port.CellsFill(wox, @base / 2, -1);
                 i = 0;
                 while (i < @base) {
                     Port.CellsSet(seen, Port.CellsAt(want, i), 1);
@@ -1387,6 +1391,7 @@ internal static class Pageref {
                             int h = -1 - v;
                             Port.CellsPush(want, b);
                             Port.CellsPush(want, v);
+                            Port.CellsPush(wox, x);
                             if ((h >= 0) && (h < nb)) {
                                 if ((h != x) && (Blocklayout.BmAt(model, h, Blocklayout.BmAnchorLine()) == -1)) {
                                     Blocklayout.BmSetInlineLine(model, h, Blocklayout.BmInlineWanted());
@@ -1406,6 +1411,7 @@ internal static class Pageref {
                                         }
                                         Port.CellsPush(want, c);
                                         Port.CellsPush(want, ch);
+                                        Port.CellsPush(wox, -1);
                                     }
                                 }
                             }
@@ -1456,7 +1462,14 @@ internal static class Pageref {
         }
         return XpInlinePara(boxes, up, h);
     }
-    public static int XpInlineAnchors(Port.Cells boxes, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells @out) {
+    internal static int XpOverAt(Port.Cells over, int i) {
+        // D2050: pair `i`'s fed-back page (`xp-proxy-feedback`), or -1.
+        if (i < Port.CellsLen(over)) {
+            return Port.CellsAt(over, i);
+        }
+        return -1;
+    }
+    public static int XpInlineAnchors(Port.Cells boxes, Port.Cells model, Port.Cells frags, Port.Cells pages, Port.Cells lines, Port.Cells up, Port.Cells want, Port.Cells over, Port.Cells @out) {
         // Appends `[node page 0 0]` for every listed box whose line is
         // known: the earliest page a fragment of its paragraph holding that
         // line is placed on (`pages`, one cell a fragment row; a row in no
@@ -1467,6 +1480,8 @@ internal static class Pageref {
         // D2040: a page proxy's (`xp-proxy-first`/`-last`) after the rest:
         // its containing block's record or first (last) fragment's page, or
         // its nearest ancestor's that has one; the first page for none.
+        // D2050: a proxy pair with a page in `over` (the box's placed page, fed
+        // back from a projection whose references named another) takes that page.
         int nw = Port.CellsLen(want) / 2;
         int nb = Boxtree.BxCount(boxes);
         Port.Cells pidx = Port.NewCells();
@@ -1489,7 +1504,7 @@ internal static class Pageref {
         while (i < nw) {
             int lh = XpLineHolder(nb, Port.CellsAt(want, (i * 2) + 1));
             int l = -1;
-            if (lh >= 0) {
+            if ((lh >= 0) && (XpOverAt(over, i) < 0)) {
                 l = Blocklayout.BmAt(model, lh, Blocklayout.BmAnchorLine());
             } else {
                 pk += 1;
@@ -1604,7 +1619,14 @@ internal static class Pageref {
             i = 0;
             while (i < nw) {
                 int v = Port.CellsAt(want, (i * 2) + 1);
-                if (XpLineHolder(nb, v) < 0) {
+                int ov = XpOverAt(over, i);
+                if ((ov >= 0) && (v < 0)) {
+                    Port.CellsPush(@out, Boxtree.BxAt(boxes, Port.CellsAt(want, i * 2), Boxtree.BfEl()));
+                    Port.CellsPush(@out, ov);
+                    Port.CellsPush(@out, 0);
+                    Port.CellsPush(@out, 0);
+                    added += 1;
+                } else if (XpLineHolder(nb, v) < 0) {
                     int q = (-1 - v) - nb;
                     int last = q % 2;
                     int at = (q / 2) - 1;
@@ -1783,6 +1805,96 @@ internal static class Pageref {
             i += 1;
         }
         return Port.CellsLen(@out) / 4;
+    }
+    public static int XpProxyFeedback(Port.Cells boxes, Port.Cells nodes, Port.Cells want, Port.Cells wox, Port.Cells anchors, Port.Cells placed, Port.Cells plan, Port.Cells @out) {
+        // `out` one cell a pair: for a proxy pair whose node is a page
+        // reference's target (`plan` kind 0, `xp-plan-row`) and whose box X
+        // (`wox`) is placed, X's first placed page (the least, `placed`), else
+        // -1. Answers 1 where such a page differs from the page `anchors` (the
+        // last round's records, the first for a node standing) gave the node.
+        Port.CellsDrop(@out, 0);
+        int nw = Port.CellsLen(want) / 2;
+        int nb = Boxtree.BxCount(boxes);
+        int nn = Dom.NodeCount(nodes);
+        Port.Cells asked = Port.NewCells();
+        Port.Cells xpage = Port.NewCells();
+        Port.Cells npage = Port.NewCells();
+        int i = 0;
+        int any = 0;
+        int differs = 0;
+        Port.CellsFill(@out, nw, -1);
+        if ((nw == 0) || (Port.CellsLen(wox) == 0)) {
+            return 0;
+        }
+        Port.CellsFill(asked, nn, 0);
+        while ((i + 2) < Port.CellsLen(plan)) {
+            if (Port.CellsAt(plan, i) == 0) {
+                int tg = Port.CellsAt(plan, i + 1);
+                if ((tg >= 0) && (tg < nn)) {
+                    Port.CellsSet(asked, tg, 1);
+                }
+            }
+            i += 3;
+        }
+        Port.CellsFill(xpage, nb, -2);
+        i = 0;
+        while (i < nw) {
+            if (i < Port.CellsLen(wox)) {
+                int x = Port.CellsAt(wox, i);
+                int el = Boxtree.BxAt(boxes, Port.CellsAt(want, i * 2), Boxtree.BfEl());
+                if (((x >= 0) && (x < nb)) && ((el >= 0) && (el < nn))) {
+                    if (Port.CellsAt(asked, el) == 1) {
+                        Port.CellsSet(xpage, x, -1);
+                        any = 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        int np = Round.RdFpCount(placed);
+        int p = 0;
+        while (p < np) {
+            int pb = Round.RdFpAt(placed, p, Round.RdFpBox());
+            int pg = Round.RdFpAt(placed, p, Round.RdFpPage());
+            if (((pb >= 0) && (pb < nb)) && (pg >= 0)) {
+                int had = Port.CellsAt(xpage, pb);
+                if ((had == -1) || ((had >= 0) && (pg < had))) {
+                    Port.CellsSet(xpage, pb, pg);
+                }
+            }
+            p += 1;
+        }
+        Port.CellsFill(npage, nn, -1);
+        i = 0;
+        while ((i + 3) < Port.CellsLen(anchors)) {
+            int el = Port.CellsAt(anchors, i);
+            if ((el >= 0) && (el < nn)) {
+                if (Port.CellsAt(npage, el) < 0) {
+                    Port.CellsSet(npage, el, Port.CellsAt(anchors, i + 1));
+                }
+            }
+            i += 4;
+        }
+        i = 0;
+        while (i < nw) {
+            if (i < Port.CellsLen(wox)) {
+                int x = Port.CellsAt(wox, i);
+                int el = Boxtree.BxAt(boxes, Port.CellsAt(want, i * 2), Boxtree.BfEl());
+                if (((x >= 0) && (x < nb)) && ((el >= 0) && (el < nn))) {
+                    if ((Port.CellsAt(asked, el) == 1) && (Port.CellsAt(xpage, x) >= 0)) {
+                        Port.CellsSet(@out, i, Port.CellsAt(xpage, x));
+                        if (Port.CellsAt(xpage, x) != Port.CellsAt(npage, el)) {
+                            differs = 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return differs;
     }
     public static int XpFwdRecord(Port.Cells fwd, Port.Cells boxes, Port.Cells state, Port.Cells anchors, Port.Cells nodes, int pages, int start, int stop, int @base, int last, Port.Cells pgc) {
         // T out from a window's settled pages `state`: each kept node whose

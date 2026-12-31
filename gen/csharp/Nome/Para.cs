@@ -3246,6 +3246,14 @@ internal static class Para {
         }
         return (size + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart())) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()) + (Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()) + Blocklayout.BmAt(model, box, 3)));
     }
+    internal static int PaSized(Port.Cells model, int box) {
+        // D2051: 1 where box `box`'s inline size is known (not `auto`), nought
+        // included; `pa-outer-inline` answers nought for both.
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, box, Blocklayout.BmInlineSize())) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int PaLineLeftMargin(Port.Cells model, Port.Cells facts, int ab) {
         if (Adjoin.AfAt(facts, ab, Adjoin.AfDir()) != Wm.WmLtr()) {
             return Blocklayout.BmAt(model, ab, Blocklayout.BmMarginInlineEnd());
@@ -3274,9 +3282,13 @@ internal static class Para {
                 // test for both rather than two. D2033: an in-flow
                 // atomic a page position is asked of keeps its line
                 // there too (`tp-inline-anchors`), so in flow is ordinary.
+                // D2051: and one of nought inline size is laid out too (an
+                // inline-block or inline flex holding only blocks or out-of-flow
+                // boxes, `width: 0`): its inline size is known (`pa-sized`), it
+                // only advances the line by nothing.
                 if (PaAtomicBox(boxes, ab) == 1) {
                     if ((Blocklayout.BmAt(model, ab, Blocklayout.BmAnchorLine()) == -1) || (Adjoin.AfAt(facts, ab, Adjoin.AfFlow()) == 1)) {
-                        if (PaOuterInline(model, ab) > 0) {
+                        if (PaSized(model, ab) == 1) {
                             if (PaExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1) {
                                 int x = Port.CellsAt(ext, 0) + PaLineLeftMargin(model, facts, ab);
                                 int w = Blocklayout.BmAt(model, ab, Blocklayout.BmInlineSize()) + (Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineEnd()));

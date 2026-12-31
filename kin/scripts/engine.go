@@ -13552,6 +13552,69 @@ func main() {
 				keptForms("min-height:50%", "max-height:50%", "min-height:50%", "height:50%")+" / "+
 					keptForms("min-height:20px", "max-height:21px", "min-height:20px", "height:20px"),
 				"0,29 | 0,30 | 0,29 | 10,29 | 10,30 | 10,29 | 10,29 / 0,29 | 0,30 | 0,29 | 10,29 | 10,30 | 10,29 | 10,29")
+			// D2051 (note §66): AND ITS CONTENT IS DRAWN, AND A STATIC BOX IN
+			// AN ATOMIC IS WHERE THE ATOMIC IS. A `width: 0` inline-block's
+			// text was never drawn (no `atomics` row: `T` missing), and a box
+			// whose containing block is outside the atomic took its static
+			// position inside the atomic from the containing block's corner,
+			// the atomic's own place on the line left out (`TT` at 5,9 where
+			// it is at 17,33). Each against a form that draws the same glyphs
+			// where they belong: the `width: 0` box's `T` where an `auto` one
+			// draws it (three runs, `b` after); the box after `x` in an inline-block where it is after
+			// `x` in a plain span; on a block-level containing block; the
+			// box alone in an inline-block of no width, and in an inline flex
+			// container, where it is in a 1px one.
+			atomicT := func(src string, n int) string {
+				runs := strings.Fields(body(src))
+				if len(runs) != n+1 {
+					return fmt.Sprint(len(runs), " runs")
+				}
+				return strings.Join(runs[:n], " ")
+			}
+			lastRun := func(src string) string {
+				runs := strings.Fields(body(src))
+				if len(runs) == 0 {
+					return "none"
+				}
+				return runs[len(runs)-1]
+			}
+			absAfter := func(open, close string) string {
+				return lastRun(`q<br>q<br>ab` + open + `x<span style="position:absolute">TT</span>` + close + `b`)
+			}
+			check("D2051 an atomic inline of no inline size draws what it holds, and a static box in an atomic is at its place on the line (width:0 text; after x, as in a span; a relative block; alone in an inline-block and an inline flex container of no width, as of 1px)",
+				atomicT(`a<span style="display:inline-block;width:0">T</span>b`, 2)+" | "+
+					absAfter(`<span style="display:inline-block">`, `</span>`)+" | "+
+					lastRun(`<div style="position:relative">q<br>ab<span style="display:inline-block">x<span style="position:absolute">TT</span></span>b</div>`)+" | "+
+					lastRun(`q<br>a<span style="display:inline-block"><span style="position:absolute">TT</span></span>b`)+" | "+
+					lastRun(`q<br>a<span style="display:inline-flex"><span style="position:absolute">TT</span></span>b`)+" / "+
+					atomicT(`a<span style="display:inline-block">T</span>b`, 2)+" | "+
+					absAfter(`<span>`, `</span>`)+" | "+
+					lastRun(`<div style="position:relative">q<br>ab<span>x<span style="position:absolute">TT</span></span>b</div>`)+" | "+
+					lastRun(`q<br>a<span style="display:inline-block;width:1px"><span style="position:absolute">TT</span></span>b`)+" | "+
+					lastRun(`q<br>a<span style="display:inline-flex;width:1px"><span style="position:absolute">TT</span></span>b`),
+				"0,9 5,9 | 17,33 | 17,21 | 5,30 | 5,30 / 0,9 5,9 | 17,33 | 17,21 | 5,30 | 5,30")
+			// D2052 (note §66): A GRID THAT IS A STRETCHED OR FLEXED ITEM HOLDS
+			// ITS ITEMS' PERCENTAGES AT ITS LAID-OUT SIZE. The grid -- a
+			// stretched item of an `auto` flex row (D1457) or a column's
+			// flexed item (D2038) -- is laid out once at its content size and
+			// grown, so its `auto` row and its stretched item stayed at the
+			// item's content (12px), and the item's `height: 50%` child was
+			// 6px (`z` at 15). Held at its size, the next unpaginated layout
+			// stretches the row to 40px and the child is 20px (29). Each
+			// against the grid at `height: 40px`: in a row, a column, and
+			// each inside a flex item of the flexed or stretched one.
+			gItem := func(gs, k string) string {
+				return `<div style="display:grid;` + gs + `"><div>` + kid(k) + `</div></div>`
+			}
+			gridHeld := func(rowG, colG, k string) string {
+				return body(`<div style="display:flex"><div style="height:40px;width:10px"></div>`+gItem(rowG, k)+`</div>`) + " | " +
+					body(`<div style="display:flex;flex-direction:column;height:40px">`+gItem(colG, k)+`</div>`) + " | " +
+					body(`<div style="display:flex;flex-direction:column;height:40px"><div style="flex:1;display:flex">`+gItem(rowG, k)+`</div></div>`) + " | " +
+					body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div style="display:flex">`+gItem(rowG, k)+`</div></div>`)
+			}
+			check("D2052 a grid that is a stretched row item or a column's flexed item holds its stretched item's percentage child at its laid-out size (a row, a column, a row in a flexed item, a row in a stretched item), as at the length",
+				gridHeld("", "flex:1", "height:50%")+" / "+gridHeld("height:40px", "height:40px;flex:none", "height:20px"),
+				"10,29 | 0,29 | 0,29 | 10,29 / 10,29 | 0,29 | 0,29 | 10,29")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
@@ -20044,6 +20107,35 @@ func main() {
 					refIsLink(inPara(`<span style="display:inline-flex">x<span style="position:absolute"><span id=t class=bm>TARGET</span></span></span>`))+" "+
 					refIsLink(`<p>LONG</p><div style="display:flex"><span style="position:absolute" id=t class=bm>TARGET</span></div><p>LONG</p><p>after</p>`),
 				"true true true")
+			// D2050 (note §66): AND AN OFFSET THAT CARRIES THE BOX PAST ITS
+			// CONTAINING BLOCK'S FIRST PAGE. D2040's page proxy names the
+			// block's first page for a `top` box (its last for a `bottom` one),
+			// and `top: 900px` in a relative block from page one is placed --
+			// and linked -- on page two; the placed page is fed back and the
+			// projection run again. Against each document's own link, as
+			// D2040's: `top: 900px`; `top: 150%` (page four); `bottom: 0` with
+			// a 900px height in a block ending on page three (page two); the
+			// initial containing block's `top: 1000px`; a span in a `top:
+			// 900px` box. On main every form named page one (the bottom form
+			// three).
+			check("D2050 a page reference to a target in an absolutely positioned box carried past its containing block's first page names its placed page (top: 900px, a percentage, a tall bottom box, the initial containing block, a span inside), as its link",
+				refIsLink(`<div style="position:relative"><p>LONG</p><div style="position:absolute;top:900px" id=t class=bm>TARGET</div><p>LONG</p></div><p>after</p>`)+" "+
+					refIsLink(`<div style="position:relative"><p>LONG</p><div style="position:absolute;top:150%" id=t class=bm>TARGET</div><p>LONG</p></div><p>after</p>`)+" "+
+					refIsLink(`<div style="position:relative"><p>LONG</p><p>LONG</p><div style="position:absolute;bottom:0;height:900px" id=t class=bm>TARGET</div></div><p>after</p>`)+" "+
+					refIsLink(`<p>LONG</p><div style="position:absolute;top:1000px" id=t class=bm>TARGET</div><p>after</p>`)+" "+
+					refIsLink(`<div style="position:relative"><p>LONG</p><div style="position:absolute;top:900px"><p>x</p><span id=t class=bm>TARGET</span></div><p>LONG</p></div><p>after</p>`),
+				"true true true true true")
+			// D2051 (note §66): AN ATOMIC INLINE OF NO INLINE SIZE IS LAID OUT.
+			// An inline-block or inline flex container holding only an
+			// absolutely positioned box shrinks to nought, and an atomic of
+			// nought inline size had no `atomics` row: never laid out, its
+			// box sat at page one's corner, and a page reference to it, and
+			// its link, named page one where its line is on two.
+			check("D2051 a page reference to a static box in an inline-block or inline flex container of no inline size names its line's page, as its link",
+				refIsLink(inPara(`<span style="display:inline-block"><span style="position:absolute" id=t class=bm>TARGET</span></span>`))+" "+
+					refIsLink(inPara(`<span style="display:inline-flex"><span style="position:absolute" id=t class=bm>TARGET</span></span>`))+" "+
+					pageAt(inPara(`<span style="display:inline-block"><span style="position:absolute" id=t class=bm>TARGET</span></span>`)),
+				"true true 2")
 			// D2034 (note §60; D2024's label path): A BOOKMARK LABEL's
 			// `target-counter(..., page)` NAMES AN INLINE TARGET's LINE's PAGE.
 			// The label is written after the loop and reads the inline records

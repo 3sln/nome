@@ -3043,6 +3043,12 @@
                   (+ (bm-at model box (bm-margin-inline-start))
                      (bm-at model box 3)))))))
 
+(defn ^I32 pa-sized [^Cells model ^I32 box]
+  (comment "D2051: 1 where box `box`'s inline size is known (not `auto`), nought")
+  (comment "included; `pa-outer-inline` answers nought for both.")
+  (if (== (sz-is-auto (bm-at model box (bm-inline-size))) 1) (return 0))
+  (return 1))
+
 ;; D1873: AN ATOMIC INLINE'S MARGIN ON THE LINE'S LEFT. Its object
 ;; character's extent is walked in visual order from the line's left
 ;; (`pa-extent-walk`), and the box model's margins are logical in the box's
@@ -3082,9 +3088,13 @@
               (comment "test for both rather than two. D2033: an in-flow")
               (comment "atomic a page position is asked of keeps its line")
               (comment "there too (`tp-inline-anchors`), so in flow is ordinary.")
+              (comment "D2051: and one of nought inline size is laid out too (an")
+              (comment "inline-block or inline flex holding only blocks or out-of-flow")
+              (comment "boxes, `width: 0`): its inline size is known (`pa-sized`), it")
+              (comment "only advances the line by nothing.")
               (if (== (pa-atomic-box boxes ab) 1)
                (if (or (== (bm-at model ab (bm-anchor-line)) -1) (== (af-at facts ab (af-flow)) 1))
-                (if (> (pa-outer-inline model ab) 0)
+                (if (== (pa-sized model ab) 1)
                   (if (== (pa-extent-walk text buf owner ab lfrom lto lwidth lx
                                           stretch vis ordered ext) 1)
                     (let [^I32 x (+ (cells-at ext 0)

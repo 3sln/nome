@@ -3246,6 +3246,14 @@ final class Para {
         }
         return (size + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart())) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()) + (Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()) + Blocklayout.bmAt(model, box, 3)));
     }
+    public static int paSized(Port.Cells model, int box) {
+        // D2051: 1 where box `box`'s inline size is known (not `auto`), nought
+        // included; `pa-outer-inline` answers nought for both.
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, box, Blocklayout.bmInlineSize())) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int paLineLeftMargin(Port.Cells model, Port.Cells facts, int ab) {
         if (Adjoin.afAt(facts, ab, Adjoin.afDir()) != Wm.wmLtr()) {
             return Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineEnd());
@@ -3274,9 +3282,13 @@ final class Para {
                 // test for both rather than two. D2033: an in-flow
                 // atomic a page position is asked of keeps its line
                 // there too (`tp-inline-anchors`), so in flow is ordinary.
+                // D2051: and one of nought inline size is laid out too (an
+                // inline-block or inline flex holding only blocks or out-of-flow
+                // boxes, `width: 0`): its inline size is known (`pa-sized`), it
+                // only advances the line by nothing.
                 if (paAtomicBox(boxes, ab) == 1) {
                     if ((Blocklayout.bmAt(model, ab, Blocklayout.bmAnchorLine()) == -1) || (Adjoin.afAt(facts, ab, Adjoin.afFlow()) == 1)) {
-                        if (paOuterInline(model, ab) > 0) {
+                        if (paSized(model, ab) == 1) {
                             if (paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1) {
                                 int x = Port.cellsAt(ext, 0) + paLineLeftMargin(model, facts, ab);
                                 int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));

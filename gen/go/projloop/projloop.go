@@ -3253,7 +3253,7 @@ func pjBlankRecheck(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return made
 }
 
-func pjInlineAnchors(boxes *port.Cells, kids *port.Cells, model *port.Cells, frags *port.Cells, pages *port.Cells, lines *port.Cells, up *port.Cells, want *port.Cells, fanchors *port.Cells, out *port.Cells) int32 {
+func pjInlineAnchors(boxes *port.Cells, kids *port.Cells, model *port.Cells, frags *port.Cells, pages *port.Cells, lines *port.Cells, up *port.Cells, want *port.Cells, over *port.Cells, fanchors *port.Cells, out *port.Cells) int32 {
 	wantV := want.V
 	port.CellsDrop(out, 0)
 	port.CellsAppend(out, fanchors, 0, port.CellsLen(fanchors))
@@ -3263,7 +3263,7 @@ func pjInlineAnchors(boxes *port.Cells, kids *port.Cells, model *port.Cells, fra
 	if port.CellsLen(up) < boxtree.BxCount(boxes) {
 		textfaces.TfBoxParents(boxes, kids, up)
 	}
-	return pageref.XpInlineAnchors(boxes, model, frags, pages, lines, up, want, out)
+	return pageref.XpInlineAnchors(boxes, model, frags, pages, lines, up, want, over, out)
 }
 
 func pjInlineSection(geo *port.Cells, recs *port.Cells) int32 {
@@ -3291,7 +3291,7 @@ func pjHeldSection(geo *port.Cells, held *port.Cells) int32 {
 	return 1
 }
 
-func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32, owned int32, cursorState *port.Cells, summary *port.Cells, pcarry *port.Cells, wplain *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
+func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32, owned int32, cursorState *port.Cells, summary *port.Cells, pcarry *port.Cells, wplain *port.Cells, fwd *port.Cells, fids *port.Cells, xover *port.Cells, xfeed *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -3369,6 +3369,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var xwant *port.Cells = port.NewCells()
 	var xanch *port.Cells = port.NewCells()
 	var xplace *port.Cells = port.NewCells()
+	var xwox *port.Cells = port.NewCells()
 	var ptext *port.Bytes = port.NewBytes()
 	var pnames *port.Cells = port.NewCells()
 	var pused *port.Cells = port.NewCells()
@@ -3486,7 +3487,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// copy is this block's and goes with it.
 	// D2023: and the inline boxes a page position may be asked of,
 	// marked before the raw copy and every text pass (`xp-inline-mark`).
-	pageref.XpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant)
+	pageref.XpInlineMark(boxes, kids, nodes, attrs, text, t, rows, model, xwant, xwox)
 	var rawdense *port.Cells = port.NewCells()
 	if flow == 1 {
 		flowpage.FgRaw(model, rawdense)
@@ -3970,7 +3971,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				pull.PlNotesApply(cursorState, fdropped, fvals)
 			}
 			// D2023: a target inside inline content on its line's page.
-			pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch)
+			pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, xover, fanchors, xanch)
 			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, xanch, gcx, fvals, fwd)
 		}
 		if width == 0 {
@@ -4220,7 +4221,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// the window commits (D1945: the value, which a page context's
 		// reset or increment no longer refuses), and D1944's texts.
 		if pageref.XpFwdOn(fwd) == 1 {
-			pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, fanchors, xanch)
+			pjInlineAnchors(boxes, kids, model, frags, pages, lines, xup, xwant, xover, fanchors, xanch)
 			pageref.XpFwdRecord(fwd, boxes, out, xanch, nodes, port.CellsLen(pagefrags), cursorStateV[5], cursorStateV[6], cursorStateV[2], pull.PlLast(cursorState), wpgc)
 			pageref.XpFwdTexts(fwd, boxes, kids, nodes, text)
 		}
@@ -4535,6 +4536,23 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			textfaces.TfBoxParents(boxes, kids, xup)
 		}
 		pageref.XpInlinePlaces(boxes, model, frags, placed, lines, heights, brk, xup, xwant, xplace)
+	}
+	// D2050: AND WHETHER A PAGE REFERENCE'S TARGET IN A SELF-PLACED
+	// OUT-OF-FLOW BOX IS ON THE PAGE THE REFERENCES NAMED: where not, the
+	// placed pages go back to `pj-step` (`xfeed`: 1, then a page a pair),
+	// which runs the projection again with them; a window declines.
+	port.CellsDrop(xfeed, 0)
+	if (pageref.XpCount(xsave) > 0) && (port.CellsLen(xwox) > 0) {
+		var fb *port.Cells = port.NewCells()
+		if pageref.XpProxyFeedback(boxes, nodes, xwant, xwox, xanch, placed, xplan, fb) == 1 {
+			if int32(len(cursorStateV)) > 0 {
+				cursorStateV[8] = pull.PlAbsFeedback()
+				pageref.XpEnd(nodes, text, xsave)
+				return 0
+			}
+			port.CellsPush(xfeed, 1)
+			port.CellsAppend(xfeed, fb, 0, port.CellsLen(fb))
+		}
 	}
 	// D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
 	// given back before the margin boxes: every placement above is made,
@@ -4860,6 +4878,80 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	return port.CellsLen(pagefrags)
 }
 
+func pjFeedRowLess(hist *port.Cells, width int32, a int32, b int32) int32 {
+	histV := hist.V
+	// 1 where history row `a` is less than row `b`, cell by cell.
+	var c int32 = 0
+	for c < width {
+		var x int32 = histV[(a*width)+c]
+		var y int32 = histV[(b*width)+c]
+		if x < y {
+			return 1
+		}
+		if x > y {
+			return 0
+		}
+		c += 1
+	}
+	return 0
+}
+
+func pjFeedNext(hist *port.Cells, over *port.Cells, feed *port.Cells) int32 {
+	// D2050: what `pj-step` does with a projection's feedback `feed` (1,
+	// then the placed page of each pair, -1 for a pair not fed back),
+	// the overrides `over` it ran with, and the overrides run so far
+	// (`hist`, one row a projection, the first all -1). Answers 1 to run
+	// again with `over` the placed pages; 2 to run once more with `over`
+	// the least row of a cycle (SPEC 2.2.1's smallest state), which then
+	// stands; 0 where the projection run stands (it is that least row).
+	var width int32 = port.CellsLen(feed) - 1
+	var rows int32 = 0
+	var r int32 = 0
+	var hit int32 = -1
+	if width <= 0 {
+		return 0
+	}
+	if port.CellsLen(hist) == 0 {
+		port.CellsFill(hist, width, -1)
+	}
+	rows = port.CellsLen(hist) / width
+	for (r < rows) && (hit < 0) {
+		var c int32 = 0
+		var eq int32 = 1
+		for (c < width) && (eq == 1) {
+			if port.CellsAt(hist, (r*width)+c) != port.CellsAt(feed, c+1) {
+				eq = 0
+			}
+			c += 1
+		}
+		if eq == 1 {
+			hit = r
+		}
+		r += 1
+	}
+	if hit < 0 {
+		port.CellsDrop(over, 0)
+		port.CellsAppend(over, feed, 1, width)
+		port.CellsAppend(hist, feed, 1, width)
+		return 1
+	}
+	// A cycle: rows `hit` to the last. The least of them stands.
+	var win int32 = hit
+	var k int32 = hit + 1
+	for k < rows {
+		if pjFeedRowLess(hist, width, k, win) == 1 {
+			win = k
+		}
+		k += 1
+	}
+	if win == (rows - 1) {
+		return 0
+	}
+	port.CellsDrop(over, 0)
+	port.CellsAppend(over, hist, win*width, width)
+	return 2
+}
+
 func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, share *port.Cells, vw int32, vh int32, vp *port.Cells, cimg *port.Cells, skeys *port.Cells, spics [][]byte, owned int32) int32 {
 	return PjStep(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, share, vw, vh, vp, cimg, skeys, spics, owned, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
@@ -4876,6 +4968,11 @@ func PjStep(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 	var carry int32 = PjNoCarry()
 	var got int32 = -1
 	var tries int32 = 0
+	var xover *port.Cells = port.NewCells()
+	var xfeed *port.Cells = port.NewCells()
+	var xhist *port.Cells = port.NewCells()
+	var feeds int32 = 0
+	var xfinal int32 = 0
 	// D1758: the document's arenas, built before the projection and only
 	// read by it, cut to their lengths: each grown past its size by
 	// doubling, and held under every peak of the run after.
@@ -4894,8 +4991,10 @@ func PjStep(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 	port.CellsTrim(share)
 	port.CellsTrim(facts)
 	// D1709: twice where the first run stops for a carried root value.
-	for (got < 0) && (tries < 2) {
-		if (PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0) {
+	// D2050: and again for each feedback of an out-of-flow target's
+	// placed page (`pj-feed-next`), at the viewport the run before set.
+	for (got < 0) && (tries < (2 + feeds)) {
+		if (feeds > 0) || ((PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0)) {
 			unitfaces.UfViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp)
 			port.CellsDrop(facts, 0)
 			port.CellsDrop(model, 0)
@@ -4908,9 +5007,22 @@ func PjStep(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 		if owned == 1 {
 			pjFoldFacts(facts)
 		}
-		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned, cursorState, summary, pcarry, wplain, fwd, fids)
+		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned, cursorState, summary, pcarry, wplain, fwd, fids, xover, xfeed)
 		if got < 0 {
 			carry = port.CellsAt(info, 0)
+		} else if (port.CellsLen(xfeed) > 0) && (xfinal == 0) {
+			var next int32 = pjFeedNext(xhist, xover, xfeed)
+			if next > 0 {
+				feeds += 1
+				// Bounded as the rounds are (`lk-rounds`).
+				if feeds > port.LimitOf(limits.LkRounds()) {
+					port.LimitBreach(limits.LkRounds(), feeds)
+				}
+				if next == 2 {
+					xfinal = 1
+				}
+				got = -1
+			}
 		}
 		tries += 1
 	}
