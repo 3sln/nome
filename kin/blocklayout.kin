@@ -310,6 +310,13 @@
 ;; (`bl-content-final`) is stored as itself and is final; one an unsettled
 ;; walk gave as -1 - width, which a later walk may replace.
 (defn ^:pub ^I32 bm-edge-avail [] (return (+ (td-cold-base) 48)))
+;; D2016: AND A MARGIN BOX'S ALIGNMENT PADDING, `sz-auto` for none. The margin
+;; pass aligns a box's content as a table cell's (css-page-3 5.1) by adding
+;; the space left above it to its block-start edge (`mg-boxes`), so its
+;; content box is the content's height, not the box's. Its containing block
+;; is the box's (css-page-3 4.2, CSS 2.1 10.1): a percentage offset there
+;; reads this back (`bm-align-pad-of`).
+(defn ^:pub ^I32 bm-align-pad [] (return (+ (td-cold-base) 49)))
 ;; AND A FLEX CONTAINER'S `align-content` (D960), as `nome.flexcross` spells
 ;; it; `normal` is `stretch` for a flex container (css-align-3 §5.3.3).
 (defn ^:pub ^I32 bm-align-content [] (return (+ (td-cold-base) 40)))
@@ -412,6 +419,15 @@
   (comment "D1774: field `field` of box `box`'s row set to `v`, hot or cold,")
   (comment "as a direct `cells-set` of the row's cell was.")
   (return (td-field-put model (* box (bm-stride)) field v)))
+
+(defn ^:pub ^I32 bm-align-pad-of [^Cells model ^I32 box]
+  (comment "What `bm-align-pad` added to box `box`'s block-start edge, nought")
+  (comment "for none.")
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (let [^I32 v (bm-at model box (bm-align-pad))]
+    (if (== (sz-is-auto v) 1) (return 0))
+    (return v)))
 
 (defn ^:pub ^I32 bm-inline-of [^Cells model ^I32 box]
   (comment "The computed inline size, or `auto` for a box the arena does not")
@@ -629,6 +645,17 @@
         ^I32 flags (cells-at model at)]
     (if (== (bit-and flags 32) 0)
       (cells-set model at (+ flags 32))))
+  (return 0))
+
+(defn ^:pub ^I32 bm-clear-content-block [^:mut ^Cells model ^I32 box]
+  (comment "D2016: `bm-set-content-block`'s mark taken off, where the box's")
+  (comment "height is no longer the line total the text pass wrote.")
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (if (== (bit-and flags 32) 32)
+      (cells-set model at (- flags 32))))
   (return 0))
 
 (defn ^:pub ^I32 bm-content-block [^Cells model ^I32 box]
@@ -1046,6 +1073,13 @@
                                  (td-cold-get model row (bm-block-pct-add)))]
               (comment "AND WHAT A `calc()` ADDS (D908), nought for a bare one.")
               (cells-set model (+ row (bm-block-size)) v)
+              (comment "D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text")
+              (comment "pass that ran while the percentage was still `auto` wrote")
+              (comment "its lines' height here and marked it `bm-content-block`;")
+              (comment "resolved, it is a definite height (CSS 2.1 10.5), so the")
+              (comment "mark goes, or a relative inline-block's `top: 50%` read the")
+              (comment "paragraph as indefinite and moved nought (9.4.3).")
+              (bm-clear-content-block model box)
               (let [^I32 rflags (td-cold-get model row (ar-cell-flags))]
                 (if (== (bit-and rflags 1) 1)
                   (td-cold-put model row (ar-cell-flags) (- rflags 1))))

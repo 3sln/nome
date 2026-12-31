@@ -9881,6 +9881,29 @@ pub(crate) fn rd_fx_margin(model: &mut crate::port::Cells, facts: &mut crate::po
     }
     return bm_at(model, r#box, field);
 }
+pub(crate) fn rd_fx_clamped_block(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Box `box`'s block size for 10.6.4: its size cell, `auto` kept,
+    // a length held to `max-height` then raised to `min-height`.
+    let mut h: i32 = bm_at(model, r#box, bm_block_size());
+    let hi: i32 = bm_at(model, r#box, bm_max_block());
+    let lo: i32 = bm_at(model, r#box, bm_min_block());
+    if sz_is_auto(h) == 1 {
+        return h;
+    }
+    if sz_is_auto(hi) == 0 {
+        if hi != sz_no_max() {
+            if h > hi {
+                h = hi;
+            }
+        }
+    }
+    if sz_is_auto(lo) == 0 {
+        if lo > h {
+            h = lo;
+        }
+    }
+    return h;
+}
 pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32, pga: i32, pgr: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     // `oi` and `ob` are where the containing block's padding box starts
@@ -10014,7 +10037,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // asks for it.
     let bs: i32 = mp_eval(model, r#box, 100, room, rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room));
     let be: i32 = mp_eval(model, r#box, 101, room, rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room));
-    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_hypo_block(model, fixed, i, r#box, fr_at(frags, frag, ff_block_size()), room), lu_clamp(fr_at(frags, frag, ff_block_size()) - (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end()))), pob);
+    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), rd_fx_clamped_block(model, r#box), bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_hypo_block(model, fixed, i, r#box, fr_at(frags, frag, ff_block_size()), room), lu_clamp(fr_at(frags, frag, ff_block_size()) - (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end()))), pob);
     // AND THE POINT IS PHYSICAL (D931), as every other placement is:
     // the page area's corner in its mode, measured from whichever
     // edges the mode says, with the box's own size taken off a far one.
@@ -11936,7 +11959,7 @@ pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port
                     if q >= 0 {
                         let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
                         let ci: i32 = fr_at(frags, f, ff_inline_size()) - (bm_at(model, parent, bm_edges_inline_start()) + bm_at(model, parent, bm_edges_inline_end()));
-                        let cb: i32 = fr_at(frags, f, ff_block_size()) - (bm_at(model, parent, bm_edges_block_start()) + bm_at(model, parent, bm_edges_block_end()));
+                        let cb: i32 = (fr_at(frags, f, ff_block_size()) - (bm_at(model, parent, bm_edges_block_start()) + bm_at(model, parent, bm_edges_block_end()))) + bm_align_pad_of(model, parent);
                         let bdef: i32 = rd_rel_definite(model, parent);
                         let vert: i32 = wm_vertical(fr_at(frags, f, ff_mode()));
                         let mut cw: i32 = ci;

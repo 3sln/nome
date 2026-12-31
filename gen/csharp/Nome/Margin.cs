@@ -3631,12 +3631,22 @@ internal static class Margin {
                 }
                 MgModelSet(model, bf, Blocklayout.BmInlineSize(), MiAt(inst, i, MiCw()));
                 MgModelSet(model, bf, Blocklayout.BmBlockSize(), ch - off);
+                // D2016: and how much, for a percentage offset whose
+                // containing block is the box (`bm-align-pad-of`).
+                if (off > 0) {
+                    MgModelSet(model, bf, Blocklayout.BmAlignPad(), off);
+                }
                 int edge0 = MgModel(model, bf, Blocklayout.BmEdgesBlockStart());
                 MgModelSet(model, bf, Blocklayout.BmEdgesBlockStart(), edge0 + off);
                 if ((edge0 + off) > 0) {
                     Adjoin.AfSet(facts, bf, Adjoin.AfTopEdge(), 1);
                 }
                 Adjoin.AfSet(facts, bf, Adjoin.AfHeightAuto(), 0);
+                // D2016: nor is it the text pass's line total any more
+                // (`bm-content-block`), so a relative inline-block's
+                // percentage offset against it resolves (`rd-rel-definite`),
+                // as a relative span's does (`tp-definite-block`).
+                Blocklayout.BmClearContentBlock(model, bf);
                 if (bf < Port.CellsLen(auto)) {
                     Port.CellsSet(auto, bf, 0);
                 }

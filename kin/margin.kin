@@ -92,7 +92,7 @@
             [nome.textpass :refer [tp-text-pass tp-text-pass-inc]]
             [nome.inlinerect :refer [ir-cb-rects]]
             [nome.intrinsic :refer [in-fill]]
-            [nome.blocklayout :refer [bl-layout bm-at bm-put bm-stride bm-inline-of
+            [nome.blocklayout :refer [bl-layout bm-at bm-put bm-stride bm-inline-of bm-align-pad bm-clear-content-block
                                       bm-margin-block-start bm-margin-block-end
                                       bm-margin-inline-start
                                       bm-margin-inline-end
@@ -3180,11 +3180,19 @@
                   (set off 0))
                 (mg-model-set model bf (bm-inline-size) (mi-at inst i (mi-cw)))
                 (mg-model-set model bf (bm-block-size) (- ch off))
+                (comment "D2016: and how much, for a percentage offset whose")
+                (comment "containing block is the box (`bm-align-pad-of`).")
+                (if (> off 0) (mg-model-set model bf (bm-align-pad) off))
                 (let [^I32 edge0 (mg-model model bf (bm-edges-block-start))]
                   (mg-model-set model bf (bm-edges-block-start) (+ edge0 off))
                   (if (> (+ edge0 off) 0)
                     (af-set facts bf (af-top-edge) 1)))
                 (af-set facts bf (af-height-auto) 0)
+                (comment "D2016: nor is it the text pass's line total any more")
+                (comment "(`bm-content-block`), so a relative inline-block's")
+                (comment "percentage offset against it resolves (`rd-rel-definite`),")
+                (comment "as a relative span's does (`tp-definite-block`).")
+                (bm-clear-content-block model bf)
                 (if (< bf (cells-len auto))
                   (cells-set auto bf 0)))))
           (set i (+ i 1))))

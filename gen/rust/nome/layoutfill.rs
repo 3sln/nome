@@ -800,6 +800,35 @@ pub fn lo_rel_shift(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::p
     }
     return rd_rel_offset(lo_rel_inset(t, rows, lens, el, px_top(), ch), lo_rel_inset(t, rows, lens, el, px_bottom(), ch), 0);
 }
+pub fn lo_inline_rel_pct(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    // D2014 (parking lot (aa)): 1 when some INLINE box (outer `inline`,
+    // inner `flow`) is `position: relative` with a percentage inset.
+    // The text pass moves such a box's glyphs (`lo-rel-shift`), the
+    // percentage of its block container's content size where that is
+    // definite (`tp-definite-block`), so a container whose height is a
+    // percentage has to have it resolved BEFORE the pass, as
+    // `bm-atomic-pct-blocks`' boxes do (CSS 2.1 9.3.2, 10.5): resolved
+    // after it, the `height: 100%` paragraph of a 60px block read as
+    // `auto` and `top: 50%` moved its text nought.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && ((bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) == it_flow())) {
+            if ut_word(t, rows, el, us_position(), kwt_positioned()) == 0 {
+                let mut k: i32 = 0;
+                while k < 4 {
+                    if ul_inset_pct_of(t, rows, el, ul_top() + k) != sz_auto() {
+                        return 1;
+                    }
+                    k += 1;
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, b: i32, el: i32, mut into: &mut crate::port::Cells) -> i32 {
     // One out-of-flow box's row: the box, its four insets in the
     // inline-start, inline-end, block-start, block-end order of its

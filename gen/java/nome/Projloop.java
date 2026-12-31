@@ -3157,8 +3157,9 @@ final class Projloop {
             }
         }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
-        // text pass reads to measure its line.
-        if ((Modelmeta.mmRowCount(model, Tabledata.tdSlot()) > 0) || (Blocklayout.bmAtomicPctBlocks(model, boxes) == 1)) {
+        // text pass reads to measure its line; and a paragraph's, where
+        // a relative inline's percentage offset is of it (D2014).
+        if (((Modelmeta.mmRowCount(model, Tabledata.tdSlot()) > 0) || (Blocklayout.bmAtomicPctBlocks(model, boxes) == 1)) || (Layoutfill.loInlineRelPct(boxes, t, rows) == 1)) {
             Port.Cells prewidths = Port.newCells();
             int pi = 0;
             int pp = 0;

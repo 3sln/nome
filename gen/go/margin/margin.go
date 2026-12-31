@@ -3876,12 +3876,22 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 			}
 			mgModelSet(model, bf, blocklayout.BmInlineSize(), miAt(inst, i, miCw()))
 			mgModelSet(model, bf, blocklayout.BmBlockSize(), ch-off)
+			// D2016: and how much, for a percentage offset whose
+			// containing block is the box (`bm-align-pad-of`).
+			if off > 0 {
+				mgModelSet(model, bf, blocklayout.BmAlignPad(), off)
+			}
 			var edge0 int32 = mgModel(model, bf, blocklayout.BmEdgesBlockStart())
 			mgModelSet(model, bf, blocklayout.BmEdgesBlockStart(), edge0+off)
 			if (edge0 + off) > 0 {
 				adjoin.AfSet(facts, bf, adjoin.AfTopEdge(), 1)
 			}
 			adjoin.AfSet(facts, bf, adjoin.AfHeightAuto(), 0)
+			// D2016: nor is it the text pass's line total any more
+			// (`bm-content-block`), so a relative inline-block's
+			// percentage offset against it resolves (`rd-rel-definite`),
+			// as a relative span's does (`tp-definite-block`).
+			blocklayout.BmClearContentBlock(model, bf)
 			if bf < port.CellsLen(auto) {
 				port.CellsSet(auto, bf, 0)
 			}

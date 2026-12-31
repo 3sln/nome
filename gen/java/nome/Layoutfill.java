@@ -764,6 +764,35 @@ final class Layoutfill {
         }
         return Round.rdRelOffset(loRelInset(t, rows, lens, el, Wm.pxTop(), ch), loRelInset(t, rows, lens, el, Wm.pxBottom(), ch), 0);
     }
+    public static int loInlineRelPct(Port.Cells boxes, byte[] t, Port.Cells rows) {
+        // D2014 (parking lot (aa)): 1 when some INLINE box (outer `inline`,
+        // inner `flow`) is `position: relative` with a percentage inset.
+        // The text pass moves such a box's glyphs (`lo-rel-shift`), the
+        // percentage of its block container's content size where that is
+        // definite (`tp-definite-block`), so a container whose height is a
+        // percentage has to have it resolved BEFORE the pass, as
+        // `bm-atomic-pct-blocks`' boxes do (CSS 2.1 9.3.2, 10.5): resolved
+        // after it, the `height: 100%` paragraph of a 60px block read as
+        // `auto` and `top: 50%` moved its text nought.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlow()))) {
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 0) {
+                    int k = 0;
+                    while (k < 4) {
+                        if (Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + k) != Sizing.szAuto()) {
+                            return 1;
+                        }
+                        k += 1;
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int loOutRow(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, int b, int el, Port.Cells into) {
         // One out-of-flow box's row: the box, its four insets in the
         // inline-start, inline-end, block-start, block-end order of its

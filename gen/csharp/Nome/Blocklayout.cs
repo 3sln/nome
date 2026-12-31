@@ -149,6 +149,9 @@ internal static class Blocklayout {
     public static int BmEdgeAvail() {
         return Tabledata.TdColdBase() + 48;
     }
+    public static int BmAlignPad() {
+        return Tabledata.TdColdBase() + 49;
+    }
     public static int BmAlignContent() {
         return Tabledata.TdColdBase() + 40;
     }
@@ -228,6 +231,21 @@ internal static class Blocklayout {
         // D1774: field `field` of box `box`'s row set to `v`, hot or cold,
         // as a direct `cells-set` of the row's cell was.
         return Tabledata.TdFieldPut(model, box * BmStride(), field, v);
+    }
+    public static int BmAlignPadOf(Port.Cells model, int box) {
+        // What `bm-align-pad` added to box `box`'s block-start edge, nought
+        // for none.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        int v = BmAt(model, box, BmAlignPad());
+        if (Sizing.SzIsAuto(v) == 1) {
+            return 0;
+        }
+        return v;
     }
     public static int BmInlineOf(Port.Cells model, int box) {
         // The computed inline size, or `auto` for a box the arena does not
@@ -501,6 +519,22 @@ internal static class Blocklayout {
         int flags = Port.CellsAt(model, at);
         if ((flags & 32) == 0) {
             Port.CellsSet(model, at, flags + 32);
+        }
+        return 0;
+    }
+    public static int BmClearContentBlock(Port.Cells model, int box) {
+        // D2016: `bm-set-content-block`'s mark taken off, where the box's
+        // height is no longer the line total the text pass wrote.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        int at = (box * BmStride()) + BmBorderBox();
+        int flags = Port.CellsAt(model, at);
+        if ((flags & 32) == 32) {
+            Port.CellsSet(model, at, flags - 32);
         }
         return 0;
     }
@@ -1048,6 +1082,13 @@ internal static class Blocklayout {
                 int v = Lu.LuAdd(Lu.LuScale(cblock, pct, 6400), Tabledata.TdColdGet(model, row, BmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 Port.CellsSet(model, row + BmBlockSize(), v);
+                // D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text
+                // pass that ran while the percentage was still `auto` wrote
+                // its lines' height here and marked it `bm-content-block`;
+                // resolved, it is a definite height (CSS 2.1 10.5), so the
+                // mark goes, or a relative inline-block's `top: 50%` read the
+                // paragraph as indefinite and moved nought (9.4.3).
+                BmClearContentBlock(model, box);
                 int rflags = Tabledata.TdColdGet(model, row, Aspectratio.ArCellFlags());
                 if ((rflags & 1) == 1) {
                     Tabledata.TdColdPut(model, row, Aspectratio.ArCellFlags(), rflags - 1);

@@ -10447,6 +10447,30 @@ func rdFxMargin(model *port.Cells, facts *port.Cells, box int32, side int32) int
 	return blocklayout.BmAt(model, box, field)
 }
 
+func rdFxClampedBlock(model *port.Cells, box int32) int32 {
+	// Box `box`'s block size for 10.6.4: its size cell, `auto` kept,
+	// a length held to `max-height` then raised to `min-height`.
+	var h int32 = blocklayout.BmAt(model, box, blocklayout.BmBlockSize())
+	var hi int32 = blocklayout.BmAt(model, box, blocklayout.BmMaxBlock())
+	var lo int32 = blocklayout.BmAt(model, box, blocklayout.BmMinBlock())
+	if sizing.SzIsAuto(h) == 1 {
+		return h
+	}
+	if sizing.SzIsAuto(hi) == 0 {
+		if hi != sizing.SzNoMax() {
+			if h > hi {
+				h = hi
+			}
+		}
+	}
+	if sizing.SzIsAuto(lo) == 0 {
+		if lo > h {
+			h = lo
+		}
+	}
+	return h
+}
+
 func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32, pga int32, pgr int32) int32 {
 	// One fixed box on one page, appended to the placements.
 	// `oi` and `ob` are where the containing block's padding box starts
@@ -10580,7 +10604,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// asks for it.
 	var bs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
 	var be int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize()), room), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), rdFxClampedBlock(model, box), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize()), room), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.
@@ -12589,7 +12613,7 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 					if q >= 0 {
 						var f int32 = RdFpAt(placed, q, RdFpFrag())
 						var ci int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd()))
-						var cb int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))
+						var cb int32 = (fragment.FrAt(frags, f, fragment.FfBlockSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))) + blocklayout.BmAlignPadOf(model, parent)
 						var bdef int32 = rdRelDefinite(model, parent)
 						var vert int32 = wm.WmVertical(fragment.FrAt(frags, f, fragment.FfMode()))
 						var cw int32 = ci

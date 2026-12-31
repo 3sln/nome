@@ -172,6 +172,9 @@ pub fn bm_grid_frozen() -> i32 {
 pub fn bm_edge_avail() -> i32 {
     return td_cold_base() + 48;
 }
+pub fn bm_align_pad() -> i32 {
+    return td_cold_base() + 49;
+}
 pub fn bm_align_content() -> i32 {
     return td_cold_base() + 40;
 }
@@ -251,6 +254,21 @@ pub fn bm_put(mut model: &mut crate::port::Cells, r#box: i32, field: i32, v: i32
     // D1774: field `field` of box `box`'s row set to `v`, hot or cold,
     // as a direct `cells-set` of the row's cell was.
     return td_field_put(model, r#box * bm_stride(), field, v);
+}
+pub fn bm_align_pad_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // What `bm-align-pad` added to box `box`'s block-start edge, nought
+    // for none.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let v: i32 = bm_at(model, r#box, bm_align_pad());
+    if sz_is_auto(v) == 1 {
+        return 0;
+    }
+    return v;
 }
 pub fn bm_inline_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The computed inline size, or `auto` for a box the arena does not
@@ -524,6 +542,22 @@ pub fn bm_set_content_block(mut model: &mut crate::port::Cells, r#box: i32) -> i
     let flags: i32 = crate::port::cells_at(model, at);
     if (flags & 32) == 0 {
         crate::port::cells_set(model, at, flags + 32);
+    }
+    return 0;
+}
+pub fn bm_clear_content_block(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2016: `bm-set-content-block`'s mark taken off, where the box's
+    // height is no longer the line total the text pass wrote.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 32) == 32 {
+        crate::port::cells_set(model, at, flags - 32);
     }
     return 0;
 }
@@ -1071,6 +1105,13 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             let v: i32 = lu_add(lu_scale(cblock, pct, 6400), td_cold_get(model, row, bm_block_pct_add()));
             // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
             crate::port::cells_set(model, row + bm_block_size(), v);
+            // D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text
+            // pass that ran while the percentage was still `auto` wrote
+            // its lines' height here and marked it `bm-content-block`;
+            // resolved, it is a definite height (CSS 2.1 10.5), so the
+            // mark goes, or a relative inline-block's `top: 50%` read the
+            // paragraph as indefinite and moved nought (9.4.3).
+            bm_clear_content_block(model, r#box);
             let rflags: i32 = td_cold_get(model, row, ar_cell_flags());
             if (rflags & 1) == 1 {
                 td_cold_put(model, row, ar_cell_flags(), rflags - 1);

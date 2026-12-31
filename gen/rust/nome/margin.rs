@@ -3682,12 +3682,22 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
             }
             mg_model_set(model, bf, bm_inline_size(), mi_at(inst, i, mi_cw()));
             mg_model_set(model, bf, bm_block_size(), ch - off);
+            // D2016: and how much, for a percentage offset whose
+            // containing block is the box (`bm-align-pad-of`).
+            if off > 0 {
+                mg_model_set(model, bf, bm_align_pad(), off);
+            }
             let edge0: i32 = mg_model(model, bf, bm_edges_block_start());
             mg_model_set(model, bf, bm_edges_block_start(), edge0 + off);
             if (edge0 + off) > 0 {
                 af_set(facts, bf, af_top_edge(), 1);
             }
             af_set(facts, bf, af_height_auto(), 0);
+            // D2016: nor is it the text pass's line total any more
+            // (`bm-content-block`), so a relative inline-block's
+            // percentage offset against it resolves (`rd-rel-definite`),
+            // as a relative span's does (`tp-definite-block`).
+            bm_clear_content_block(model, bf);
             if bf < crate::port::cells_len(auto) {
                 crate::port::cells_set(auto, bf, 0);
             }

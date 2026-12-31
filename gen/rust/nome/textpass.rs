@@ -2293,6 +2293,8 @@ pub(crate) fn tp_line_left(model: &mut crate::port::Cells, b: i32, rtl: i32) -> 
 pub(crate) fn tp_definite_block(model: &mut crate::port::Cells, auto: &mut crate::port::Cells, b: i32) -> i32 {
     // D1447: box `b`'s content block size where it is definite -- a
     // height the text pass did not write (`auto`) -- else -1.
+    // D2016: a margin box's with the padding its alignment added back:
+    // the box's own height (css-page-3 5.1 aligns the content in it).
     if (b < crate::port::cells_len(auto)) && (crate::port::cells_at(auto, b) == 1) {
         return -1;
     }
@@ -2300,7 +2302,7 @@ pub(crate) fn tp_definite_block(model: &mut crate::port::Cells, auto: &mut crate
     if sz_is_auto(v) == 1 {
         return -1;
     }
-    return v;
+    return v + bm_align_pad_of(model, b);
 }
 pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells, up: &mut crate::port::Cells, emph: &mut crate::port::Cells, cbi: i32, cbb: i32) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per

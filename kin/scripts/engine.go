@@ -13110,6 +13110,96 @@ func main() {
 					xy("", `<div style="height:30px"><div style="position:sticky;top:10%">a</div></div>`)+" | "+
 					xy(`@page{@bottom-left{padding-top:10px}}`, `<div style="height:30px"><div style="position:sticky;top:10px">a</div></div>`),
 				"0,19 0,59 | 0,19 0,59 | 0,19 0,87 | 0,19 0,57 | 0,19 0,55 | 0,19 0,59")
+			// D2014-D2016 (parking lot (aa); eager-windows plan note §54).
+			// Each row's forms are drawn twice: with the percentage, then
+			// with the length it resolves to, and the two must draw alike.
+			glyphsOf := func(src string) string {
+				doc := mustNome(gengine.Expand(`<style>` + fontCSS + `body{margin:0}</style>` + src))
+				mustNome(doc.Resolve(gengine))
+				projection, err := gengine.Project(doc, gmedium)
+				if err != nil {
+					return "error"
+				}
+				var out []string
+				for page := int32(0); page < projection.Pages(); page++ {
+					tape := port.NewCells()
+					projection.DisplayList(gengine, doc, page, tape)
+					for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+						if o := displaylist.DlOp(tape, op); (o == displaylist.DlGlyphs() || o == 29) && displaylist.DlGlyphCount(tape, op) > 0 {
+							out = append(out, fmt.Sprintf("%d,%d", displaylist.DlGlyphX(tape, op, 0)/64, displaylist.DlGlyphY(tape, op, 0)/64))
+						}
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			body := func(inner string) string { return glyphsOf(`<div style="` + font + `">` + inner + `</div>`) }
+			// D2014: A RELATIVE INLINE's PERCENTAGE OFFSET IN A PARAGRAPH
+			// WHOSE HEIGHT IS A PERCENTAGE is of that height (CSS 2.1 9.3.2,
+			// 10.5: resolved against the 60px block, it is definite). The
+			// text pass moves a span's glyphs by its offset and ran before
+			// the percentage resolved, so the paragraph read `auto` and
+			// `top: 50%` moved nought (`a` at 9); an inline-block's offset,
+			// resolved after layout, read the text pass's line-total mark
+			// (`bm-content-block`) on the resolved height, nought too. Each
+			// against the same paragraph at the length: `height: 100%` as
+			// 60px (`a` 30px down, 39), `50%` as 30px with `bottom: 50%`
+			// (15px up, -5), an inline-block in `100%` (39), and
+			// `calc(50% + 10px)` as 40px (29).
+			para := func(h, span string) string {
+				return body(`<div style="height:60px"><div style="height:` + h + `">x` + span + `</div></div>`)
+			}
+			relTop := `<span style="position:relative;top:50%">a</span>`
+			relBottom := `<span style="position:relative;bottom:50%">a</span>`
+			relBlock := `<span style="display:inline-block;position:relative;top:50%">a</span>`
+			check("D2014 a relative inline's percentage offset in a percentage-height paragraph is of its height (top; bottom; an inline-block; calc), as at the length",
+				para("100%", relTop)+" | "+para("50%", relBottom)+" | "+para("100%", relBlock)+" | "+para("calc(50% + 10px)", relTop)+" / "+
+					para("60px", relTop)+" | "+para("30px", relBottom)+" | "+para("60px", relBlock)+" | "+para("40px", relTop),
+				"0,9 5,39 | 0,9 5,-5 | 0,9 5,39 | 0,9 5,29 / 0,9 5,39 | 0,9 5,-5 | 0,9 5,39 | 0,9 5,29")
+			// D2015: AN ABSOLUTELY POSITIONED BOX's CLAMPS IN CSS 2.1 10.6.4
+			// (10.7: the ladder is solved again with `max-height`, then
+			// `min-height`, as `height`). The box was laid out clamped but
+			// placed by `bottom` at its unclamped height: the line total
+			// the text pass wrote for `auto`, or the specified `height`.
+			// In a 60px positioned block, `bottom: 0`: `min-height: 50%`
+			// (30px, `x` at 39; it was 57, 12px), `height: 100px;
+			// max-height: 50%` (39; it was -31), `max-height: 10%` (6px,
+			// 63; it was 57); a fixed box's `min-height: 50%` of the 100px
+			// page area (59; it was 97). Each against `height` at the length.
+			abs := func(css string) string {
+				return body(`<div style="height:60px;position:relative"><div style="position:absolute;bottom:0;` + css + `">x</div></div>`)
+			}
+			fixed := func(css string) string {
+				return body(`<div style="position:fixed;bottom:0;` + css + `">x</div>`)
+			}
+			check("D2015 an absolutely positioned box placed by bottom takes its percentage min-height and max-height (min; max; a max below its content; fixed), as at the length",
+				abs("min-height:50%")+" | "+abs("height:100px;max-height:50%")+" | "+abs("max-height:10%")+" | "+fixed("min-height:50%")+" / "+
+					abs("height:30px")+" | "+abs("height:30px")+" | "+abs("height:6px")+" | "+fixed("height:50px"),
+				"0,39 | 0,39 | 0,63 | 0,59 / 0,39 | 0,39 | 0,63 | 0,59")
+			// D2016: A MARGIN BOX's ALIGNMENT DOES NOT CHANGE ITS CONTAINING
+			// BLOCK. `middle` and `bottom` (css-page-3 5.1) were carried as
+			// padding the box's height holds, so a relative box whose
+			// containing block is the margin box (an inline running element
+			// `.h`, a span) took its percentage of the content's height:
+			// `top: 50%` of the 60px `@bottom-left` box moved `a` by half
+			// the line, not 30px. Top, middle, bottom: a span at `top:
+			// 50%` and `bottom: 50%`, an inline-block at `top: 50%`, each
+			// against the same at 30px.
+			mbox := func(va, inner string) string {
+				return glyphsOf(`<style>@page{margin-bottom:60px;@bottom-left{content:element(h);width:300px;vertical-align:` + va + `}}.h{position:running(h);` + font + `}</style><span class=h>x` + inner + `</span><p style="` + font + `">y</p>`)
+			}
+			aligned := func(top, bottom string) string {
+				var out []string
+				for _, va := range []string{"top", "middle", "bottom"} {
+					out = append(out, mbox(va, `<span style="position:relative;top:`+top+`">a</span>`)+" "+
+						mbox(va, `<span style="position:relative;bottom:`+bottom+`">a</span>`)+" "+
+						mbox(va, `<span style="display:inline-block;position:relative;top:`+top+`">a</span>`))
+				}
+				return strings.Join(out, " | ")
+			}
+			check("D2016 a percentage offset in a middle- or bottom-aligned margin box is of the box's height (top, middle, bottom; a span's top and bottom; an inline-block), as at the length",
+				aligned("50%", "50%")+" / "+aligned("30px", "30px"),
+				"0,19 0,54 5,84 0,19 0,54 5,24 0,19 0,54 5,84 | 0,19 0,75 5,105 0,19 0,75 5,45 0,19 0,75 5,105 | 0,19 0,96 5,126 0,19 0,96 5,66 0,19 0,96 5,126 / "+
+					"0,19 0,54 5,84 0,19 0,54 5,24 0,19 0,54 5,84 | 0,19 0,75 5,105 0,19 0,75 5,45 0,19 0,75 5,105 | 0,19 0,96 5,126 0,19 0,96 5,66 0,19 0,96 5,126")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

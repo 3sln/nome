@@ -832,6 +832,36 @@ func LoRelShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, axis int
 	return round.RdRelOffset(loRelInset(t, rows, lens, el, wm.PxTop(), ch), loRelInset(t, rows, lens, el, wm.PxBottom(), ch), 0)
 }
 
+func LoInlineRelPct(boxes *port.Cells, t []byte, rows *port.Cells) int32 {
+	// D2014 (parking lot (aa)): 1 when some INLINE box (outer `inline`,
+	// inner `flow`) is `position: relative` with a percentage inset.
+	// The text pass moves such a box's glyphs (`lo-rel-shift`), the
+	// percentage of its block container's content size where that is
+	// definite (`tp-definite-block`), so a container whose height is a
+	// percentage has to have it resolved BEFORE the pass, as
+	// `bm-atomic-pct-blocks`' boxes do (CSS 2.1 9.3.2, 10.5): resolved
+	// after it, the `height: 100%` paragraph of a 60px block read as
+	// `auto` and `top: 50%` moved its text nought.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow())) {
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 0 {
+				var k int32 = 0
+				for k < 4 {
+					if usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+k) != sizing.SzAuto() {
+						return 1
+					}
+					k += 1
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b int32, el int32, into *port.Cells) int32 {
 	// One out-of-flow box's row: the box, its four insets in the
 	// inline-start, inline-end, block-start, block-end order of its

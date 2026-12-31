@@ -764,6 +764,35 @@ internal static class Layoutfill {
         }
         return Round.RdRelOffset(LoRelInset(t, rows, lens, el, Wm.PxTop(), ch), LoRelInset(t, rows, lens, el, Wm.PxBottom(), ch), 0);
     }
+    public static int LoInlineRelPct(Port.Cells boxes, byte[] t, Port.Cells rows) {
+        // D2014 (parking lot (aa)): 1 when some INLINE box (outer `inline`,
+        // inner `flow`) is `position: relative` with a percentage inset.
+        // The text pass moves such a box's glyphs (`lo-rel-shift`), the
+        // percentage of its block container's content size where that is
+        // definite (`tp-definite-block`), so a container whose height is a
+        // percentage has to have it resolved BEFORE the pass, as
+        // `bm-atomic-pct-blocks`' boxes do (CSS 2.1 9.3.2, 10.5): resolved
+        // after it, the `height: 100%` paragraph of a 60px block read as
+        // `auto` and `top: 50%` moved its text nought.
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlow()))) {
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 0) {
+                    int k = 0;
+                    while (k < 4) {
+                        if (Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + k) != Sizing.SzAuto()) {
+                            return 1;
+                        }
+                        k += 1;
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     internal static int LoOutRow(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, int b, int el, Port.Cells into) {
         // One out-of-flow box's row: the box, its four insets in the
         // inline-start, inline-end, block-start, block-end order of its

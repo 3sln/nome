@@ -2453,6 +2453,8 @@ func tpDefiniteBlock(model *port.Cells, auto *port.Cells, b int32) int32 {
 	autoV := auto.V
 	// D1447: box `b`'s content block size where it is definite -- a
 	// height the text pass did not write (`auto`) -- else -1.
+	// D2016: a margin box's with the padding its alignment added back:
+	// the box's own height (css-page-3 5.1 aligns the content in it).
 	if (b < int32(len(autoV))) && (autoV[b] == 1) {
 		return -1
 	}
@@ -2460,7 +2462,7 @@ func tpDefiniteBlock(model *port.Cells, auto *port.Cells, b int32) int32 {
 	if sizing.SzIsAuto(v) == 1 {
 		return -1
 	}
-	return v
+	return v + blocklayout.BmAlignPadOf(model, b)
 }
 
 func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells, up *port.Cells, emph *port.Cells, cbi int32, cbb int32) int32 {

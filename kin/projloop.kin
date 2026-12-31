@@ -82,7 +82,7 @@
             [nome.tabledata :refer [td-slot]]
             [nome.tablelayout :refer [tl-prepare tl-widths tl-squeezed]]
             [nome.layoutfill :refer [lo-overflow-clips lo-positioned-rows-in lo-grid-columns lo-layout-facts
-                                     lo-sparse]]
+                                     lo-sparse lo-inline-rel-pct]]
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
@@ -2667,8 +2667,10 @@
                     (cells-set cursor-state 8 (pl-fwd-label)))
                 (xp-end nodes text xsave) (return 0)))))
       (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
-      (comment "text pass reads to measure its line.")
-      (if (or (> (mm-row-count model (td-slot)) 0) (== (bm-atomic-pct-blocks model boxes) 1))
+      (comment "text pass reads to measure its line; and a paragraph's, where")
+      (comment "a relative inline's percentage offset is of it (D2014).")
+      (if (or (or (> (mm-row-count model (td-slot)) 0) (== (bm-atomic-pct-blocks model boxes) 1))
+              (== (lo-inline-rel-pct boxes t rows) 1))
         (let [^Cells prewidths (new-cells) ^:mut ^I32 pi 0 ^:mut ^I32 pp 0]
           (while (< pi (bx-count boxes)) (do (cells-push prewidths 0) (set pi (+ pi 1))))
           (while (< pp 2)

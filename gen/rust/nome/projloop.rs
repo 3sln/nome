@@ -3210,8 +3210,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
     }
     // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
-    // text pass reads to measure its line.
-    if (mm_row_count(model, td_slot()) > 0) || (bm_atomic_pct_blocks(model, boxes) == 1) {
+    // text pass reads to measure its line; and a paragraph's, where
+    // a relative inline's percentage offset is of it (D2014).
+    if ((mm_row_count(model, td_slot()) > 0) || (bm_atomic_pct_blocks(model, boxes) == 1)) || (lo_inline_rel_pct(boxes, t, rows) == 1) {
         let prewidths: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut pi: i32 = 0;
         let mut pp: i32 = 0;

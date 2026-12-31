@@ -225,6 +225,10 @@ func BmEdgeAvail() int32 {
 	return tabledata.TdColdBase() + 48
 }
 
+func BmAlignPad() int32 {
+	return tabledata.TdColdBase() + 49
+}
+
 func BmAlignContent() int32 {
 	return tabledata.TdColdBase() + 40
 }
@@ -323,6 +327,22 @@ func BmPut(model *port.Cells, box int32, field int32, v int32) int32 {
 	// D1774: field `field` of box `box`'s row set to `v`, hot or cold,
 	// as a direct `cells-set` of the row's cell was.
 	return tabledata.TdFieldPut(model, box*BmStride(), field, v)
+}
+
+func BmAlignPadOf(model *port.Cells, box int32) int32 {
+	// What `bm-align-pad` added to box `box`'s block-start edge, nought
+	// for none.
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var v int32 = BmAt(model, box, BmAlignPad())
+	if sizing.SzIsAuto(v) == 1 {
+		return 0
+	}
+	return v
 }
 
 func BmInlineOf(model *port.Cells, box int32) int32 {
@@ -631,6 +651,24 @@ func BmSetContentBlock(model *port.Cells, box int32) int32 {
 	var flags int32 = modelV[at]
 	if (flags & 32) == 0 {
 		modelV[at] = (flags + 32)
+	}
+	return 0
+}
+
+func BmClearContentBlock(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// D2016: `bm-set-content-block`'s mark taken off, where the box's
+	// height is no longer the line total the text pass wrote.
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	if (flags & 32) == 32 {
+		modelV[at] = (flags - 32)
 	}
 	return 0
 }
@@ -1220,6 +1258,13 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), tabledata.TdColdGet(model, row, BmBlockPctAdd()))
 			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
 			port.CellsSet(model, row+BmBlockSize(), v)
+			// D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text
+			// pass that ran while the percentage was still `auto` wrote
+			// its lines' height here and marked it `bm-content-block`;
+			// resolved, it is a definite height (CSS 2.1 10.5), so the
+			// mark goes, or a relative inline-block's `top: 50%` read the
+			// paragraph as indefinite and moved nought (9.4.3).
+			BmClearContentBlock(model, box)
 			var rflags int32 = tabledata.TdColdGet(model, row, aspectratio.ArCellFlags())
 			if (rflags & 1) == 1 {
 				tabledata.TdColdPut(model, row, aspectratio.ArCellFlags(), rflags-1)

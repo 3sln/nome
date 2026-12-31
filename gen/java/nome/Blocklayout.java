@@ -149,6 +149,9 @@ final class Blocklayout {
     public static int bmEdgeAvail() {
         return Tabledata.tdColdBase() + 48;
     }
+    public static int bmAlignPad() {
+        return Tabledata.tdColdBase() + 49;
+    }
     public static int bmAlignContent() {
         return Tabledata.tdColdBase() + 40;
     }
@@ -228,6 +231,21 @@ final class Blocklayout {
         // D1774: field `field` of box `box`'s row set to `v`, hot or cold,
         // as a direct `cells-set` of the row's cell was.
         return Tabledata.tdFieldPut(model, box * bmStride(), field, v);
+    }
+    public static int bmAlignPadOf(Port.Cells model, int box) {
+        // What `bm-align-pad` added to box `box`'s block-start edge, nought
+        // for none.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int v = bmAt(model, box, bmAlignPad());
+        if (Sizing.szIsAuto(v) == 1) {
+            return 0;
+        }
+        return v;
     }
     public static int bmInlineOf(Port.Cells model, int box) {
         // The computed inline size, or `auto` for a box the arena does not
@@ -501,6 +519,22 @@ final class Blocklayout {
         int flags = Port.cellsAt(model, at);
         if ((flags & 32) == 0) {
             Port.cellsSet(model, at, flags + 32);
+        }
+        return 0;
+    }
+    public static int bmClearContentBlock(Port.Cells model, int box) {
+        // D2016: `bm-set-content-block`'s mark taken off, where the box's
+        // height is no longer the line total the text pass wrote.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = Port.cellsAt(model, at);
+        if ((flags & 32) == 32) {
+            Port.cellsSet(model, at, flags - 32);
         }
         return 0;
     }
@@ -1048,6 +1082,13 @@ final class Blocklayout {
                 int v = Lu.luAdd(Lu.luScale(cblock, pct, 6400), Tabledata.tdColdGet(model, row, bmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 Port.cellsSet(model, row + bmBlockSize(), v);
+                // D2014 (parking lot (aa)): AND IT IS NO LINE TOTAL. A text
+                // pass that ran while the percentage was still `auto` wrote
+                // its lines' height here and marked it `bm-content-block`;
+                // resolved, it is a definite height (CSS 2.1 10.5), so the
+                // mark goes, or a relative inline-block's `top: 50%` read the
+                // paragraph as indefinite and moved nought (9.4.3).
+                bmClearContentBlock(model, box);
                 int rflags = Tabledata.tdColdGet(model, row, Aspectratio.arCellFlags());
                 if ((rflags & 1) == 1) {
                     Tabledata.tdColdPut(model, row, Aspectratio.arCellFlags(), rflags - 1);

@@ -9848,6 +9848,29 @@ final class Round {
         }
         return Blocklayout.bmAt(model, box, field);
     }
+    public static int rdFxClampedBlock(Port.Cells model, int box) {
+        // Box `box`'s block size for 10.6.4: its size cell, `auto` kept,
+        // a length held to `max-height` then raised to `min-height`.
+        int h = Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize());
+        int hi = Blocklayout.bmAt(model, box, Blocklayout.bmMaxBlock());
+        int lo = Blocklayout.bmAt(model, box, Blocklayout.bmMinBlock());
+        if (Sizing.szIsAuto(h) == 1) {
+            return h;
+        }
+        if (Sizing.szIsAuto(hi) == 0) {
+            if (hi != Sizing.szNoMax()) {
+                if (h > hi) {
+                    h = hi;
+                }
+            }
+        }
+        if (Sizing.szIsAuto(lo) == 0) {
+            if (lo > h) {
+                h = lo;
+            }
+        }
+        return h;
+    }
     public static int rdFxOne(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -9981,7 +10004,7 @@ final class Round {
         // asks for it.
         int bs = Layoutplans.mpEval(model, box, 100, room, rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room));
         int be = Layoutplans.mpEval(model, box, 101, room, rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room));
-        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize()), room), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), rdFxClampedBlock(model, box), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize()), room), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -11903,7 +11926,7 @@ final class Round {
                         if (q >= 0) {
                             int f = rdFpAt(placed, q, rdFpFrag());
                             int ci = Fragment.frAt(frags, f, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineEnd()));
-                            int cb = Fragment.frAt(frags, f, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockEnd()));
+                            int cb = (Fragment.frAt(frags, f, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockEnd()))) + Blocklayout.bmAlignPadOf(model, parent);
                             int bdef = rdRelDefinite(model, parent);
                             int vert = Wm.wmVertical(Fragment.frAt(frags, f, Fragment.ffMode()));
                             int cw = ci;

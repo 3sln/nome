@@ -784,6 +784,30 @@
   (return (rd-rel-offset (lo-rel-inset t rows lens el (px-top) ch)
                          (lo-rel-inset t rows lens el (px-bottom) ch) 0)))
 
+(defn ^:pub ^I32 lo-inline-rel-pct [^Cells boxes ^Blob t ^Cells rows]
+  (comment "D2014 (parking lot (aa)): 1 when some INLINE box (outer `inline`,")
+  (comment "inner `flow`) is `position: relative` with a percentage inset.")
+  (comment "The text pass moves such a box's glyphs (`lo-rel-shift`), the")
+  (comment "percentage of its block container's content size where that is")
+  (comment "definite (`tp-definite-block`), so a container whose height is a")
+  (comment "percentage has to have it resolved BEFORE the pass, as")
+  (comment "`bm-atomic-pct-blocks`' boxes do (CSS 2.1 9.3.2, 10.5): resolved")
+  (comment "after it, the `height: 100%` paragraph of a 60px block read as")
+  (comment "`auto` and `top: 50%` moved its text nought.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (and (== (bx-at boxes b (bf-outer)) (ot-inline))
+                                    (== (bx-at boxes b (bf-inner)) (it-flow))))
+              (if (== (ut-word t rows el (us-position) (kwt-positioned)) 0)
+                (let [^:mut ^I32 k 0]
+                  (while (< k 4)
+                    (do (if (!= (ul-inset-pct-of t rows el (+ (ul-top) k)) (sz-auto))
+                          (return 1))
+                        (set k (+ k 1))))))))
+          (set b (+ b 1))))
+    (return 0)))
+
 (defn ^I32 lo-out-row [^Blob t ^Cells rows ^Cells lens ^Cells wmd ^I32 b
                        ^I32 el ^:mut ^Cells into]
   (comment "One out-of-flow box's row: the box, its four insets in the")

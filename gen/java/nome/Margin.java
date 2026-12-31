@@ -3631,12 +3631,22 @@ final class Margin {
                 }
                 mgModelSet(model, bf, Blocklayout.bmInlineSize(), miAt(inst, i, miCw()));
                 mgModelSet(model, bf, Blocklayout.bmBlockSize(), ch - off);
+                // D2016: and how much, for a percentage offset whose
+                // containing block is the box (`bm-align-pad-of`).
+                if (off > 0) {
+                    mgModelSet(model, bf, Blocklayout.bmAlignPad(), off);
+                }
                 int edge0 = mgModel(model, bf, Blocklayout.bmEdgesBlockStart());
                 mgModelSet(model, bf, Blocklayout.bmEdgesBlockStart(), edge0 + off);
                 if ((edge0 + off) > 0) {
                     Adjoin.afSet(facts, bf, Adjoin.afTopEdge(), 1);
                 }
                 Adjoin.afSet(facts, bf, Adjoin.afHeightAuto(), 0);
+                // D2016: nor is it the text pass's line total any more
+                // (`bm-content-block`), so a relative inline-block's
+                // percentage offset against it resolves (`rd-rel-definite`),
+                // as a relative span's does (`tp-definite-block`).
+                Blocklayout.bmClearContentBlock(model, bf);
                 if (bf < Port.cellsLen(auto)) {
                     Port.cellsSet(auto, bf, 0);
                 }

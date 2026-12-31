@@ -140,7 +140,7 @@
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-align-pad-of bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -2125,10 +2125,12 @@
 (defn ^I32 tp-definite-block [^Cells model ^Cells auto ^I32 b]
   (comment "D1447: box `b`'s content block size where it is definite -- a")
   (comment "height the text pass did not write (`auto`) -- else -1.")
+  (comment "D2016: a margin box's with the padding its alignment added back:")
+  (comment "the box's own height (css-page-3 5.1 aligns the content in it).")
   (if (and (< b (cells-len auto)) (== (cells-at auto b) 1)) (return -1))
   (let [^I32 v (bm-at model b (bm-block-size))]
     (if (== (sz-is-auto v) 1) (return -1))
-    (return v)))
+    (return (+ v (bm-align-pad-of model b)))))
 
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes

@@ -2234,6 +2234,8 @@ internal static class Textpass {
     internal static int TpDefiniteBlock(Port.Cells model, Port.Cells auto, int b) {
         // D1447: box `b`'s content block size where it is definite -- a
         // height the text pass did not write (`auto`) -- else -1.
+        // D2016: a margin box's with the padding its alignment added back:
+        // the box's own height (css-page-3 5.1 aligns the content in it).
         if ((b < Port.CellsLen(auto)) && (Port.CellsAt(auto, b) == 1)) {
             return -1;
         }
@@ -2241,7 +2243,7 @@ internal static class Textpass {
         if (Sizing.SzIsAuto(v) == 1) {
             return -1;
         }
-        return v;
+        return v + Blocklayout.BmAlignPadOf(model, b);
     }
     public static int TpParaRuns(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, byte[][] faces, Port.Cells memo, Port.Cells cps, Port.Cells owner, Port.Cells buf, Port.Cells @out, Port.Cells levels, Port.Cells lmetrics, Port.Cells lbs, Port.Cells model, int b, int el, int root, int colour, int count, Port.Cells bstart, Port.Cells bavail, Port.Cells cum, int indent, Port.Cells hflags, Port.Cells hmarks, Port.Cells hglyphs, Port.Cells hadvances, int hglyph, int hyw, int pface, Port.Cells bface, Port.Cells seen, Port.Cells texts, Port.Cells runs, Port.Cells links, Port.Cells wrote, int featureMode, int clamped, Port.Cells initial, Port.Cells orient, Port.Cells up, Port.Cells emph, int cbi, int cbb) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per

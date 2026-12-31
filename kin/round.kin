@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bm-align-pad-of bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell bl-slice-whole-cell
@@ -9592,6 +9592,27 @@
         (set field (bm-margin-inline-end))))
     (return (bm-at model box field))))
 
+;; D2015 (parking lot (aa)): CSS 2.1 10.7 CLAMPS THE HEIGHT 10.6.4 SOLVES
+;; WITH. `If this tentative height is greater than max-height, the rules
+;; above are applied again, using the computed value of max-height as the
+;; computed value for height`; then `min-height` the same. The box is laid
+;; out at its clamped size, but the ladder took the size cell as it was -- a
+;; specified `height`, or the line total the text pass wrote into an `auto`
+;; one (`bm-content-block`) -- so a box placed by `bottom` with a clamp sat
+;; where its unclamped height put it (`bottom: 0; min-height: 50%` in a 60px
+;; containing block: `top` 48, not 30). `mp-block` resolved the clamps
+;; against the containing block's height first.
+(defn ^I32 rd-fx-clamped-block [^Cells model ^I32 box]
+  (comment "Box `box`'s block size for 10.6.4: its size cell, `auto` kept,")
+  (comment "a length held to `max-height` then raised to `min-height`.")
+  (let [^:mut ^I32 h (bm-at model box (bm-block-size))
+        ^I32 hi (bm-at model box (bm-max-block))
+        ^I32 lo (bm-at model box (bm-min-block))]
+    (if (== (sz-is-auto h) 1) (return h))
+    (if (== (sz-is-auto hi) 0) (if (!= hi (sz-no-max)) (if (> h hi) (set h hi))))
+    (if (== (sz-is-auto lo) 0) (if (> lo h) (set h lo)))
+    (return h)))
+
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -9752,7 +9773,7 @@
       (po-block room
                 (bm-at model box (bm-edges-block-start)) 0 0
                 (bm-at model box (bm-edges-block-end))
-                (bm-at model box (bm-block-size))
+                (rd-fx-clamped-block model box)
                 bs
                 be
                 (bm-at model box (bm-margin-block-start))
@@ -11746,9 +11767,10 @@
                               ^I32 ci (- (fr-at frags f (ff-inline-size))
                                          (+ (bm-at model parent (bm-edges-inline-start))
                                             (bm-at model parent (bm-edges-inline-end))))
-                              ^I32 cb (- (fr-at frags f (ff-block-size))
-                                         (+ (bm-at model parent (bm-edges-block-start))
-                                            (bm-at model parent (bm-edges-block-end))))
+                              ^I32 cb (+ (- (fr-at frags f (ff-block-size))
+                                            (+ (bm-at model parent (bm-edges-block-start))
+                                               (bm-at model parent (bm-edges-block-end))))
+                                         (bm-align-pad-of model parent))
                               ^I32 bdef (rd-rel-definite model parent)
                               ^I32 vert (wm-vertical (fr-at frags f (ff-mode)))
                               ^:mut ^I32 cw ci ^:mut ^I32 ch cb

@@ -3426,8 +3426,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 	}
 	// AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
-	// text pass reads to measure its line.
-	if (modelmeta.MmRowCount(model, tabledata.TdSlot()) > 0) || (blocklayout.BmAtomicPctBlocks(model, boxes) == 1) {
+	// text pass reads to measure its line; and a paragraph's, where
+	// a relative inline's percentage offset is of it (D2014).
+	if ((modelmeta.MmRowCount(model, tabledata.TdSlot()) > 0) || (blocklayout.BmAtomicPctBlocks(model, boxes) == 1)) || (layoutfill.LoInlineRelPct(boxes, t, rows) == 1) {
 		var prewidths *port.Cells = port.NewCells()
 		var pi int32 = 0
 		var pp int32 = 0

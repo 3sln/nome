@@ -61,8 +61,8 @@
 ;; always wrote -- and 42-49 `sz-auto` again (D1846, a grid item's
 ;; percentages kept for its area, `bm-grid-pct`; D1856, a kept `max-height`'s
 ;; `calc()` length and the item's frozen contribution; D1857, the width the
-;; percentage edges were resolved against; 49 is spare: the count stays even,
-;; since `tc-hash-box` hashes the fields in pairs), then D1854's four clamps:
+;; percentage edges were resolved against; 49, D2016, a margin box's
+;; alignment padding, `bm-align-pad`), then D1854's four clamps:
 ;; 50 `min-inline-size` and 52 `min-block-size` nought, 51 and 53 the
 ;; maxima's `sz-no-max` -- each minimum just before its maximum, as the two
 ;; row cells were, so `(+ min k)` still names the pair.

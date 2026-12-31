@@ -9848,6 +9848,29 @@ internal static class Round {
         }
         return Blocklayout.BmAt(model, box, field);
     }
+    internal static int RdFxClampedBlock(Port.Cells model, int box) {
+        // Box `box`'s block size for 10.6.4: its size cell, `auto` kept,
+        // a length held to `max-height` then raised to `min-height`.
+        int h = Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize());
+        int hi = Blocklayout.BmAt(model, box, Blocklayout.BmMaxBlock());
+        int lo = Blocklayout.BmAt(model, box, Blocklayout.BmMinBlock());
+        if (Sizing.SzIsAuto(h) == 1) {
+            return h;
+        }
+        if (Sizing.SzIsAuto(hi) == 0) {
+            if (hi != Sizing.SzNoMax()) {
+                if (h > hi) {
+                    h = hi;
+                }
+            }
+        }
+        if (Sizing.SzIsAuto(lo) == 0) {
+            if (lo > h) {
+                h = lo;
+            }
+        }
+        return h;
+    }
     internal static int RdFxOne(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -9981,7 +10004,7 @@ internal static class Round {
         // asks for it.
         int bs = Layoutplans.MpEval(model, box, 100, room, RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room));
         int be = Layoutplans.MpEval(model, box, 101, room, RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room));
-        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), room), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
+        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), RdFxClampedBlock(model, box), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), room), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -11903,7 +11926,7 @@ internal static class Round {
                         if (q >= 0) {
                             int f = RdFpAt(placed, q, RdFpFrag());
                             int ci = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineEnd()));
-                            int cb = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd()));
+                            int cb = (Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd()))) + Blocklayout.BmAlignPadOf(model, parent);
                             int bdef = RdRelDefinite(model, parent);
                             int vert = Wm.WmVertical(Fragment.FrAt(frags, f, Fragment.FfMode()));
                             int cw = ci;
