@@ -26,7 +26,7 @@ func TdColdBase() int32 {
 }
 
 func TdColdCount() int32 {
-	return 54
+	return 60
 }
 
 func TdColdTag() int32 {
@@ -34,11 +34,14 @@ func TdColdTag() int32 {
 }
 
 func TdColdWidth() int32 {
-	return 56
+	return 62
 }
 
 func TdColdDefault(field int32) int32 {
 	var k int32 = field - TdColdBase()
+	if k >= 54 {
+		return sizing.SzAuto()
+	}
 	if k >= 50 {
 		if (k == 51) || (k == 53) {
 			return sizing.SzNoMax()

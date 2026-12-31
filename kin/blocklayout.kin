@@ -297,7 +297,21 @@
 ;; those percentages `auto` (css-sizing-3 5.2.1c) -- so that the rows, sized
 ;; again once the percentages resolve, are what they were.
 (defn ^:pub ^I32 bm-grid-max-add [] (return (+ (td-cold-base) 46)))
+;; D2027 (parking lot (aa), note §58): AND EVERY BLOCK PERCENTAGE A RESOLVE
+;; WALK SPENT -- `height`, `min-height`, `max-height` in 64ths of a percent, the
+;; two clamps' `calc()` lengths, and the block edges a `border-box` box took
+;; off them (`sz-auto` none) -- kept, so that `rd-fx-one` can resolve an
+;; absolutely positioned box's subtree again once its own height is solved
+;; against its containing block's padding box (CSS 2.1 10.5: a child's
+;; percentage is of that height; the walk knew only the box's parent's).
+;; Written only where a percentage was spent, read only by that re-walk.
 (defn ^:pub ^I32 bm-grid-frozen [] (return (+ (td-cold-base) 47)))
+(defn ^:pub ^I32 bm-abs-pct [] (return (+ (td-cold-base) 54)))
+(defn ^:pub ^I32 bm-abs-min-pct [] (return (+ (td-cold-base) 55)))
+(defn ^:pub ^I32 bm-abs-max-pct [] (return (+ (td-cold-base) 56)))
+(defn ^:pub ^I32 bm-abs-min-add [] (return (+ (td-cold-base) 57)))
+(defn ^:pub ^I32 bm-abs-max-add [] (return (+ (td-cold-base) 58)))
+(defn ^:pub ^I32 bm-abs-edges [] (return (+ (td-cold-base) 59)))
 ;; D1857: AND THE WIDTH A BOX'S PERCENTAGE MARGINS, PADDINGS AND INLINE CLAMPS
 ;; WERE LAST RESOLVED AGAINST, `sz-auto` for never. css-sizing-3 5.2.1c: under
 ;; a box whose width its content decides (a shrink-to-fit inline-block or
@@ -1002,6 +1016,46 @@
     (td-cold-put model row (bm-grid-max-pct) (sz-auto)))
   (return 1))
 
+(defn ^I32 bm-abs-unstash [^:mut ^Cells model ^:mut ^Cells facts ^I32 box
+                           ^I32 cblock]
+  (comment "D2027: the percentages a first walk spent on `box` (`bm-abs-pct`),")
+  (comment "resolved again against `cblock`, its containing block's height as")
+  (comment "an absolutely positioned ancestor's re-walk now knows it, the")
+  (comment "`border-box` edges taken off as that walk took them. Nothing")
+  (comment "where `cblock` is not definite: the first walk's values stand.")
+  (comment "The kept cells stay, so every later re-walk resolves them anew.")
+  (if (== (sz-is-auto cblock) 1) (return 0))
+  (let [^I32 row (* box (bm-stride))
+        ^I32 hp (td-cold-get model row (bm-abs-pct))
+        ^I32 lp (td-cold-get model row (bm-abs-min-pct))
+        ^I32 xp (td-cold-get model row (bm-abs-max-pct))
+        ^I32 ge (td-cold-get model row (bm-abs-edges))
+        ^:mut ^I32 edges 0]
+    (if (and (== (sz-is-auto hp) 1) (and (== (sz-is-auto lp) 1) (== (sz-is-auto xp) 1)))
+      (return 0))
+    (if (== (sz-is-auto ge) 0) (set edges ge))
+    (if (== (sz-is-auto hp) 0)
+      (let [^I32 v (bm-less-edges (lu-add (lu-scale cblock hp 6400)
+                                          (td-cold-get model row (bm-block-pct-add)))
+                                  edges)]
+        (cells-set model (+ row (bm-block-size)) v)
+        (bm-clear-content-block model box)
+        (af-set facts box (af-height-auto) 0)
+        (if (== v 0)
+          (af-set facts box (af-height-zero) 1)
+          (af-set facts box (af-height-zero) 0))))
+    (if (== (sz-is-auto lp) 0)
+      (let [^:mut ^I32 ladd (td-cold-get model row (bm-abs-min-add))]
+        (if (or (== (sz-is-auto ladd) 1) (== ladd (sz-no-max))) (set ladd 0))
+        (td-cold-put model row (bm-min-block)
+                     (bm-less-edges (lu-add (lu-scale cblock lp 6400) ladd) edges))))
+    (if (== (sz-is-auto xp) 0)
+      (let [^:mut ^I32 xadd (td-cold-get model row (bm-abs-max-add))]
+        (if (or (== (sz-is-auto xadd) 1) (== xadd (sz-no-max))) (set xadd 0))
+        (td-cold-put model row (bm-max-block)
+                     (bm-less-edges (lu-add (lu-scale cblock xp 6400) xadd) edges)))))
+  (return 1))
+
 (defn ^I32 bm-grid-waits [^Cells model ^Cells facts ^I32 box]
   (comment "D1856: 1 where in-flow grid item `box`, whose area the rows size")
   (comment "(css-grid-2 11.1), is then of a definite block size its children's")
@@ -1029,6 +1083,31 @@
     (if (== (sz-is-auto lo) 0)
       (if (> lo v) (set v lo)))
     (return v)))
+
+(defn ^I32 bm-clamp-container [^:mut ^Cells model ^:mut ^Cells facts
+                               ^Cells boxes ^I32 box]
+  (comment "D2026: a flex or grid container's definite `height` held to its")
+  (comment "`max-height` and raised to its `min-height` (CSS 2.1 10.7) where")
+  (comment "it is written, so the layout reads its USED height: css-flexbox-1")
+  (comment "9.4 step 15 (a single-line row's line is the container's inner")
+  (comment "cross size, clamped), 9.2 step 4 / 9.3 (a column's main size),")
+  (comment "css-grid-2 12.1 (the grid's rows and `align-content` within its")
+  (comment "height). A block box's own size is clamped by `bl-block-size`;")
+  (comment "these took the specified cell whole (`height: 50px; max-height:")
+  (comment "30px` was 50px tall, its items aligned at the 50px foot).")
+  (if (and (!= (bx-at boxes box (bf-inner)) (it-flex))
+           (!= (bx-at boxes box (bf-inner)) (it-grid)))
+    (return 0))
+  (let [^I32 h (bm-at model box (bm-block-size))]
+    (if (== (sz-is-auto h) 1) (return 0))
+    (if (== (bm-content-block model box) 1) (return 0))
+    (let [^I32 v (bm-clamped-block model box h)]
+      (if (!= v h)
+        (do (bm-put model box (bm-block-size) v)
+            (if (== v 0)
+              (af-set facts box (af-height-zero) 1)
+              (af-set facts box (af-height-zero) 0))))))
+  (return 0))
 
 (defn ^I32 bm-resolve-blocks-in [^:mut ^Cells model ^:mut ^Cells facts
                                  ^Cells boxes ^Cells kids ^I32 box
@@ -1059,6 +1138,11 @@
     (return 0))
   (if (== (bit-and pend 16) 16)
     (bm-grid-unstash model facts box cblock))
+  (comment "D2027: 32, a re-walk under an absolutely positioned box whose")
+  (comment "height is now solved (`bm-resolve-positioned`): what the first")
+  (comment "walk spent here is resolved again against `cblock`.")
+  (if (== (bit-and pend 32) 32)
+    (bm-abs-unstash model facts box cblock))
   (let [^I32 row (* box (bm-stride))
         ^:mut ^I32 pct (td-cold-get model row (bm-block-pct))
         ^:mut ^I32 kept 0]
@@ -1084,7 +1168,8 @@
     (if (and (== (sz-is-auto pct) 0) (and (== (sz-is-auto cblock) 1) (== (bit-and pend 5) 5)))
       (set kept 1))
     (if (and (== (sz-is-auto pct) 0) (== kept 0))
-      (do (if (== (sz-is-auto cblock) 0)
+      (do (td-cold-put model row (bm-abs-pct) pct)
+          (if (== (sz-is-auto cblock) 0)
             (let [^I32 v (lu-add (lu-scale cblock pct 6400)
                                  (td-cold-get model row (bm-block-pct-add)))]
               (comment "AND WHAT A `calc()` ADDS (D908), nought for a bare one.")
@@ -1127,7 +1212,11 @@
                       (td-cold-put model brow (bm-max-block) (sz-no-max))))
                   (td-cold-put model brow bcell (sz-auto)))
             (if (== (sz-is-auto bpct) 0)
-              (do (if (== (sz-is-auto cblock) 0)
+              (do (td-cold-put model brow (+ (bm-abs-min-pct) j) bpct)
+                  (comment "Bound to a local: Rust refuses `model` twice in one call (E0499).")
+                  (let [^I32 sadd (td-cold-get model brow (+ (bm-min-block) j))]
+                    (td-cold-put model brow (+ (bm-abs-min-add) j) sadd))
+                  (if (== (sz-is-auto cblock) 0)
                     (let [^I32 bat (+ (bm-min-block) j)
                           ^:mut ^I32 badd (td-cold-get model brow bat)]
                       (comment "AND WHAT A `calc()` ADDS (D908), which the")
@@ -1156,6 +1245,11 @@
         (comment "D1846: a grid item's kept percentages measure that box too.")
         (if (== (bit-and pend 8) 8)
           (td-cold-put model crow (bm-grid-pct-edges) cedges))
+        (comment "D2027: and a spent percentage's (`bm-abs-unstash`).")
+        (if (or (== (sz-is-auto (td-cold-get model crow (bm-abs-pct))) 0)
+                (or (== (sz-is-auto (td-cold-get model crow (bm-abs-min-pct))) 0)
+                    (== (sz-is-auto (td-cold-get model crow (bm-abs-max-pct))) 0)))
+          (td-cold-put model crow (bm-abs-edges) cedges))
         (if (== (sz-is-auto bsz) 0)
           (cells-set model (+ crow (bm-block-size)) (bm-less-edges bsz cedges)))
         (if (> blo 0)
@@ -1173,6 +1267,7 @@
     (mp-block model facts box cblock))
   (if (> (bm-at model box (bm-min-block)) 0)
     (af-set facts box (af-min-height-zero) 0))
+  (bm-clamp-container model facts boxes box)
   (comment "AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING")
   (comment "BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain")
   (comment "inline box, inner `flow`, hands on its container's.")
@@ -1204,7 +1299,17 @@
           (comment "50px; max-height: 30px` was 50px, of `height: 10px; min-height:")
           (comment "30px` 10px. Not a line total the text pass wrote for an `auto`")
           (comment "height (`bm-content-block`), which no limit makes definite.")
-          (if (and (== (sz-is-auto inner) 0) (== (bm-content-block model box) 0))
+          (comment "D2028 (note §58): AND A LINE TOTAL IS NO HEIGHT AT ALL. The")
+          (comment "text pass writes an `auto` box's lines' height into its size")
+          (comment "cell (`bm-content-block`); a walk after it -- an absolutely")
+          (comment "positioned box's re-walk (D2027) -- read that as definite, so")
+          (comment "an inline flex container's `height: 100%` there was the line's")
+          (comment "40px where the length form's is `auto` (CSS 2.1 10.5: the")
+          (comment "height depends on content). The clamp's own guard (D2022) was")
+          (comment "this rule's half, and untestable alone.")
+          (if (== (bm-content-block model box) 1)
+            (set inner (sz-auto)))
+          (if (== (sz-is-auto inner) 0)
             (set inner (bm-clamped-block model box inner)))
           (if (== (sz-is-auto inner) 1)
             (set inner (bm-stretched-block model facts box stretch)))))
@@ -1227,6 +1332,7 @@
             ^:mut ^I32 k 0]
         (if (== (bit-and kpend 4) 4)
           (set kpend (bit-or kpend (bm-pend-row model boxes box kstretch))))
+        (set kpend (bit-or kpend (bit-and pend 32)))
         (while (< k n)
           (do (let [^I32 kid (bx-kid boxes kids box k) ^:mut ^I32 kcb inner
                     ^:mut ^I32 kbits kpend]
@@ -1287,6 +1393,18 @@
   (comment "row that layout sizes; `bm-resolve-stretched` resolves it once")
   (comment "an unpaginated layout has sized the item, and spends the rest.")
   (return (bm-resolve-blocks-in model facts boxes kids box cblock (sz-auto) 4 cblock)))
+
+(defn ^:pub ^I32 bm-resolve-positioned [^:mut ^Cells model ^:mut ^Cells facts
+                                        ^Cells boxes ^Cells kids ^I32 box
+                                        ^I32 cblock ^I32 icb]
+  (comment "D2027 (parking lot (aa), note §58): absolutely positioned (or")
+  (comment "fixed) `box`'s subtree walked again once `rd-fx-one` has solved its")
+  (comment "height against its containing block's padding box `cblock`: the")
+  (comment "first walk handed its children the height the box had against its")
+  (comment "PARENT (`height: 50%` of a 60px block with 10px padding was 30px")
+  (comment "there, 40px placed, and its `height: 50%` child 15px, not 20), and")
+  (comment "spent their percentages; 32 resolves what it kept (`bm-abs-pct`).")
+  (return (bm-resolve-blocks-in model facts boxes kids box cblock (sz-auto) 32 icb)))
 
 (defn ^:pub ^I32 bm-pending-pct [^Cells model ^I32 box]
   (comment "1 where `box`'s percentage block size was kept (D1457).")

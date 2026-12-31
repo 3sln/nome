@@ -221,6 +221,30 @@ func BmGridFrozen() int32 {
 	return tabledata.TdColdBase() + 47
 }
 
+func BmAbsPct() int32 {
+	return tabledata.TdColdBase() + 54
+}
+
+func BmAbsMinPct() int32 {
+	return tabledata.TdColdBase() + 55
+}
+
+func BmAbsMaxPct() int32 {
+	return tabledata.TdColdBase() + 56
+}
+
+func BmAbsMinAdd() int32 {
+	return tabledata.TdColdBase() + 57
+}
+
+func BmAbsMaxAdd() int32 {
+	return tabledata.TdColdBase() + 58
+}
+
+func BmAbsEdges() int32 {
+	return tabledata.TdColdBase() + 59
+}
+
 func BmEdgeAvail() int32 {
 	return tabledata.TdColdBase() + 48
 }
@@ -1171,6 +1195,56 @@ func bmGridUnstash(model *port.Cells, facts *port.Cells, box int32, cblock int32
 	return 1
 }
 
+func bmAbsUnstash(model *port.Cells, facts *port.Cells, box int32, cblock int32) int32 {
+	// D2027: the percentages a first walk spent on `box` (`bm-abs-pct`),
+	// resolved again against `cblock`, its containing block's height as
+	// an absolutely positioned ancestor's re-walk now knows it, the
+	// `border-box` edges taken off as that walk took them. Nothing
+	// where `cblock` is not definite: the first walk's values stand.
+	// The kept cells stay, so every later re-walk resolves them anew.
+	if sizing.SzIsAuto(cblock) == 1 {
+		return 0
+	}
+	var row int32 = box * BmStride()
+	var hp int32 = tabledata.TdColdGet(model, row, BmAbsPct())
+	var lp int32 = tabledata.TdColdGet(model, row, BmAbsMinPct())
+	var xp int32 = tabledata.TdColdGet(model, row, BmAbsMaxPct())
+	var ge int32 = tabledata.TdColdGet(model, row, BmAbsEdges())
+	var edges int32 = 0
+	if (sizing.SzIsAuto(hp) == 1) && ((sizing.SzIsAuto(lp) == 1) && (sizing.SzIsAuto(xp) == 1)) {
+		return 0
+	}
+	if sizing.SzIsAuto(ge) == 0 {
+		edges = ge
+	}
+	if sizing.SzIsAuto(hp) == 0 {
+		var v int32 = bmLessEdges(lu.LuAdd(lu.LuScale(cblock, hp, 6400), tabledata.TdColdGet(model, row, BmBlockPctAdd())), edges)
+		port.CellsSet(model, row+BmBlockSize(), v)
+		BmClearContentBlock(model, box)
+		adjoin.AfSet(facts, box, adjoin.AfHeightAuto(), 0)
+		if v == 0 {
+			adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 1)
+		} else {
+			adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 0)
+		}
+	}
+	if sizing.SzIsAuto(lp) == 0 {
+		var ladd int32 = tabledata.TdColdGet(model, row, BmAbsMinAdd())
+		if (sizing.SzIsAuto(ladd) == 1) || (ladd == sizing.SzNoMax()) {
+			ladd = 0
+		}
+		tabledata.TdColdPut(model, row, BmMinBlock(), bmLessEdges(lu.LuAdd(lu.LuScale(cblock, lp, 6400), ladd), edges))
+	}
+	if sizing.SzIsAuto(xp) == 0 {
+		var xadd int32 = tabledata.TdColdGet(model, row, BmAbsMaxAdd())
+		if (sizing.SzIsAuto(xadd) == 1) || (xadd == sizing.SzNoMax()) {
+			xadd = 0
+		}
+		tabledata.TdColdPut(model, row, BmMaxBlock(), bmLessEdges(lu.LuAdd(lu.LuScale(cblock, xp, 6400), xadd), edges))
+	}
+	return 1
+}
+
 func bmGridWaits(model *port.Cells, facts *port.Cells, box int32) int32 {
 	// D1856: 1 where in-flow grid item `box`, whose area the rows size
 	// (css-grid-2 11.1), is then of a definite block size its children's
@@ -1219,6 +1293,38 @@ func BmClampedBlock(model *port.Cells, box int32, h int32) int32 {
 	return v
 }
 
+func bmClampContainer(model *port.Cells, facts *port.Cells, boxes *port.Cells, box int32) int32 {
+	// D2026: a flex or grid container's definite `height` held to its
+	// `max-height` and raised to its `min-height` (CSS 2.1 10.7) where
+	// it is written, so the layout reads its USED height: css-flexbox-1
+	// 9.4 step 15 (a single-line row's line is the container's inner
+	// cross size, clamped), 9.2 step 4 / 9.3 (a column's main size),
+	// css-grid-2 12.1 (the grid's rows and `align-content` within its
+	// height). A block box's own size is clamped by `bl-block-size`;
+	// these took the specified cell whole (`height: 50px; max-height:
+	// 30px` was 50px tall, its items aligned at the 50px foot).
+	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlex()) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItGrid()) {
+		return 0
+	}
+	var h int32 = BmAt(model, box, BmBlockSize())
+	if sizing.SzIsAuto(h) == 1 {
+		return 0
+	}
+	if BmContentBlock(model, box) == 1 {
+		return 0
+	}
+	var v int32 = BmClampedBlock(model, box, h)
+	if v != h {
+		BmPut(model, box, BmBlockSize(), v)
+		if v == 0 {
+			adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 1)
+		} else {
+			adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 0)
+		}
+	}
+	return 0
+}
+
 func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32, stretch int32, pend int32, icb int32) int32 {
 	// Every percentage block size below `box`, top-down, against
 	// the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -1249,6 +1355,12 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if (pend & 16) == 16 {
 		bmGridUnstash(model, facts, box, cblock)
 	}
+	// D2027: 32, a re-walk under an absolutely positioned box whose
+	// height is now solved (`bm-resolve-positioned`): what the first
+	// walk spent here is resolved again against `cblock`.
+	if (pend & 32) == 32 {
+		bmAbsUnstash(model, facts, box, cblock)
+	}
 	var row int32 = box * BmStride()
 	var pct int32 = tabledata.TdColdGet(model, row, BmBlockPct())
 	var kept int32 = 0
@@ -1277,6 +1389,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 		kept = 1
 	}
 	if (sizing.SzIsAuto(pct) == 0) && (kept == 0) {
+		tabledata.TdColdPut(model, row, BmAbsPct(), pct)
 		if sizing.SzIsAuto(cblock) == 0 {
 			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), tabledata.TdColdGet(model, row, BmBlockPctAdd()))
 			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
@@ -1328,6 +1441,10 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			}
 			tabledata.TdColdPut(model, brow, bcell, sizing.SzAuto())
 		} else if sizing.SzIsAuto(bpct) == 0 {
+			tabledata.TdColdPut(model, brow, BmAbsMinPct()+j, bpct)
+			// Bound to a local: Rust refuses `model` twice in one call (E0499).
+			var sadd int32 = tabledata.TdColdGet(model, brow, BmMinBlock()+j)
+			tabledata.TdColdPut(model, brow, BmAbsMinAdd()+j, sadd)
 			if sizing.SzIsAuto(cblock) == 0 {
 				var bat int32 = BmMinBlock() + j
 				var badd int32 = tabledata.TdColdGet(model, brow, bat)
@@ -1361,6 +1478,10 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 		if (pend & 8) == 8 {
 			tabledata.TdColdPut(model, crow, BmGridPctEdges(), cedges)
 		}
+		// D2027: and a spent percentage's (`bm-abs-unstash`).
+		if (sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsPct())) == 0) || ((sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsMinPct())) == 0) || (sizing.SzIsAuto(tabledata.TdColdGet(model, crow, BmAbsMaxPct())) == 0)) {
+			tabledata.TdColdPut(model, crow, BmAbsEdges(), cedges)
+		}
 		if sizing.SzIsAuto(bsz) == 0 {
 			port.CellsSet(model, crow+BmBlockSize(), bmLessEdges(bsz, cedges))
 		}
@@ -1385,6 +1506,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if BmAt(model, box, BmMinBlock()) > 0 {
 		adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
 	}
+	bmClampContainer(model, facts, boxes, box)
 	// AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING
 	// BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain
 	// inline box, inner `flow`, hands on its container's.
@@ -1424,7 +1546,18 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 		// 50px; max-height: 30px` was 50px, of `height: 10px; min-height:
 		// 30px` 10px. Not a line total the text pass wrote for an `auto`
 		// height (`bm-content-block`), which no limit makes definite.
-		if (sizing.SzIsAuto(inner) == 0) && (BmContentBlock(model, box) == 0) {
+		// D2028 (note §58): AND A LINE TOTAL IS NO HEIGHT AT ALL. The
+		// text pass writes an `auto` box's lines' height into its size
+		// cell (`bm-content-block`); a walk after it -- an absolutely
+		// positioned box's re-walk (D2027) -- read that as definite, so
+		// an inline flex container's `height: 100%` there was the line's
+		// 40px where the length form's is `auto` (CSS 2.1 10.5: the
+		// height depends on content). The clamp's own guard (D2022) was
+		// this rule's half, and untestable alone.
+		if BmContentBlock(model, box) == 1 {
+			inner = sizing.SzAuto()
+		}
+		if sizing.SzIsAuto(inner) == 0 {
 			inner = BmClampedBlock(model, box, inner)
 		}
 		if sizing.SzIsAuto(inner) == 1 {
@@ -1453,6 +1586,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if (kpend & 4) == 4 {
 		kpend |= bmPendRow(model, boxes, box, kstretch)
 	}
+	kpend |= pend & 32
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		var kcb int32 = inner
@@ -1520,6 +1654,17 @@ func BmResolveBlocksKeep(model *port.Cells, facts *port.Cells, boxes *port.Cells
 	// row that layout sizes; `bm-resolve-stretched` resolves it once
 	// an unpaginated layout has sized the item, and spends the rest.
 	return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, sizing.SzAuto(), 4, cblock)
+}
+
+func BmResolvePositioned(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32, icb int32) int32 {
+	// D2027 (parking lot (aa), note §58): absolutely positioned (or
+	// fixed) `box`'s subtree walked again once `rd-fx-one` has solved its
+	// height against its containing block's padding box `cblock`: the
+	// first walk handed its children the height the box had against its
+	// PARENT (`height: 50%` of a 60px block with 10px padding was 30px
+	// there, 40px placed, and its `height: 50%` child 15px, not 20), and
+	// spent their percentages; 32 resolves what it kept (`bm-abs-pct`).
+	return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, sizing.SzAuto(), 32, icb)
 }
 
 func BmPendingPct(model *port.Cells, box int32) int32 {

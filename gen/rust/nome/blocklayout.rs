@@ -169,6 +169,24 @@ pub fn bm_grid_max_add() -> i32 {
 pub fn bm_grid_frozen() -> i32 {
     return td_cold_base() + 47;
 }
+pub fn bm_abs_pct() -> i32 {
+    return td_cold_base() + 54;
+}
+pub fn bm_abs_min_pct() -> i32 {
+    return td_cold_base() + 55;
+}
+pub fn bm_abs_max_pct() -> i32 {
+    return td_cold_base() + 56;
+}
+pub fn bm_abs_min_add() -> i32 {
+    return td_cold_base() + 57;
+}
+pub fn bm_abs_max_add() -> i32 {
+    return td_cold_base() + 58;
+}
+pub fn bm_abs_edges() -> i32 {
+    return td_cold_base() + 59;
+}
 pub fn bm_edge_avail() -> i32 {
     return td_cold_base() + 48;
 }
@@ -1019,6 +1037,55 @@ pub(crate) fn bm_grid_unstash(mut model: &mut crate::port::Cells, mut facts: &mu
     td_cold_put(model, row, bm_grid_max_pct(), sz_auto());
     return 1;
 }
+pub(crate) fn bm_abs_unstash(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
+    // D2027: the percentages a first walk spent on `box` (`bm-abs-pct`),
+    // resolved again against `cblock`, its containing block's height as
+    // an absolutely positioned ancestor's re-walk now knows it, the
+    // `border-box` edges taken off as that walk took them. Nothing
+    // where `cblock` is not definite: the first walk's values stand.
+    // The kept cells stay, so every later re-walk resolves them anew.
+    if sz_is_auto(cblock) == 1 {
+        return 0;
+    }
+    let row: i32 = r#box * bm_stride();
+    let hp: i32 = td_cold_get(model, row, bm_abs_pct());
+    let lp: i32 = td_cold_get(model, row, bm_abs_min_pct());
+    let xp: i32 = td_cold_get(model, row, bm_abs_max_pct());
+    let ge: i32 = td_cold_get(model, row, bm_abs_edges());
+    let mut edges: i32 = 0;
+    if (sz_is_auto(hp) == 1) && ((sz_is_auto(lp) == 1) && (sz_is_auto(xp) == 1)) {
+        return 0;
+    }
+    if sz_is_auto(ge) == 0 {
+        edges = ge;
+    }
+    if sz_is_auto(hp) == 0 {
+        let v: i32 = bm_less_edges(lu_add(lu_scale(cblock, hp, 6400), td_cold_get(model, row, bm_block_pct_add())), edges);
+        crate::port::cells_set(model, row + bm_block_size(), v);
+        bm_clear_content_block(model, r#box);
+        af_set(facts, r#box, af_height_auto(), 0);
+        if v == 0 {
+            af_set(facts, r#box, af_height_zero(), 1);
+        } else {
+            af_set(facts, r#box, af_height_zero(), 0);
+        }
+    }
+    if sz_is_auto(lp) == 0 {
+        let mut ladd: i32 = td_cold_get(model, row, bm_abs_min_add());
+        if (sz_is_auto(ladd) == 1) || (ladd == sz_no_max()) {
+            ladd = 0;
+        }
+        td_cold_put(model, row, bm_min_block(), bm_less_edges(lu_add(lu_scale(cblock, lp, 6400), ladd), edges));
+    }
+    if sz_is_auto(xp) == 0 {
+        let mut xadd: i32 = td_cold_get(model, row, bm_abs_max_add());
+        if (sz_is_auto(xadd) == 1) || (xadd == sz_no_max()) {
+            xadd = 0;
+        }
+        td_cold_put(model, row, bm_max_block(), bm_less_edges(lu_add(lu_scale(cblock, xp, 6400), xadd), edges));
+    }
+    return 1;
+}
 pub(crate) fn bm_grid_waits(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1856: 1 where in-flow grid item `box`, whose area the rows size
     // (css-grid-2 11.1), is then of a definite block size its children's
@@ -1065,6 +1132,37 @@ pub fn bm_clamped_block(model: &mut crate::port::Cells, r#box: i32, h: i32) -> i
     }
     return v;
 }
+pub(crate) fn bm_clamp_container(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2026: a flex or grid container's definite `height` held to its
+    // `max-height` and raised to its `min-height` (CSS 2.1 10.7) where
+    // it is written, so the layout reads its USED height: css-flexbox-1
+    // 9.4 step 15 (a single-line row's line is the container's inner
+    // cross size, clamped), 9.2 step 4 / 9.3 (a column's main size),
+    // css-grid-2 12.1 (the grid's rows and `align-content` within its
+    // height). A block box's own size is clamped by `bl-block-size`;
+    // these took the specified cell whole (`height: 50px; max-height:
+    // 30px` was 50px tall, its items aligned at the 50px foot).
+    if (bx_at(boxes, r#box, bf_inner()) != it_flex()) && (bx_at(boxes, r#box, bf_inner()) != it_grid()) {
+        return 0;
+    }
+    let h: i32 = bm_at(model, r#box, bm_block_size());
+    if sz_is_auto(h) == 1 {
+        return 0;
+    }
+    if bm_content_block(model, r#box) == 1 {
+        return 0;
+    }
+    let v: i32 = bm_clamped_block(model, r#box, h);
+    if v != h {
+        bm_put(model, r#box, bm_block_size(), v);
+        if v == 0 {
+            af_set(facts, r#box, af_height_zero(), 1);
+        } else {
+            af_set(facts, r#box, af_height_zero(), 0);
+        }
+    }
+    return 0;
+}
 pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32, pend: i32, icb: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
     // the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -1095,6 +1193,12 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     if (pend & 16) == 16 {
         bm_grid_unstash(model, facts, r#box, cblock);
     }
+    // D2027: 32, a re-walk under an absolutely positioned box whose
+    // height is now solved (`bm-resolve-positioned`): what the first
+    // walk spent here is resolved again against `cblock`.
+    if (pend & 32) == 32 {
+        bm_abs_unstash(model, facts, r#box, cblock);
+    }
     let row: i32 = r#box * bm_stride();
     let mut pct: i32 = td_cold_get(model, row, bm_block_pct());
     let mut kept: i32 = 0;
@@ -1123,6 +1227,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         kept = 1;
     }
     if (sz_is_auto(pct) == 0) && (kept == 0) {
+        td_cold_put(model, row, bm_abs_pct(), pct);
         if sz_is_auto(cblock) == 0 {
             let v: i32 = lu_add(lu_scale(cblock, pct, 6400), td_cold_get(model, row, bm_block_pct_add()));
             // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
@@ -1174,6 +1279,10 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             }
             td_cold_put(model, brow, bcell, sz_auto());
         } else if sz_is_auto(bpct) == 0 {
+            td_cold_put(model, brow, bm_abs_min_pct() + j, bpct);
+            // Bound to a local: Rust refuses `model` twice in one call (E0499).
+            let sadd: i32 = td_cold_get(model, brow, bm_min_block() + j);
+            td_cold_put(model, brow, bm_abs_min_add() + j, sadd);
             if sz_is_auto(cblock) == 0 {
                 let bat: i32 = bm_min_block() + j;
                 let mut badd: i32 = td_cold_get(model, brow, bat);
@@ -1207,6 +1316,10 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         if (pend & 8) == 8 {
             td_cold_put(model, crow, bm_grid_pct_edges(), cedges);
         }
+        // D2027: and a spent percentage's (`bm-abs-unstash`).
+        if (sz_is_auto(td_cold_get(model, crow, bm_abs_pct())) == 0) || ((sz_is_auto(td_cold_get(model, crow, bm_abs_min_pct())) == 0) || (sz_is_auto(td_cold_get(model, crow, bm_abs_max_pct())) == 0)) {
+            td_cold_put(model, crow, bm_abs_edges(), cedges);
+        }
         if sz_is_auto(bsz) == 0 {
             crate::port::cells_set(model, crow + bm_block_size(), bm_less_edges(bsz, cedges));
         }
@@ -1231,6 +1344,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     if bm_at(model, r#box, bm_min_block()) > 0 {
         af_set(facts, r#box, af_min_height_zero(), 0);
     }
+    bm_clamp_container(model, facts, boxes, r#box);
     // AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING
     // BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain
     // inline box, inner `flow`, hands on its container's.
@@ -1270,7 +1384,18 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         // 50px; max-height: 30px` was 50px, of `height: 10px; min-height:
         // 30px` 10px. Not a line total the text pass wrote for an `auto`
         // height (`bm-content-block`), which no limit makes definite.
-        if (sz_is_auto(inner) == 0) && (bm_content_block(model, r#box) == 0) {
+        // D2028 (note §58): AND A LINE TOTAL IS NO HEIGHT AT ALL. The
+        // text pass writes an `auto` box's lines' height into its size
+        // cell (`bm-content-block`); a walk after it -- an absolutely
+        // positioned box's re-walk (D2027) -- read that as definite, so
+        // an inline flex container's `height: 100%` there was the line's
+        // 40px where the length form's is `auto` (CSS 2.1 10.5: the
+        // height depends on content). The clamp's own guard (D2022) was
+        // this rule's half, and untestable alone.
+        if bm_content_block(model, r#box) == 1 {
+            inner = sz_auto();
+        }
+        if sz_is_auto(inner) == 0 {
             inner = bm_clamped_block(model, r#box, inner);
         }
         if sz_is_auto(inner) == 1 {
@@ -1299,6 +1424,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     if (kpend & 4) == 4 {
         kpend |= bm_pend_row(model, boxes, r#box, kstretch);
     }
+    kpend |= pend & 32;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         let mut kcb: i32 = inner;
@@ -1363,6 +1489,16 @@ pub fn bm_resolve_blocks_keep(mut model: &mut crate::port::Cells, mut facts: &mu
     // row that layout sizes; `bm-resolve-stretched` resolves it once
     // an unpaginated layout has sized the item, and spends the rest.
     return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 4, cblock);
+}
+pub fn bm_resolve_positioned(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, icb: i32) -> i32 {
+    // D2027 (parking lot (aa), note §58): absolutely positioned (or
+    // fixed) `box`'s subtree walked again once `rd-fx-one` has solved its
+    // height against its containing block's padding box `cblock`: the
+    // first walk handed its children the height the box had against its
+    // PARENT (`height: 50%` of a 60px block with 10px padding was 30px
+    // there, 40px placed, and its `height: 50%` child 15px, not 20), and
+    // spent their percentages; 32 resolves what it kept (`bm-abs-pct`).
+    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 32, icb);
 }
 pub fn bm_pending_pct(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // 1 where `box`'s percentage block size was kept (D1457).

@@ -13259,6 +13259,103 @@ func main() {
 					in60("height:30px")+" | "+inFlow("height:30px;display:flex;flex-direction:column", colKid)+" | "+
 					inFlow("height:30px"+bb, pctKid)+" | "+inFlow("height:30px", relSpan),
 				"0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,9 5,24 / 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,9 5,24")
+			// D2026 (parking lot (aa), note §58): A FLEX OR GRID CONTAINER's
+			// DEFINITE HEIGHT IS CLAMPED (CSS 2.1 10.7) before its items are
+			// placed: css-flexbox-1 9.4 step 15 makes a single-line row's line
+			// the container's inner cross size, clamped; 9.2/9.3 a column's main
+			// size; css-grid-2 12.1 the grid's rows and `align-content` within
+			// its height. The container took its `height` cell whole, so
+			// `height: 50px; max-height: 30px` was 50px tall and its items sat at
+			// the 50px foot (`a` at 47, `z` after it at 59). Each form ends at
+			// the container's foot (`a` 27, `z` 39): a row at `align-items:
+			// flex-end` clamped by max and raised by min, a column at
+			// `justify-content: flex-end`, a grid at `align-items: end` (max,
+			// min), a wrapping row at `align-content: flex-end` (its two lines,
+			// `a` 15), and an absolute flex row `height: 100%; max-height: 50%`
+			// in a 60px positioned block (its percentage max solved by
+			// `rd-fx-one`). Each against `height: 30px`.
+			cont := func(css, inner string) string {
+				return body(`<div style="` + css + `">` + inner + `</div>z`)
+			}
+			one := `<div>a</div>`
+			two := `<div style="width:20px">a</div><div style="width:20px">b</div>`
+			absFlex := func(css string) string {
+				return body(`<div style="height:60px;position:relative"><div style="position:absolute;top:0;display:flex;align-items:flex-end;` + css + `">a</div></div>`)
+			}
+			clampForms := func(max, min, absCSS string) string {
+				return cont(max+";display:flex;align-items:flex-end", one) + " | " + cont(min+";display:flex;align-items:flex-end", one) + " | " +
+					cont(max+";display:flex;flex-direction:column;justify-content:flex-end", one) + " | " +
+					cont(max+";display:grid;align-items:end", one) + " | " + cont(min+";display:grid;align-items:end", one) + " | " +
+					cont(max+";display:flex;flex-wrap:wrap;align-content:flex-end;width:20px", two) + " | " + absFlex(absCSS)
+			}
+			check("D2026 a flex or grid container's height is clamped by max-height and min-height before its items are placed (row max, row min, column, grid max, grid min, wrapping row, an absolute row's percentage max), as at the length",
+				clampForms("height:50px;max-height:30px", "height:10px;min-height:30px", "height:100%;max-height:50%")+" / "+
+					clampForms("height:30px", "height:30px", "height:30px"),
+				"0,27 0,39 | 0,27 0,39 | 0,27 0,39 | 0,27 0,39 | 0,27 0,39 | 0,15 0,27 0,39 | 0,27 / "+
+					"0,27 0,39 | 0,27 0,39 | 0,27 0,39 | 0,27 0,39 | 0,27 0,39 | 0,15 0,27 0,39 | 0,27")
+			// D2027 (note §58): AN ABSOLUTELY POSITIONED BOX's CHILDREN TAKE
+			// THEIR PERCENTAGE HEIGHTS OF ITS SOLVED HEIGHT (CSS 2.1 10.5),
+			// which is of its containing block's PADDING box (10.1, 10.6.4),
+			// not its parent's content box. The resolve walk handed the
+			// children the box's height against its parent and spent their
+			// percentages; `rd-fx-one` re-solved only the box. Before `z`:
+			// `height: 50%` in a 60px block with 10px padding (80px, so 40px)
+			// holding `height: 50%` (20px, `z` 29; it was 24), the same with a
+			// `height: 50%` grandchild (10px, 19; 16), and under an `auto`
+			// parent whose positioned ancestor is 60px (30px, its child 15px:
+			// 24; it was 9); the child's forms in that 40px box: `border-box`
+			// with 4px padding, `min-height: 50%`, `height: 100px; max-height:
+			// 50%`, `calc(25% + 10px)` (all 20px, 29; 24, 24, 24, 26); an
+			// `auto` box between `top: 0` and `bottom: 20px` of a 60px block
+			// (40px, child 20px: 29; 9), between `top: 25%` and `bottom: 0` of
+			// an 80px one (60px, 30px: 39; 29), a fixed one between the 100px
+			// page area's top and bottom (50px: 59; 9), and the box's text
+			// beside an inline flex column at `height: 100%`, `justify-content:
+			// flex-end` (its `y` at the 40px foot, 37; 9); and a positioned
+			// block whose height is its content's (80px) on page two (29; 24).
+			// Each against the lengths.
+			padCB := func(abs, inner string) string {
+				return body(`<div style="height:60px;padding:10px;position:relative"><div style="position:absolute;top:0;` + abs + `">` + inner + `</div></div>`)
+			}
+			autoCB := func(abs, inner string) string {
+				return body(`<div style="height:60px;position:relative"><div><div style="position:absolute;top:0;` + abs + `">` + inner + `</div></div></div>`)
+			}
+			at := func(cb, abs, inner string) string {
+				return body(`<div style="position:relative;` + cb + `"><div style="position:absolute;` + abs + `">` + inner + `</div></div>`)
+			}
+			kid := func(css string) string { return `<div style="` + css + `"></div>z` }
+			flexKid := `x<span style="display:inline-flex;flex-direction:column;justify-content:flex-end;height:100%;vertical-align:top">y</span>`
+			absForms := func(h40, h20, h10, h30, h15, bb20, minH, maxH, calcH, ins, insKid, pins, pinsKid, fixed, fixedKid, ins40 string) string {
+				return padCB(h40, kid(h20)) + " | " + padCB(h40, `<div style="`+h20+`">`+kid(h10)+`</div>`) + " | " + autoCB(h30, kid(h15)) + " | " +
+					padCB(h40, kid(bb20+";box-sizing:border-box;padding-top:4px")) + " | " + padCB(h40, kid(minH)) + " | " +
+					padCB(h40, kid(maxH)) + " | " + padCB(h40, kid(calcH)) + " | " +
+					at("height:60px", ins, kid(insKid)) + " | " + at("height:80px", pins, kid(pinsKid)) + " | " +
+					body(`<div style="position:fixed;`+fixed+`">`+kid(fixedKid)+`</div>`) + " | " +
+					at("height:80px", ins40, flexKid) + " | " +
+					body(`<div style="height:120px"></div><div style="position:relative"><div style="height:80px"></div><div style="position:absolute;top:0;`+h40+`">`+kid(h20)+`</div></div>`)
+			}
+			check("D2027 an absolutely positioned box's children take their percentage heights of its height as solved against its containing block's padding box (a child, a grandchild, under an auto parent; border-box, min, max, calc; between insets, a percentage inset, fixed; an inline flex column; page two), as at the length",
+				absForms("height:50%", "height:50%", "height:50%", "height:50%", "height:50%", "height:50%", "min-height:50%", "height:100px;max-height:50%", "height:calc(25% + 10px)",
+					"top:0;bottom:20px", "height:50%", "top:25%;bottom:0", "height:50%", "top:0;bottom:0", "height:50%", "top:0;bottom:40px")+" / "+
+					absForms("height:40px", "height:20px", "height:10px", "height:30px", "height:15px", "height:20px", "min-height:20px", "height:20px", "height:20px",
+						"top:0;height:40px", "height:20px", "top:20px;height:60px", "height:30px", "top:0;height:100px", "height:50px", "top:0;height:40px"),
+				"10,29 | 10,19 | 0,24 | 10,29 | 10,29 | 10,29 | 10,29 | 0,29 | 0,59 | 0,59 | 0,9 5,37 | p1:0,49 / "+
+					"10,29 | 10,19 | 0,24 | 10,29 | 10,29 | 10,29 | 10,29 | 0,29 | 0,59 | 0,59 | 0,9 5,37 | p1:0,49")
+			// D2028 (note §58): A LINE TOTAL IS NOT A DEFINITE HEIGHT. The text
+			// pass writes an `auto` box's lines' height into its size cell
+			// (`bm-content-block`); D2027's re-walk runs after it, and read a
+			// paragraph's 30px line (a 30px inline-block beside) as definite,
+			// so an inline flex column at `height: 100%` there was 30px tall
+			// and its `y` sat at its foot (27), where the length form's
+			// paragraph is `auto` too and `y` at its top (9) -- with the
+			// paragraph's `max-height: 20px`, the same. Against the 40px box.
+			lineKid := func(p string) string {
+				return `<div style="` + p + `"><span style="display:inline-block;height:30px;width:5px;vertical-align:top"></span><span style="display:inline-flex;flex-direction:column;justify-content:flex-end;height:100%;vertical-align:top">y</span></div>z`
+			}
+			check("D2028 a paragraph's line total is no definite height for a percentage in an absolutely positioned box's re-walk (auto; max-height), as at the length",
+				at("height:80px", "top:0;height:50%", lineKid(""))+" | "+at("height:80px", "top:0;height:50%", lineKid("max-height:20px"))+" / "+
+					at("height:80px", "top:0;height:40px", lineKid(""))+" | "+at("height:80px", "top:0;height:40px", lineKid("max-height:20px")),
+				"5,9 0,39 | 5,9 0,29 / 5,9 0,39 | 5,9 0,29")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

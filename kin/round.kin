@@ -34,7 +34,7 @@
 ;; -- which is the whole reason the loop can be a loop and not a leak.
 (ns nome.round
   (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
-            [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
+            [nome.modelmeta :refer [mm-head-at mm-set-base-at mm-set-flag-at]]
             [nome.aspectratio :refer [ar-collapsed ar-set-strut-width ar-strut-width ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells cells-reserve i64 i32]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bm-align-pad-of bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bm-resolve-positioned bm-clear-content-block bm-set-content-block bm-align-pad-of bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell bl-slice-whole-cell
@@ -9632,7 +9632,8 @@
   (comment "`vertical-rl` page measures it from the page area's right edge,")
   (comment "not the containing block's size taken as the page's.")
   (let [^I32 box (rd-fx-at fixed i (rd-fx-box))
-        ^:mut ^I32 rtl 0]
+        ^:mut ^I32 rtl 0
+        ^:mut ^I32 again 0]
     (if (>= (mm-head-at model (mp-address box)) 0)
       (do (mp-inline model box avail) (mp-block model facts box room)))
     (comment "THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING")
@@ -9741,7 +9742,32 @@
             (if (== (sz-is-auto hi) 0) (if (> h hi) (set h hi)))
             (if (> lo h) (set h lo))
             (if (< h 0) (set h 0))
-            (cells-set model (+ (* box (bm-stride)) (bm-block-size)) h)))))
+            (cells-set model (+ (* box (bm-stride)) (bm-block-size)) h)
+            (comment "D2027: a definite height its children resolve against,")
+            (comment "one a plan's flags (a percentage inset) said was `auto`.")
+            (if (>= (mm-head-at model (mp-address box)) 0)
+              (mm-set-flag-at model (mp-address box) 256 1))
+            (set again 1)))))
+    (comment "D2027 (parking lot (aa), note §58): A HEIGHT OF THE CONTAINING")
+    (comment "BLOCK -- a percentage `height`, `min-height` or `max-height`, or")
+    (comment "the rest between `top` and `bottom` -- is now solved, so the box's")
+    (comment "subtree is walked again against it (CSS 2.1 10.5): the resolve walk")
+    (comment "handed its children the box's height against its PARENT, which")
+    (comment "the containing block is not (an ancestor's padding box). A box")
+    (comment "whose height is a length or its content's has nothing to redo.")
+    (if (or (== again 1)
+            (or (== (mp-has model box 8) 1)
+                (or (== (mp-has model box 28) 1) (== (mp-has model box 29) 1))))
+      (let [^:mut ^I32 ficb (sz-auto)]
+        (if (== (bit-and (mp-flags model box) 1024) 1024)
+          (set ficb room))
+        (comment "The rest between the insets is a height, not the line total")
+        (comment "the text pass wrote (`bm-content-block`, which a walk reads as")
+        (comment "`auto`): unmarked for the walk, marked again for the layout.")
+        (let [^I32 marked (* again (bm-content-block model box))]
+          (if (== marked 1) (bm-clear-content-block model box))
+          (bm-resolve-positioned model facts boxes kids box room ficb)
+          (if (== marked 1) (bm-set-content-block model box)))))
     (comment "A formatting context of its own, so no float reaches it (D978).")
     (cells-drop flts 0)
     (comment "D1872: AND THE SPACE IS THE MARGIN BOX. `bl-layout` solves an")

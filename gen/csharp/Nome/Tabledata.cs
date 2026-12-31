@@ -18,16 +18,19 @@ internal static class Tabledata {
         return 1048576;
     }
     public static int TdColdCount() {
-        return 54;
+        return 60;
     }
     public static int TdColdTag() {
         return -1774001;
     }
     public static int TdColdWidth() {
-        return 56;
+        return 62;
     }
     public static int TdColdDefault(int field) {
         int k = field - TdColdBase();
+        if (k >= 54) {
+            return Sizing.SzAuto();
+        }
         if (k >= 50) {
             if ((k == 51) || (k == 53)) {
                 return Sizing.SzNoMax();

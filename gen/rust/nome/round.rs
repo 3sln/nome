@@ -9915,6 +9915,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // not the containing block's size taken as the page's.
     let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
     let mut rtl: i32 = 0;
+    let mut again: i32 = 0;
     if mm_head_at(model, mp_address(r#box)) >= 0 {
         mp_inline(model, r#box, avail);
         mp_block(model, facts, r#box, room);
@@ -10015,6 +10016,36 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
             h = 0;
         }
         crate::port::cells_set(model, (r#box * bm_stride()) + bm_block_size(), h);
+        // D2027: a definite height its children resolve against,
+        // one a plan's flags (a percentage inset) said was `auto`.
+        if mm_head_at(model, mp_address(r#box)) >= 0 {
+            mm_set_flag_at(model, mp_address(r#box), 256, 1);
+        }
+        again = 1;
+    }
+    // D2027 (parking lot (aa), note §58): A HEIGHT OF THE CONTAINING
+    // BLOCK -- a percentage `height`, `min-height` or `max-height`, or
+    // the rest between `top` and `bottom` -- is now solved, so the box's
+    // subtree is walked again against it (CSS 2.1 10.5): the resolve walk
+    // handed its children the box's height against its PARENT, which
+    // the containing block is not (an ancestor's padding box). A box
+    // whose height is a length or its content's has nothing to redo.
+    if (again == 1) || ((mp_has(model, r#box, 8) == 1) || ((mp_has(model, r#box, 28) == 1) || (mp_has(model, r#box, 29) == 1))) {
+        let mut ficb: i32 = sz_auto();
+        if (mp_flags(model, r#box) & 1024) == 1024 {
+            ficb = room;
+        }
+        // The rest between the insets is a height, not the line total
+        // the text pass wrote (`bm-content-block`, which a walk reads as
+        // `auto`): unmarked for the walk, marked again for the layout.
+        let marked: i32 = again * bm_content_block(model, r#box);
+        if marked == 1 {
+            bm_clear_content_block(model, r#box);
+        }
+        bm_resolve_positioned(model, facts, boxes, kids, r#box, room, ficb);
+        if marked == 1 {
+            bm_set_content_block(model, r#box);
+        }
     }
     // A formatting context of its own, so no float reaches it (D978).
     crate::port::cells_drop(flts, 0);

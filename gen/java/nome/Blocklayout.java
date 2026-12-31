@@ -146,6 +146,24 @@ final class Blocklayout {
     public static int bmGridFrozen() {
         return Tabledata.tdColdBase() + 47;
     }
+    public static int bmAbsPct() {
+        return Tabledata.tdColdBase() + 54;
+    }
+    public static int bmAbsMinPct() {
+        return Tabledata.tdColdBase() + 55;
+    }
+    public static int bmAbsMaxPct() {
+        return Tabledata.tdColdBase() + 56;
+    }
+    public static int bmAbsMinAdd() {
+        return Tabledata.tdColdBase() + 57;
+    }
+    public static int bmAbsMaxAdd() {
+        return Tabledata.tdColdBase() + 58;
+    }
+    public static int bmAbsEdges() {
+        return Tabledata.tdColdBase() + 59;
+    }
     public static int bmEdgeAvail() {
         return Tabledata.tdColdBase() + 48;
     }
@@ -996,6 +1014,55 @@ final class Blocklayout {
         Tabledata.tdColdPut(model, row, bmGridMaxPct(), Sizing.szAuto());
         return 1;
     }
+    public static int bmAbsUnstash(Port.Cells model, Port.Cells facts, int box, int cblock) {
+        // D2027: the percentages a first walk spent on `box` (`bm-abs-pct`),
+        // resolved again against `cblock`, its containing block's height as
+        // an absolutely positioned ancestor's re-walk now knows it, the
+        // `border-box` edges taken off as that walk took them. Nothing
+        // where `cblock` is not definite: the first walk's values stand.
+        // The kept cells stay, so every later re-walk resolves them anew.
+        if (Sizing.szIsAuto(cblock) == 1) {
+            return 0;
+        }
+        int row = box * bmStride();
+        int hp = Tabledata.tdColdGet(model, row, bmAbsPct());
+        int lp = Tabledata.tdColdGet(model, row, bmAbsMinPct());
+        int xp = Tabledata.tdColdGet(model, row, bmAbsMaxPct());
+        int ge = Tabledata.tdColdGet(model, row, bmAbsEdges());
+        int edges = 0;
+        if ((Sizing.szIsAuto(hp) == 1) && ((Sizing.szIsAuto(lp) == 1) && (Sizing.szIsAuto(xp) == 1))) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(ge) == 0) {
+            edges = ge;
+        }
+        if (Sizing.szIsAuto(hp) == 0) {
+            int v = bmLessEdges(Lu.luAdd(Lu.luScale(cblock, hp, 6400), Tabledata.tdColdGet(model, row, bmBlockPctAdd())), edges);
+            Port.cellsSet(model, row + bmBlockSize(), v);
+            bmClearContentBlock(model, box);
+            Adjoin.afSet(facts, box, Adjoin.afHeightAuto(), 0);
+            if (v == 0) {
+                Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 1);
+            } else {
+                Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 0);
+            }
+        }
+        if (Sizing.szIsAuto(lp) == 0) {
+            int ladd = Tabledata.tdColdGet(model, row, bmAbsMinAdd());
+            if ((Sizing.szIsAuto(ladd) == 1) || (ladd == Sizing.szNoMax())) {
+                ladd = 0;
+            }
+            Tabledata.tdColdPut(model, row, bmMinBlock(), bmLessEdges(Lu.luAdd(Lu.luScale(cblock, lp, 6400), ladd), edges));
+        }
+        if (Sizing.szIsAuto(xp) == 0) {
+            int xadd = Tabledata.tdColdGet(model, row, bmAbsMaxAdd());
+            if ((Sizing.szIsAuto(xadd) == 1) || (xadd == Sizing.szNoMax())) {
+                xadd = 0;
+            }
+            Tabledata.tdColdPut(model, row, bmMaxBlock(), bmLessEdges(Lu.luAdd(Lu.luScale(cblock, xp, 6400), xadd), edges));
+        }
+        return 1;
+    }
     public static int bmGridWaits(Port.Cells model, Port.Cells facts, int box) {
         // D1856: 1 where in-flow grid item `box`, whose area the rows size
         // (css-grid-2 11.1), is then of a definite block size its children's
@@ -1042,6 +1109,37 @@ final class Blocklayout {
         }
         return v;
     }
+    public static int bmClampContainer(Port.Cells model, Port.Cells facts, Port.Cells boxes, int box) {
+        // D2026: a flex or grid container's definite `height` held to its
+        // `max-height` and raised to its `min-height` (CSS 2.1 10.7) where
+        // it is written, so the layout reads its USED height: css-flexbox-1
+        // 9.4 step 15 (a single-line row's line is the container's inner
+        // cross size, clamped), 9.2 step 4 / 9.3 (a column's main size),
+        // css-grid-2 12.1 (the grid's rows and `align-content` within its
+        // height). A block box's own size is clamped by `bl-block-size`;
+        // these took the specified cell whole (`height: 50px; max-height:
+        // 30px` was 50px tall, its items aligned at the 50px foot).
+        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itFlex()) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itGrid())) {
+            return 0;
+        }
+        int h = bmAt(model, box, bmBlockSize());
+        if (Sizing.szIsAuto(h) == 1) {
+            return 0;
+        }
+        if (bmContentBlock(model, box) == 1) {
+            return 0;
+        }
+        int v = bmClampedBlock(model, box, h);
+        if (v != h) {
+            bmPut(model, box, bmBlockSize(), v);
+            if (v == 0) {
+                Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 1);
+            } else {
+                Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 0);
+            }
+        }
+        return 0;
+    }
     public static int bmResolveBlocksIn(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock, int stretch, int pend, int icb) {
         // Every percentage block size below `box`, top-down, against
         // the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -1072,6 +1170,12 @@ final class Blocklayout {
         if ((pend & 16) == 16) {
             bmGridUnstash(model, facts, box, cblock);
         }
+        // D2027: 32, a re-walk under an absolutely positioned box whose
+        // height is now solved (`bm-resolve-positioned`): what the first
+        // walk spent here is resolved again against `cblock`.
+        if ((pend & 32) == 32) {
+            bmAbsUnstash(model, facts, box, cblock);
+        }
         int row = box * bmStride();
         int pct = Tabledata.tdColdGet(model, row, bmBlockPct());
         int kept = 0;
@@ -1100,6 +1204,7 @@ final class Blocklayout {
             kept = 1;
         }
         if ((Sizing.szIsAuto(pct) == 0) && (kept == 0)) {
+            Tabledata.tdColdPut(model, row, bmAbsPct(), pct);
             if (Sizing.szIsAuto(cblock) == 0) {
                 int v = Lu.luAdd(Lu.luScale(cblock, pct, 6400), Tabledata.tdColdGet(model, row, bmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
@@ -1151,6 +1256,10 @@ final class Blocklayout {
                 }
                 Tabledata.tdColdPut(model, brow, bcell, Sizing.szAuto());
             } else if (Sizing.szIsAuto(bpct) == 0) {
+                Tabledata.tdColdPut(model, brow, bmAbsMinPct() + j, bpct);
+                // Bound to a local: Rust refuses `model` twice in one call (E0499).
+                int sadd = Tabledata.tdColdGet(model, brow, bmMinBlock() + j);
+                Tabledata.tdColdPut(model, brow, bmAbsMinAdd() + j, sadd);
                 if (Sizing.szIsAuto(cblock) == 0) {
                     int bat = bmMinBlock() + j;
                     int badd = Tabledata.tdColdGet(model, brow, bat);
@@ -1184,6 +1293,10 @@ final class Blocklayout {
             if ((pend & 8) == 8) {
                 Tabledata.tdColdPut(model, crow, bmGridPctEdges(), cedges);
             }
+            // D2027: and a spent percentage's (`bm-abs-unstash`).
+            if ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsPct())) == 0) || ((Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsMinPct())) == 0) || (Sizing.szIsAuto(Tabledata.tdColdGet(model, crow, bmAbsMaxPct())) == 0))) {
+                Tabledata.tdColdPut(model, crow, bmAbsEdges(), cedges);
+            }
             if (Sizing.szIsAuto(bsz) == 0) {
                 Port.cellsSet(model, crow + bmBlockSize(), bmLessEdges(bsz, cedges));
             }
@@ -1208,6 +1321,7 @@ final class Blocklayout {
         if (bmAt(model, box, bmMinBlock()) > 0) {
             Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
         }
+        bmClampContainer(model, facts, boxes, box);
         // AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING
         // BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain
         // inline box, inner `flow`, hands on its container's.
@@ -1247,7 +1361,18 @@ final class Blocklayout {
             // 50px; max-height: 30px` was 50px, of `height: 10px; min-height:
             // 30px` 10px. Not a line total the text pass wrote for an `auto`
             // height (`bm-content-block`), which no limit makes definite.
-            if ((Sizing.szIsAuto(inner) == 0) && (bmContentBlock(model, box) == 0)) {
+            // D2028 (note §58): AND A LINE TOTAL IS NO HEIGHT AT ALL. The
+            // text pass writes an `auto` box's lines' height into its size
+            // cell (`bm-content-block`); a walk after it -- an absolutely
+            // positioned box's re-walk (D2027) -- read that as definite, so
+            // an inline flex container's `height: 100%` there was the line's
+            // 40px where the length form's is `auto` (CSS 2.1 10.5: the
+            // height depends on content). The clamp's own guard (D2022) was
+            // this rule's half, and untestable alone.
+            if (bmContentBlock(model, box) == 1) {
+                inner = Sizing.szAuto();
+            }
+            if (Sizing.szIsAuto(inner) == 0) {
                 inner = bmClampedBlock(model, box, inner);
             }
             if (Sizing.szIsAuto(inner) == 1) {
@@ -1276,6 +1401,7 @@ final class Blocklayout {
         if ((kpend & 4) == 4) {
             kpend |= bmPendRow(model, boxes, box, kstretch);
         }
+        kpend |= pend & 32;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             int kcb = inner;
@@ -1340,6 +1466,16 @@ final class Blocklayout {
         // row that layout sizes; `bm-resolve-stretched` resolves it once
         // an unpaginated layout has sized the item, and spends the rest.
         return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 4, cblock);
+    }
+    public static int bmResolvePositioned(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock, int icb) {
+        // D2027 (parking lot (aa), note §58): absolutely positioned (or
+        // fixed) `box`'s subtree walked again once `rd-fx-one` has solved its
+        // height against its containing block's padding box `cblock`: the
+        // first walk handed its children the height the box had against its
+        // PARENT (`height: 50%` of a 60px block with 10px padding was 30px
+        // there, 40px placed, and its `height: 50%` child 15px, not 20), and
+        // spent their percentages; 32 resolves what it kept (`bm-abs-pct`).
+        return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 32, icb);
     }
     public static int bmPendingPct(Port.Cells model, int box) {
         // 1 where `box`'s percentage block size was kept (D1457).

@@ -6652,6 +6652,19 @@ A FIXED box's percentages are of the page area, its containing block
 (D2020): kept as an absolutely positioned box's are, as length plans for
 `rd-fx-one`, and resolved against the page area in `bm-resolve-blocks`
 (`mp-flags` 1024), so its children's percentage heights are of its height.
+An ABSOLUTELY POSITIONED box's children's percentages are of the box's height
+as solved against its containing block's padding box (D2027; CSS 2.1 §10.1,
+§10.5, §10.6.4): a percentage `height`, `min-height` or `max-height`, or the
+rest between `top` and `bottom`. The resolve walk knows only the box's parent,
+so it keeps every block percentage it spends (`bm-abs-pct`), and `rd-fx-one`
+walks such a box's subtree again once its height is solved
+(`bm-resolve-positioned`); a box whose height is a length or its content's is
+not walked again. The text pass's line total is `auto` to that walk, as to
+every other (D2028). A FLEX or GRID container's definite `height` is clamped by
+its `min-height` and `max-height` before its items are placed (D2026;
+css-flexbox-1 §9.4 step 15, §9.2-9.3; css-grid-2 §12.1): its rows, lines and
+`align-content`/`align-items` work within the used height, as a block box's
+own size always was.
 
 An absolutely positioned or fixed box's `auto` width is §10.3.7's shrink-to-fit
 fit, its own margins, borders and padding taken off the AVAILABLE width by the

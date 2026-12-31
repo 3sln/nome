@@ -9882,6 +9882,7 @@ final class Round {
         // not the containing block's size taken as the page's.
         int box = rdFxAt(fixed, i, rdFxBox());
         int rtl = 0;
+        int again = 0;
         if (Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(box)) >= 0) {
             Layoutplans.mpInline(model, box, avail);
             Layoutplans.mpBlock(model, facts, box, room);
@@ -9982,6 +9983,36 @@ final class Round {
                 h = 0;
             }
             Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), h);
+            // D2027: a definite height its children resolve against,
+            // one a plan's flags (a percentage inset) said was `auto`.
+            if (Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(box)) >= 0) {
+                Modelmeta.mmSetFlagAt(model, Layoutplans.mpAddress(box), 256, 1);
+            }
+            again = 1;
+        }
+        // D2027 (parking lot (aa), note §58): A HEIGHT OF THE CONTAINING
+        // BLOCK -- a percentage `height`, `min-height` or `max-height`, or
+        // the rest between `top` and `bottom` -- is now solved, so the box's
+        // subtree is walked again against it (CSS 2.1 10.5): the resolve walk
+        // handed its children the box's height against its PARENT, which
+        // the containing block is not (an ancestor's padding box). A box
+        // whose height is a length or its content's has nothing to redo.
+        if ((again == 1) || ((Layoutplans.mpHas(model, box, 8) == 1) || ((Layoutplans.mpHas(model, box, 28) == 1) || (Layoutplans.mpHas(model, box, 29) == 1)))) {
+            int ficb = Sizing.szAuto();
+            if ((Layoutplans.mpFlags(model, box) & 1024) == 1024) {
+                ficb = room;
+            }
+            // The rest between the insets is a height, not the line total
+            // the text pass wrote (`bm-content-block`, which a walk reads as
+            // `auto`): unmarked for the walk, marked again for the layout.
+            int marked = again * Blocklayout.bmContentBlock(model, box);
+            if (marked == 1) {
+                Blocklayout.bmClearContentBlock(model, box);
+            }
+            Blocklayout.bmResolvePositioned(model, facts, boxes, kids, box, room, ficb);
+            if (marked == 1) {
+                Blocklayout.bmSetContentBlock(model, box);
+            }
         }
         // A formatting context of its own, so no float reaches it (D978).
         Port.cellsDrop(flts, 0);

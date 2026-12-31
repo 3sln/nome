@@ -9882,6 +9882,7 @@ internal static class Round {
         // not the containing block's size taken as the page's.
         int box = RdFxAt(@fixed, i, RdFxBox());
         int rtl = 0;
+        int again = 0;
         if (Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(box)) >= 0) {
             Layoutplans.MpInline(model, box, avail);
             Layoutplans.MpBlock(model, facts, box, room);
@@ -9982,6 +9983,36 @@ internal static class Round {
                 h = 0;
             }
             Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), h);
+            // D2027: a definite height its children resolve against,
+            // one a plan's flags (a percentage inset) said was `auto`.
+            if (Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(box)) >= 0) {
+                Modelmeta.MmSetFlagAt(model, Layoutplans.MpAddress(box), 256, 1);
+            }
+            again = 1;
+        }
+        // D2027 (parking lot (aa), note §58): A HEIGHT OF THE CONTAINING
+        // BLOCK -- a percentage `height`, `min-height` or `max-height`, or
+        // the rest between `top` and `bottom` -- is now solved, so the box's
+        // subtree is walked again against it (CSS 2.1 10.5): the resolve walk
+        // handed its children the box's height against its PARENT, which
+        // the containing block is not (an ancestor's padding box). A box
+        // whose height is a length or its content's has nothing to redo.
+        if ((again == 1) || ((Layoutplans.MpHas(model, box, 8) == 1) || ((Layoutplans.MpHas(model, box, 28) == 1) || (Layoutplans.MpHas(model, box, 29) == 1)))) {
+            int ficb = Sizing.SzAuto();
+            if ((Layoutplans.MpFlags(model, box) & 1024) == 1024) {
+                ficb = room;
+            }
+            // The rest between the insets is a height, not the line total
+            // the text pass wrote (`bm-content-block`, which a walk reads as
+            // `auto`): unmarked for the walk, marked again for the layout.
+            int marked = again * Blocklayout.BmContentBlock(model, box);
+            if (marked == 1) {
+                Blocklayout.BmClearContentBlock(model, box);
+            }
+            Blocklayout.BmResolvePositioned(model, facts, boxes, kids, box, room, ficb);
+            if (marked == 1) {
+                Blocklayout.BmSetContentBlock(model, box);
+            }
         }
         // A formatting context of its own, so no float reaches it (D978).
         Port.CellsDrop(flts, 0);
