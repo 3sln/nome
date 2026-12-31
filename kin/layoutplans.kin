@@ -1,7 +1,8 @@
 ;; D1179: percentage programs at the layout seam. Logical model keys match
 ;; blocklayout's dense vocabulary; 100..103 are logical positioned insets.
 ;; Flags: auto minima I/B, border-box, auto preferred I/B, flex-owned I/B,
-;; cyclic inline contribution, definite block size (1 through 256), relative (512).
+;; cyclic inline contribution, definite block size (1 through 256), relative (512),
+;; fixed (1024, D2020).
 (ns nome.layoutplans
  (:require [nome.lang :refer [I32 Cells]]
  [nome.port :refer [cells-at cells-set cells-len cells-push]]

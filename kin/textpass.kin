@@ -140,7 +140,7 @@
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-align-pad-of bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -2127,10 +2127,15 @@
   (comment "height the text pass did not write (`auto`) -- else -1.")
   (comment "D2016: a margin box's with the padding its alignment added back:")
   (comment "the box's own height (css-page-3 5.1 aligns the content in it).")
+  (comment "D2021: and the height is the used one, clamped by `max-height`")
+  (comment "and `min-height` (CSS 2.1 10.7), as `bm-resolve-blocks-in` hands it")
+  (comment "to the box's children: `top: 50%` in `height: 50px; max-height:")
+  (comment "30px` is 15px. The prelude that resolves the percentages before")
+  (comment "this pass (`lo-inline-rel-pct`) has made the limits lengths.")
   (if (and (< b (cells-len auto)) (== (cells-at auto b) 1)) (return -1))
   (let [^I32 v (bm-at model b (bm-block-size))]
     (if (== (sz-is-auto v) 1) (return -1))
-    (return (+ v (bm-align-pad-of model b)))))
+    (return (+ (bm-clamped-block model b v) (bm-align-pad-of model b)))))
 
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes

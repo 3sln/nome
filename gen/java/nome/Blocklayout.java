@@ -1023,7 +1023,26 @@ final class Blocklayout {
         }
         return 1;
     }
-    public static int bmResolveBlocksIn(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock, int stretch, int pend) {
+    public static int bmClampedBlock(Port.Cells model, int box, int h) {
+        // D2021: definite content block size `h` of `box` held to its
+        // `max-height`, then raised to its `min-height` (CSS 2.1 10.7), each
+        // a content-box length here (`bm-resolve-blocks-in` converted them).
+        int v = h;
+        int hi = bmBlockMaxOf(model, box);
+        int lo = bmAt(model, box, bmMinBlock());
+        if ((Sizing.szIsAuto(hi) == 0) && (hi != Sizing.szNoMax())) {
+            if (v > hi) {
+                v = hi;
+            }
+        }
+        if (Sizing.szIsAuto(lo) == 0) {
+            if (lo > v) {
+                v = lo;
+            }
+        }
+        return v;
+    }
+    public static int bmResolveBlocksIn(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock, int stretch, int pend, int icb) {
         // Every percentage block size below `box`, top-down, against
         // the containing block's DEFINITE block size `cblock` -- `sz-auto`
         // when it has none, where a percentage stays `auto` (§10.5). A
@@ -1041,6 +1060,9 @@ final class Blocklayout {
         // are its area's and kept for it (`bm-grid-pct`), not resolved; 16:
         // one whose area is definite, `cblock`, against which what an earlier
         // walk kept is resolved (`bm-grid-unstash`).
+        // D2020: `icb` is the walk's root's containing block, the page area,
+        // a FIXED box's (CSS 2.1 10.1; `mp-flags` 1024), `sz-auto` where none
+        // is known (the fixed box's parent's is taken, as before).
         if (box < 0) {
             return 0;
         }
@@ -1173,7 +1195,16 @@ final class Blocklayout {
             }
             Port.cellsSet(model, crow + bmBorderBox(), cflags - 2);
         }
-        Layoutplans.mpBlock(model, facts, box, cblock);
+        // D2020 (parking lot (aa), note §56): A FIXED BOX's percentage
+        // `height`, `min-height` and `max-height` are of the page area, its
+        // containing block, so its children's are of that height too:
+        // against its parent's `auto` they were `auto`, `rd-fx-one`'s own
+        // `mp-block` re-solving the box alone.
+        if (((Layoutplans.mpFlags(model, box) & 1024) == 1024) && (Sizing.szIsAuto(icb) == 0)) {
+            Layoutplans.mpBlock(model, facts, box, icb);
+        } else {
+            Layoutplans.mpBlock(model, facts, box, cblock);
+        }
         if (bmAt(model, box, bmMinBlock()) > 0) {
             Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
         }
@@ -1208,6 +1239,16 @@ final class Blocklayout {
                 if ((Layoutplans.mpFlags(model, box) & 256) == 0) {
                     inner = Sizing.szAuto();
                 }
+            }
+            // D2021 (parking lot (aa), note §56): AND THAT HEIGHT IS THE
+            // USED ONE, held to `max-height` and raised to `min-height`
+            // (CSS 2.1 10.7; css-sizing-3 4.2: a definite height clamped by
+            // definite limits is definite): a `height: 100%` child of `height:
+            // 50px; max-height: 30px` was 50px, of `height: 10px; min-height:
+            // 30px` 10px. Not a line total the text pass wrote for an `auto`
+            // height (`bm-content-block`), which no limit makes definite.
+            if ((Sizing.szIsAuto(inner) == 0) && (bmContentBlock(model, box) == 0)) {
+                inner = bmClampedBlock(model, box, inner);
             }
             if (Sizing.szIsAuto(inner) == 1) {
                 inner = bmStretchedBlock(model, facts, box, stretch);
@@ -1271,7 +1312,7 @@ final class Blocklayout {
                     }
                 }
             }
-            bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kbits);
+            bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kbits, icb);
             k += 1;
         }
         return 0;
@@ -1285,20 +1326,20 @@ final class Blocklayout {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kp);
+            bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kp, Sizing.szAuto());
             k += 1;
         }
         return 0;
     }
     public static int bmResolveBlocks(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock) {
-        return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 0);
+        return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 0, cblock);
     }
     public static int bmResolveBlocksKeep(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock) {
         // D1457: `bm-resolve-blocks`, keeping (not spending) a percentage
         // block size whose containing block is a stretched item of a flex
         // row that layout sizes; `bm-resolve-stretched` resolves it once
         // an unpaginated layout has sized the item, and spends the rest.
-        return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 4);
+        return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.szAuto(), 4, cblock);
     }
     public static int bmPendingPct(Port.Cells model, int box) {
         // 1 where `box`'s percentage block size was kept (D1457).

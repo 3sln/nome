@@ -34,6 +34,9 @@
    (do (set iw 20) (set bh 19) (set ilo 23) (set ihi 24) (set blo 21) (set bhi 22)
        (set minI (us-min-height)) (set minB (us-min-width))))
   (if (== (ut-word t rows el (us-position) (kwt-positioned)) 0) (set flags (bit-or flags 512)))
+  ;; D2020 (note §56): 1024, a FIXED box, whose percentage block sizes are
+  ;; of the page area (`bm-resolve-blocks-in`'s `icb`), not its parent's.
+  (if (== (ut-word t rows el (us-position) (kwt-positioned)) 2) (set flags (bit-or flags 1024)))
   (if (== (mp-auto-min t rows el minI) 1) (set flags (bit-or flags 1)))
   (if (== (mp-auto-min t rows el minB) 1) (set flags (bit-or flags 2)))
   (if (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0) (set flags (bit-or flags 4)))

@@ -1235,7 +1235,14 @@ final class Usedlen {
                         // column trial and the final positioning pass.
                         if (((k == ulTop()) || (k == ulBottom())) || ((k == ulHeight()) || ((k == ulMinHeight()) || (k == ulMaxHeight())))) {
                             if (ulHasPctAt(t, lfrom, lto) == 1) {
-                                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 1) {
+                                int pw = Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned());
+                                // D2020 (parking lot (aa), note §56): AND A FIXED
+                                // BOX's (`fixed`, word 2), whose basis is the page
+                                // area (CSS 2.1 10.1, 10.5): kept, `rd-fx-one`'s
+                                // `mp-block` resolved it against nothing -- the
+                                // box's parent's `auto` spent the percentage, so
+                                // `height: 50%` was its content's height.
+                                if ((pw == 1) || (pw == 2)) {
                                     late = 1;
                                 }
                             }

@@ -2455,6 +2455,11 @@ func tpDefiniteBlock(model *port.Cells, auto *port.Cells, b int32) int32 {
 	// height the text pass did not write (`auto`) -- else -1.
 	// D2016: a margin box's with the padding its alignment added back:
 	// the box's own height (css-page-3 5.1 aligns the content in it).
+	// D2021: and the height is the used one, clamped by `max-height`
+	// and `min-height` (CSS 2.1 10.7), as `bm-resolve-blocks-in` hands it
+	// to the box's children: `top: 50%` in `height: 50px; max-height:
+	// 30px` is 15px. The prelude that resolves the percentages before
+	// this pass (`lo-inline-rel-pct`) has made the limits lengths.
 	if (b < int32(len(autoV))) && (autoV[b] == 1) {
 		return -1
 	}
@@ -2462,7 +2467,7 @@ func tpDefiniteBlock(model *port.Cells, auto *port.Cells, b int32) int32 {
 	if sizing.SzIsAuto(v) == 1 {
 		return -1
 	}
-	return v + blocklayout.BmAlignPadOf(model, b)
+	return blocklayout.BmClampedBlock(model, b, v) + blocklayout.BmAlignPadOf(model, b)
 }
 
 func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells, up *port.Cells, emph *port.Cells, cbi int32, cbb int32) int32 {

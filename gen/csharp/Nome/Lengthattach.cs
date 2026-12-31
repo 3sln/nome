@@ -57,6 +57,9 @@ internal static class Lengthattach {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 0) {
             flags |= 512;
         }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 2) {
+            flags |= 1024;
+        }
         if (MpAutoMin(t, rows, el, minI) == 1) {
             flags |= 1;
         }

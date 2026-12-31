@@ -71,6 +71,9 @@ func MpAttach(model *port.Cells, lens *port.Cells, t []byte, rows *port.Cells, e
 	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 0 {
 		flags |= 512
 	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 2 {
+		flags |= 1024
+	}
 	if MpAutoMin(t, rows, el, mini) == 1 {
 		flags |= 1
 	}

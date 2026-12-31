@@ -1342,7 +1342,14 @@ func ulFillRun(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 					// column trial and the final positioning pass.
 					if ((k == UlTop()) || (k == UlBottom())) || ((k == UlHeight()) || ((k == UlMinHeight()) || (k == UlMaxHeight()))) {
 						if ulHasPctAt(t, lfrom, lto) == 1 {
-							if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 1 {
+							var pw int32 = usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned())
+							// D2020 (parking lot (aa), note §56): AND A FIXED
+							// BOX's (`fixed`, word 2), whose basis is the page
+							// area (CSS 2.1 10.1, 10.5): kept, `rd-fx-one`'s
+							// `mp-block` resolved it against nothing -- the
+							// box's parent's `auto` spent the percentage, so
+							// `height: 50%` was its content's height.
+							if (pw == 1) || (pw == 2) {
 								late = 1
 							}
 						}

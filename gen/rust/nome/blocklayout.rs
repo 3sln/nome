@@ -1046,7 +1046,26 @@ pub(crate) fn bm_grid_waits(model: &mut crate::port::Cells, facts: &mut crate::p
     }
     return 1;
 }
-pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32, pend: i32) -> i32 {
+pub fn bm_clamped_block(model: &mut crate::port::Cells, r#box: i32, h: i32) -> i32 {
+    // D2021: definite content block size `h` of `box` held to its
+    // `max-height`, then raised to its `min-height` (CSS 2.1 10.7), each
+    // a content-box length here (`bm-resolve-blocks-in` converted them).
+    let mut v: i32 = h;
+    let hi: i32 = bm_block_max_of(model, r#box);
+    let lo: i32 = bm_at(model, r#box, bm_min_block());
+    if (sz_is_auto(hi) == 0) && (hi != sz_no_max()) {
+        if v > hi {
+            v = hi;
+        }
+    }
+    if sz_is_auto(lo) == 0 {
+        if lo > v {
+            v = lo;
+        }
+    }
+    return v;
+}
+pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32, pend: i32, icb: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
     // the containing block's DEFINITE block size `cblock` -- `sz-auto`
     // when it has none, where a percentage stays `auto` (§10.5). A
@@ -1064,6 +1083,9 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     // are its area's and kept for it (`bm-grid-pct`), not resolved; 16:
     // one whose area is definite, `cblock`, against which what an earlier
     // walk kept is resolved (`bm-grid-unstash`).
+    // D2020: `icb` is the walk's root's containing block, the page area,
+    // a FIXED box's (CSS 2.1 10.1; `mp-flags` 1024), `sz-auto` where none
+    // is known (the fixed box's parent's is taken, as before).
     if r#box < 0 {
         return 0;
     }
@@ -1196,7 +1218,16 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         }
         crate::port::cells_set(model, crow + bm_border_box(), cflags - 2);
     }
-    mp_block(model, facts, r#box, cblock);
+    // D2020 (parking lot (aa), note §56): A FIXED BOX's percentage
+    // `height`, `min-height` and `max-height` are of the page area, its
+    // containing block, so its children's are of that height too:
+    // against its parent's `auto` they were `auto`, `rd-fx-one`'s own
+    // `mp-block` re-solving the box alone.
+    if ((mp_flags(model, r#box) & 1024) == 1024) && (sz_is_auto(icb) == 0) {
+        mp_block(model, facts, r#box, icb);
+    } else {
+        mp_block(model, facts, r#box, cblock);
+    }
     if bm_at(model, r#box, bm_min_block()) > 0 {
         af_set(facts, r#box, af_min_height_zero(), 0);
     }
@@ -1231,6 +1262,16 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             if (mp_flags(model, r#box) & 256) == 0 {
                 inner = sz_auto();
             }
+        }
+        // D2021 (parking lot (aa), note §56): AND THAT HEIGHT IS THE
+        // USED ONE, held to `max-height` and raised to `min-height`
+        // (CSS 2.1 10.7; css-sizing-3 4.2: a definite height clamped by
+        // definite limits is definite): a `height: 100%` child of `height:
+        // 50px; max-height: 30px` was 50px, of `height: 10px; min-height:
+        // 30px` 10px. Not a line total the text pass wrote for an `auto`
+        // height (`bm-content-block`), which no limit makes definite.
+        if (sz_is_auto(inner) == 0) && (bm_content_block(model, r#box) == 0) {
+            inner = bm_clamped_block(model, r#box, inner);
         }
         if sz_is_auto(inner) == 1 {
             inner = bm_stretched_block(model, facts, r#box, stretch);
@@ -1294,7 +1335,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
                 }
             }
         }
-        bm_resolve_blocks_in(model, facts, boxes, kids, kid, kcb, kstretch, kbits);
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, kcb, kstretch, kbits, icb);
         k += 1;
     }
     return 0;
@@ -1308,20 +1349,20 @@ pub(crate) fn bm_resolve_kids(mut model: &mut crate::port::Cells, mut facts: &mu
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch, kp);
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch, kp, sz_auto());
         k += 1;
     }
     return 0;
 }
 pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
-    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 0);
+    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 0, cblock);
 }
 pub fn bm_resolve_blocks_keep(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
     // D1457: `bm-resolve-blocks`, keeping (not spending) a percentage
     // block size whose containing block is a stretched item of a flex
     // row that layout sizes; `bm-resolve-stretched` resolves it once
     // an unpaginated layout has sized the item, and spends the rest.
-    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 4);
+    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 4, cblock);
 }
 pub fn bm_pending_pct(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // 1 where `box`'s percentage block size was kept (D1457).

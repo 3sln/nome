@@ -64,6 +64,9 @@ pub fn mp_attach(mut model: &mut crate::port::Cells, lens: &mut crate::port::Cel
     if ut_word(t, rows, el, us_position(), kwt_positioned()) == 0 {
         flags |= 512;
     }
+    if ut_word(t, rows, el, us_position(), kwt_positioned()) == 2 {
+        flags |= 1024;
+    }
     if mp_auto_min(t, rows, el, minI) == 1 {
         flags |= 1;
     }

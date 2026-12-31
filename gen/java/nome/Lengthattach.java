@@ -57,6 +57,9 @@ final class Lengthattach {
         if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 0) {
             flags |= 512;
         }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 2) {
+            flags |= 1024;
+        }
         if (mpAutoMin(t, rows, el, minI) == 1) {
             flags |= 1;
         }

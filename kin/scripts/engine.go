@@ -13204,6 +13204,61 @@ func main() {
 				aligned("50%", "50%")+" / "+aligned("30px", "30px"),
 				"0,19 0,54 5,84 0,19 0,54 5,24 0,19 0,54 5,84 | 0,19 0,75 5,105 0,19 0,75 5,45 0,19 0,75 5,105 | 0,19 0,96 5,126 0,19 0,96 5,66 0,19 0,96 5,126 / "+
 					"0,19 0,54 5,84 0,19 0,54 5,24 0,19 0,54 5,84 | 0,19 0,75 5,105 0,19 0,75 5,45 0,19 0,75 5,105 | 0,19 0,96 5,126 0,19 0,96 5,66 0,19 0,96 5,126")
+			// D2020 (parking lot (aa), note §56): A FIXED BOX's PERCENTAGE
+			// HEIGHTS ARE OF THE PAGE AREA (CSS 2.1 10.1, 10.5, 10.7; SPEC.md:
+			// a fixed box's containing block is each page area). An absolute
+			// box's percentages were kept as late plans for `rd-fx-one` and a
+			// fixed box's were not: its parent's `auto` spent them, so it was
+			// its content's height. At the 100px page area's foot: `height:
+			// 50%` (`x` at 59; it was 97), `min-height: 50%` (59; 97),
+			// `height: 100px; max-height: 50%` (59; 9); at its top, a
+			// `height: 50%` box's `height: 50%` child before `x` (25px, 34;
+			// it was 9), and `calc(50% + 10px)` holding an absolute box at
+			// `bottom: 0` (60px, 57; it was -2). Each against the length.
+			fixedTop := func(css, inner string) string {
+				return body(`<div style="position:fixed;top:0;` + css + `">` + inner + `</div>`)
+			}
+			atFoot := `<div style="position:absolute;bottom:0">x</div>`
+			check("D2020 a fixed box's percentage height, min-height and max-height are of the page area (height; min; max; a child's percentage; calc), as at the length",
+				fixedAt("height:50%")+" | "+fixedAt("min-height:50%")+" | "+fixedAt("height:100px;max-height:50%")+" | "+
+					fixedTop("height:50%", `<div style="height:50%"></div>x`)+" | "+fixedTop("height:calc(50% + 10px)", atFoot)+" / "+
+					fixedAt("height:50px")+" | "+fixedAt("min-height:50px")+" | "+fixedAt("height:100px;max-height:50px")+" | "+
+					fixedTop("height:50px", `<div style="height:25px"></div>x`)+" | "+fixedTop("height:60px", atFoot),
+				"0,59 | 0,59 | 0,59 | 0,34 | 0,57 / 0,59 | 0,59 | 0,59 | 0,34 | 0,57")
+			// D2021 (note §56): A CHILD's PERCENTAGE HEIGHT IS OF ITS
+			// CONTAINING BLOCK's USED HEIGHT, a specified one clamped by
+			// `max-height` and `min-height` (CSS 2.1 10.5, 10.7; css-sizing-3
+			// 4.2: definite). `bm-resolve-blocks-in` handed the children the
+			// unclamped size cell. A `height: 100%` child before `z`: in
+			// `height: 50px; max-height: 30px`, in the flow and in an
+			// absolute box (`z` at 39; it was 59); in `height: 10px;
+			// min-height: 30px`, both (39; it was 19); in a 60px block,
+			// `height: 100%; max-height: 50%` (39; it was 69); a column flex
+			// container's unshrinking item (39; 59); a `border-box` box
+			// with 10px top padding (20px, 39; 59); and the text pass's
+			// relative span at `top: 50%` (`a` 15px down, 24; it was 34).
+			// Each against `height: 30px`.
+			pctKid := `<div style="height:100%"></div>z`
+			inFlow := func(css, inner string) string { return body(`<div style="` + css + `">` + inner + `</div>`) }
+			inAbs := func(css string) string {
+				return body(`<div style="height:60px;position:relative"><div style="position:absolute;top:0;` + css + `">` + pctKid + `</div></div>`)
+			}
+			in60 := func(css string) string {
+				return body(`<div style="height:60px"><div style="` + css + `">` + pctKid + `</div></div>`)
+			}
+			colKid := `<div style="height:100%;flex-shrink:0"></div>z`
+			relSpan := `x<span style="position:relative;top:50%">a</span>`
+			bb := `;box-sizing:border-box;padding-top:10px`
+			check("D2021 a percentage height is of its containing block's height as max-height and min-height clamp it (flow, absolute; max, min; a percentage max; a column flex item; border-box; a relative span), as at the length",
+				inFlow("height:50px;max-height:30px", pctKid)+" | "+inAbs("height:50px;max-height:30px")+" | "+
+					inFlow("height:10px;min-height:30px", pctKid)+" | "+inAbs("height:10px;min-height:30px")+" | "+
+					in60("height:100%;max-height:50%")+" | "+inFlow("height:50px;max-height:30px;display:flex;flex-direction:column", colKid)+" | "+
+					inFlow("height:50px;max-height:30px"+bb, pctKid)+" | "+inFlow("height:50px;max-height:30px", relSpan)+" / "+
+					inFlow("height:30px", pctKid)+" | "+inAbs("height:30px")+" | "+
+					inFlow("height:30px", pctKid)+" | "+inAbs("height:30px")+" | "+
+					in60("height:30px")+" | "+inFlow("height:30px;display:flex;flex-direction:column", colKid)+" | "+
+					inFlow("height:30px"+bb, pctKid)+" | "+inFlow("height:30px", relSpan),
+				"0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,9 5,24 / 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,39 | 0,9 5,24")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
