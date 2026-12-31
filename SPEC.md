@@ -1841,7 +1841,9 @@ This stage owns:
   it as before). **A stretched item of a row whose block size is `auto`,
   or of a wrapping row, is laid out again at its used size (§9.4 step 11,
   D1457)**: a child's percentage height under it is kept, not spent, when
-  percentages resolve; the document is laid out once, unpaginated, and the
+  percentages resolve, and a bare percentage `min-height` or `max-height`
+  (D2046; nought and `none` meanwhile; a `calc()` one is still spent), a
+  `border-box` one's block edges taken off when it resolves; the document is laid out once, unpaginated, and the
   item's first fragment's size (less its edges) is what such children
   resolve against, a percentage of one of them too. The item keeps that
   size (it becomes its `max-height`): the line was sized with the
@@ -2197,7 +2199,10 @@ This stage owns:
   the inline around, still takes the inline as its containing block (the
   DOM's nearest establishing ancestor, `tl-inline-cb`); its static position
   is the box tree's. An ATOMIC inline (an inline-block) is solved against its
-  flow placement. A relatively positioned inline's glyphs, decorations and
+  flow placement, and so is a containing block laid out inside one (a
+  `position: relative` block in an inline-block, D2045): its own flow
+  placement gives its page and padding box, where it had been carried to the
+  atomic's origin and the first page. A relatively positioned inline's glyphs, decorations and
   background move in every writing mode (`left` across the line, `top` along
   it), and a percentage offset -- negative too, on any box -- is of the
   nearest block container's physical width or height, `auto` where that is
@@ -4379,7 +4384,8 @@ page two, a first child below its parent's padding there -- the box was
 drawn on the containing block's first page at its offset in the parent. A FLEX OR GRID CONTAINER'S child
 is not in that walk (D1557, css-flexbox-1 4.1, css-grid-2 9.2): it is placed
 as the container's sole item -- at the content edge of its first fragment in
-both axes, moved by half or all of the content box less its margin box where
+both axes, on that fragment's page where it is a later one than the
+containing block's first (D2045: such a box was drawn on page one), moved by half or all of the content box less its margin box where
 that item would be centred or end-aligned (`justify-content` on a flex
 container's main axis, a distributed value at its fallback; the box's own
 resolved `align-self` on the cross axis, `wrap-reverse` and a reverse
@@ -6647,7 +6653,10 @@ specified size suggestion); in a column, an item with a definite `height` its
 laid-out content height -- the farthest block-end margin edge of its in-flow
 children, floats and lines, less its block-start edges (`bl-col-content`; an
 item is a formatting context root, so nothing collapses through its end) --
-capped by that `height`. A size-contained item with a `width` still counts
+capped by that `height`. An item that is itself a paragraph counts its own
+lines' total (D2044; they are the text pass's, not links, and a `height:
+10px` item holding a 12px line read nought and shrank to 4px beside an 80px
+one in a 40px column). A size-contained item with a `width` still counts
 its content there (it should be nought), and a broken column item keeps a
 minimum of nought.
 Independent dimensions, constraints, production/browser probes and

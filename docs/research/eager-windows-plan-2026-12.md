@@ -9560,3 +9560,174 @@ read it alike. Not done here; parking lot (ai) stays, with the reading.
 
 * (ai) as 63.5.
 * (ac) 106802: not diagnosed.
+
+## 64. §62.5's leftovers: a column item's automatic minimum, a flex child's static position and a containing block in an inline-block, a kept percentage minimum or maximum (D2044-D2046)
+
+§62.5's four, in the order asked; traced on 9baae993e with scratch Go probes
+over the generated Go (glyph runs' first x,y on 400x100px pages; link
+destinations and page references read as §62's rows read them), rebased
+onto 34fa9d525 (D2041-D2043).
+
+### 64.1 The spec reading
+
+css-flexbox-1 4.5: a flex item's automatic minimum (not a scroll container)
+is its content-based minimum: the content size suggestion (its min-content
+size in the main axis, for a column its content height), capped by the
+specified size suggestion (its definite `height`) where there is one, both
+clamped by a definite max. `overflow` other than `visible`/`clip` makes it
+nought, and an authored `min-height` replaces it. So a `height: 10px` item
+holding one 12px line has a minimum of 10px, a `height: 30px` one 12px.
+
+css-flexbox-1 4.1 / css-grid-2 9.2: an absolutely positioned child of a flex
+or grid container is placed statically as the container's sole item -- in
+its first fragment, wherever that is. CSS 2.1 10.1: a box's containing block
+is its nearest positioned ancestor's padding box, wherever that box is laid
+out (in an inline-block too).
+
+D1457/D2038's reading extends to the limits: a percentage `min-height` or
+`max-height` of an item that layout makes definite resolves against that
+size (css-sizing-3 5.2.1c is the indefinite case).
+
+### 64.2 The causes
+
+1. (D2044) `bl-col-content` (D1860's content size suggestion) read only the
+   item fragment's child links. An item holding text is a paragraph: its
+   lines are the text pass's (`lines`/`heights`), not links, so its content
+   read nought and the minimum `min(0, 10px)` was nought: the `height:
+   10px` item beside an 80px one in a 40px column shrank to 4.4px (`b` at
+   13, not 19), on main and every earlier main. An `auto` item was right
+   (its fragment's size is its line total); rows were right (D1860's
+   `in-content-min`).
+2. (D2045, static) `rd-statics-later` skipped a flex or grid container's
+   child (D1557: "in the first fragment") and `rd-statics` reads that first
+   fragment carried to the page root, page-relative but on page one: a
+   block flex container starting on page two, or an inline-flex one on page
+   two's line, drew its static absolute child on page one at its page-two
+   offset, and linked it there.
+3. (D2045, containing block) D1447 solved an absolutely positioned box
+   against an ATOMIC containing block's flow placement, but a containing
+   block inside an atomic (a `position: relative` block in an inline-block)
+   carried up to the atomic's root fragment -- offset nought -- and
+   `rd-abs-page` found no page for it: page one at `0,21`, on one page as
+   well as two.
+4. (D2046) `bm-resolve-blocks-in` kept only a percentage `height` for a
+   pending item (`pend` 5); a percentage minimum or maximum was spent at
+   once (nought, `none`). And a kept percentage on a `border-box` box was
+   resolved by a later walk with no edges taken off (the first walk had
+   converted the box's sizes and cleared bit 2): `height: 50%` with 4px top
+   padding under a 40px stretched item was 24px (on main).
+
+### 64.3 The fix (kin)
+
+- `bl-col-content` (blocklayout) takes `lines`/`heights` (threaded through
+  `bl-col-item`, `bl-col-fold-items`, `bl-col-line-end`,
+  `bl-col-line-definite`, `bl-col-struts`, `bl-col-line-oracle`,
+  `bl-col-line`) and counts a paragraph item's own lines' total, from its
+  block-start edges, beside its links.
+- `rd-statics-later` (round) no longer skips sole items; `rd-static-later`
+  treats one as having no previous sibling (its first fragment, re-read
+  only where that is on a later page than the containing block's first) and
+  adds `rd-statics`' alignment shift (`rd-sole-shift`, the same
+  `rd-sole-align` arithmetic).
+- `rd-absolute-range`: D1447's branch asks of the containing block's
+  fragment ROOT (`rd-atomic-root`): where that is an atomic inline not
+  itself out-of-flow-placed, the containing block's own flow placement is
+  its page and padding-box origin.
+- `bm-resolve-blocks-in`: a bare percentage minimum or maximum under `pend`
+  5 (not a grid item's) is kept in its cell, the limit nought/`none`
+  meanwhile; `bm-pending-pct` counts it, so `rd-stretch-pcts` resolves it
+  with the `height` ones, and `bm-spend-pending` spends what is left. A
+  kept percentage records its `border-box` edges (`bm-abs-edges`, D2027's
+  cell) and `bm-kept-edges` takes them off when a later walk resolves it.
+  A `calc()` limit is still spent.
+
+Cost: one line-count read per column item measured; one more parent walk
+per absolute box with a containing block; the sole items join the
+static-position re-read (one flow chain walk each, as any other box).
+
+### 64.4 Item 3 not done: an offset past the containing block's first page
+
+`top: 900px` (or a percentage inset) in a block from page one is placed,
+and linked, on page two; the page reference names page one (D2040's page
+proxy reads the containing block's first page). Not done, because the
+rounds cannot answer it cleanly: the box's page is where its border edge
+falls in the continuous flow, which needs the containing block's block
+offset on its first page and the rooms of the pages after it (the rounds'
+page records are a page per fragment, no offsets), the box's resolved
+insets and margins -- and for a percentage the containing block's whole
+height, summed over its fragments (`rd-abs-tall`) -- and for `bottom` the
+box's own height, which only its layout knows. That is `rd-absolute` and
+`rd-abs-pages` again inside the page-reference pass; a second copy of
+placement is the wrong shape. The clean route is to read the placed page
+after placement (the link already does) and re-run the rounds when it
+differs from what the proxy assumed, which costs a layout per such
+document; left for a decision with that cost measured. SPEC already says
+the offset is not followed.
+
+### 64.5 Rows, mutants, gates
+
+Engine rows, each against an equivalent explicit form or the box's own
+link: "D2044 a column item's automatic minimum holds its own lines ..."
+(eleven forms, each against the minimum written out; main differs in the
+first seven and the reverse: `b` at 13, 20, 20, 27, 25, 13, 19, 45);
+"D2045 an absolutely positioned flex or grid child on a later page ..."
+(six, against the box first in a plain block; main draws all six on page
+one); "D2045 a box whose containing block is a block in an inline-block
+..." (`T` where the block's first glyph is, three forms; main `0,21` on page
+one); "D2045 a link to a target ... lands on its reference's page" (three,
+D2040's oracle); "D2046 a percentage min-height or max-height ..." (seven,
+against the lengths; `max-height: 50%` is 21px because the item was sized
+with it `none`, 42px; main 9, 39, 13, 9, 39, 13, 33). The D2040 comment on
+the block-in-an-inline-block row no longer says the link is wrong.
+
+Mutants, each in a throwaway worktree off the code commit (removed after),
+emitted with the mutant in `gen/go`, run remotely (`engine:D204`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `bl-col-content` reads no lines | 52972574864 | D2044 |
+| M2 the lines counted without the block-start edges | 52972576362 | D2044 (the padding form) |
+| M3 `rd-statics-later` skips sole items again | 52972575387 | D2045 sole row, D2045 link row |
+| M4 no sole alignment shift | 52972575538 | D2045 sole row (`flex-end` forms) |
+| M5 `rd-atomic-root` answers the box itself (D1447's test) | 52973045282 | D2045 block-in-inline-block row, D2045 link row |
+| M6 no bound percentage kept | 52973044469 | D2046 |
+| M7 `bm-kept-edges` nought | 52973496449 | D2046 (border-box forms) |
+| M8 `bm-pending-pct` ignores the limits | 52973495805 | D2046 |
+
+Gates: run 52971071608 (base 34fa9d525, main after D2041-D2043; this change
+rebased on it): `unit`, `identity`, `limits`, the flex and grid modules
+(`flexline`, `flexcross`, `flexmain`, `gridplace`, `gridtrack`, `subgrid`,
+`gridline`, `gridgap`), the page-reference gates (`xref`, `outline`,
+`dest`, `link`, `annot`, `counters`, `footnote`, `stringset`),
+`positioned`, `absolute`, `fragassert`, `linebox`, `driverboxtree`,
+`driverrows`, `check`, `values`, `tables`, `running`, `pagebox`,
+`harnesses`, `driver`, all 8 `eagerwin:--loop` groups, `eagerwin:--fuzz`,
+and `bb ci reach`'s (`bg-stream`, `bglazy`, `cascade`, `computed`,
+`shape`): PASS. `engine` there FAILED two rows that pinned the old minimum:
+`and shrink, but not below their content` (two 40px items holding a 20px
+line shrank to 15px -- css-flexbox-1 4.5 holds them at 20px, as two `auto`
+items; the 15px form is now pinned with `min-height: 0`) and D2038's
+shrinking form (its 20px item's 12px line is now its minimum; the form
+gives it `min-height: 0`, the oracle unchanged). With those, `engine` on
+the final tree: run 52978346016, 8,093 of 8,093, PASS. The inventory (run
+52971071608): 1,915 inputs, 0 changed, the four hosts agree -- no tracked
+input has a definite-height column item holding text that shrinks below
+its line, a static absolute child of a flex container past page one, a
+containing block inside an inline-block, or a kept percentage limit (the
+final tree differs from that snapshot in engine.go only). Locally on the
+rebased tree: `bb unit` (1,963 laws a language), `bb limits`, `bb api-diff`,
+`bb eagerwin`: exit 0, no FAIL.
+
+### 64.6 Left
+
+- An atomic inline with no inline size (an inline-block or inline-flex
+  holding only blocks or only out-of-flow boxes, no `width`) has no
+  `atomics` row (`pa-place-atomics` takes `pa-outer-inline > 0`), so it is
+  never laid out: an absolutely positioned box in it, static or against a
+  block in it, has no static position and sits at the page's corner on page
+  one (seen, not changed: it also decides painting of empty atomics).
+- §64.4: an offset past the containing block's first page.
+- A `calc()` percentage `min-height`/`max-height` under a pending item is
+  still spent.
+- A grid inside a flexed or stretched item: its item's percentage child
+  reads the item's content size (§62.5, not reached).
