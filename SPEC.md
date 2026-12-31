@@ -1783,7 +1783,11 @@ This stage owns:
   `auto`, `min-height` against nought, `max-height` `none`), then resolved
   against the sized area when the item is placed; a `calc()` maximum keeps its
   length (D1856). A table item's own percentage height is of its area too
-  (D1856). Once the area is sized the item's size is definite (11.1) where
+  (D1856). An item STRETCHED to an area definite before the rows are sized
+  (`auto` height, `align-self` `normal`/`stretch`, neither block margin
+  `auto`) is of a definite height for its children's percentages: the area
+  less its margins and edges, within its `min-height` and `max-height`
+  (css-sizing-3 4.2, css-align-3 6.1; D2032). Once the area is sized the item's size is definite (11.1) where
   its percentage height was kept or it is stretched (`bm-grid-waits`), so its
   children's percentage heights are kept (D1457's mechanism), resolved
   against its first fragment after an unpaginated layout
@@ -5404,9 +5408,15 @@ are additions rather than rewrites.
   fragment holds the lines from where the one before stopped). A link to it,
   and its outline entry, land at the top of that line on that page, unless a
   placement of its own (an inline box something paints) is there to land on
-  (D2024); the places ride in the geometry (`pcx-inline-anchor-marker`). An
-  inline target inside an atomic inline (an inline-block's own lines, laid
-  out after the loop) still reads the first block after it.
+  (D2024); the places ride in the geometry (`pcx-inline-anchor-marker`). A
+  target inside an in-flow atomic inline (an inline-block, inline flex, grid
+  or table container, whose own lines are laid out after the loop), of any
+  kind -- an inline element, a flex item, a block -- and such an atomic
+  itself, is on the page of the line of its parent's paragraph holding its
+  outermost atomic ancestor-or-self (D2033): an atomic is monolithic, so that
+  line's page is the target's. A link to an inline target there, and its
+  outline entry, land on the target's own line inside the atomic, which is
+  placed by the time links are written.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests

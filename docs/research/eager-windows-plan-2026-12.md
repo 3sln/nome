@@ -8973,3 +8973,138 @@ unfiltered `eagerwin:--fuzz:--seeds:1000:--from:100000` (1,000 seeds, 234 window
 * Parking lot (ac)-(ah), pre-existing on main.
 * `fuzz-known.txt`'s `repro 30328` now passes (D1954 hunt (o)); the run says
   take it off -- left to its owner.
+## 60. §57.5's and §58.5's leftovers: a stretched grid item's percentages, a target in an atomic inline, a label's inline target (D2032-D2034)
+
+Three whole-render leftovers, every host. Reproduced on main 6fdaf98d0 with
+a scratch Go probe over the generated Go (the engine rows' `glyphsOf` for
+glyph positions, `Render` for page references and destinations).
+
+### 60.1 The spec reading
+
+css-grid-2 11.1 (a grid area is its items' containing block), 6.6 and
+css-align-3 6.1 (`normal` behaves as `stretch` for a non-replaced grid item,
+which takes the stretch-fit size of its area less its margins, within its
+`min-height`/`max-height`), css-sizing-3 4.2 (a stretch-fit size against a
+definite containing block is definite): an `auto` item stretched in a 40px
+grid's `auto` row is a definite 40px, so its `height: 50%` child is 20px.
+css-flexbox-1 9.8 item 1 says the same of a single-line flex container's
+stretched item (D1414 already did it; probed alike here, `z` at 29 in both).
+
+css-gcpm-3: an element's page is that of its first box. An atomic inline is
+monolithic (css-break-3 4.1), so every box inside it, and the atomic itself,
+is on the page of the line of its parent's paragraph that holds it (or, when
+atomics nest, the line holding the outermost one).
+
+### 60.2 The causes
+
+1. (D2032) The resolve walk hands a grid item whose area is definite before
+   the rows are sized (`bm-grid-area-of`, pend bit 16) that area as its own
+   containing block, but the item's `auto` height stayed `auto` for its
+   children: the stretched size (`bm-stretched-block`) was asked only of a
+   flex row's items (`bm-stretch-cb`), and the kept-percentage path
+   (`bm-grid-waits`, bit 8) only for an area NOT yet definite. So `z` after a
+   `height: 50%` child was at 9 (the child nought), where the length form's
+   is at 29 -- in an `auto` row, a 40px track, with margins and padding (19),
+   a `max-height` (9), `border-box` (19), and a grandchild (9).
+2. (D2033) `xp-inline-mark` marked only inline boxes (inner `flow`), and
+   `tp-inline-anchors`' walk stops at an atomic inline. A target inside an
+   atomic -- an inline span, a blockified flex item, a block -- is in a
+   paragraph that is laid out after the round loop (the atomic's own lines),
+   which has no fragment row in the rounds, so `xp-inline-anchors` found no
+   page and `xp-page-index` gave the next block's (3 where the line is on
+   2). The atomic itself with an `id` likewise: its box has no first
+   fragment in the rounds. Links were already right (by the time they are
+   written the atomic's lines are placed).
+3. (D2034) D2024 made a bookmark label's `target-counter(..., page)` read
+   the inline records (`pcx-inline-anchors` over `xp-page-index`), but only a
+   scratch sweep had exercised it.
+
+### 60.3 The fix (kin)
+
+- `bm-resolve-blocks-in` (blocklayout): a grid item with a definite area
+  (bit 16) and an `auto` height hands its children `bm-stretched-block`
+  against the area: the area less its block margins and edges, clamped by
+  its `max-height`/`min-height`, `auto` where it is not stretched (`align-self`
+  other than stretch, an `auto` margin, orthogonal).
+- `xp-inline-mark` (pageref) lists, besides inline boxes, an in-flow atomic
+  inline asked of itself (`xp-in-flow-atomic`: outer `inline`, inner not
+  `flow`, and not a float's, abspos box's or footnote's placeholder by its
+  used `float`/`position`), and -- where the document has an atomic -- every
+  box asked of (an `id`, a `bookmark-level`) whose outermost in-flow atomic
+  ancestor exists (one memoized pass over the parents). `want` is pairs
+  `[box holder]`, the holder the outermost in-flow atomic ancestor-or-self
+  (the box itself where it is in none); a holder is marked
+  `bm-inline-wanted`.
+- `tp-inline-anchors` (textpass) takes `facts` and, in a paragraph's walk,
+  also collects a marked in-flow atomic kid (`af-flow` 1), matched by its
+  object character only (an anonymous one, an inline table's wrapper, has
+  no node to be after). `pa-place-line` (para) treated an atomic whose
+  `bm-anchor-line` was not -1 as a float's or abspos box's placeholder and
+  did not place it; an in-flow one is ordinary now whatever the cell holds.
+- `xp-inline-anchors` reads each pair's HOLDER's line in the holder's
+  paragraph (`xp-holder-para`: an atomic's is its parent's). `xp-inline-places`
+  keeps an inline box's own line in its own paragraph (placed after the
+  loop, so a target on an inline-block's second line lands on that line, as
+  before) and uses the holder's otherwise.
+- projloop passes `kids` to `xp-inline-mark` (one argument; no other
+  projloop change, pull.kin untouched).
+
+Cost: none without an atomic inline (the second pass is skipped); with one,
+one pass over the boxes for the parents and their outermost atomics. A cold
+record for each holder.
+
+### 60.4 Rows, mutants, gates
+
+Engine rows (each against an oracle the engine already trusts, not a pinned
+number): "D2032 a grid item stretched to a definite area is its children's
+definite containing block ..." (six forms drawn with the percentage and with
+the lengths they resolve to; main `0,9 | 0,9 | 0,19 | 0,9 | 0,19 | 0,9`);
+"D2033 a page reference to a target in an atomic inline names the page of
+the line holding it ..." (nine forms, each the block form's page by D2023's
+`pageOf`; main 3 each); "D2033 and a link to a target on an inline-block's
+second line, and its outline entry, land on that line, as the block form's"
+(main passes it: the guard for the places keeping the inline box's own
+line); "D2034 a bookmark label's target-counter(..., page) to a span
+mid-paragraph names its line's page, as with the span a block there".
+
+Mutants, each in a throwaway worktree off bae07afe6 (removed after),
+emitted with the mutant confirmed in `gen/go`, run remotely (`engine:D203`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 the stretched size never asked for a bit-16 item (main) | 52926998339 | D2032, every form at main's values |
+| M2 the area itself, not less margins and edges nor clamped | 52927013463 | D2032 (`0,39 | 0,29 | 0,39` for margins, max, `border-box`) |
+| M3 no holders (`xp-inline-mark`'s second pass off) | 52927025467 | D2033 page references (3 but the atomic itself) |
+| M4 the text pass does not write an atomic holder's line | 52927036304 | D2033 page references (3 each) |
+| M5 `pa-place-line`'s placeholder test unchanged | 52927876136 | D2033's link row (the inline-block not placed) |
+| M6 places read the holder's line for an inline box | 52927883721 | D2033's link row (`true false`: the link on the atomic's top) |
+| M7 an anonymous holder matched by node order too | 52927895105 | D2033 page references (the inline table: 1) |
+| M8 a label's page ignores the inline records | 52927904558 | D2034 (`3 2`) |
+
+Gates: run 52934737141 (base 05d52ed20, main after D2029-D2031 and the CI
+slug fix; this change rebased on it): `engine`, `unit`, `identity`, `limits`,
+the grid and flex modules (`gridplace`, `gridtrack`, `flexline`, `flexcross`,
+`flexmain`, `subgrid`, `gridline`, `gridgap`), the page-reference gates
+(`xref`, `outline`, `dest`, `link`, `annot`, `counters`, `footnote`,
+`stringset`), `fragassert`, `linebox`, `driverboxtree`, `driverrows`,
+`check`, `harnesses`, `driver`, all 8 `eagerwin:--loop` groups,
+`eagerwin:--fuzz`, and what `bb ci reach` names (`bg-stream`, `positioned`,
+`absolute`, `bglazy`, `cascade`, `computed`, `shape`): PASS, no FAIL. Run
+52926644575 on base 6fdaf98d0, before the rebases: the same set, PASS. The
+inventory (run 52934737141): 1,915 inputs, 0 changed, the four hosts agree
+(also 0 against 6fdaf98d0): no tracked input has a percentage below a
+stretched grid item in a definite area or a page reference, link or
+bookmark into an atomic inline. Locally on the rebased tree: `bb unit`,
+`bb limits`, `bb api-diff`, `bb eagerwin`, and the cheap sweep.
+
+### 60.5 Left
+
+- A column flex container's flexed item (`flex: 1` in a 40px column) does
+  not hand its children a definite height: a `height: 50%` child is nought
+  (css-flexbox-1 9.8 item 3: a definite flex basis in a definite main size
+  is definite after flexing). Not 9.8 item 1's cause; not traced.
+- Floats, abspos boxes and footnotes inside an atomic are not holders (their
+  own placeholders keep the cell); a target in a float inside an
+  inline-block takes the inline-block's line (correct: the float is laid
+  out with it), but a target in an inline-block inside an abspos box inside
+  another inline-block takes the outer inline-block's -- not probed.
