@@ -3082,6 +3082,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let olast: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3934,6 +3935,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         crate::port::cells_push(out, crate::port::cells_at(history, (won * width) + c));
         c += 1;
     }
+    // D2047: and each box's last page, which `start` reads (a block
+    // continued onto a page is an element on it, `mg-on-page`).
+    // A folded flow (D1813) keeps no fragment, only its directory.
+    if crate::port::cells_len(folded) > 0 {
+        rd_box_last(folded, out, olast);
+    } else {
+        fr_box_last(frags, pages, out, olast);
+    }
     if crate::port::cells_len(cursor_state) > 0 {
         // EW7 (c) (D1908): a window with floats lays out its own rounds
         // (`pj-window-ok`), its body glyphs marked by every text pass.
@@ -4035,7 +4044,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // or running element only from the head every window repeats
         // (`mg-rows-carried`).
         if (pl_kind(cursor_state) == 0) && (pl_held(cursor_state) == 0) {
-            if mg_rows_carried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, t, rows, relem, crate::port::cells_len(pagefrags), mode, tsparse, cursor_state) == 0 {
+            if mg_rows_carried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, olast, t, rows, relem, crate::port::cells_len(pagefrags), mode, tsparse, cursor_state) == 0 {
                 return 0;
             }
         }
@@ -4354,12 +4363,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // D1902: a render whose pages are held lays out its margin boxes
     // only in its last window, every page's (`mg-held-pass`).
     if pl_held(cursor_state) == 1 {
-        if mg_held_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_doc_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state) == 0 {
+        if mg_held_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, olast, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_doc_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state) == 0 {
             xp_end(nodes, text, xsave);
             return 0;
         }
     } else {
-        mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state, pcarry);
+        mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, olast, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursor_state, pcarry);
     }
     pj_lag_max(bglag, crate::port::cells_at(mlag, 0));
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());

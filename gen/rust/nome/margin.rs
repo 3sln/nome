@@ -958,7 +958,33 @@ pub fn mg_in_order(nodes: &mut crate::port::Cells, e: i32, late: i32) -> i32 {
     }
     return at;
 }
-pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
+pub fn mg_on_page(state: &mut crate::port::Cells, last: &mut crate::port::Cells, b: i32, page: i32) -> i32 {
+    // D2047: whether box b is on `page`: its first page (`state`) or a
+    // later one up to its last (`last`, `fr-box-last`'s; an empty one is
+    // every box's first). A block broken across pages is an element on
+    // each page it continues onto (`start`, css-gcpm-3 1.1.2).
+    if b >= crate::port::cells_len(state) {
+        return 0;
+    }
+    let f: i32 = crate::port::cells_at(state, b);
+    if f < 0 {
+        if f == page {
+            return 1;
+        }
+        return 0;
+    }
+    if f == page {
+        return 1;
+    }
+    if (f > page) || (b >= crate::port::cells_len(last)) {
+        return 0;
+    }
+    if crate::port::cells_at(last, b) >= page {
+        return 1;
+    }
+    return 0;
+}
+pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, pages: i32, el: i32, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
     // Where an assignment element `el` makes stands: `out` gets the page
     // of the first box, in box order, of a node at or after it in
     // document order -- the page it is on, or would have been on with no
@@ -966,6 +992,9 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
     // when the content box of the element is first created (or would
     // have been created if the element's display value is none)`.
+    // D2047: a box continued onto that page from an earlier one is on
+    // it (`mg-on-page`), so a block broken onto the page stops a later
+    // assignment it does not contain from leading.
     // THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s
     // index costs a handful of passes over the boxes, which one or two
     // walks beat. The same answer.
@@ -1025,11 +1054,9 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
         let e2: i32 = bx_at(boxes, b, bf_el());
         if e2 >= 0 {
             if e2 < el {
-                if b < crate::port::cells_len(state) {
-                    if crate::port::cells_at(state, b) == page {
-                        if mg_ancestor_of(nodes, e2, el) == 0 {
-                            leads = 0;
-                        }
+                if mg_on_page(state, last, b, page) == 1 {
+                    if mg_ancestor_of(nodes, e2, el) == 0 {
+                        leads = 0;
                     }
                 }
             }
@@ -1040,7 +1067,7 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     crate::port::cells_push(out, leads);
     return page;
 }
-pub fn mg_assign_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, mut ax: &mut crate::port::Cells) -> i32 {
+pub fn mg_assign_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, mut ax: &mut crate::port::Cells) -> i32 {
     // What `mg-assigned` reads, once for every assignment of a pass
     // (D1618): it walked EVERY box for each assignment element, so a
     // document that sets a string or runs an element on every page
@@ -1050,7 +1077,10 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     // none: a suffix minimum, as `xp-page-index`); the page count `np`
     // (one past the largest page); `np + 1` offsets; and the placed
     // boxes of each page in box order. A placed box has an element and
-    // a page in `state`. Answers `ne`.
+    // a page in `state`. D2047: then `np + 1` offsets and the boxes each
+    // page holds CONTINUED from an earlier one (`last`, `mg-on-page`), so
+    // the pages past a box's first cost what the box spans, once. `np`
+    // counts the last pages too. Answers `ne`.
     crate::port::cells_drop(ax, 0);
     let mut ns: i32 = bx_count(boxes);
     let mut ne: i32 = 0;
@@ -1068,6 +1098,11 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
             }
             if p0 >= np {
                 np = p0 + 1;
+            }
+            if b < crate::port::cells_len(last) {
+                if crate::port::cells_at(last, b) >= np {
+                    np = crate::port::cells_at(last, b) + 1;
+                }
             }
         }
         b += 1;
@@ -1188,9 +1223,60 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
         }
         b += 1;
     }
+    // D2047: the continued boxes, page by page, as the boxes above.
+    let off2: i32 = at + total;
+    let mut q: i32 = 0;
+    while q <= np {
+        crate::port::cells_push(ax, 0);
+        q += 1;
+    }
+    b = 0;
+    while b < ns {
+        let e4: i32 = bx_at(boxes, b, bf_el());
+        let p4: i32 = crate::port::cells_at(state, b);
+        if ((e4 >= 0) && (p4 >= 0)) && (b < crate::port::cells_len(last)) {
+            let mut pq: i32 = p4 + 1;
+            while pq <= crate::port::cells_at(last, b) {
+                crate::port::cells_set(ax, (off2 + pq) + 1, crate::port::cells_at(ax, (off2 + pq) + 1) + 1);
+                pq += 1;
+            }
+        }
+        b += 1;
+    }
+    crate::port::cells_drop(cur, 0);
+    q = 0;
+    while q < np {
+        let from2: i32 = crate::port::cells_at(ax, off2 + q);
+        let upto2: i32 = crate::port::cells_at(ax, (off2 + q) + 1) + from2;
+        crate::port::cells_set(ax, (off2 + q) + 1, upto2);
+        crate::port::cells_push(cur, from2);
+        q += 1;
+    }
+    let at2: i32 = (off2 + np) + 1;
+    let total2: i32 = crate::port::cells_at(ax, off2 + np);
+    let mut i4: i32 = 0;
+    while i4 < total2 {
+        crate::port::cells_push(ax, -1);
+        i4 += 1;
+    }
+    b = 0;
+    while b < ns {
+        let e5: i32 = bx_at(boxes, b, bf_el());
+        let p5: i32 = crate::port::cells_at(state, b);
+        if ((e5 >= 0) && (p5 >= 0)) && (b < crate::port::cells_len(last)) {
+            let mut pr: i32 = p5 + 1;
+            while pr <= crate::port::cells_at(last, b) {
+                let slot2: i32 = crate::port::cells_at(cur, pr);
+                crate::port::cells_set(ax, at2 + slot2, b);
+                crate::port::cells_set(cur, pr, slot2 + 1);
+                pr += 1;
+            }
+        }
+        b += 1;
+    }
     return ne;
 }
-pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut ax: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
+pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, pages: i32, el: i32, mut ax: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
     // Where an assignment element `el` makes stands: `out` gets the page
     // of the first box, in box order, of a node at or after it in
     // document order -- the page it is on, or would have been on with no
@@ -1201,7 +1287,7 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     // `ax` is `mg-assign-index`'s, built here when empty (D1618).
     crate::port::cells_drop(out, 0);
     if crate::port::cells_len(ax) == 0 {
-        mg_assign_index(boxes, nodes, state, ax);
+        mg_assign_index(boxes, nodes, state, last, ax);
         // D1721: an index built here counts the cells it holds.
         mg_tally(tally, crate::port::cells_len(ax));
     }
@@ -1238,6 +1324,25 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
             }
             i += 1;
         }
+        // D2047: and the boxes continued onto it from an earlier page.
+        let off2: i32 = at + crate::port::cells_at(ax, off + np);
+        let at2: i32 = (off2 + np) + 1;
+        let mut j: i32 = crate::port::cells_at(ax, off2 + page);
+        let to2: i32 = crate::port::cells_at(ax, (off2 + page) + 1);
+        if leads == 0 {
+            j = to2;
+        }
+        while j < to2 {
+            mg_tally(tally, 1);
+            let e3: i32 = bx_at(boxes, crate::port::cells_at(ax, at2 + j), bf_el());
+            if e3 < el {
+                if mg_ancestor_of(nodes, e3, el) == 0 {
+                    leads = 0;
+                    j = to2;
+                }
+            }
+            j += 1;
+        }
     }
     if page < 0 {
         let nb: i32 = bx_count(boxes);
@@ -1247,11 +1352,9 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
             let e2: i32 = bx_at(boxes, b, bf_el());
             if e2 >= 0 {
                 if e2 < el {
-                    if b < crate::port::cells_len(state) {
-                        if crate::port::cells_at(state, b) == page {
-                            if mg_ancestor_of(nodes, e2, el) == 0 {
-                                leads = 0;
-                            }
+                    if mg_on_page(state, last, b, page) == 1 {
+                        if mg_ancestor_of(nodes, e2, el) == 0 {
+                            leads = 0;
                         }
                     }
                 }
@@ -1263,13 +1366,13 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     crate::port::cells_push(out, leads);
     return page;
 }
-pub fn mg_assigned_of(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, n: i32, mut ax: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
+pub fn mg_assigned_of(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, pages: i32, el: i32, n: i32, mut ax: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tally: &mut crate::port::Cells) -> i32 {
     // Where `el` stands, for a table of `n` candidates: the walk for a
     // few (`mg-few`), the index for more (D1618).
     if n <= mg_few() {
-        return mg_assigned_scan(boxes, nodes, state, pages, el, out, tally);
+        return mg_assigned_scan(boxes, nodes, state, last, pages, el, out, tally);
     }
-    return mg_assigned(boxes, nodes, state, pages, el, ax, out, tally);
+    return mg_assigned(boxes, nodes, state, last, pages, el, ax, out, tally);
 }
 pub(crate) fn mg_candidates(nodes: &mut crate::port::Cells, sp: &mut crate::port::Cells, sets: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The nodes an assignment table walks, in document order (D1618):
@@ -1298,7 +1401,7 @@ pub(crate) fn mg_candidates(nodes: &mut crate::port::Cells, sp: &mut crate::port
     }
     return crate::port::cells_len(out);
 }
-pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut run: &mut crate::port::Cells, mut rnames: &mut crate::port::Cells) -> i32 {
+pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut run: &mut crate::port::Cells, mut rnames: &mut crate::port::Cells) -> i32 {
     // Every running element of the document, as `run` rows (above):
     // the nodes `lo-sparse`'s `sp` lists, or every node with none.
     // Answers how many.
@@ -1343,7 +1446,7 @@ pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
                         }
                     }
                 }
-                mg_assigned_of(boxes, nodes, state, pages, el, n, ax, pl, &mut crate::port::Cells::new());
+                mg_assigned_of(boxes, nodes, state, last, pages, el, n, ax, pl, &mut crate::port::Cells::new());
                 page = crate::port::cells_at(pl, 0);
                 leads = crate::port::cells_at(pl, 1);
                 crate::port::cells_push(run, el);
@@ -1693,7 +1796,7 @@ pub fn mg_string_value(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i
     }
     return crate::port::cells_len(out) - start;
 }
-pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
+pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
     // Every named-string assignment of the document, as `str` rows
     // (above); a `string-set` of several pairs is several rows: the
     // elements `lo-sparse`'s `sp` lists, or every node with none.
@@ -1729,7 +1832,7 @@ pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         crate::port::cells_drop(toks, 0);
                         css_tokenize(toks, vb);
                         nt = crate::port::cells_len(toks);
-                        mg_assigned_of(boxes, nodes, state, pages, el, n, ax, pl, &mut crate::port::Cells::new());
+                        mg_assigned_of(boxes, nodes, state, last, pages, el, n, ax, pl, &mut crate::port::Cells::new());
                         j = mg_skip(toks, 0, nt);
                         while j < nt {
                             let nat: i32 = crate::port::cells_len(snames);
@@ -1999,10 +2102,10 @@ pub fn mg_strings_exit(str: &mut crate::port::Cells, snames: &mut crate::port::C
     }
     return crate::port::cells_len(lasts);
 }
-pub fn mg_string_carried(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, carry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
+pub fn mg_string_carried(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, carry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
     // `mg-string-table`, as the whole document's for a window's
     // committed pages when the loop carries (`mg-strings-carried`).
-    mg_string_table(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, str, snames, svals);
+    mg_string_table(boxes, kids, nodes, attrs, text, gcx, t, rows, state, last, pages, sp, str, snames, svals);
     if (crate::port::cells_len(carry) == 0) || (crate::port::cells_len(cursor_state) == 0) {
         return crate::port::cells_len(str) / mg_str_stride();
     }
@@ -2017,7 +2120,8 @@ pub fn mg_carry_out(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let str: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let snames: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let svals: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    mg_string_carried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, carry, cursor_state, str, snames, svals);
+    // D2047: exit values only, which no box's last page moves.
+    mg_string_carried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, &mut crate::port::Cells::new(), pages, sp, carry, cursor_state, str, snames, svals);
     return mg_strings_exit(str, snames, svals, pl_stop(cursor_state) - 1, carry);
 }
 pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
@@ -4574,7 +4678,7 @@ pub(crate) fn mg_pass_run(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
     }
     return drawn;
 }
-pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, dwmd: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, pcarry: &mut crate::port::Cells) -> i32 {
+pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, dwmd: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, pcarry: &mut crate::port::Cells) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
     // the root element (the main document's), `rows` and `t` its
@@ -4623,9 +4727,9 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         mg_page_counter_base(pgc, cursor_state);
         total = pl_total(cursor_state);
     }
-    mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+    mg_running_table(dboxes, dnodes, t, rows, state, last, pages, sp, run, rnames);
     // EW7 (a) (D1899): a window's named strings carried across its cut.
-    mg_string_carried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, pcarry, cursor_state, str, snames, svals);
+    mg_string_carried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, last, pages, sp, pcarry, cursor_state, str, snames, svals);
     mg_name_groups(run, mg_run_stride(), rnames, 0, rx);
     mg_name_groups(str, mg_str_stride(), snames, 1, sx);
     rn_cursor_begin(rc, crate::port::cells_at(rx, 0));
@@ -4763,7 +4867,7 @@ pub(crate) fn mg_held_view(view: &mut crate::port::Cells, pages: i32, mut out: &
     crate::port::cells_push(out, 0);
     return 1;
 }
-pub(crate) fn mg_held_tables(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, sp: &mut crate::port::Cells, h0: i32, first: i32, skip: i32) -> i32 {
+pub(crate) fn mg_held_tables(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, sp: &mut crate::port::Cells, h0: i32, first: i32, skip: i32) -> i32 {
     // The digest `h0` with this window's running elements and named
     // strings folded in, as `mg-pass` builds their tables, or -1 when a
     // window after the `first` assigns one on a page it writes (above).
@@ -4785,8 +4889,8 @@ pub(crate) fn mg_held_tables(cpg: &mut crate::port::Cells, geo: &mut crate::port
     let tlen: i32 = crate::port::cells_len(dtext);
     let mut h: i32 = h0;
     let mut i: i32 = 0;
-    mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
-    mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+    mg_running_table(dboxes, dnodes, t, rows, state, last, pages, sp, run, rnames);
+    mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, last, pages, sp, str, snames, svals);
     crate::port::cells_drop(dtext, tlen);
     if first > 0 {
         while i < crate::port::cells_len(run) {
@@ -4810,8 +4914,8 @@ pub(crate) fn mg_held_tables(cpg: &mut crate::port::Cells, geo: &mut crate::port
     h = mg_held_fold_cells(h, svals, 0, crate::port::cells_len(svals));
     return h;
 }
-pub fn mg_rows_carried(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, sp: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
-    let h: i32 = mg_held_tables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, 0, crate::port::cells_at(cursor_state, 2), pl_skip(cursor_state));
+pub fn mg_rows_carried(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, sp: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
+    let h: i32 = mg_held_tables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, last, t, rows, rel, pages, mode, sp, 0, crate::port::cells_at(cursor_state, 2), pl_skip(cursor_state));
     if h < 0 {
         crate::port::cells_set(cursor_state, 8, pl_rows_strings());
         return 0;
@@ -4867,7 +4971,7 @@ pub fn mg_tape_slice(all: &mut crate::port::Cells, first: i32, count: i32, skip:
     crate::port::cells_set(out, count + 1, crate::port::cells_len(out));
     return 1;
 }
-pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, dwmd: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, mut held: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
+pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, last: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, dwmd: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, mut held: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
     // `mg-pass` for a render whose pages are held (D1902, above): in a
     // window that is not the last, nothing but the checks; in the last,
     // every page's margin boxes with the total known, this window's pages
@@ -4881,7 +4985,7 @@ pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut c
     let h0: i32 = mg_held_digest(geo, cpg, mode, dir, prog, root, vw, vh);
     let hbefore: i32 = crate::port::cells_at(cursor_state, 2);
     let hskip: i32 = pl_skip(cursor_state);
-    let h: i32 = mg_held_tables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, h0, hbefore, hskip);
+    let h: i32 = mg_held_tables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, last, t, rows, rel, pages, mode, sp, h0, hbefore, hskip);
     if h < 0 {
         pl_refuse_held(cursor_state);
         return 0;
@@ -4911,7 +5015,7 @@ pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut c
     // D1945: from the document's first page, no counter carried in.
     crate::port::cells_set(hc, 144, 0);
     mg_held_view(geo, total, view);
-    mg_pass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, &mut crate::port::Cells::new());
+    mg_pass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, last, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, &mut crate::port::Cells::new());
     if (crate::port::cells_len(mkeys) > 0) || (crate::port::cells_at(lag, 0) > 0) {
         pl_refuse_held(cursor_state);
         return 0;

@@ -3029,6 +3029,7 @@ final class Projloop {
         Port.Cells pagefrags = Port.newCells();
         Port.Cells pages = Port.newCells();
         Port.Cells state = Port.newCells();
+        Port.Cells olast = Port.newCells();
         Port.Cells kidbuf = Port.newCells();
         Port.Cells cands = Port.newCells();
         Port.Cells tokens = Port.newCells();
@@ -3881,6 +3882,14 @@ final class Projloop {
             Port.cellsPush(out, Port.cellsAt(history, (won * width) + c));
             c += 1;
         }
+        // D2047: and each box's last page, which `start` reads (a block
+        // continued onto a page is an element on it, `mg-on-page`).
+        // A folded flow (D1813) keeps no fragment, only its directory.
+        if (Port.cellsLen(folded) > 0) {
+            Round.rdBoxLast(folded, out, olast);
+        } else {
+            Fragment.frBoxLast(frags, pages, out, olast);
+        }
         if (Port.cellsLen(cursorState) > 0) {
             // EW7 (c) (D1908): a window with floats lays out its own rounds
             // (`pj-window-ok`), its body glyphs marked by every text pass.
@@ -3982,7 +3991,7 @@ final class Projloop {
             // or running element only from the head every window repeats
             // (`mg-rows-carried`).
             if ((Pull.plKind(cursorState) == 0) && (Pull.plHeld(cursorState) == 0)) {
-                if (Margin.mgRowsCarried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, t, rows, relem, Port.cellsLen(pagefrags), mode, tsparse, cursorState) == 0) {
+                if (Margin.mgRowsCarried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, olast, t, rows, relem, Port.cellsLen(pagefrags), mode, tsparse, cursorState) == 0) {
                     return 0;
                 }
             }
@@ -4301,12 +4310,12 @@ final class Projloop {
         // D1902: a render whose pages are held lays out its margin boxes
         // only in its last window, every page's (`mg-held-pass`).
         if (Pull.plHeld(cursorState) == 1) {
-            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plDocProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
+            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, olast, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plDocProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
                 Pageref.xpEnd(nodes, text, xsave);
                 return 0;
             }
         } else {
-            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
+            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, olast, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
         }
         pjLagMax(bglag, Port.cellsAt(mlag, 0));
         Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());

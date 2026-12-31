@@ -857,6 +857,30 @@ def variant(name, units):
                 " .w2::%s { display: block; content: 'Part two'; font: bold 12pt serif }"
                 " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}" % ("before" if mid else "after"))
         return doc(head, "".join(out))
+    # D2047 (plan note §65, parking lot (ai)): `start` behind a block
+    # continued onto the page. Every sixth unit is a paragraph longer than a
+    # page, then, in the same unit, a boxless span setting `part` and a short
+    # paragraph: on the page the long paragraph ends, the span stands behind
+    # its continued fragment, so `string(part, start)` is the entry value
+    # there. Other units set `part` from a heading, some after a forced
+    # break, where it leads its page. (A running element in a unit is a
+    # census reason, so the running elements' reading is the engine gate's.)
+    if name == "strings-continued":
+        out = []
+        for i in range(units):
+            if i % 6 == 0:
+                out.append("<div><p>%s</p><span class=sp>Span %d</span><p>%s</p></div>\n"
+                           % (words(i, 650 + i * 37 % 500), i, words(i + 1, 12)))
+            elif i % 3 == 1:
+                brk = " style='break-before:page'" if i % 4 == 1 else ""
+                out.append("<div%s><h3>Part %d</h3>%s</div>\n" % (brk, i, words(i, 30 + i % 40)))
+            else:
+                out.append("<div>%s</div>\n" % words(i, 40 + i % 60))
+        head = ("@page { size: A5; margin: 15mm; @top-left { content: string(part, start) }"
+                " @top-center { content: string(part, first) } @bottom-right { content: counter(page) } }"
+                " body{margin:0} div{font:10pt serif} h3{margin:0;font:bold 11pt serif;string-set:part content()}"
+                " .sp{string-set:part content()}")
+        return doc(head, "".join(out))
     if name == "loose-refused":
         out = []
         for i in range(units):
@@ -875,7 +899,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused",
             "bm-target-before", "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused",
-            "contents-pseudo", "contents-pseudo-mid-refused", "pin-lost-refused"]
+            "contents-pseudo", "contents-pseudo-mid-refused", "pin-lost-refused", "strings-continued"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

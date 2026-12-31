@@ -1110,7 +1110,7 @@ func main() {
 			for pg := 0; pg < n; pg++ {
 				for g := 0; g < 5; g++ {
 					el := int32(10 * pg)
-					margin.MgAssignedOf(boxes, nodes, state, int32(n), el, int32(5*n), ax, pl, tally)
+					margin.MgAssignedOf(boxes, nodes, state, port.NewCells(), int32(n), el, int32(5*n), ax, pl, tally)
 					for _, v := range []int32{el, port.CellsAt(pl, 0), port.CellsAt(pl, 1), int32(2 * g), 2, int32(port.CellsLen(svals)), 1} {
 						port.CellsPush(str, v)
 					}
@@ -26172,6 +26172,54 @@ func main() {
 			ss(`hd content()`, `string(hd)`, sDet+cs(5)+`<div class="s">b</div>`, 0), "")
 		check("D1996 string: an element after a details is assigned on its own page (the index)",
 			ss(`hd content()`, `string(hd,last)`, sDet+`<div class="s">a</div>`+cs(5)+strings.Repeat(`<div class="s">b</div>`, 5), 0), "68@0,-2880")
+		// D2047 (parking lot (ai)): A BLOCK CONTINUED ONTO A PAGE IS AN
+		// ELEMENT ON IT. css-gcpm-3 1.1.2 `start`: "If the element is the
+		// first element on the page, the value of the first assignment is
+		// used. Otherwise the entry value is used." `cont`'s five lines break
+		// three on page 0 and two on page 1, so an assignment after it on
+		// page 1 is not the page's first element and `start` there is the
+		// entry value `a`: a boxless span (its anonymous block's), and a
+		// block with a box of its own. A page whose first element assigns
+		// (`b` after a full page 0) reads `b`, the span's too; and a section
+		// continued onto page 1 that holds the assigning element is its
+		// ancestor, not before it (`b`), unless a continued paragraph in it
+		// comes first (`a`). Each with few assignments and with four more
+		// after: the running elements' few take the walk (`mg-few`), their
+		// more and these string tables the index (mutants: the walk's
+		// continued boxes dropped turns the first running row red alone, the
+		// index's every other). Before D2047 `start` read the
+		// boxes whose FIRST page is page 1 only: `b` in the first two and the
+		// last. (The margin's glyphs are placed against the page's first body
+		// `c`, a line down where the page opens with `b`.)
+		cont := `<p>c<br>c<br>c<br>c<br>c</p>`
+		for _, more := range []string{"", strings.Repeat(`<div class="s">z</div>`, 4)} {
+			how := "few assignments"
+			if more != "" {
+				how = "four more"
+			}
+			st := func(body string) string {
+				return ss(`hd content()`, `string(hd,start)`, body+more, 1)
+			}
+			check("D2047 string: start after a block continued onto the page is the entry value (a boxless span, a box of its own; "+how+")",
+				st(`<div class="s">a</div>`+cont+`<span class="s">b</span><p>c</p>`)+" | "+
+					st(`<div class="s">a</div>`+cont+`<div class="s">b</div><p>c</p>`),
+				"68@0,-2880 | 68@0,-2880")
+			check("D2047 string: start where the assigning element is the page's first is its value (a box, a boxless span; "+how+")",
+				st(`<div class="s">a</div>`+cs(3)+`<div class="s">b</div><p>c</p>`)+" | "+
+					st(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><p>c</p>`),
+				"69@0,-5440 | 69@0,-5440")
+			check("D2047 string: a continued ancestor does not precede its descendant, a continued paragraph in it does ("+how+")",
+				st(`<div class="s">a</div><section>`+cs(3)+`<div class="s">b</div><p>c</p></section>`)+" | "+
+					st(`<div class="s">a</div><section>`+cont+`<span class="s">b</span><p>c</p></section>`),
+				"69@0,-5440 | 68@0,-2880")
+			rt := func(body string) string {
+				return mbody(hd+`@page{@top-left{content:element(hd,start)}}`, body+strings.Repeat(`<div class="hd">z</div>`, len(more)/len(`<div class="s">z</div>`))+cs(1), 1)
+			}
+			check("D2047 running: element(start) after a block continued onto the page is the entry value; where it leads, its own ("+how+")",
+				rt(`<div class="hd">a</div>`+cs(3)+`<p>c<br>c<br>c<br>c</p><div class="hd">b</div>`+cs(1))+" | "+
+					rt(`<div class="hd">a</div>`+cs(5)+`<div class="hd">b</div>`+cs(1)),
+				"68@0,-2880 | 69@0,-2880")
+		}
 		// AND A COUNTER IN A STRING IS THE ELEMENT'S (D1116), from the same
 		// resolution the generated content reads, and an `attr()` its
 		// attribute.

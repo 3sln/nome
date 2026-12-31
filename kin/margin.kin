@@ -755,7 +755,20 @@
     (if (>= at late) (return -1))
     (return at)))
 
-(defn ^:pub ^I32 mg-assigned-scan [^Cells boxes ^Cells nodes ^Cells state
+(defn ^:pub ^I32 mg-on-page [^Cells state ^Cells last ^I32 b ^I32 page]
+  (comment "D2047: whether box b is on `page`: its first page (`state`) or a")
+  (comment "later one up to its last (`last`, `fr-box-last`'s; an empty one is")
+  (comment "every box's first). A block broken across pages is an element on")
+  (comment "each page it continues onto (`start`, css-gcpm-3 1.1.2).")
+  (if (>= b (cells-len state)) (return 0))
+  (let [^I32 f (cells-at state b)]
+    (if (< f 0) (do (if (== f page) (return 1)) (return 0)))
+    (if (== f page) (return 1))
+    (if (or (> f page) (>= b (cells-len last))) (return 0))
+    (if (>= (cells-at last b) page) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 mg-assigned-scan [^Cells boxes ^Cells nodes ^Cells state ^Cells last
                                    ^I32 pages ^I32 el ^:mut ^Cells out
                                    ^:mut ^Cells tally]
   (comment "Where an assignment element `el` makes stands: `out` gets the page")
@@ -765,6 +778,9 @@
   (comment "there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point")
   (comment "when the content box of the element is first created (or would")
   (comment "have been created if the element's display value is none)`.")
+  (comment "D2047: a box continued onto that page from an earlier one is on")
+  (comment "it (`mg-on-page`), so a block broken onto the page stops a later")
+  (comment "assignment it does not contain from leading.")
   (comment "THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s")
   (comment "index costs a handful of passes over the boxes, which one or two")
   (comment "walks beat. The same answer.")
@@ -811,16 +827,15 @@
       (do (let [^I32 e2 (bx-at boxes b (bf-el))]
             (if (>= e2 0)
               (if (< e2 el)
-                (if (< b (cells-len state))
-                  (if (== (cells-at state b) page)
-        (if (== (mg-ancestor-of nodes e2 el) 0)
-          (set leads 0)))))))
+                (if (== (mg-on-page state last b page) 1)
+                  (if (== (mg-ancestor-of nodes e2 el) 0)
+                    (set leads 0))))))
           (set b (+ b 1))))
     (cells-push out page)
     (cells-push out leads)
     (return page)))
 
-(defn ^:pub ^I32 mg-assign-index [^Cells boxes ^Cells nodes ^Cells state ^:mut ^Cells ax]
+(defn ^:pub ^I32 mg-assign-index [^Cells boxes ^Cells nodes ^Cells state ^Cells last ^:mut ^Cells ax]
   (comment "What `mg-assigned` reads, once for every assignment of a pass")
   (comment "(D1618): it walked EVERY box for each assignment element, so a")
   (comment "document that sets a string or runs an element on every page")
@@ -830,7 +845,10 @@
   (comment "none: a suffix minimum, as `xp-page-index`); the page count `np`")
   (comment "(one past the largest page); `np + 1` offsets; and the placed")
   (comment "boxes of each page in box order. A placed box has an element and")
-  (comment "a page in `state`. Answers `ne`.")
+  (comment "a page in `state`. D2047: then `np + 1` offsets and the boxes each")
+  (comment "page holds CONTINUED from an earlier one (`last`, `mg-on-page`), so")
+  (comment "the pages past a box's first cost what the box spans, once. `np`")
+  (comment "counts the last pages too. Answers `ne`.")
   (cells-drop ax 0)
   (let [^:mut ^I32 ns (bx-count boxes)
         ^:mut ^I32 ne 0
@@ -841,7 +859,9 @@
       (do (let [^I32 e0 (bx-at boxes b (bf-el)) ^I32 p0 (cells-at state b)]
             (if (and (>= e0 0) (>= p0 0))
               (do (if (>= e0 ne) (set ne (+ e0 1)))
-                  (if (>= p0 np) (set np (+ p0 1))))))
+                  (if (>= p0 np) (set np (+ p0 1)))
+                  (if (< b (cells-len last))
+                    (if (>= (cells-at last b) np) (set np (+ (cells-at last b) 1)))))))
           (set b (+ b 1))))
     (cells-push ax ne)
     (let [^:mut ^I32 i0 0]
@@ -920,10 +940,43 @@
                   (let [^I32 slot (cells-at cur p3)]
                     (cells-set ax (+ at slot) b)
                     (cells-set cur p3 (+ slot 1)))))
-              (set b (+ b 1))))))
+              (set b (+ b 1))))
+        (comment "D2047: the continued boxes, page by page, as the boxes above.")
+        (let [^I32 off2 (+ at total) ^:mut ^I32 q 0]
+          (while (<= q np) (do (cells-push ax 0) (set q (+ q 1))))
+          (set b 0)
+          (while (< b ns)
+            (do (let [^I32 e4 (bx-at boxes b (bf-el)) ^I32 p4 (cells-at state b)]
+                  (if (and (and (>= e4 0) (>= p4 0)) (< b (cells-len last)))
+                    (let [^:mut ^I32 pq (+ p4 1)]
+                      (while (<= pq (cells-at last b))
+                        (do (cells-set ax (+ (+ off2 pq) 1) (+ (cells-at ax (+ (+ off2 pq) 1)) 1))
+                            (set pq (+ pq 1)))))))
+                (set b (+ b 1))))
+          (cells-drop cur 0)
+          (set q 0)
+          (while (< q np)
+            (do (let [^I32 from2 (cells-at ax (+ off2 q))
+                      ^I32 upto2 (+ (cells-at ax (+ (+ off2 q) 1)) from2)]
+                  (cells-set ax (+ (+ off2 q) 1) upto2)
+                  (cells-push cur from2))
+                (set q (+ q 1))))
+          (let [^I32 at2 (+ (+ off2 np) 1) ^I32 total2 (cells-at ax (+ off2 np)) ^:mut ^I32 i4 0]
+            (while (< i4 total2) (do (cells-push ax -1) (set i4 (+ i4 1))))
+            (set b 0)
+            (while (< b ns)
+              (do (let [^I32 e5 (bx-at boxes b (bf-el)) ^I32 p5 (cells-at state b)]
+                    (if (and (and (>= e5 0) (>= p5 0)) (< b (cells-len last)))
+                      (let [^:mut ^I32 pr (+ p5 1)]
+                        (while (<= pr (cells-at last b))
+                          (do (let [^I32 slot2 (cells-at cur pr)]
+                                (cells-set ax (+ at2 slot2) b)
+                                (cells-set cur pr (+ slot2 1)))
+                              (set pr (+ pr 1)))))))
+                  (set b (+ b 1))))))))
     (return ne)))
 
-(defn ^:pub ^I32 mg-assigned [^Cells boxes ^Cells nodes ^Cells state
+(defn ^:pub ^I32 mg-assigned [^Cells boxes ^Cells nodes ^Cells state ^Cells last
                               ^I32 pages ^I32 el ^:mut ^Cells ax
                               ^:mut ^Cells out ^:mut ^Cells tally]
   (comment "Where an assignment element `el` makes stands: `out` gets the page")
@@ -936,7 +989,7 @@
   (comment "`ax` is `mg-assign-index`'s, built here when empty (D1618).")
   (cells-drop out 0)
   (if (== (cells-len ax) 0)
-    (do (mg-assign-index boxes nodes state ax)
+    (do (mg-assign-index boxes nodes state last ax)
         (comment "D1721: an index built here counts the cells it holds.")
         (mg-tally tally (cells-len ax))))
   (let [^I32 ne (cells-at ax 0)
@@ -964,7 +1017,20 @@
                 (if (< e2 el)
                   (if (== (mg-ancestor-of nodes e2 el) 0)
                     (do (set leads 0) (set i to)))))
-              (set i (+ i 1))))))
+              (set i (+ i 1))))
+        (comment "D2047: and the boxes continued onto it from an earlier page.")
+        (let [^I32 off2 (+ at (cells-at ax (+ off np)))
+              ^I32 at2 (+ (+ off2 np) 1)
+              ^:mut ^I32 j (cells-at ax (+ off2 page))
+              ^I32 to2 (cells-at ax (+ (+ off2 page) 1))]
+          (if (== leads 0) (set j to2))
+          (while (< j to2)
+            (do (mg-tally tally 1)
+                (let [^I32 e3 (bx-at boxes (cells-at ax (+ at2 j)) (bf-el))]
+                  (if (< e3 el)
+                    (if (== (mg-ancestor-of nodes e3 el) 0)
+                      (do (set leads 0) (set j to2)))))
+                (set j (+ j 1)))))))
     (if (< page 0)
       (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0]
         (mg-tally tally nb)
@@ -972,23 +1038,22 @@
           (do (let [^I32 e2 (bx-at boxes b (bf-el))]
                 (if (>= e2 0)
                   (if (< e2 el)
-                    (if (< b (cells-len state))
-                      (if (== (cells-at state b) page)
-                        (if (== (mg-ancestor-of nodes e2 el) 0)
-                          (set leads 0)))))))
+                    (if (== (mg-on-page state last b page) 1)
+                      (if (== (mg-ancestor-of nodes e2 el) 0)
+                        (set leads 0))))))
               (set b (+ b 1))))))
     (cells-push out page)
     (cells-push out leads)
     (return page)))
 
-(defn ^:pub ^I32 mg-assigned-of [^Cells boxes ^Cells nodes ^Cells state
+(defn ^:pub ^I32 mg-assigned-of [^Cells boxes ^Cells nodes ^Cells state ^Cells last
                                  ^I32 pages ^I32 el ^I32 n ^:mut ^Cells ax
                                  ^:mut ^Cells out ^:mut ^Cells tally]
   (comment "Where `el` stands, for a table of `n` candidates: the walk for a")
   (comment "few (`mg-few`), the index for more (D1618).")
   (if (<= n (mg-few))
-    (return (mg-assigned-scan boxes nodes state pages el out tally)))
-  (return (mg-assigned boxes nodes state pages el ax out tally)))
+    (return (mg-assigned-scan boxes nodes state last pages el out tally)))
+  (return (mg-assigned boxes nodes state last pages el ax out tally)))
 
 (defn ^I32 mg-candidates [^Cells nodes ^Cells sp ^I32 sets ^:mut ^Cells out]
   (comment "The nodes an assignment table walks, in document order (D1618):")
@@ -1011,7 +1076,7 @@
     (return (cells-len out))))
 
 (defn ^:pub ^I32 mg-running-table [^Cells boxes ^Cells nodes ^Blob t
-                                   ^Cells rows ^Cells state ^I32 pages
+                                   ^Cells rows ^Cells state ^Cells last ^I32 pages
                                    ^Cells sp
                                    ^:mut ^Cells run ^:mut ^Cells rnames]
   (comment "Every running element of the document, as `run` rows (above):")
@@ -1054,7 +1119,7 @@
                         (while (< q end)
                           (do (cells-push rnames (name-cp vb q end))
                               (set q (name-next vb q end))))))))
-                (mg-assigned-of boxes nodes state pages el n ax pl (new-cells))
+                (mg-assigned-of boxes nodes state last pages el n ax pl (new-cells))
                 (set page (cells-at pl 0))
                 (set leads (cells-at pl 1))
                 (cells-push run el)
@@ -1365,7 +1430,7 @@
 (defn ^:pub ^I32 mg-string-table [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Cells attrs ^:mut ^Cells text ^Cells gcx
                                   ^Blob t ^Cells rows
-                                  ^Cells state ^I32 pages ^Cells sp
+                                  ^Cells state ^Cells last ^I32 pages ^Cells sp
                                   ^:mut ^Cells str
                                   ^:mut ^Cells snames ^:mut ^Cells svals]
   (comment "Every named-string assignment of the document, as `str` rows")
@@ -1402,7 +1467,7 @@
                           (cells-drop toks 0)
                           (css-tokenize toks vb)
                           (set nt (cells-len toks))
-                          (mg-assigned-of boxes nodes state pages el n ax pl (new-cells))
+                          (mg-assigned-of boxes nodes state last pages el n ax pl (new-cells))
                           (set j (mg-skip toks 0 nt))
                           (while (< j nt)
                             (let [^I32 nat (cells-len snames)
@@ -1636,13 +1701,13 @@
 (defn ^:pub ^I32 mg-string-carried [^Cells boxes ^Cells kids ^Cells nodes
                                     ^Cells attrs ^:mut ^Cells text ^Cells gcx
                                     ^Blob t ^Cells rows
-                                    ^Cells state ^I32 pages ^Cells sp
+                                    ^Cells state ^Cells last ^I32 pages ^Cells sp
                                     ^Cells carry ^Cells cursor-state
                                     ^:mut ^Cells str
                                     ^:mut ^Cells snames ^:mut ^Cells svals]
   (comment "`mg-string-table`, as the whole document's for a window's")
   (comment "committed pages when the loop carries (`mg-strings-carried`).")
-  (mg-string-table boxes kids nodes attrs text gcx t rows state pages sp str snames svals)
+  (mg-string-table boxes kids nodes attrs text gcx t rows state last pages sp str snames svals)
   (if (or (== (cells-len carry) 0) (== (cells-len cursor-state) 0))
     (return (quot (cells-len str) (mg-str-stride))))
   (return (mg-strings-carried carry (pl-skip cursor-state) str snames svals)))
@@ -1656,7 +1721,8 @@
   (comment "next window, the exit values at its last committed page.")
   (if (or (== (cells-len carry) 0) (== (cells-len cursor-state) 0)) (return 0))
   (let [^Cells str (new-cells) ^Cells snames (new-cells) ^Cells svals (new-cells)]
-    (mg-string-carried boxes kids nodes attrs text gcx t rows state pages sp carry cursor-state
+    (comment "D2047: exit values only, which no box's last page moves.")
+    (mg-string-carried boxes kids nodes attrs text gcx t rows state (new-cells) pages sp carry cursor-state
                        str snames svals)
     (return (mg-strings-exit str snames svals (- (pl-stop cursor-state) 1) carry))))
 
@@ -3919,7 +3985,7 @@
                           ^Cells geo ^Cells mboxes ^Cells mkids
                           ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
                           ^:mut ^Cells dtext ^Cells dpgen ^Cells dpimg ^Cells dimgs
-                          ^Cells gcx ^Cells state
+                          ^Cells gcx ^Cells state ^Cells last
                           ^Cells dsizes
                           ^Cells dlens ^Cells dwmd ^Blob t
                           ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
@@ -3969,9 +4035,9 @@
     (if (and (> (cells-len cursor-state) 0) (> pages 0))
       (do (mg-page-counter-base pgc cursor-state)
           (set total (pl-total cursor-state))))
-    (mg-running-table dboxes dnodes t rows state pages sp run rnames)
+    (mg-running-table dboxes dnodes t rows state last pages sp run rnames)
     (comment "EW7 (a) (D1899): a window's named strings carried across its cut.")
-    (mg-string-carried dboxes dkids dnodes attrs dtext gcx t rows state pages sp pcarry
+    (mg-string-carried dboxes dkids dnodes attrs dtext gcx t rows state last pages sp pcarry
                        cursor-state str snames svals)
     (mg-name-groups run (mg-run-stride) rnames 0 rx)
     (mg-name-groups str (mg-str-stride) snames 1 sx)
@@ -4106,7 +4172,7 @@
       (return 1))))
 
 (defn ^I32 mg-held-tables [^Cells cpg ^Cells geo ^Cells dboxes ^Cells dkids ^Cells dnodes
-                           ^Cells attrs ^:mut ^Cells dtext ^Cells gcx ^Cells state ^Blob t
+                           ^Cells attrs ^:mut ^Cells dtext ^Cells gcx ^Cells state ^Cells last ^Blob t
                            ^Cells rows ^I32 rel ^I32 pages ^I32 mode ^Cells sp ^I32 h0
                            ^I32 first ^I32 skip]
   (comment "The digest `h0` with this window's running elements and named")
@@ -4119,8 +4185,8 @@
   (let [^Cells run (new-cells) ^Cells rnames (new-cells) ^Cells str (new-cells)
         ^Cells snames (new-cells) ^Cells svals (new-cells) ^I32 tlen (cells-len dtext)
         ^:mut ^I32 h h0 ^:mut ^I32 i 0]
-    (mg-running-table dboxes dnodes t rows state pages sp run rnames)
-    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages sp str
+    (mg-running-table dboxes dnodes t rows state last pages sp run rnames)
+    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state last pages sp str
                      snames svals)
     (cells-drop dtext tlen)
     (if (> first 0)
@@ -4149,10 +4215,10 @@
 ;; head every window repeats. Checked in the count pass, so a refusal declines
 ;; before any byte. Answers 1 to go on, 0 having declined.
 (defn ^:pub ^I32 mg-rows-carried [^Cells cpg ^Cells geo ^Cells dboxes ^Cells dkids ^Cells dnodes
-                                  ^Cells attrs ^:mut ^Cells dtext ^Cells gcx ^Cells state ^Blob t
+                                  ^Cells attrs ^:mut ^Cells dtext ^Cells gcx ^Cells state ^Cells last ^Blob t
                                   ^Cells rows ^I32 rel ^I32 pages ^I32 mode ^Cells sp
                                   ^:mut ^Cells cursor-state]
-  (let [^I32 h (mg-held-tables cpg geo dboxes dkids dnodes attrs dtext gcx state t rows rel pages mode sp
+  (let [^I32 h (mg-held-tables cpg geo dboxes dkids dnodes attrs dtext gcx state last t rows rel pages mode sp
                                0 (cells-at cursor-state 2) (pl-skip cursor-state))]
     (if (< h 0) (do (cells-set cursor-state 8 (pl-rows-strings)) (return 0)))
     (return (pl-rows-digest cursor-state h))))
@@ -4194,7 +4260,7 @@
                                ^Cells geo ^Cells mboxes ^Cells mkids
                                ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
                                ^:mut ^Cells dtext ^Cells dpgen ^Cells dpimg ^Cells dimgs
-                               ^Cells gcx ^Cells state
+                               ^Cells gcx ^Cells state ^Cells last
                                ^Cells dsizes
                                ^Cells dlens ^Cells dwmd ^Blob t
                                ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
@@ -4214,7 +4280,7 @@
   (cells-push lag 0)
   (let [^I32 h0 (mg-held-digest geo cpg mode dir prog root vw vh)
         ^I32 hbefore (cells-at cursor-state 2) ^I32 hskip (pl-skip cursor-state)
-        ^I32 h (mg-held-tables cpg geo dboxes dkids dnodes attrs dtext gcx state t rows rel pages mode sp
+        ^I32 h (mg-held-tables cpg geo dboxes dkids dnodes attrs dtext gcx state last t rows rel pages mode sp
                                h0 hbefore hskip)]
     (if (< h 0) (do (pl-refuse-held cursor-state) (return 0)))
     (if (== (pl-held-context cursor-state h) 0) (return 0)))
@@ -4229,7 +4295,7 @@
     (cells-set hc 144 0)
     (mg-held-view geo total view)
     (mg-pass cpg cdt cdx cdb view mboxes mkids dboxes dkids dnodes attrs dtext dpgen dpimg dimgs
-             gcx state dsizes dlens dwmd t rows faces fdesc fspan uni all rel total mode dir prog
+             gcx state last dsizes dlens dwmd t rows faces fdesc fspan uni all rel total mode dir prog
              root vw vh cimg mkeys sp lag hc (new-cells))
     (if (or (> (cells-len mkeys) 0) (> (cells-at lag 0) 0))
       (do (pl-refuse-held cursor-state) (return 0)))

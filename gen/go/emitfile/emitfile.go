@@ -875,7 +875,7 @@ func efLabelSource(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []b
 	return 0
 }
 
-func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, pages int32, page int32, el int32, geo *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
+func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, last *port.Cells, pages int32, page int32, el int32, geo *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
 	// CSS Content 3 3.2: evaluate a label at the originating element,
 	// using the same counter tree and page strings as generated content.
 	// EW8 (D1946): in a window of EW5's loop whose forward table is open,
@@ -1042,7 +1042,7 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			if kind == contentlist.CiStringFn() {
 				if port.CellsLen(stringsRead) == 0 {
 					if port.CellsLen(kids) > 0 {
-						margin.MgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, port.NewCells(), pcarry, cursorState, strings, names, values)
+						margin.MgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, last, pages, port.NewCells(), pcarry, cursorState, strings, names, values)
 					}
 					port.CellsPush(stringsRead, 1)
 				}
@@ -1059,7 +1059,7 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	return port.CellsLen(data) - start
 }
 
-func efBookmarkOne(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, marks *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, el int32, q int32) int32 {
+func efBookmarkOne(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, last *port.Cells, marks *port.Cells, data *port.Cells, pcarry *port.Cells, cursorState *port.Cells, fwd *port.Cells, fids *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, el int32, q int32) int32 {
 	// Element `el`'s outline record at placement `q`, if it has a level.
 	var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
 	var dst *port.Cells = port.NewCells()
@@ -1073,7 +1073,7 @@ func efBookmarkOne(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 				markState = bookmark.BoClosed()
 			}
 			var at int32 = port.CellsLen(data)
-			var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids)
+			var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, last, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids)
 			emitloop.EpBookmarkRow(int32(level), markState, tp, top, at, n, marks)
 			return 1
 		}
@@ -1090,8 +1090,12 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var values *port.Cells = port.NewCells()
 	var chain *port.Cells = port.NewCells()
 	var irec *port.Cells = port.NewCells()
+	var blast *port.Cells = port.NewCells()
 	var b int32 = 0
 	var rb int32 = 0
+	// D2047: each box's last page, its placements' latest
+	// (`rd-box-last`), for a label's `string(name, start)`.
+	round.RdBoxLast(placed, state, blast)
 	// D1667: the bookmarks in document order (ranks).
 	for b < dom.NodeCount(nodes) {
 		port.CellsPush(seen, 0)
@@ -1146,7 +1150,7 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 						var cel int32 = port.CellsAt(chain, ci)
 						port.CellsSet(seen, cel, 1)
 						if any == 1 {
-							efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq)
+							efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, blast, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq)
 						}
 						ci -= 1
 					}
@@ -1162,7 +1166,7 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 							eq = EfInlineRef(port.CellsAt(irec, el))
 						}
 					}
-					efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq)
+					efBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, blast, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq)
 				}
 			}
 		}

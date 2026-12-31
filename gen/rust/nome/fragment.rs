@@ -369,6 +369,32 @@ pub fn fr_box_state(frags: &mut crate::port::Cells, pages: &mut crate::port::Cel
     }
     return boxes;
 }
+pub fn fr_box_last(frags: &mut crate::port::Cells, pages: &mut crate::port::Cells, state: &mut crate::port::Cells, mut last: &mut crate::port::Cells) -> i32 {
+    // D2047: each box's LAST page beside `fr-box-state`'s first: the
+    // latest page a row of the box that is not a deferred float's marker
+    // is placed on, never before its first page; -1 where `state` is -1.
+    // A block broken across pages is on each page from its first to
+    // this, which `start`'s first element on a page asks (css-gcpm-3
+    // 1.1.2, `mg-assigned`). One pass over the rows, as the state's.
+    let nb: i32 = crate::port::cells_len(state);
+    let n: i32 = fr_count(frags);
+    let mut r: i32 = 0;
+    crate::port::cells_drop(last, 0);
+    crate::port::cells_append(last, state, 0, nb);
+    while r < n {
+        let rb: i32 = fr_at(frags, r, ff_box());
+        if (rb >= 0) && (rb < nb) {
+            if (fr_at(frags, r, ff_break()) >= fr_complete()) && (r < crate::port::cells_len(pages)) {
+                let p: i32 = crate::port::cells_at(pages, r);
+                if (crate::port::cells_at(state, rb) >= 0) && (p > crate::port::cells_at(last, rb)) {
+                    crate::port::cells_set(last, rb, p);
+                }
+            }
+        }
+        r += 1;
+    }
+    return nb;
+}
 pub fn fr_count(frags: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(frags) / fr_stride();
 }

@@ -438,6 +438,34 @@ func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.C
 	return boxes
 }
 
+func FrBoxLast(frags *port.Cells, pages *port.Cells, state *port.Cells, last *port.Cells) int32 {
+	pagesV := pages.V
+	// D2047: each box's LAST page beside `fr-box-state`'s first: the
+	// latest page a row of the box that is not a deferred float's marker
+	// is placed on, never before its first page; -1 where `state` is -1.
+	// A block broken across pages is on each page from its first to
+	// this, which `start`'s first element on a page asks (css-gcpm-3
+	// 1.1.2, `mg-assigned`). One pass over the rows, as the state's.
+	var nb int32 = port.CellsLen(state)
+	var n int32 = FrCount(frags)
+	var r int32 = 0
+	port.CellsDrop(last, 0)
+	port.CellsAppend(last, state, 0, nb)
+	for r < n {
+		var rb int32 = FrAt(frags, r, FfBox())
+		if (rb >= 0) && (rb < nb) {
+			if (FrAt(frags, r, FfBreak()) >= FrComplete()) && (r < int32(len(pagesV))) {
+				var p int32 = pagesV[r]
+				if (port.CellsAt(state, rb) >= 0) && (p > port.CellsAt(last, rb)) {
+					port.CellsSet(last, rb, p)
+				}
+			}
+		}
+		r += 1
+	}
+	return nb
+}
+
 func FrCount(frags *port.Cells) int32 {
 	fragsV := frags.V
 	return int32(len(fragsV)) / FrStride()

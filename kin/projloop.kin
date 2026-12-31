@@ -25,7 +25,7 @@
 (ns nome.projloop
   (:require [nome.pull :refer [pl-kind pl-rounds-window pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
                                  pl-token-unsettled pl-pin-lost pl-pins-two pl-pin-clear pl-pin-box pl-pin-keep pl-pin-name pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
-            [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
+            [nome.fragment :refer [fr-sliced-count fr-box-state fr-box-last fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline bl-grid-monoliths bl-break-at bl-stride bl-before bl-after bl-line-count
@@ -86,7 +86,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-link-stride rd-fp-at rd-fp-box rd-fp-page rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
+            [nome.round :refer [rd-box-last rd-link-stride rd-fp-at rd-fp-box rd-fp-page rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-root-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-bands-step-pages rd-relax-rule3
                                 rd-bands-same rd-push-band-digests rd-widow-probe-bands
@@ -2573,7 +2573,7 @@
         ^Cells struts (new-cells)
         ^Cells pagefrags (new-cells)
         ^Cells pages (new-cells)
-        ^Cells state (new-cells)
+        ^Cells state (new-cells) ^Cells olast (new-cells)
         ^Cells kidbuf (new-cells)
         ^Cells cands (new-cells)
         ^Cells tokens (new-cells)
@@ -3321,7 +3321,13 @@
       (cells-drop out 0)
       (while (< c width)
         (do (cells-push out (cells-at history (+ (* won width) c)))
-            (set c (+ c 1)))))
+            (set c (+ c 1))))
+      (comment "D2047: and each box's last page, which `start` reads (a block")
+      (comment "continued onto a page is an element on it, `mg-on-page`).")
+      (comment "A folded flow (D1813) keeps no fragment, only its directory.")
+      (if (> (cells-len folded) 0)
+        (rd-box-last folded out olast)
+        (fr-box-last frags pages out olast)))
     (if (> (cells-len cursor-state) 0)
       (do (comment "EW7 (c) (D1908): a window with floats lays out its own rounds")
           (comment "(`pj-window-ok`), its body glyphs marked by every text pass.")
@@ -3407,7 +3413,7 @@
           (comment "or running element only from the head every window repeats")
           (comment "(`mg-rows-carried`).")
           (if (and (== (pl-kind cursor-state) 0) (== (pl-held cursor-state) 0))
-            (if (== (mg-rows-carried cpg pview boxes kids nodes attrs text gcx out t rows relem
+            (if (== (mg-rows-carried cpg pview boxes kids nodes attrs text gcx out olast t rows relem
                                      (cells-len pagefrags) mode tsparse cursor-state) 0)
               (return 0)))
           (comment "EW5 (D1898): a count pass's glyph pairs are its body's alone,")
@@ -3661,13 +3667,13 @@
       (comment "only in its last window, every page's (`mg-held-pass`).")
       (if (== (pl-held cursor-state) 1)
         (if (== (mg-held-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
-                              text pgen pimg imgs gcx out sizes lens wmd t rows faces fdesc
+                              text pgen pimg imgs gcx out olast sizes lens wmd t rows faces fdesc
                               fspan uni mtape hmtape relem (cells-len pagefrags) mode dir
                               (pl-doc-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh cimg mkeys
                               tsparse mlag cursor-state) 0)
           (do (xp-end nodes text xsave) (return 0)))
         (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
-                 text pgen pimg imgs gcx out sizes lens wmd t rows faces fdesc
+                 text pgen pimg imgs gcx out olast sizes lens wmd t rows faces fdesc
                  fspan uni mtape relem (cells-len pagefrags) mode dir
                  (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh cimg mkeys
                  tsparse mlag cursor-state pcarry))

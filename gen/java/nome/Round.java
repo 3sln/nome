@@ -6098,6 +6098,28 @@ final class Round {
     public static int rdPlaceAtomics(Port.Cells frags, Port.Cells placed, Port.Cells atomics, Port.Cells boxes, Port.Cells model, Port.Cells windows) {
         return rdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, 0);
     }
+    public static int rdBoxLast(Port.Cells placed, Port.Cells state, Port.Cells last) {
+        // D2047: each box's last page from placements (a page tree's, or
+        // a folded flow's directory, D1813, where no fragment survives): its
+        // first (`state`) or the latest page one of its placements is on; -1
+        // where `state` is. `fr-box-last` from the fragments, the same answer.
+        int nb = Port.cellsLen(state);
+        int n = rdFpCount(placed);
+        int p = 0;
+        Port.cellsDrop(last, 0);
+        Port.cellsAppend(last, state, 0, nb);
+        while (p < n) {
+            int b = rdFpAt(placed, p, rdFpBox());
+            int pg = rdFpAt(placed, p, rdFpPage());
+            if ((b >= 0) && (b < nb)) {
+                if ((Port.cellsAt(state, b) >= 0) && (pg > Port.cellsAt(last, b))) {
+                    Port.cellsSet(last, b, pg);
+                }
+            }
+            p += 1;
+        }
+        return nb;
+    }
     public static int rdFirstPlacement(Port.Cells placed, int box) {
         // The first placement of `box`, which is where a link to it lands
         // (D957), or -1 for a box nothing placed.

@@ -3305,6 +3305,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pagefrags *port.Cells = port.NewCells()
 	var pages *port.Cells = port.NewCells()
 	var state *port.Cells = port.NewCells()
+	var olast *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
 	var cands *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
@@ -4157,6 +4158,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsPush(out, port.CellsAt(history, (won*width)+c))
 		c += 1
 	}
+	// D2047: and each box's last page, which `start` reads (a block
+	// continued onto a page is an element on it, `mg-on-page`).
+	// A folded flow (D1813) keeps no fragment, only its directory.
+	if port.CellsLen(folded) > 0 {
+		round.RdBoxLast(folded, out, olast)
+	} else {
+		fragment.FrBoxLast(frags, pages, out, olast)
+	}
 	if int32(len(cursorStateV)) > 0 {
 		// EW7 (c) (D1908): a window with floats lays out its own rounds
 		// (`pj-window-ok`), its body glyphs marked by every text pass.
@@ -4258,7 +4267,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// or running element only from the head every window repeats
 		// (`mg-rows-carried`).
 		if (pull.PlKind(cursorState) == 0) && (pull.PlHeld(cursorState) == 0) {
-			if margin.MgRowsCarried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, t, rows, relem, port.CellsLen(pagefrags), mode, tsparse, cursorState) == 0 {
+			if margin.MgRowsCarried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, olast, t, rows, relem, port.CellsLen(pagefrags), mode, tsparse, cursorState) == 0 {
 				return 0
 			}
 		}
@@ -4577,12 +4586,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// D1902: a render whose pages are held lays out its margin boxes
 	// only in its last window, every page's (`mg-held-pass`).
 	if pull.PlHeld(cursorState) == 1 {
-		if margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, port.CellsLen(pagefrags), mode, dir, pull.PlDocProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0 {
+		if margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, olast, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, port.CellsLen(pagefrags), mode, dir, pull.PlDocProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0 {
 			pageref.XpEnd(nodes, text, xsave)
 			return 0
 		}
 	} else {
-		margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry)
+		margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, olast, sizes, lens, wmd, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry)
 	}
 	pjLagMax(bglag, port.CellsAt(mlag, 0))
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())

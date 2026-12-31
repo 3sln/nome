@@ -281,8 +281,8 @@ public static class Margintest {
             Port.CellsSet(nodes, (i * Dom.NodeStride()) + Dom.NfParent(), -1);
             i += 1;
         }
-        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 2, @out, Port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's");
-        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 2, ax, @out, Port.NewCells()), 1, "the index: the same");
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, Port.NewCells(), 2, 2, @out, Port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's");
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, Port.NewCells(), 2, 2, ax, @out, Port.NewCells()), 1, "the index: the same");
         // D2036: nodes 0-4 made in order (node 0's last-child chain ends
         // at 4), node 5 late, made after them, a child of element 1 (a
         // `<details>`' shadow tree): element 4, with no box, is assigned
@@ -291,14 +291,53 @@ public static class Margintest {
         Port.CellsSet(nodes, (0 * Dom.NodeStride()) + Dom.NfLast(), 4);
         Port.CellsSet(nodes, (4 * Dom.NodeStride()) + Dom.NfLast(), -1);
         Port.CellsSet(nodes, (5 * Dom.NodeStride()) + Dom.NfParent(), 1);
-        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 4, @out, Port.NewCells()), 1, "the walk: a late node before element 4 in the tree is not after it");
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, Port.NewCells(), 2, 4, @out, Port.NewCells()), 1, "the walk: a late node before element 4 in the tree is not after it");
         Port.CellsDrop(ax, 0);
-        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 4, ax, @out, Port.NewCells()), 1, "the index: the same");
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, Port.NewCells(), 2, 4, ax, @out, Port.NewCells()), 1, "the index: the same");
         // And where the late node is inside element 4, its box is element
         // 4's first content: page 0.
         Port.CellsSet(nodes, (5 * Dom.NodeStride()) + Dom.NfParent(), 4);
-        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 4, @out, Port.NewCells()), 0, "the walk: a late node inside element 4 counts there");
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, Port.NewCells(), 2, 4, @out, Port.NewCells()), 0, "the walk: a late node inside element 4 counts there");
         Port.CellsDrop(ax, 0);
-        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 4, ax, @out, Port.NewCells()), 0, "the index: the same");
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, Port.NewCells(), 2, 4, ax, @out, Port.NewCells()), 0, "the index: the same");
+    }
+    [Xunit.Fact]
+    public static void TestAContinuedBoxIsOnThePagesItContinuesOnto() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells state = Port.NewCells();
+        Port.Cells last = Port.NewCells();
+        Port.Cells ax = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int i = 0;
+        Port.CellsFill(boxes, Boxtree.BoxStride() * 2, 0);
+        Port.CellsSet(boxes, Boxtree.BfEl(), 1);
+        Port.CellsSet(boxes, Boxtree.BoxStride() + Boxtree.BfEl(), 3);
+        Port.CellsPush(state, 0);
+        Port.CellsPush(state, 1);
+        Port.CellsPush(last, 1);
+        Port.CellsPush(last, 1);
+        Port.CellsFill(nodes, Dom.NodeStride() * 4, 0);
+        while (i < 4) {
+            Port.CellsSet(nodes, (i * Dom.NodeStride()) + Dom.NfParent(), -1);
+            Port.CellsSet(nodes, (i * Dom.NodeStride()) + Dom.NfLast(), -1);
+            i += 1;
+        }
+        Port.CellsSet(nodes, Dom.NfLast(), 3);
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, last, 2, 2, @out, Port.NewCells()), 1, "the walk: element 2 is on page 1");
+        Port.AssertEq(Port.CellsAt(@out, 1), 0, "the walk: behind element 1's continued box");
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, last, 2, 2, ax, @out, Port.NewCells()), 1, "the index: page 1");
+        Port.AssertEq(Port.CellsAt(@out, 1), 0, "the index: behind the continued box");
+        Margin.MgAssignedScan(boxes, nodes, state, Port.NewCells(), 2, 2, @out, Port.NewCells());
+        Port.AssertEq(Port.CellsAt(@out, 1), 1, "the walk, no last pages: element 2 leads");
+        Port.CellsDrop(ax, 0);
+        Margin.MgAssigned(boxes, nodes, state, Port.NewCells(), 2, 2, ax, @out, Port.NewCells());
+        Port.AssertEq(Port.CellsAt(@out, 1), 1, "the index, no last pages: element 2 leads");
+        Port.CellsSet(nodes, (2 * Dom.NodeStride()) + Dom.NfParent(), 1);
+        Margin.MgAssignedScan(boxes, nodes, state, last, 2, 2, @out, Port.NewCells());
+        Port.AssertEq(Port.CellsAt(@out, 1), 1, "the walk: an ancestor's continued box");
+        Port.CellsDrop(ax, 0);
+        Margin.MgAssigned(boxes, nodes, state, last, 2, 2, ax, @out, Port.NewCells());
+        Port.AssertEq(Port.CellsAt(@out, 1), 1, "the index: an ancestor's continued box");
     }
 }

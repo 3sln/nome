@@ -768,7 +768,7 @@ internal static class Emitfile {
         }
         return 0;
     }
-    internal static int EfLabel(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells pgen, Port.Cells gcx, Port.Cells state, int pages, int page, int el, Port.Cells geo, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids) {
+    internal static int EfLabel(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells last, int pages, int page, int el, Port.Cells geo, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids) {
         // CSS Content 3 3.2: evaluate a label at the originating element,
         // using the same counter tree and page strings as generated content.
         // EW8 (D1946): in a window of EW5's loop whose forward table is open,
@@ -935,7 +935,7 @@ internal static class Emitfile {
                 if (kind == Contentlist.CiStringFn()) {
                     if (Port.CellsLen(stringsRead) == 0) {
                         if (Port.CellsLen(kids) > 0) {
-                            Margin.MgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, Port.NewCells(), pcarry, cursorState, strings, names, values);
+                            Margin.MgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, last, pages, Port.NewCells(), pcarry, cursorState, strings, names, values);
                         }
                         Port.CellsPush(stringsRead, 1);
                     }
@@ -951,7 +951,7 @@ internal static class Emitfile {
         }
         return Port.CellsLen(data) - start;
     }
-    internal static int EfBookmarkOne(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, int el, int q) {
+    internal static int EfBookmarkOne(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells last, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, int el, int q) {
         // Element `el`'s outline record at placement `q`, if it has a level.
         long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
         Port.Cells dst = Port.NewCells();
@@ -965,7 +965,7 @@ internal static class Emitfile {
                     markState = Bookmark.BoClosed();
                 }
                 int at = Port.CellsLen(data);
-                int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
+                int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, last, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
                 Emitloop.EpBookmarkRow((int) level, markState, tp, top, at, n, marks);
                 return 1;
             }
@@ -981,8 +981,12 @@ internal static class Emitfile {
         Port.Cells values = Port.NewCells();
         Port.Cells chain = Port.NewCells();
         Port.Cells irec = Port.NewCells();
+        Port.Cells blast = Port.NewCells();
         int b = 0;
         int rb = 0;
+        // D2047: each box's last page, its placements' latest
+        // (`rd-box-last`), for a label's `string(name, start)`.
+        Round.RdBoxLast(placed, state, blast);
         // D1667: the bookmarks in document order (ranks).
         while (b < Dom.NodeCount(nodes)) {
             Port.CellsPush(seen, 0);
@@ -1037,7 +1041,7 @@ internal static class Emitfile {
                             int cel = Port.CellsAt(chain, ci);
                             Port.CellsSet(seen, cel, 1);
                             if (any == 1) {
-                                EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq);
+                                EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, blast, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, cel, cq);
                             }
                             ci -= 1;
                         }
@@ -1053,7 +1057,7 @@ internal static class Emitfile {
                                 eq = EfInlineRef(Port.CellsAt(irec, el));
                             }
                         }
-                        EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq);
+                        EfBookmarkOne(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, blast, marks, data, pcarry, cursorState, fwd, fids, pindex, stringsRead, strings, names, values, el, eq);
                     }
                 }
             }

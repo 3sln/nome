@@ -6098,6 +6098,28 @@ internal static class Round {
     public static int RdPlaceAtomics(Port.Cells frags, Port.Cells placed, Port.Cells atomics, Port.Cells boxes, Port.Cells model, Port.Cells windows) {
         return RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, 0);
     }
+    public static int RdBoxLast(Port.Cells placed, Port.Cells state, Port.Cells last) {
+        // D2047: each box's last page from placements (a page tree's, or
+        // a folded flow's directory, D1813, where no fragment survives): its
+        // first (`state`) or the latest page one of its placements is on; -1
+        // where `state` is. `fr-box-last` from the fragments, the same answer.
+        int nb = Port.CellsLen(state);
+        int n = RdFpCount(placed);
+        int p = 0;
+        Port.CellsDrop(last, 0);
+        Port.CellsAppend(last, state, 0, nb);
+        while (p < n) {
+            int b = RdFpAt(placed, p, RdFpBox());
+            int pg = RdFpAt(placed, p, RdFpPage());
+            if ((b >= 0) && (b < nb)) {
+                if ((Port.CellsAt(state, b) >= 0) && (pg > Port.CellsAt(last, b))) {
+                    Port.CellsSet(last, b, pg);
+                }
+            }
+            p += 1;
+        }
+        return nb;
+    }
     public static int RdFirstPlacement(Port.Cells placed, int box) {
         // The first placement of `box`, which is where a link to it lands
         // (D957), or -1 for a box nothing placed.

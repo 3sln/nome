@@ -301,8 +301,8 @@ func TestAnAssignmentIsOnItsOwnBoxSPage(t *testing.T) {
 		port.CellsSet(nodes, (i*dom.NodeStride())+dom.NfParent(), -1)
 		i += 1
 	}
-	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 2, out, port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's")
-	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 2, ax, out, port.NewCells()), 1, "the index: the same")
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, port.NewCells(), 2, 2, out, port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's")
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, port.NewCells(), 2, 2, ax, out, port.NewCells()), 1, "the index: the same")
 	// D2036: nodes 0-4 made in order (node 0's last-child chain ends
 	// at 4), node 5 late, made after them, a child of element 1 (a
 	// `<details>`' shadow tree): element 4, with no box, is assigned
@@ -311,13 +311,52 @@ func TestAnAssignmentIsOnItsOwnBoxSPage(t *testing.T) {
 	port.CellsSet(nodes, (0*dom.NodeStride())+dom.NfLast(), 4)
 	port.CellsSet(nodes, (4*dom.NodeStride())+dom.NfLast(), -1)
 	port.CellsSet(nodes, (5*dom.NodeStride())+dom.NfParent(), 1)
-	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 4, out, port.NewCells()), 1, "the walk: a late node before element 4 in the tree is not after it")
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, port.NewCells(), 2, 4, out, port.NewCells()), 1, "the walk: a late node before element 4 in the tree is not after it")
 	port.CellsDrop(ax, 0)
-	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 4, ax, out, port.NewCells()), 1, "the index: the same")
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, port.NewCells(), 2, 4, ax, out, port.NewCells()), 1, "the index: the same")
 	// And where the late node is inside element 4, its box is element
 	// 4's first content: page 0.
 	port.CellsSet(nodes, (5*dom.NodeStride())+dom.NfParent(), 4)
-	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 4, out, port.NewCells()), 0, "the walk: a late node inside element 4 counts there")
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, port.NewCells(), 2, 4, out, port.NewCells()), 0, "the walk: a late node inside element 4 counts there")
 	port.CellsDrop(ax, 0)
-	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 4, ax, out, port.NewCells()), 0, "the index: the same")
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, port.NewCells(), 2, 4, ax, out, port.NewCells()), 0, "the index: the same")
+}
+
+func TestAContinuedBoxIsOnThePagesItContinuesOnto(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var last *port.Cells = port.NewCells()
+	var ax *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.CellsFill(boxes, boxtree.BoxStride()*2, 0)
+	port.CellsSet(boxes, boxtree.BfEl(), 1)
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfEl(), 3)
+	port.CellsPush(state, 0)
+	port.CellsPush(state, 1)
+	port.CellsPush(last, 1)
+	port.CellsPush(last, 1)
+	port.CellsFill(nodes, dom.NodeStride()*4, 0)
+	for i < 4 {
+		port.CellsSet(nodes, (i*dom.NodeStride())+dom.NfParent(), -1)
+		port.CellsSet(nodes, (i*dom.NodeStride())+dom.NfLast(), -1)
+		i += 1
+	}
+	port.CellsSet(nodes, dom.NfLast(), 3)
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, last, 2, 2, out, port.NewCells()), 1, "the walk: element 2 is on page 1")
+	port.AssertEq(t, port.CellsAt(out, 1), 0, "the walk: behind element 1's continued box")
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, last, 2, 2, ax, out, port.NewCells()), 1, "the index: page 1")
+	port.AssertEq(t, port.CellsAt(out, 1), 0, "the index: behind the continued box")
+	margin.MgAssignedScan(boxes, nodes, state, port.NewCells(), 2, 2, out, port.NewCells())
+	port.AssertEq(t, port.CellsAt(out, 1), 1, "the walk, no last pages: element 2 leads")
+	port.CellsDrop(ax, 0)
+	margin.MgAssigned(boxes, nodes, state, port.NewCells(), 2, 2, ax, out, port.NewCells())
+	port.AssertEq(t, port.CellsAt(out, 1), 1, "the index, no last pages: element 2 leads")
+	port.CellsSet(nodes, (2*dom.NodeStride())+dom.NfParent(), 1)
+	margin.MgAssignedScan(boxes, nodes, state, last, 2, 2, out, port.NewCells())
+	port.AssertEq(t, port.CellsAt(out, 1), 1, "the walk: an ancestor's continued box")
+	port.CellsDrop(ax, 0)
+	margin.MgAssigned(boxes, nodes, state, last, 2, 2, ax, out, port.NewCells())
+	port.AssertEq(t, port.CellsAt(out, 1), 1, "the index: an ancestor's continued box")
 }

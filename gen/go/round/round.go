@@ -6502,6 +6502,29 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 	return RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, 0)
 }
 
+func RdBoxLast(placed *port.Cells, state *port.Cells, last *port.Cells) int32 {
+	// D2047: each box's last page from placements (a page tree's, or
+	// a folded flow's directory, D1813, where no fragment survives): its
+	// first (`state`) or the latest page one of its placements is on; -1
+	// where `state` is. `fr-box-last` from the fragments, the same answer.
+	var nb int32 = port.CellsLen(state)
+	var n int32 = RdFpCount(placed)
+	var p int32 = 0
+	port.CellsDrop(last, 0)
+	port.CellsAppend(last, state, 0, nb)
+	for p < n {
+		var b int32 = RdFpAt(placed, p, RdFpBox())
+		var pg int32 = RdFpAt(placed, p, RdFpPage())
+		if (b >= 0) && (b < nb) {
+			if (port.CellsAt(state, b) >= 0) && (pg > port.CellsAt(last, b)) {
+				port.CellsSet(last, b, pg)
+			}
+		}
+		p += 1
+	}
+	return nb
+}
+
 func RdFirstPlacement(placed *port.Cells, box int32) int32 {
 	// The first placement of `box`, which is where a link to it lands
 	// (D957), or -1 for a box nothing placed.

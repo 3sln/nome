@@ -371,6 +371,32 @@ internal static class Fragment {
         }
         return boxes;
     }
+    public static int FrBoxLast(Port.Cells frags, Port.Cells pages, Port.Cells state, Port.Cells last) {
+        // D2047: each box's LAST page beside `fr-box-state`'s first: the
+        // latest page a row of the box that is not a deferred float's marker
+        // is placed on, never before its first page; -1 where `state` is -1.
+        // A block broken across pages is on each page from its first to
+        // this, which `start`'s first element on a page asks (css-gcpm-3
+        // 1.1.2, `mg-assigned`). One pass over the rows, as the state's.
+        int nb = Port.CellsLen(state);
+        int n = FrCount(frags);
+        int r = 0;
+        Port.CellsDrop(last, 0);
+        Port.CellsAppend(last, state, 0, nb);
+        while (r < n) {
+            int rb = FrAt(frags, r, FfBox());
+            if ((rb >= 0) && (rb < nb)) {
+                if ((FrAt(frags, r, FfBreak()) >= FrComplete()) && (r < Port.CellsLen(pages))) {
+                    int p = Port.CellsAt(pages, r);
+                    if ((Port.CellsAt(state, rb) >= 0) && (p > Port.CellsAt(last, rb))) {
+                        Port.CellsSet(last, rb, p);
+                    }
+                }
+            }
+            r += 1;
+        }
+        return nb;
+    }
     public static int FrCount(Port.Cells frags) {
         return Port.CellsLen(frags) / FrStride();
     }

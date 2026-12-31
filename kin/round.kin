@@ -6061,6 +6061,22 @@
 (defn ^:pub ^I32 rd-place-atomics [^:mut ^Cells frags ^:mut ^Cells placed ^Cells atomics ^Cells boxes ^Cells model ^Cells windows]
   (return (rd-place-atomics-from frags placed atomics boxes model windows 0)))
 
+(defn ^:pub ^I32 rd-box-last [^Cells placed ^Cells state ^:mut ^Cells last]
+  (comment "D2047: each box's last page from placements (a page tree's, or")
+  (comment "a folded flow's directory, D1813, where no fragment survives): its")
+  (comment "first (`state`) or the latest page one of its placements is on; -1")
+  (comment "where `state` is. `fr-box-last` from the fragments, the same answer.")
+  (let [^I32 nb (cells-len state) ^I32 n (rd-fp-count placed) ^:mut ^I32 p 0]
+    (cells-drop last 0)
+    (cells-append last state 0 nb)
+    (while (< p n)
+      (do (let [^I32 b (rd-fp-at placed p (rd-fp-box)) ^I32 pg (rd-fp-at placed p (rd-fp-page))]
+            (if (and (>= b 0) (< b nb))
+              (if (and (>= (cells-at state b) 0) (> pg (cells-at last b)))
+                (cells-set last b pg))))
+          (set p (+ p 1))))
+    (return nb)))
+
 (defn ^:pub ^I32 rd-first-placement [^Cells placed ^I32 box]
   (comment "The first placement of `box`, which is where a link to it lands")
   (comment "(D957), or -1 for a box nothing placed.")

@@ -907,7 +907,33 @@ final class Margin {
         }
         return at;
     }
-    public static int mgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells out, Port.Cells tally) {
+    public static int mgOnPage(Port.Cells state, Port.Cells last, int b, int page) {
+        // D2047: whether box b is on `page`: its first page (`state`) or a
+        // later one up to its last (`last`, `fr-box-last`'s; an empty one is
+        // every box's first). A block broken across pages is an element on
+        // each page it continues onto (`start`, css-gcpm-3 1.1.2).
+        if (b >= Port.cellsLen(state)) {
+            return 0;
+        }
+        int f = Port.cellsAt(state, b);
+        if (f < 0) {
+            if (f == page) {
+                return 1;
+            }
+            return 0;
+        }
+        if (f == page) {
+            return 1;
+        }
+        if ((f > page) || (b >= Port.cellsLen(last))) {
+            return 0;
+        }
+        if (Port.cellsAt(last, b) >= page) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int mgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells last, int pages, int el, Port.Cells out, Port.Cells tally) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
         // document order -- the page it is on, or would have been on with no
@@ -915,6 +941,9 @@ final class Margin {
         // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
         // when the content box of the element is first created (or would
         // have been created if the element's display value is none)`.
+        // D2047: a box continued onto that page from an earlier one is on
+        // it (`mg-on-page`), so a block broken onto the page stops a later
+        // assignment it does not contain from leading.
         // THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s
         // index costs a handful of passes over the boxes, which one or two
         // walks beat. The same answer.
@@ -974,11 +1003,9 @@ final class Margin {
             int e2 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (e2 >= 0) {
                 if (e2 < el) {
-                    if (b < Port.cellsLen(state)) {
-                        if (Port.cellsAt(state, b) == page) {
-                            if (mgAncestorOf(nodes, e2, el) == 0) {
-                                leads = 0;
-                            }
+                    if (mgOnPage(state, last, b, page) == 1) {
+                        if (mgAncestorOf(nodes, e2, el) == 0) {
+                            leads = 0;
                         }
                     }
                 }
@@ -989,7 +1016,7 @@ final class Margin {
         Port.cellsPush(out, leads);
         return page;
     }
-    public static int mgAssignIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells ax) {
+    public static int mgAssignIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells last, Port.Cells ax) {
         // What `mg-assigned` reads, once for every assignment of a pass
         // (D1618): it walked EVERY box for each assignment element, so a
         // document that sets a string or runs an element on every page
@@ -999,7 +1026,10 @@ final class Margin {
         // none: a suffix minimum, as `xp-page-index`); the page count `np`
         // (one past the largest page); `np + 1` offsets; and the placed
         // boxes of each page in box order. A placed box has an element and
-        // a page in `state`. Answers `ne`.
+        // a page in `state`. D2047: then `np + 1` offsets and the boxes each
+        // page holds CONTINUED from an earlier one (`last`, `mg-on-page`), so
+        // the pages past a box's first cost what the box spans, once. `np`
+        // counts the last pages too. Answers `ne`.
         Port.cellsDrop(ax, 0);
         int ns = Boxtree.bxCount(boxes);
         int ne = 0;
@@ -1017,6 +1047,11 @@ final class Margin {
                 }
                 if (p0 >= np) {
                     np = p0 + 1;
+                }
+                if (b < Port.cellsLen(last)) {
+                    if (Port.cellsAt(last, b) >= np) {
+                        np = Port.cellsAt(last, b) + 1;
+                    }
                 }
             }
             b += 1;
@@ -1137,9 +1172,60 @@ final class Margin {
             }
             b += 1;
         }
+        // D2047: the continued boxes, page by page, as the boxes above.
+        int off2 = at + total;
+        int q = 0;
+        while (q <= np) {
+            Port.cellsPush(ax, 0);
+            q += 1;
+        }
+        b = 0;
+        while (b < ns) {
+            int e4 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int p4 = Port.cellsAt(state, b);
+            if (((e4 >= 0) && (p4 >= 0)) && (b < Port.cellsLen(last))) {
+                int pq = p4 + 1;
+                while (pq <= Port.cellsAt(last, b)) {
+                    Port.cellsSet(ax, (off2 + pq) + 1, Port.cellsAt(ax, (off2 + pq) + 1) + 1);
+                    pq += 1;
+                }
+            }
+            b += 1;
+        }
+        Port.cellsDrop(cur, 0);
+        q = 0;
+        while (q < np) {
+            int from2 = Port.cellsAt(ax, off2 + q);
+            int upto2 = Port.cellsAt(ax, (off2 + q) + 1) + from2;
+            Port.cellsSet(ax, (off2 + q) + 1, upto2);
+            Port.cellsPush(cur, from2);
+            q += 1;
+        }
+        int at2 = (off2 + np) + 1;
+        int total2 = Port.cellsAt(ax, off2 + np);
+        int i4 = 0;
+        while (i4 < total2) {
+            Port.cellsPush(ax, -1);
+            i4 += 1;
+        }
+        b = 0;
+        while (b < ns) {
+            int e5 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int p5 = Port.cellsAt(state, b);
+            if (((e5 >= 0) && (p5 >= 0)) && (b < Port.cellsLen(last))) {
+                int pr = p5 + 1;
+                while (pr <= Port.cellsAt(last, b)) {
+                    int slot2 = Port.cellsAt(cur, pr);
+                    Port.cellsSet(ax, at2 + slot2, b);
+                    Port.cellsSet(cur, pr, slot2 + 1);
+                    pr += 1;
+                }
+            }
+            b += 1;
+        }
         return ne;
     }
-    public static int mgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells ax, Port.Cells out, Port.Cells tally) {
+    public static int mgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells last, int pages, int el, Port.Cells ax, Port.Cells out, Port.Cells tally) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
         // document order -- the page it is on, or would have been on with no
@@ -1150,7 +1236,7 @@ final class Margin {
         // `ax` is `mg-assign-index`'s, built here when empty (D1618).
         Port.cellsDrop(out, 0);
         if (Port.cellsLen(ax) == 0) {
-            mgAssignIndex(boxes, nodes, state, ax);
+            mgAssignIndex(boxes, nodes, state, last, ax);
             // D1721: an index built here counts the cells it holds.
             mgTally(tally, Port.cellsLen(ax));
         }
@@ -1187,6 +1273,25 @@ final class Margin {
                 }
                 i += 1;
             }
+            // D2047: and the boxes continued onto it from an earlier page.
+            int off2 = at + Port.cellsAt(ax, off + np);
+            int at2 = (off2 + np) + 1;
+            int j = Port.cellsAt(ax, off2 + page);
+            int to2 = Port.cellsAt(ax, (off2 + page) + 1);
+            if (leads == 0) {
+                j = to2;
+            }
+            while (j < to2) {
+                mgTally(tally, 1);
+                int e3 = Boxtree.bxAt(boxes, Port.cellsAt(ax, at2 + j), Boxtree.bfEl());
+                if (e3 < el) {
+                    if (mgAncestorOf(nodes, e3, el) == 0) {
+                        leads = 0;
+                        j = to2;
+                    }
+                }
+                j += 1;
+            }
         }
         if (page < 0) {
             int nb = Boxtree.bxCount(boxes);
@@ -1196,11 +1301,9 @@ final class Margin {
                 int e2 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
                 if (e2 >= 0) {
                     if (e2 < el) {
-                        if (b < Port.cellsLen(state)) {
-                            if (Port.cellsAt(state, b) == page) {
-                                if (mgAncestorOf(nodes, e2, el) == 0) {
-                                    leads = 0;
-                                }
+                        if (mgOnPage(state, last, b, page) == 1) {
+                            if (mgAncestorOf(nodes, e2, el) == 0) {
+                                leads = 0;
                             }
                         }
                     }
@@ -1212,13 +1315,13 @@ final class Margin {
         Port.cellsPush(out, leads);
         return page;
     }
-    public static int mgAssignedOf(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, int n, Port.Cells ax, Port.Cells out, Port.Cells tally) {
+    public static int mgAssignedOf(Port.Cells boxes, Port.Cells nodes, Port.Cells state, Port.Cells last, int pages, int el, int n, Port.Cells ax, Port.Cells out, Port.Cells tally) {
         // Where `el` stands, for a table of `n` candidates: the walk for a
         // few (`mg-few`), the index for more (D1618).
         if (n <= mgFew()) {
-            return mgAssignedScan(boxes, nodes, state, pages, el, out, tally);
+            return mgAssignedScan(boxes, nodes, state, last, pages, el, out, tally);
         }
-        return mgAssigned(boxes, nodes, state, pages, el, ax, out, tally);
+        return mgAssigned(boxes, nodes, state, last, pages, el, ax, out, tally);
     }
     public static int mgCandidates(Port.Cells nodes, Port.Cells sp, int sets, Port.Cells out) {
         // The nodes an assignment table walks, in document order (D1618):
@@ -1247,7 +1350,7 @@ final class Margin {
         }
         return Port.cellsLen(out);
     }
-    public static int mgRunningTable(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells run, Port.Cells rnames) {
+    public static int mgRunningTable(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells state, Port.Cells last, int pages, Port.Cells sp, Port.Cells run, Port.Cells rnames) {
         // Every running element of the document, as `run` rows (above):
         // the nodes `lo-sparse`'s `sp` lists, or every node with none.
         // Answers how many.
@@ -1292,7 +1395,7 @@ final class Margin {
                             }
                         }
                     }
-                    mgAssignedOf(boxes, nodes, state, pages, el, n, ax, pl, Port.newCells());
+                    mgAssignedOf(boxes, nodes, state, last, pages, el, n, ax, pl, Port.newCells());
                     page = Port.cellsAt(pl, 0);
                     leads = Port.cellsAt(pl, 1);
                     Port.cellsPush(run, el);
@@ -1642,7 +1745,7 @@ final class Margin {
         }
         return Port.cellsLen(out) - start;
     }
-    public static int mgStringTable(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+    public static int mgStringTable(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, Port.Cells last, int pages, Port.Cells sp, Port.Cells str, Port.Cells snames, Port.Cells svals) {
         // Every named-string assignment of the document, as `str` rows
         // (above); a `string-set` of several pairs is several rows: the
         // elements `lo-sparse`'s `sp` lists, or every node with none.
@@ -1678,7 +1781,7 @@ final class Margin {
                             Port.cellsDrop(toks, 0);
                             Csstokens.cssTokenize(toks, vb);
                             nt = Port.cellsLen(toks);
-                            mgAssignedOf(boxes, nodes, state, pages, el, n, ax, pl, Port.newCells());
+                            mgAssignedOf(boxes, nodes, state, last, pages, el, n, ax, pl, Port.newCells());
                             j = mgSkip(toks, 0, nt);
                             while (j < nt) {
                                 int nat = Port.cellsLen(snames);
@@ -1948,10 +2051,10 @@ final class Margin {
         }
         return Port.cellsLen(lasts);
     }
-    public static int mgStringCarried(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells carry, Port.Cells cursorState, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+    public static int mgStringCarried(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, Port.Cells last, int pages, Port.Cells sp, Port.Cells carry, Port.Cells cursorState, Port.Cells str, Port.Cells snames, Port.Cells svals) {
         // `mg-string-table`, as the whole document's for a window's
         // committed pages when the loop carries (`mg-strings-carried`).
-        mgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, str, snames, svals);
+        mgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, last, pages, sp, str, snames, svals);
         if ((Port.cellsLen(carry) == 0) || (Port.cellsLen(cursorState) == 0)) {
             return Port.cellsLen(str) / mgStrStride();
         }
@@ -1966,7 +2069,8 @@ final class Margin {
         Port.Cells str = Port.newCells();
         Port.Cells snames = Port.newCells();
         Port.Cells svals = Port.newCells();
-        mgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, carry, cursorState, str, snames, svals);
+        // D2047: exit values only, which no box's last page moves.
+        mgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, Port.newCells(), pages, sp, carry, cursorState, str, snames, svals);
         return mgStringsExit(str, snames, svals, Pull.plStop(cursorState) - 1, carry);
     }
     public static int mgCounterText(byte[] b, Port.Cells toks, int t, int detail, int page, int total, Port.Cells pgc, Port.Cells out, Port.Cells gcx) {
@@ -4523,7 +4627,7 @@ final class Margin {
         }
         return drawn;
     }
-    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState, Port.Cells pcarry) {
+    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells last, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState, Port.Cells pcarry) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -4572,9 +4676,9 @@ final class Margin {
             mgPageCounterBase(pgc, cursorState);
             total = Pull.plTotal(cursorState);
         }
-        mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+        mgRunningTable(dboxes, dnodes, t, rows, state, last, pages, sp, run, rnames);
         // EW7 (a) (D1899): a window's named strings carried across its cut.
-        mgStringCarried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, pcarry, cursorState, str, snames, svals);
+        mgStringCarried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, last, pages, sp, pcarry, cursorState, str, snames, svals);
         mgNameGroups(run, mgRunStride(), rnames, 0, rx);
         mgNameGroups(str, mgStrStride(), snames, 1, sx);
         Running.rnCursorBegin(rc, Port.cellsAt(rx, 0));
@@ -4712,7 +4816,7 @@ final class Margin {
         Port.cellsPush(out, 0);
         return 1;
     }
-    public static int mgHeldTables(Port.Cells cpg, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells gcx, Port.Cells state, byte[] t, Port.Cells rows, int rel, int pages, int mode, Port.Cells sp, int h0, int first, int skip) {
+    public static int mgHeldTables(Port.Cells cpg, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells gcx, Port.Cells state, Port.Cells last, byte[] t, Port.Cells rows, int rel, int pages, int mode, Port.Cells sp, int h0, int first, int skip) {
         // The digest `h0` with this window's running elements and named
         // strings folded in, as `mg-pass` builds their tables, or -1 when a
         // window after the `first` assigns one on a page it writes (above).
@@ -4734,8 +4838,8 @@ final class Margin {
         int tlen = Port.cellsLen(dtext);
         int h = h0;
         int i = 0;
-        mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
-        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        mgRunningTable(dboxes, dnodes, t, rows, state, last, pages, sp, run, rnames);
+        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, last, pages, sp, str, snames, svals);
         Port.cellsDrop(dtext, tlen);
         if (first > 0) {
             while (i < Port.cellsLen(run)) {
@@ -4759,8 +4863,8 @@ final class Margin {
         h = mgHeldFoldCells(h, svals, 0, Port.cellsLen(svals));
         return h;
     }
-    public static int mgRowsCarried(Port.Cells cpg, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells gcx, Port.Cells state, byte[] t, Port.Cells rows, int rel, int pages, int mode, Port.Cells sp, Port.Cells cursorState) {
-        int h = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, 0, Port.cellsAt(cursorState, 2), Pull.plSkip(cursorState));
+    public static int mgRowsCarried(Port.Cells cpg, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells gcx, Port.Cells state, Port.Cells last, byte[] t, Port.Cells rows, int rel, int pages, int mode, Port.Cells sp, Port.Cells cursorState) {
+        int h = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, last, t, rows, rel, pages, mode, sp, 0, Port.cellsAt(cursorState, 2), Pull.plSkip(cursorState));
         if (h < 0) {
             Port.cellsSet(cursorState, 8, Pull.plRowsStrings());
             return 0;
@@ -4816,7 +4920,7 @@ final class Margin {
         Port.cellsSet(out, count + 1, Port.cellsLen(out));
         return 1;
     }
-    public static int mgHeldPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells held, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
+    public static int mgHeldPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells last, Port.Cells dsizes, Port.Cells dlens, Port.Cells dwmd, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells held, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
         // `mg-pass` for a render whose pages are held (D1902, above): in a
         // window that is not the last, nothing but the checks; in the last,
         // every page's margin boxes with the total known, this window's pages
@@ -4830,7 +4934,7 @@ final class Margin {
         int h0 = mgHeldDigest(geo, cpg, mode, dir, prog, root, vw, vh);
         int hbefore = Port.cellsAt(cursorState, 2);
         int hskip = Pull.plSkip(cursorState);
-        int h = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, h0, hbefore, hskip);
+        int h = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, last, t, rows, rel, pages, mode, sp, h0, hbefore, hskip);
         if (h < 0) {
             Pull.plRefuseHeld(cursorState);
             return 0;
@@ -4860,7 +4964,7 @@ final class Margin {
         // D1945: from the document's first page, no counter carried in.
         Port.cellsSet(hc, 144, 0);
         mgHeldView(geo, total, view);
-        mgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, Port.newCells());
+        mgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, last, dsizes, dlens, dwmd, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, Port.newCells());
         if ((Port.cellsLen(mkeys) > 0) || (Port.cellsAt(lag, 0) > 0)) {
             Pull.plRefuseHeld(cursorState);
             return 0;

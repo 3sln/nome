@@ -64,7 +64,7 @@
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-forms-document-body pd-transform pd-streams-file pd-early-file pd-pics-begin pd-annot-stride]]
             [nome.pdfwrite :refer [pw-begin pw-flush pw-reserve]]
             [nome.pdfprofile :refer [pm-refuse]]
-            [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement rd-fp-count rd-fp-box]]
+            [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement rd-fp-count rd-fp-box rd-box-last]]
             [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key tp-uni-slot]]
@@ -660,7 +660,7 @@
   (return 0))
 
 (defn ^I32 ef-label [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^:mut ^Cells text
-                     ^Blob t ^Cells rows ^Cells pgen ^Cells gcx ^Cells state
+                     ^Blob t ^Cells rows ^Cells pgen ^Cells gcx ^Cells state ^Cells last
                      ^I32 pages ^I32 page ^I32 el ^Cells geo ^:mut ^Cells pindex
                      ^:mut ^Cells strings-read ^:mut ^Cells strings
                      ^:mut ^Cells names ^:mut ^Cells values ^:mut ^Cells data
@@ -785,7 +785,7 @@
                     (do (if (== (cells-len strings-read) 0)
                           (do (if (> (cells-len kids) 0)
                                 (mg-string-carried boxes kids nodes attrs text gcx t rows
-                                                   state pages (new-cells) pcarry cursor-state
+                                                   state last pages (new-cells) pcarry cursor-state
                                                    strings names values))
                               (cells-push strings-read 1)))
                         (mg-string-of t toks token page strings names values label))))
@@ -797,7 +797,7 @@
 
 (defn ^I32 ef-bookmark-one [^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                             ^Cells placed ^Cells geo ^I32 prog ^I32 pages
-                            ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
+                            ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells last
                             ^:mut ^Cells marks ^:mut ^Cells data
                             ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids
                             ^:mut ^Cells pindex ^:mut ^Cells strings-read ^:mut ^Cells strings
@@ -813,7 +813,7 @@
           (if (== (kw-index t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))) (kwt-bookmark-state)) 0)
             (set mark-state (bo-closed)))
           (let [^I32 at (cells-len data)
-                ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
+                ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state last
                                  pages tp el geo pindex strings-read strings names values data
                                  pcarry cursor-state fwd fids)]
             (ep-bookmark-row (i32 level) mark-state tp top at n marks)
@@ -827,8 +827,11 @@
                                ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids]
   (let [^Cells seen (new-cells) ^Cells strings-read (new-cells) ^Cells pindex (new-cells)
         ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
-        ^Cells chain (new-cells) ^Cells irec (new-cells)
+        ^Cells chain (new-cells) ^Cells irec (new-cells) ^Cells blast (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 rb 0]
+    (comment "D2047: each box's last page, its placements' latest")
+    (comment "(`rd-box-last`), for a label's `string(name, start)`.")
+    (rd-box-last placed state blast)
     (comment "D1667: the bookmarks in document order (ranks).")
     (while (< b (node-count nodes)) (do (cells-push seen 0) (set b (+ b 1))))
     (comment "D2023: an inline element nothing paints is at its line's record.")
@@ -870,7 +873,7 @@
                               (cells-set seen cel 1)
                               (if (== any 1)
                                 (ef-bookmark-one boxes nodes attrs text t rows placed geo prog pages kids pgen gcx
-                                                 state marks data pcarry cursor-state fwd fids pindex strings-read
+                                                 state blast marks data pcarry cursor-state fwd fids pindex strings-read
                                                  strings names values cel cq))
                               (set ci (- ci 1)))))))))
                 (if (and (== (cells-at seen el) 0) (== (node-at nodes el (nf-kind)) (nk-element)))
@@ -881,7 +884,7 @@
                             (if (and (< eq 0) (< el (cells-len irec)))
                               (if (>= (cells-at irec el) 0) (set eq (ef-inline-ref (cells-at irec el)))))
                             (ef-bookmark-one boxes nodes attrs text t rows placed geo prog pages kids pgen gcx
-                                             state marks data pcarry cursor-state fwd fids pindex strings-read
+                                             state blast marks data pcarry cursor-state fwd fids pindex strings-read
                                              strings names values el eq)))))))))
           (set rb (+ rb 1)))))
   (return 0))

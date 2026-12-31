@@ -6131,6 +6131,28 @@ pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mu
 pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells) -> i32 {
     return rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, 0);
 }
+pub fn rd_box_last(placed: &mut crate::port::Cells, state: &mut crate::port::Cells, mut last: &mut crate::port::Cells) -> i32 {
+    // D2047: each box's last page from placements (a page tree's, or
+    // a folded flow's directory, D1813, where no fragment survives): its
+    // first (`state`) or the latest page one of its placements is on; -1
+    // where `state` is. `fr-box-last` from the fragments, the same answer.
+    let nb: i32 = crate::port::cells_len(state);
+    let n: i32 = rd_fp_count(placed);
+    let mut p: i32 = 0;
+    crate::port::cells_drop(last, 0);
+    crate::port::cells_append(last, state, 0, nb);
+    while p < n {
+        let b: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+        if (b >= 0) && (b < nb) {
+            if (crate::port::cells_at(state, b) >= 0) && (pg > crate::port::cells_at(last, b)) {
+                crate::port::cells_set(last, b, pg);
+            }
+        }
+        p += 1;
+    }
+    return nb;
+}
 pub fn rd_first_placement(placed: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The first placement of `box`, which is where a link to it lands
     // (D957), or -1 for a box nothing placed.
