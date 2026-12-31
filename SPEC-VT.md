@@ -1,8 +1,10 @@
 # nome — VT (HTML to video) SPECIFICATION — DRAFT
 
-**DRAFT, branch `vt`.** §1-§3 (without spans and animations), §6's
+**DRAFT, branch `vt`.** §1-§3 (without animations), §5's frame and
+`vt-frame-overflow`, §6's
 `scene`/`state_at`/`render_frame`/`render_frames`/`diagnostics`/`canonical`
-and `nome timeline check|fmt`, and §7 are implemented (VT1); the rest lands
+(every host and the JavaScript SDK) and `nome timeline check|fmt`, and §7
+are implemented (VT1, VT2: spans, `src`, external templates); the rest lands
 with its slice (docs/research/vt-design-2026-12.md §10). It is a separate
 file rather than a SPEC.md section while VT is on its own branch: SPEC.md
 changes daily on main, and a separate draft merges without conflicts. When
@@ -41,7 +43,16 @@ media commands `play`, `pause`, `seek` (`to`), `rate`, `volume`.
 It lives in a separate file (canonical) or in one `<script
 type="application/nome-timeline+json">` of the document, inline or by
 `src`; an explicit timeline wins (`vt-timeline-shadowed`). The script is
-data, never executed (SPEC §4).
+data, never executed (SPEC §4). `src`, and an `insert`'s `template:
+"url#id"` (a `<template id>` of another HTML document; a bare `id` is the
+scene document's own), resolve against the scene document's base URL (its
+`<base href>` over the config's) and load through the `Resource` port
+(SPEC 5.3) before the scene is made; a `src` timeline's positions are its
+own file's. A `src` that does not load refuses (`vt-timeline-load`, naming
+the outcome); a template whose document does not load, or has no such id,
+is a `vt-template-missing` warning at `/cues/N/template`. URLs inside a
+template from another document resolve against the scene document, as
+`importNode` would leave them.
 
 ## 3. The state at time t
 
@@ -56,8 +67,16 @@ data, never executed (SPEC §4).
    them). No match: a no-op and `vt-target-missing` (a warning; a refusal
    under `strict-timeline`) unless `optional`. An end event undoes exactly
    what its start changed, on the nodes it changed that are still
-   connected. Spans of `remove`, `replace`, `pause`, `seek`, `rate`,
-   `volume` are refused (`vt-span-op`).
+   connected: `insert` detaches its roots; `attr`, `style` and `class`
+   restore each name to what it found (present with its value, or absent;
+   a class token only if its start added or removed it); `text` restores
+   each element's children. A span is visible on `[at, at + dur)`. `dur`
+   is a positive plain length (`s`, `ms`, `f`, `N/Ds`; not a mark;
+   `vt-span-dur`). Spans of `remove`, `replace`, `pause`, `seek`, `rate`,
+   `volume` are refused (`vt-span-op`). A cue that changes a name an open
+   span also changed, on the same element, is a `vt-span-overlap` warning
+   (once per cue): the span's end restores what the span found, undoing the
+   later change.
 4. **Identity.** Base nodes `b<n>` by pre-order; inserted nodes
    `<cue>.<k>.<n>`. Inserted subtrees are expanded by stage 0 (SPEC §2.0)
    in the insertion point's context.
@@ -97,7 +116,10 @@ produces no samples.
 
 A frame is page 1 of the state at `t` on the frame medium (page = `size`,
 margins 0, 96 dpi; `@page` applies over it, D959), rasterised by the PNG
-path. Pages past the first are not shown (`vt-frame-overflow`, from VT2).
+path. Pages past the first are not shown: the first frame whose content
+runs past page 1 adds one `vt-frame-overflow` warning to the scene's
+diagnostics, naming its time (PNG and SVG frames; a PDF frame is the whole
+file).
 
 **`Encoder` port**: `name`, `begin(header, writer)` with `{width, height,
 fps, frames, alpha, audio}`, `frame(index, time, rgba, repeat_of)` in index
@@ -117,7 +139,13 @@ first, then in time order; `each` answering true cancels (VT-27).
 `Scene.diagnostics`,
 `canonical`, `summary`, `state_at`, `render_frame`, `frames`, `encode`,
 `audio`, `thumbnails`, `node_origin`; same shape on every host (`bb
-embedders`). Settings: `time`, `fps`, `frame-size`, `strict-timeline`.
+embedders`). The JavaScript SDK: `await engine.scene(source, timeline?)`
+(loads fetched through the engine's resolvers, in rounds), `nome.time(text)`
+and `nome.frameTime(index, fps)` for times, `scene.frames(times, settings,
+{signal})` an async iterator of `{frame, indices}` (leaving the loop or
+aborting cancels), `renderFrames(times, settings, each)`, `renderFrame`,
+`drop()`; a scene's errors throw with `kind` and `code` and leave the
+module usable. Settings: `time`, `fps`, `frame-size`, `strict-timeline`.
 Limit: `frames`.
 
 CLI: `--timeline FILE`, `--at TIME`, `--fps N[/D]`, `--size WxH`, `--range

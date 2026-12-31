@@ -671,7 +671,7 @@ Wasm surface `bb wasm`.
 | # | slice | contents | gates | size |
 | --- | --- | --- | --- | --- |
 | VT1 (**done**, branch `vt1`) | **Morph + one frame** | `nome.json` (positions), `nome.vtime`, timeline parse/validate/canonical, events and ordering, ops `insert` (html, local template) / `remove` / `replace` / `attr` / `class` / `style` / `text`, targets incl. `{cue}`, node identity, `time`/`frame-size` settings, in-document script, `Scene` with `state_at`/`render_frame`/`diagnostics`/`canonical` on 4 hosts, CLI `--timeline --at --size`, `nome timeline check|fmt`; base animations NOT evaluated yet | `bb vt` goldens (one frame each of ~12 morph fixtures), diagnostics text identical on 4 hosts, `fmt` idempotence + event-list equality over every fixture, `bb embedders`, `bb limits`, `bb cli` additions | M |
-| VT2 | **Spans and marks** | `dur`, end events and undo rules, `marks`, `lanes`, `vt-span-*` diagnostics, external `template: url#id` via `Resource` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`), overlap warnings | S |
+| VT2 (**done**, branch `vt2`) | **Spans and loads** | `dur`, end events and undo rules (`marks`, `lanes` landed in VT1, VT-32), `vt-span-op`/`vt-span-dur`/`vt-span-overlap`, in-document `src` and external `template: url#id` via `Resource`, `vt-frame-overflow`, the JavaScript SDK's `Scene` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`) with frame-equality pairs (`same`), overlap and tie fixtures, a span ending across a checkpoint and across batches, `src`/URL-template fixtures and their failures; event-order laws; every fixture through the Wasm SDK equal to expect.txt (`bb wasm`) | S |
 | VT3 | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
 | VT4 | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
 | VT5 | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
@@ -782,9 +782,9 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   asked first.
 - **VT-30 `time` takes `s`/`ms`/`N/Ds` only.** `f` needs an fps and a mark
   needs a timeline, and a setting has neither in hand when it is read.
-- **VT-31 Not yet, by name**: spans (`dur`), in-document `src`, URL templates
-  (VT2), media commands (VT6), CSS animation timing (VT3) refuse with
-  `vt-not-yet` rather than half-working.
+- **VT-31 Not yet, by name**: media commands (VT6) and CSS animation timing
+  (VT3) refuse with `vt-not-yet` rather than half-working (spans, `src` and
+  URL templates arrived with VT2).
 - **VT-32 `marks` and `lanes` landed in VT1** (validated, canonicalised;
   marks resolve in times), as they cost little and the format is fixed.
 - **VT-33 `:scope` in a cue select is the cue's root**; the select matches
@@ -794,8 +794,7 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   the source, so its diagnostics carry the document's line and column.
 - **VT-35 Frame size**: the timeline's `size` wins over `frame-size`, which
   wins over 1920x1080. A frame is page 1 for PNG/SVG; a PDF frame is the
-  whole file. `vt-frame-overflow` (content past page 1) is not reported
-  yet; it arrives with VT2's span edges.
+  whole file. `vt-frame-overflow` (content past page 1): VT-46.
 - **VT-36 The editor is out of scope** (owner): the surface is the API. VT8
   drops its Wasm scrubber card.
 - **VT-37 The CLI extends the one command** (owner; VT-18): `--timeline`,
@@ -804,6 +803,87 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   callers move with them; Rust's `batch`/`next_frame` iterator is the only
   host-specific surface, because the Wasm C ABI cannot take a callback
   (listed in `host/api-differences.txt`).
+
+### VT2's decisions
+
+- **VT-39 Event codes.** Cue `c`'s start is event `c`, its end `-1-c`;
+  `tl-events` orders them by time, ends before starts at one time, ends in
+  reverse start rank, starts in file order (VT-5). The host walk, `vt-due`
+  and the group ends all read that one list.
+- **VT-40 `dur` is a positive plain length**: `s`, `ms`, `f` (with `fps`)
+  or `N/Ds`; a mark or a mark offset is not a duration and `0` or a
+  negative is refused, both `vt-span-dur`. Canonical form writes `dur`
+  right after `at`.
+- **VT-41 What an end undoes** is recorded at the start, in an undo log the
+  walk carries with its arenas (and copies into checkpoints): for `attr`
+  and `style` each name's previous presence and value; for `class` only the
+  tokens the start actually added or removed; for `text` each element's
+  previous children; for `insert` its roots. An end restores on nodes still
+  connected and never touches what its start did not change.
+- **VT-42 Overlap is a warning, not a merge.** A cue that changes a name
+  (attribute, property, class token, or an element's children) that an open
+  span also changed, on the same element, warns `vt-span-overlap` once per
+  cue; the span's end still restores what the span found. Last-writer
+  bookkeeping would make an end's effect depend on unrelated cues.
+- **VT-43 Loads before the scene.** The timeline script's `src` and the
+  documents `template: "url#id"` names are listed by kin (`vt-wants`),
+  fetched by the host through its resolvers (the `Resource` port, against
+  the document's base: `<base href>` over the config's), handed back as a
+  load table (`vt-load-put`), and asked again until nothing new is wanted:
+  a `src` timeline may name templates. A failed `src` refuses the scene
+  (`vt-timeline-load`, naming the outcome); a failed template document is
+  `vt-template-missing` at `/cues/N/template`. The `time` setting's
+  one-shot morph loads the same way.
+- **VT-44 An external template's document is parsed into the scene's
+  arenas** (one parse per URL) and its `<template>` cloned like a local
+  one; URLs inside it resolve against the scene document, as `importNode`
+  leaves them. A `src` timeline's diagnostics carry its own file's
+  positions.
+- **VT-45 Wasm loads in rounds.** The module's resolvers defer; the SDK
+  makes a load key, asks for the scene, supplies what was wanted through
+  the engine's resolvers (all at once, as `resolve` does), and asks again.
+  The scene keeps the key: a frame that wants something (a bundled face,
+  an image) answers -4, the SDK supplies it, and the same frame is made
+  again. The `time` setting's morph cannot defer in Wasm: its loads must
+  already be supplied there (a deviation the SDK does not paper over).
+- **VT-46 `vt-frame-overflow` is a frame fact**: the first PNG or SVG frame
+  whose content runs past page 1 appends one warning, naming its time, to
+  the scene's diagnostics (VT-29's warnings are the timeline's; this one
+  depends on what was rendered, so it says which time showed it). A PDF
+  frame keeps every page and never overflows.
+- **VT-47 A scene's refusals are returned, never unwound.** Rust's `Time`
+  and `Scene` return a refused timeline, a bad time and a bad output scale
+  as `Err` without a panic, so the Wasm binding answers -2 and
+  `nome_scene_error` instead of trapping; the JavaScript SDK throws them
+  with `kind` and `code` and the module stays usable. Rust's `refusal()`
+  (VT1's workaround) is gone. A malformed frame setting name is still the
+  config's error, which traps in Wasm as every config error does.
+- **VT-48 The JavaScript scene API is an async iterator first.**
+  `scene.frames(times, settings, {signal})` yields `{frame, indices}` (each
+  distinct frame once, with every requested index it answers); leaving the
+  loop or aborting the signal drops the batch. `renderFrames(times,
+  settings, each)` (each index, true cancels) and `renderFrame` are built
+  on it; times are `nome.time(text)`/`nome.frameTime(i, fps)` or their text.
+- **VT-49 `bb vt`'s `same` pairs** state which times must render the same
+  frame (a span's start and its end against before and after), so a span
+  that fails to undo fails the gate even when its golden is rewritten.
+
+### Production defaults accepted (owner, 2026-12-31)
+
+The three owner questions of [vt-production-2026-12.md](vt-production-2026-12.md)
+§15 are decided as their defaults:
+
+- **SDR first.** SDR wide gamut (Rec.709/P3, 10/16-bit, ProRes 4444) is the
+  first production release; HDR (PQ/HLG, VT-P3) is the next slice, with
+  CSS-authored HDR colours deferred.
+- **kin stays the only deep rasteriser, with a fast-backend slot.** The slot
+  is realised by raster seam v3 (branch `vt-raster`, decisions VT-100 on):
+  quality routing per preset, the frame-format record, stable resource ids,
+  changed-region hints (re-rasterising only the changed regions is
+  approved), a concurrency declaration, and an optional Skia CLI plugin.
+- **ffmpeg in CI.** The CI Linux runner may apt-install ffmpeg/ffprobe for
+  `bb vt-deliver` (never shipped or bundled); locally the gate skips
+  without them.
 
 ## 12. Owner questions (each has a default; work proceeds on it)
 
