@@ -8490,3 +8490,134 @@ rebased tree: `bb limits`, `bb unit` (1,962 laws a language), `bb running`
   children were spent by the prelude, so no fixture tells it from its
   removal (probed by hand, five cases); kept as the spec's rule, not as a
   tested one.
+
+## 57. A target inside inline content: its line's page (D2023-D2025)
+
+§55.6's first item, parking lot (ab). `state` is a box's first FRAGMENT's
+page and an inline box has no fragment -- lines are not boxes -- so
+`xp-page-index` gave a `<span id>` mid-paragraph, or an empty `<a id>`, the
+first placed box after it: the next block. Where the paragraph broke across
+pages that was a page late (a TOC entry to a span on page 2 of a paragraph
+running to page 4 said 4), the link landed on the paragraph's first
+placement (page 1, or the containing block's border edge) and an inline
+element with `bookmark-level` had no outline entry at all. Every repro was
+checked on main a92cabf87 with a scratch Go probe (`Render`, the engine
+rows' medium).
+
+### 57.1 The reading
+
+css-gcpm-3's page of an element is where its first box is; an inline
+element's first box is its piece on the line holding its first character.
+So: the line holding the first character whose owner is the element or
+inside it, or is a node after it in the tree (an in-tree ancestor standing
+for a node made late, §55.3's `xp-late-from`). An empty `<a id>` is thereby
+on the line of what follows it, and at a paragraph's end on its last line.
+
+### 57.2 The design (kin only)
+
+* **Which boxes** (`xp-inline-mark`, pageref, run once a projection before the
+  raw copy and every text pass): every inline element box (outer `inline`,
+  inner `flow`) with an `id` or a `bookmark-level` -- a page reference's or
+  a link's target, an outline entry. Its `bm-anchor-line` cold cell (a
+  float's or abspos placeholder's line; never written for an inline box) is
+  set to `bm-inline-wanted` (-2). Cost: one cold record a marked box.
+* **The line** (`tp-inline-anchors`, textpass, in `tp-paragraph` where the
+  lines are final): a walk of the paragraph's own inline boxes collects the
+  marked ones in tree order; one pass over the owners assigns each its line.
+  Written where the paragraph is broken, so a replayed paragraph keeps it,
+  as a float's anchor is kept (the model snapshot already covers it).
+* **The page, each round** (`xp-inline-anchors`, pageref; `pj-inline-anchors`):
+  one pass over the fragment rows; each row of the paragraph holds the lines
+  from where its previous row stopped to its break token (a finished row ends
+  a layout, a pushed or deferred row holds none, a measured row has no page),
+  the earliest page holding the line wins. The answers are `[node page 0 0]`
+  records appended after the footnote anchors (which stand first), the
+  overlay `xp-page-index` already applies -- so `state` is untouched (no
+  `PageOf`, fragassert or window commit sees a change), and convergence is
+  the loop's: a changed reference text is `xchanged`.
+* **After the loop** (`xp-inline-places`): the place, `[node page inline
+  block]`, the top of the line in the first placement of the paragraph holding
+  it (the placement's block offset, `bl-edge-start`, the lines before it there),
+  in a geometry section before the held one (`pcx-inline-anchor-marker`, found
+  from the last cell). `ef-anchor-places` sends a link to it unless the target
+  has a placement of its own (an inline box something paints, `ir-place`);
+  `ef-dests-window` (EW9) the same; `ef-bookmarks` writes the entry there;
+  a bookmark label's `target-counter(..., page)` reads the records over
+  `xp-page-index`. EW8's forward table records with the same anchors, so a
+  window records an inline target on the page it commits.
+
+Not done: an inline target inside an inline-block (its own lines are laid
+out after the loop) still reads the next block.
+
+### 57.3 Measurements
+
+Rounds (Go probe, `Project`, A4-like medium), main / this: `test/xref` and
+`test/bookmark` `css-content-3.html` (37 pages, 314 `<a id>`, 48 `<dfn id>`)
+2 / 2; `driver/render/report.html` 2 / 2; `root-break.html` 2 / 2;
+`acceptance/report-toc.html` 2 / 2; `chromediff/report-toc-leaders.html` 2 /
+2; `threads-doc --text 200` 7 / 7; `threads-doc` 2 / 2. A 20,000-entry TOC to
+20,000 `<span id>` (646 pages): 2 / 2 rounds, about 6.6 / 6.8 s user (2%, on
+a loaded machine; RSS within run-to-run noise). css-content-3's text is
+unchanged; 245 of its 823 link destinations move on their page, to the line
+of their inline target (159 by 1px, a table cell's padding; 75 by a line; 11
+by two).
+
+An oracle sweep (not a gate): the same document with the target a block on
+that line (`<br>` either side), 27 lengths across the page 1/2 boundary and
+mid-page, in plain flow, a declared page (flow 1), a table cell, two
+columns, a float, a nested `<b>`: the page reference, every link
+destination and the outline entry are the block's in every case. In a
+footnote body the two documents lay out one line apart, and each lands on
+its own line.
+
+### 57.4 Rows, mutants, gates
+
+Engine rows (`kin/scripts/engine.go`, after D2019's), each against an oracle
+the engine already trusts -- the same document with the target a block on
+that line (`<br>` either side), not a pinned number:
+`D2023 a page reference to a span mid-paragraph names its line's page, as
+with the span a block there` (a long paragraph breaking across pages, the
+span on page 2: `2 2`); `D2023 and an empty <a id> the page of the line it sits
+on`; `D2024 a link to the span lands on its line, the block's place; an
+outline entry is there too` (the link's and a `bookmark-level` span's
+`/Dest` page and top equal the block's). M1 below is main's behaviour.
+
+Mutants (throwaway worktrees, `engine:D202` remotely, all RED, removed):
+M1 nothing marked (main's behaviour) -- all three rows, run 52904013253; M2
+the empty-box rule off (an empty box takes the paragraph's last line) -- the
+empty `<a id>` row, 52905571930; M3 a row's break token ignored (every line on
+the paragraph's first page) -- both D2023 rows, 52904464778; M4 links ignore
+the inline records -- D2024, 52904646554; M5 outline entries ignore them --
+D2024, 52904826064; M6 the rounds read the footnote anchors only -- both
+D2023 rows, 52905019475.
+
+Eager windows: no decline was needed (100-103 unused). The page a window
+commits for an inline target is the whole render's: EW8 records from the same
+anchors, and `eagerwin:--loop` (eight groups) and `--fuzz` pass.
+
+Inventory against main bb91c4a70 (run 52907891194, after the rebase onto
+D2020-D2022; run 52903547571 against a92cabf87 found the same 38): 1,915
+inputs, 38 changed, the four hosts agree, VERDICT PASS. Every change is a link destination and nothing else -- page
+count, text (`pdftotext`), every page's content stream and the outline are
+identical in all 38: 13,757 links to targets inside inline content move to their target's line, 13,119 on the same page and 638 to a later page (none earlier: the line
+is never before its paragraph's first placement), every one landing on a text
+line's top on its page. No page reference's text changed in the inventory,
+and no outline entry moved (no inventory input has an inline `bookmark-level`
+element).
+
+Gates: run 52907891194 (base bb91c4a70, the final tree) `engine`, `unit`,
+`identity`, `limits`, `harnesses`, `driver`, `eagerwin:--loop` (8 of 8
+groups), `eagerwin:--fuzz`, what `bb ci reach` names (`bg-stream`, `cascade`,
+`positioned`, `absolute`, `bglazy`, `computed`, `shape`) and the page
+reference gates `xref`, `outline`, `dest`, `link`, `annot`, `counters`,
+`footnote`, `fragassert`, `stringset`: PASS, no `FAIL` in any output (run
+52903547571 before the rebase: the same set, PASS). Locally, on the rebased
+tree: `bb unit` (1,962 laws a language), `bb limits`, `bb api-diff`, `bb
+eagerwin`: exit 0, no `FAIL`.
+
+### 57.5 Left
+
+* An inline target inside an inline-block (or any atomic inline: its lines
+  are laid out after the loop) reads the next block's page.
+* A target in a paragraph laid out only by a measure pass and never placed
+  (a measured-only row, page -1) falls back to `xp-page-index`'s box reading.
