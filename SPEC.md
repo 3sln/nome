@@ -4642,7 +4642,20 @@ first box after it, chosen among a page's assignments by `nome.running`'s four
 keywords. **A named string** (css-gcpm-3 1.1, D1112) is assigned the same way
 -- `string-set` is a slot of the computed-text table, its value the strings and
 `content()` of the element where it stands -- and `string()` in a margin box
-picks one by the same keywords.
+picks one by the same keywords. **`start`'s "first element on the page"**
+(css-gcpm-3 1.1.2; D2047): an assignment leads its page when no element's box
+is on that page before it but its ancestors', and a box is on every page from
+its first to its last -- so a block continued onto the page from the one
+before (its fragment heads the page) is an element on it before a later
+assignment it does not contain, which then does not lead, and `start` reads
+the entry value there. The specification does not say how a continued
+fragment counts; that is nome's reading. A continued ancestor of the
+assigning element does not stop it leading, and neither does text before it
+on its line. Each box's last page rides beside its first (`fr-box-last`)
+into the running and string tables (`mg-on-page`; the index lists each
+page's continued boxes, so the cost is what the boxes span), a window's
+held and carried tables alike, and an outline title's `string()` reads its
+placements' last pages (`ef-box-last`).
 
 **A running element's positioned boxes** (D1987). css-gcpm-3 and css-page-3
 are silent on them; nome reads css-page-3 4.2 (a margin box is a block

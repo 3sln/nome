@@ -9731,3 +9731,115 @@ rebased tree: `bb unit` (1,963 laws a language), `bb limits`, `bb api-diff`,
   still spent.
 - A grid inside a flexed or stretched item: its item's percentage child
   reads the item's content size (§62.5, not reached).
+## 65. (ai) `start` behind a continued block; (ac) 106802 was (ad) (D2047-D2049)
+
+### 65.1 The reading (D2047)
+
+§63.5's: css-gcpm-3 1.1.2 `start` takes the page's first assignment "if the
+element is the first element on the page", else the entry value. A block
+continued onto the page (its fragment heads it) is an element on that page
+before a later assignment it does not contain, so that assignment does not
+lead and `start` reads the entry value. A continued ANCESTOR of the
+assigning element does not stop it leading (as a first-page ancestor never
+did), nor does text before it on its line. Running elements (`element(name,
+start)`) alike: one table machinery (`mg-assigned-of`).
+
+### 65.2 The change (kin)
+
+* `fr-box-last` (fragment): each box's last page beside `fr-box-state`'s
+  first, one pass over the rows, the same marker filter.
+* `rd-box-last` (round): the same from placements. Needed because a FOLDED
+  flow (D1813, `fl-run` with `fold`) keeps no fragment -- `pages` holds the
+  slice count and the state comes from the directory (`pw-fold-page`) -- so
+  `fr-box-last` there answered first pages only. The fixture found it: the
+  production route (64-page windows, which fold) wrote the old reading while
+  the whole render and the 1- and 2-page windows wrote the new one.
+  `pj-run` takes the directory when `folded` is non-empty, the fragments
+  otherwise, right after the winner's state.
+* `mg-on-page` (margin): a box is on a page from its first to its last; an
+  empty `last` is every box's first (the old reading). `mg-assigned-scan`
+  (the walk) asks it of every box, as it walked them before;
+  `mg-assign-index` adds, after its per-page box lists, `np + 1` offsets
+  and each page's CONTINUED boxes (pages after a box's first up to its last;
+  `np` counts last pages too), which `mg-assigned` walks after the page's
+  own boxes. The added cost is what the boxes span (a root, a body, a long
+  table: one cell a page each), built once a pass -- no per-page rescan.
+* `last` threaded through `mg-assigned`/`-scan`/`-of`, `mg-assign-index`,
+  `mg-running-table`, `mg-string-table`, `mg-string-carried`,
+  `mg-held-tables`, `mg-rows-carried`, `mg-pass`, `mg-held-pass`; `pj-run`
+  hands `olast`. `mg-carry-out` passes none: it reads exit values only,
+  which leading does not move. The outline's `string()` (`ef-label`) reads
+  `rd-box-last` over its placements (`ef-bookmarks`, once a pass).
+* A window computes its own last pages in its own numbering, as its first
+  pages; a carried row is at page -1 (never leading), so the carried and
+  held tables agree with the whole render's.
+
+SPEC 2.2 (the named strings' paragraph) says so.
+
+### 65.3 Rows, fixtures, mutants (D2048)
+
+* Engine (`kin/scripts/engine.go`, `D2047 ...`), each with few assignments
+  and with four more: a boxless span and a box after a continued paragraph
+  read the entry value; an assigning element (a box, a span) that is the
+  page's first reads its own; a continued section around the assigning
+  element does not stop it, a continued paragraph inside the section does;
+  `element(hd, start)` after a continued paragraph is the entry value and,
+  leading, its own. 8 checks. RED before (`pj-run` handing no last pages:
+  6 of 8 fail, the two leading rows pass).
+* Law `test-a-continued-box-is-on-the-pages-it-continues-onto` (margintest):
+  the walk and the index, with and without last pages, and the ancestor.
+* `block/strings-continued` (`kin/scripts/blockdoc.py`, `bb eagerwin
+  --loop`'s block group): 300 units, every sixth a paragraph longer than a
+  page then a boxless span setting `part`; `string(part, start)` and
+  `string(part, first)` in the top margin. 122 and 73 windows, equal, routed
+  equal, on Go, Rust, Java and C#.
+* Mutants: `mg-pass` handing no last pages in a window only (the whole
+  render keeps them): block/strings-continued unequal at 1- and 2-page
+  windows and routed, every host. RED. Without `rd-box-last` (the folded
+  flow's): routed unequal, every host. RED. `mg-on-page` ignoring the
+  continued pages: the running walk row RED, and the law. The index's
+  continued list skipped: 5 of 8 RED. Its ancestor test always "not an
+  ancestor": the leading and ancestor rows RED (6 of 8).
+* A running element in a unit is a census reason, so the fixture holds no
+  running element; the running reading is the engine rows', through the
+  tables the fixture drives.
+
+### 65.4 (ac) 106802 (D2049)
+
+Reproduced with the Go arm alone: unequal at 1- and 2-page windows at
+9baae993e and efe332d1a, EQUAL at 34fa9d525 (and on Rust), routed equal
+throughout. A ddmin over the document's unit lines on the pre-fix build cut
+it to 18 units (u396-u412, u414; A6 sides with a 26 mm left top margin, five
+footnotes, `.fl2`/`.fr2` floats, `line-height: 1.6`). The difference was
+pages 4-5: u412 opens with its own 113 mm left float at the foot of left
+page 4; the whole render (the frame path: footnotes and sides put it on the
+named-page flow) settled on u412's three lines narrowed beside the float on
+page 5, the windows on two full-width lines on page 4 and the float
+deferred -- the sequential answer. §63's cause exactly (the paragraph's
+widows push it whole beside its own float, against stale rows), fixed by
+D2042's widow-push probe: at HEAD the whole render is byte-identical to the
+pre-fix windows. Mutant: `rd-avoid-probe-drops`' `rd-push-owner` branch off
+-- unequal again, the 460-unit document and the cut. `fuzz-known.txt`:
+106802 a `fixed` row.
+
+### 65.5 Gates, inventory
+
+Rebased onto main 4587dd121 (D2044-D2046; the generated code re-emitted,
+unchanged by the rebase). Run 52982627050: `engine`, `unit`, `identity`,
+`limits`, `running`, `stringset`, `pagebox`, `driver`, `harnesses`,
+`eagerwin:--loop` (8 of 8 groups, block/strings-continued among them,
+equal and routed equal on the four hosts), `eagerwin:--fuzz` (the 106802
+`fixed` row passes), `eagerwin:--flows`, and what `bb ci reach` names
+(`bg-stream`, `positioned`, `absolute`, `bglazy`, `cascade`, `computed`,
+`shape`): PASS, no `FAIL`. (A `bookmark` job named in the call is no gate --
+"File does not exist" -- and checks nothing.) Inventory against 4587dd121
+(the same run): 1,915 inputs, 1,915 byte-identical, the four hosts agree,
+VERDICT PASS -- no tracked input reads `start` on a page behind a continued
+block. Locally: `bb unit` (1,964 laws a language), `bb limits`, `bb
+api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
+
+### 65.6 Left
+
+* An outline title's `string(name, start)` reads its placements' last pages
+  and the margin boxes the fragments' (or the folded directory's): the same
+  pages wherever both exist; no row pins the title's.
