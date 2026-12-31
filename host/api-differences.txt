@@ -99,6 +99,19 @@ same_image       Rust cannot be asked whether two elements share one image
 #
 # SO THIS SHRINKS WHEN RUST GAINS A PROVIDER, not before, and the question it
 # will then have to answer is who releases what.
+# LONGER BY TWO (D2062), and the sentence: the nome command's `--expander`
+# hands an element to a program over a pipe, so it must send what a Go
+# expander reads off its `Context` call by call -- every attribute, and the
+# children as markup. Only the CLI needs them, and it is Rust.
+attributes       Rust only (D2062): `Context::attributes`, every attribute of
+                 the element in document order, which the CLI's `--expander`
+                 sends a program that cannot know the names ahead; Go's
+                 expanders are Go code that asks `Attr` by name. Go takes it
+                 when an embedder asks, as `child_text` came (D800)
+children         Rust only (D2062): `Context::children`, SPEC §2.0.2's
+                 `ctx.children()` as the light children's HTML, for the same
+                 `--expander`; the serializer is host code beside `attr` and
+                 `child_text`, and moves to kin when a second host takes it
 is_custom        Rust exposes HTML's `PCENChar` test as a question an embedder
                  may ask; Go decides it inside `ctx.Expand` and answers
                  `NotCustom`, so the predicate has no name of its own there

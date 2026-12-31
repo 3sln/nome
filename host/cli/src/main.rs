@@ -4,6 +4,9 @@
 //! fetches (`store`, B15).
 mod store;
 mod rows;
+mod exec;
+mod expander;
+mod json;
 #[cfg(feature = "tiny-skia")]
 mod skia;
 use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
@@ -13,7 +16,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -282,6 +285,7 @@ fn run() -> Result<(), String> {
     let mut format_chosen = false;
     let mut lazy_report = false;
     let mut generators: Vec<rows::Spec> = Vec::new();
+    let mut expanders: Vec<expander::Spec> = Vec::new();
     let (mut raster_backend, mut raster_report): (Option<String>, bool) = (None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -298,6 +302,12 @@ fn run() -> Result<(), String> {
                     "--row-template" => g.template = Some(fs::read_to_string(&value).map_err(|e| format!("--row-template {value}: {e}"))?),
                     _ => g.frame = Some(rows::parse_frame(&value)?),
                 }
+            }
+            // D2062: a custom element expanded by a program, over JSON lines
+            // (SPEC 2.0; docs/guide/cli.md "Expanders").
+            "--expander" => {
+                let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                expanders.push(expander::parse_spec(&value)?);
             }
             // BG2a (D1642): a line per expanded shadow host on standard error,
             // `lazy` or `eager` and the reason (SPEC 2.0.4).
@@ -514,7 +524,17 @@ fn run() -> Result<(), String> {
         let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
         Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit, press_profile.clone()))
     } else { None };
+    // A tag has one source of its shadow root: two would leave the last word
+    // to registration order, which no option says.
+    let mut tags: Vec<(&str, &str)> = Vec::new();
+    for (tag, flag) in generators.iter().map(|g| (g.tag.as_str(), "--generator")).chain(expanders.iter().map(|x| (x.tag.as_str(), "--expander"))) {
+        if let Some((_, first)) = tags.iter().find(|(t, _)| *t == tag) {
+            return Err(format!("{flag} {tag}: <{tag}> already has a {first}; a tag has one"));
+        }
+        tags.push((tag, flag));
+    }
     rows::register(&mut cfg, &generators);
+    expander::register(&mut cfg, &expanders);
     let part = part_path(&output);
     let window = !lazy_report && generators.len() == 1 && matches!(generators[0].source, rows::Source::File(_));
     let eager = !lazy_report && generators.is_empty();

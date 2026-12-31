@@ -166,6 +166,20 @@ impl<'a> Context<'a> {
         self.d.attr(self.el, name)
     }
 
+    /// Every attribute of the element, in document order: what `attr` answers
+    /// one name at a time, for an expander that cannot know the names ahead
+    /// (the CLI's `--expander`, D2062, which sends them to a program).
+    pub fn attributes(&mut self) -> Vec<(String, String)> {
+        self.d.attributes_of(self.el)
+    }
+
+    /// SPEC §2.0.2's `ctx.children()` as MARKUP: the element's light children
+    /// serialized as HTML, so that it parses back to the same children (the
+    /// CLI's `--expander`, D2062, sends it to a program).
+    pub fn children(&mut self) -> String {
+        self.d.markup_of(self.el)
+    }
+
     /// The document being expanded. AVAILABLE MID-EXPANSION AND THAT IS THE POINT:
     /// `expand` has not returned yet, so an expander has no other way to reach the
     /// tree it is part of -- and `ctx.expand(node)` takes a node, which has to come
@@ -2874,6 +2888,140 @@ impl Document {
     /// it into `st-doc-quirks`.
     pub fn quirks(&self) -> bool {
         self.quirks
+    }
+
+    /// An element's attributes in document order, each name as written
+    /// (`xlink:href` with its prefix), for `Context::attributes`.
+    fn attributes_of(&mut self, el: i32) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut a = dom::node_at(&mut self.nodes, el, dom::nf_attrs());
+        while a >= 0 {
+            let nat = dom::attr_at(&mut self.attrs, a, dom::af_name());
+            let nsp = dom::attr_at(&mut self.attrs, a, dom::af_name_span());
+            let vat = dom::attr_at(&mut self.attrs, a, dom::af_value());
+            let vsp = dom::attr_at(&mut self.attrs, a, dom::af_value_span());
+            let ns = dom::attr_at(&mut self.attrs, a, dom::af_ns());
+            let nx = dom::attr_at(&mut self.attrs, a, dom::af_next());
+            let name = self.str_at(nat, nsp);
+            let name = if ns == dom::an_xlink() { format!("xlink:{name}") }
+                else if ns == dom::an_xml() { format!("xml:{name}") }
+                else if ns == dom::an_xmlns() && name != "xmlns" { format!("xmlns:{name}") }
+                else { name };
+            out.push((name, self.str_at(vat, vsp)));
+            a = nx;
+        }
+        out
+    }
+
+    /// An element's light children as HTML (HTML's fragment serialization
+    /// algorithm), for `Context::children`: text escaped (`&`, `<`, `>`,
+    /// U+00A0) except in a raw-text parent, attribute values escaped (`&`,
+    /// `"`, U+00A0), void elements with no end tag, a template's contents,
+    /// and a light child's shadow root (not a user-agent one) as the
+    /// `<template shadowrootmode>` it was authored as, so the markup parses
+    /// back to the same children.
+    fn markup_of(&mut self, el: i32) -> String {
+        let mut out = String::new();
+        let raw = self.raw_text_parent(el);
+        let mut c = dom::first_child(&mut self.nodes, el);
+        while c >= 0 {
+            self.markup_into(c, raw, &mut out);
+            c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+        }
+        out
+    }
+
+    fn raw_text_parent(&mut self, el: i32) -> bool {
+        dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element()
+            && dom::node_at(&mut self.nodes, el, dom::nf_ns()) == dom::ns_html()
+            && matches!(self.tag_name(el).as_str(),
+                "style" | "script" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext")
+    }
+
+    fn markup_into(&mut self, n: i32, raw: bool, out: &mut String) {
+        let kind = dom::node_at(&mut self.nodes, n, dom::nf_kind());
+        let at = dom::node_at(&mut self.nodes, n, dom::nf_start());
+        let span = dom::node_at(&mut self.nodes, n, dom::nf_span());
+        if kind == dom::nk_text() {
+            let t = self.str_at(at, span);
+            if raw { out.push_str(&t); return; }
+            for ch in t.chars() {
+                match ch {
+                    '&' => out.push_str("&amp;"),
+                    '<' => out.push_str("&lt;"),
+                    '>' => out.push_str("&gt;"),
+                    '\u{a0}' => out.push_str("&nbsp;"),
+                    _ => out.push(ch),
+                }
+            }
+            return;
+        }
+        if kind == dom::nk_comment() {
+            out.push_str("<!--");
+            out.push_str(&self.str_at(at, span));
+            out.push_str("-->");
+            return;
+        }
+        if kind == dom::nk_pi() {
+            let dat = dom::node_at(&mut self.nodes, n, dom::nf_data());
+            let dsp = dom::node_at(&mut self.nodes, n, dom::nf_data_span());
+            out.push_str("<?");
+            out.push_str(&self.str_at(at, span));
+            out.push(' ');
+            out.push_str(&self.str_at(dat, dsp));
+            out.push('>');
+            return;
+        }
+        if kind != dom::nk_element() { return; }
+        let name = self.str_at(at, span);
+        out.push('<');
+        out.push_str(&name);
+        for (k, v) in self.attributes_of(n) {
+            out.push(' ');
+            out.push_str(&k);
+            out.push_str("=\"");
+            for ch in v.chars() {
+                match ch {
+                    '&' => out.push_str("&amp;"),
+                    '"' => out.push_str("&quot;"),
+                    '\u{a0}' => out.push_str("&nbsp;"),
+                    _ => out.push(ch),
+                }
+            }
+            out.push('"');
+        }
+        out.push('>');
+        let html = dom::node_at(&mut self.nodes, n, dom::nf_ns()) == dom::ns_html();
+        if html && matches!(name.as_str(), "area" | "base" | "basefont" | "bgsound" | "br" | "col" | "embed"
+            | "frame" | "hr" | "img" | "input" | "keygen" | "link" | "meta" | "param" | "source" | "track" | "wbr") {
+            return;
+        }
+        let second = dom::node_at(&mut self.nodes, n, dom::nf_shadow());
+        if second >= 0 {
+            let root = dom::node_at(&mut self.nodes, second, dom::nf_kind()) == dom::nk_shadow();
+            let ua = root && dom::node_at(&mut self.nodes, second, dom::nf_shadow_flags()) & dom::sr_ua_details() != 0;
+            if root && !ua {
+                let closed = dom::node_at(&mut self.nodes, second, dom::nf_shadow_mode()) == dom::sr_closed();
+                out.push_str(if closed { "<template shadowrootmode=\"closed\">" } else { "<template shadowrootmode=\"open\">" });
+            }
+            if !ua {
+                let mut c = dom::first_child(&mut self.nodes, second);
+                while c >= 0 {
+                    self.markup_into(c, false, out);
+                    c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+                }
+            }
+            if root && !ua { out.push_str("</template>"); }
+        }
+        let raw = self.raw_text_parent(n);
+        let mut c = dom::first_child(&mut self.nodes, n);
+        while c >= 0 {
+            self.markup_into(c, raw, out);
+            c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+        }
+        out.push_str("</");
+        out.push_str(&name);
+        out.push('>');
     }
 
     fn text_under(&mut self, n: i32) -> String {
