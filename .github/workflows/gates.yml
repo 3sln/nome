@@ -239,13 +239,21 @@ jobs:
             | sudo bash -s -- --version 1.3.190 --dir /usr/local/bin
           bb --version
 
+      # A gate token may carry `/`, `,` or `:` (`eagerwin:--shard:1/4`,
+      # `--with:floats,tc-page`), which cache keys and artifact names reject.
+      - name: Gate slug
+        id: slug
+        run: |
+          token='${{ matrix.gate }}'
+          echo "s=${token//[^A-Za-z0-9._-]/-}" >> "$GITHUB_OUTPUT"
+
       - name: Cache Go build cache
         uses: actions/cache@v5
         with:
           path: nome/.cache/go-build
-          key: ubuntu-24.04-go-build-${{ matrix.gate }}-${{ hashFiles('nome/gen/go/**', 'nome/host/go/**') }}
+          key: ubuntu-24.04-go-build-${{ steps.slug.outputs.s }}-${{ hashFiles('nome/gen/go/**', 'nome/host/go/**') }}
           restore-keys: |
-            ubuntu-24.04-go-build-${{ matrix.gate }}-
+            ubuntu-24.04-go-build-${{ steps.slug.outputs.s }}-
             ubuntu-24.04-go-build-
 
       - name: Cache Cargo registry
@@ -271,7 +279,7 @@ jobs:
           # gate such as driverdocs once per kind, never bare).
           token='${{ matrix.gate }}'
           read -r -a gate_cmd <<< "${token//:/ }"
-          echo "artifact=gate-${token//:/-}-output" >> "$GITHUB_OUTPUT"
+          echo "artifact=gate-${{ steps.slug.outputs.s }}-output" >> "$GITHUB_OUTPUT"
           if [[ "$token" == docs ]]; then
             bb docs --check 2>&1 | tee gate-output.txt
           else
@@ -286,7 +294,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.run.outputs.artifact || format('gate-{0}-output', matrix.gate) }}
+          name: gate-${{ steps.slug.outputs.s }}-output
           path: nome/gate-output.txt
           retention-days: 14
 

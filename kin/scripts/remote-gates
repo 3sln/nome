@@ -345,7 +345,7 @@ print(int((b-a).total_seconds()))
     dur="${dur:-?}s"
   fi
 
-  out_file="$out_dir/gate-$(printf '%s' "$gate" | tr ':' '-')-output/gate-output.txt"
+  out_file="$out_dir/gate-$(printf '%s' "$gate" | LC_ALL=C tr -c 'A-Za-z0-9._\n-' '-')-output/gate-output.txt"
   if [ "$conclusion" = "missing" ]; then
     result="FAIL"; note="(no such job: gate ($gate) was not in this run)"
   elif [ ! -f "$out_file" ]; then
