@@ -92,6 +92,12 @@ type opts struct {
 	// settings are `--setting=<name>=<value>`, each a `Config.Setting`
 	// (SPEC 2.2's job settings; `extensions=on` for SPEC 12.2's names).
 	settings [][2]string
+	// VT1 `--stage=scene`: `--timeline=<path>` (else the document's own),
+	// `--at=<t>,<t>,...` the batch's times, `--frame-setting=<name>=<value>`
+	// the batch's settings.
+	timeline string
+	at       string
+	frame    [][2]string
 }
 
 func die(msg string) {
@@ -133,6 +139,17 @@ func parseArgs(argv []string) opts {
 				die("--sheet wants <origin>=<path>")
 			}
 			o.sheets = append(o.sheets, [2]string{rest[:i], rest[i+1:]})
+		case strings.HasPrefix(a, "--timeline="):
+			o.timeline = a[11:]
+		case strings.HasPrefix(a, "--at="):
+			o.at = a[5:]
+		case strings.HasPrefix(a, "--frame-setting="):
+			rest := a[16:]
+			i := strings.Index(rest, "=")
+			if i < 0 {
+				die("--frame-setting wants <name>=<value>")
+			}
+			o.frame = append(o.frame, [2]string{rest[:i], rest[i+1:]})
 		case strings.HasPrefix(a, "--setting="):
 			rest := a[10:]
 			i := strings.Index(rest, "=")
@@ -578,6 +595,10 @@ func main() {
 	}
 
 	eng := mustNome(nomeapi.New(cfg))
+	if o.stage == "scene" {
+		sceneStage(eng, string(src), o)
+		return
+	}
 	if o.stage == "render" && os.Getenv("NOME_RENDER_LAZY") == "1" {
 		writePDF(mustNome(eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
 			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})))
@@ -3333,4 +3354,67 @@ func withExpanders(cfg *nomeapi.Config, path string) *nomeapi.Config {
 		})
 	}
 	return cfg
+}
+
+// fnv64 is FNV-1a over b: the frame fingerprint `bb vt` compares, the same
+// four lines in every driver.
+func fnv64(b []byte) string {
+	h := uint64(14695981039346656037)
+	for _, c := range b {
+		h ^= uint64(c)
+		h *= 1099511628211
+	}
+	return fmt.Sprintf("%016x", h)
+}
+
+// sceneStage is VT1's `--stage=scene` (`bb vt`): the scene's diagnostics,
+// its canonical timeline's fingerprint, and each `--at` time's frame as
+// `frame <time> <length> <fnv64>` -- rendered as ONE batch and then one by
+// one, and the driver dies if any frame differs between the two.
+func sceneStage(eng *nomeapi.Engine, src string, o opts) {
+	var tl *string
+	if o.timeline != "" {
+		b, err := os.ReadFile(o.timeline)
+		if err != nil {
+			die(err.Error())
+		}
+		s := string(b)
+		tl = &s
+	}
+	sc := mustNome(eng.Scene(src, tl))
+	for _, d := range sc.Diagnostics() {
+		fmt.Printf("diag %s %s %s %s %d %d %s\n", d.Severity, d.Name, d.Cue, d.Pointer, d.Line, d.Col, d.Message)
+	}
+	if c, err := sc.Canonical(); err == nil {
+		fmt.Printf("canonical %d %s\n", len(c), fnv64([]byte(c)))
+	} else {
+		fmt.Printf("refused %s\n", err.Error())
+		return
+	}
+	set := map[string]string{}
+	for _, kv := range o.frame {
+		set[kv[0]] = kv[1]
+	}
+	var times []nomeapi.Time
+	for _, a := range strings.Split(o.at, ",") {
+		if a == "" {
+			continue
+		}
+		times = append(times, mustNome(nomeapi.ParseTime(a)))
+	}
+	frames := make([][]byte, len(times))
+	if err := sc.RenderFrames(times, set, func(i int, f []byte) bool {
+		frames[i] = f
+		return false
+	}); err != nil {
+		fmt.Printf("refused %s\n", err.Error())
+		return
+	}
+	for i, t := range times {
+		one := mustNome(sc.RenderFrame(t, set))
+		if !bytes.Equal(one, frames[i]) {
+			die("the batch's frame at " + t.String() + " is not render_frame's")
+		}
+		fmt.Printf("frame %s %d %s\n", t.String(), len(one), fnv64(one))
+	}
 }

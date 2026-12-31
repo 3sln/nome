@@ -5,6 +5,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::lu::*;
 use crate::nome::mediafeatures::*;
+use crate::nome::settings::*;
 
 pub fn mo_true() -> i32 {
     return 1;
@@ -118,7 +119,7 @@ pub fn mc_screen() -> i32 {
     return 2;
 }
 pub fn media_size() -> i32 {
-    return (40 * mc_stride()) + 2;
+    return (41 * mc_stride()) + 2;
 }
 pub fn media_at(mctx: &mut crate::port::Cells, code: i32, slot: i32) -> i32 {
     return crate::port::cells_at(mctx, (code * mc_stride()) + slot);
@@ -367,7 +368,7 @@ pub fn feature_row(b: &[u8], at: i32, end: i32) -> i32 {
     // The row for a feature name, or -1. The table is generated
     // sorted, so this is a binary search over the spec's own list.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 40;
+    let mut hi: i32 = 41;
     while lo < hi {
         let mid: i32 = lo + ((hi - lo) / 2);
         let c: i32 = name_cmp(b, at, end, mid);
@@ -1541,7 +1542,7 @@ pub fn eval_media(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Ce
 }
 pub fn media_type_slot() -> i32 {
     // Where the medium's own type lives: past every feature's pair.
-    return 40 * mc_stride();
+    return 41 * mc_stride();
 }
 pub fn matches(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, mctx: &mut crate::port::Cells, vctx: &mut crate::port::Cells) -> i32 {
     // Yes or no. UNKNOWN IS NO -- Media Queries 4 says a query that
@@ -1671,6 +1672,35 @@ pub(crate) fn md_key(mut out: &mut crate::port::Cells, b: &[u8], at: i32, end: i
     }
     return k;
 }
+pub(crate) static MD_VIDEO_TEXT: [i32; 24] = [
+    45, 110, 111, 109, 101, 45, 118, 105, 100, 101, 111, 59, 117, 112, 100, 97,
+    116, 101, 58, 102, 97, 115, 116, 59
+];
+pub(crate) fn md_video(mut out: &mut crate::port::Cells) -> i32 {
+    // VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser
+    // previewing the same document matches the same rules) whose output
+    // animates -- `update: fast`, MQ4 4.4, where print says `none` --
+    // and `(-nome-video)` true, nome's own feature for rules only a frame
+    // takes. Outside a scene that feature is FALSE and not unknown, so
+    // `not (-nome-video)` is a document's rule. `sk-scene` is the hosts'
+    // `time` setting; nothing else sets it.
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    while i < 24 {
+        crate::port::bytes_push(name, MD_VIDEO_TEXT[(i) as usize]);
+        i += 1;
+    }
+    let v: &[u8] = &(name)[..];
+    let feat: i32 = feature_row(v, 0, 11);
+    if sk_of(sk_scene()) == 0 {
+        crate::port::cells_set(out, feat * mc_stride(), 0);
+        return 0;
+    }
+    crate::port::cells_set(out, feat * mc_stride(), 1);
+    crate::port::cells_set(out, media_type_slot(), mc_screen());
+    md_key(out, v, 12, 18, 19, 23);
+    return 1;
+}
 pub fn md_fill(mut out: &mut crate::port::Cells, w: i32, h: i32, dpr: i32) -> i32 {
     // The medium a query is asked against (D1227): a `w` by `h` page,
     // in LayoutUnits, at `dpr` device pixels a CSS pixel (`ss-one` is
@@ -1745,6 +1775,7 @@ pub fn md_fill(mut out: &mut crate::port::Cells, w: i32, h: i32, dpr: i32) -> i3
         at = semi + 1;
     }
     crate::port::cells_set(out, media_type_slot(), mc_print());
+    md_video(out);
     return 0;
 }
 pub fn md_container(mut out: &mut crate::port::Cells, inl: i32, blk: i32, vertical: i32) -> i32 {

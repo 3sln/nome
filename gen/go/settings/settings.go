@@ -71,8 +71,12 @@ func SkEagerWindowPages() int32 {
 	return 14
 }
 
-func SkKinds() int32 {
+func SkScene() int32 {
 	return 15
+}
+
+func SkKinds() int32 {
+	return 16
 }
 
 func SkMostUp() int32 {
@@ -165,6 +169,9 @@ func SkMost(kind int32) int32 {
 	}
 	if kind == SkEagerWindowPages() {
 		return 1000000
+	}
+	if kind == SkScene() {
+		return 1
 	}
 	return -1
 }

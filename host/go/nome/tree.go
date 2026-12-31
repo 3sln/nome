@@ -41,6 +41,9 @@ type TreeBuilder struct {
 	doc                int32
 	xml, quirks        bool
 	used, finished     bool
+	// src is the HTML the tree was parsed from, for a timeline
+	// diagnostic's place (VT1); nil for a built tree.
+	src []byte
 }
 
 // NewTreeBuilder starts a document; xml makes it an XML document.
@@ -175,7 +178,7 @@ func (HTMLCompiler) Compile(source []byte) (t *TreeBuilder, err error) {
 }
 
 func compileHTML(b []byte) *TreeBuilder {
-	t := &TreeBuilder{nodes: port.NewCells(), attrs: port.NewCells(), text: port.NewCells(), finished: true}
+	t := &TreeBuilder{nodes: port.NewCells(), attrs: port.NewCells(), text: port.NewCells(), finished: true, src: b}
 	// THE PARSER STATE IS KEPT, not thrown away. `nome.tree` decides the
 	// document's quirks mode while parsing and writes it into
 	// `st-doc-quirks` -- a cell in this arena.

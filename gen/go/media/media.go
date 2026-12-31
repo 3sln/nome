@@ -9,6 +9,7 @@ import (
 	"nome/lu"
 	"nome/mediafeatures"
 	"nome/port"
+	"nome/settings"
 )
 
 func MoTrue() int32 {
@@ -160,7 +161,7 @@ func McScreen() int32 {
 }
 
 func MediaSize() int32 {
-	return (40 * McStride()) + 2
+	return (41 * McStride()) + 2
 }
 
 func MediaAt(mctx *port.Cells, code int32, slot int32) int32 {
@@ -434,7 +435,7 @@ func FeatureRow(b []byte, at int32, end int32) int32 {
 	// The row for a feature name, or -1. The table is generated
 	// sorted, so this is a binary search over the spec's own list.
 	var lo int32 = 0
-	var hi int32 = 40
+	var hi int32 = 41
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = nameCmp(b, at, end, mid)
@@ -1673,7 +1674,7 @@ func EvalMedia(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port
 
 func MediaTypeSlot() int32 {
 	// Where the medium's own type lives: past every feature's pair.
-	return 40 * McStride()
+	return 41 * McStride()
 }
 
 func Matches(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port.Cells) int32 {
@@ -1814,6 +1815,38 @@ func mdKey(out *port.Cells, b []byte, at int32, end int32, kat int32, kend int32
 	return k
 }
 
+var mdVideoText [24]int32 = [24]int32{
+	45, 110, 111, 109, 101, 45, 118, 105, 100, 101, 111, 59, 117, 112, 100, 97,
+	116, 101, 58, 102, 97, 115, 116, 59,
+}
+
+func mdVideo(out *port.Cells) int32 {
+	outV := out.V
+	// VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser
+	// previewing the same document matches the same rules) whose output
+	// animates -- `update: fast`, MQ4 4.4, where print says `none` --
+	// and `(-nome-video)` true, nome's own feature for rules only a frame
+	// takes. Outside a scene that feature is FALSE and not unknown, so
+	// `not (-nome-video)` is a document's rule. `sk-scene` is the hosts'
+	// `time` setting; nothing else sets it.
+	var name *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	for i < 24 {
+		port.BytesPush(name, mdVideoText[i])
+		i += 1
+	}
+	var v []byte = port.BytesBlob(name)
+	var feat int32 = FeatureRow(v, 0, 11)
+	if settings.SkOf(settings.SkScene()) == 0 {
+		outV[feat*McStride()] = 0
+		return 0
+	}
+	outV[feat*McStride()] = 1
+	outV[MediaTypeSlot()] = McScreen()
+	mdKey(out, v, 12, 18, 19, 23)
+	return 1
+}
+
 func MdFill(out *port.Cells, w int32, h int32, dpr int32) int32 {
 	// The medium a query is asked against (D1227): a `w` by `h` page,
 	// in LayoutUnits, at `dpr` device pixels a CSS pixel (`ss-one` is
@@ -1888,6 +1921,7 @@ func MdFill(out *port.Cells, w int32, h int32, dpr int32) int32 {
 		at = semi + 1
 	}
 	port.CellsSet(out, MediaTypeSlot(), McPrint())
+	mdVideo(out)
 	return 0
 }
 

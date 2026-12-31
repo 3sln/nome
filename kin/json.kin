@@ -1,0 +1,632 @@
+;; VT1: `nome.json`, a strict RFC 8259 reader and a canonical writer.
+;;
+;; WHY KIN AND NOT A HOST'S JSON (design VT, §1): a timeline is read on every
+;; host and in Wasm, and its diagnostics -- with a JSON pointer, a line and a
+;; column -- must be the same bytes everywhere. Every other input nome reads
+;; (HTML, CSS, fonts, images) is parsed in kin for that reason; this is one
+;; more input.
+;;
+;; THE TREE IS ONE ARENA OF RECORDS, `js-stride` cells each:
+;;
+;;   0 kind      `jk-...`
+;;   1 start     byte offset of the value's first byte
+;;   2 end       one past its last byte
+;;   3 key       for an object member, the offset of its key's opening quote; -1
+;;   4 first     first child record (array element / object member); -1
+;;   5 next      next sibling record; -1
+;;   6 count     number of children
+;;   7 parent    the parent record; -1 for the root
+;;
+;; The root is record 0. Strings and numbers stay spans of the input: a
+;; string is decoded on demand (`js-decode`), a number is its text.
+;;
+;; STRICT: no comments, no trailing commas, no leading zeros, no lone
+;; surrogate escapes, no control characters in strings, well-formed UTF-8,
+;; DUPLICATE KEYS REFUSED (RFC 8259 says "SHOULD be unique"; a timeline with
+;; two `at`s has no meaning), nesting at most 128. A leading byte order mark
+;; is ignored (RFC 8259 §8.1 allows it). An error is a code and the byte
+;; offset it was found at, in `err`.
+(ns nome.json
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-len
+                               bytes-at bytes-push bytes-drop bytes-blob]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set
+                               cells-push cells-drop]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(declarefn jp-value)
+
+(defn ^:pub ^I32 js-stride [] (return 8))
+(defn ^:pub ^I32 jf-kind [] (return 0))
+(defn ^:pub ^I32 jf-start [] (return 1))
+(defn ^:pub ^I32 jf-end [] (return 2))
+(defn ^:pub ^I32 jf-key [] (return 3))
+(defn ^:pub ^I32 jf-first [] (return 4))
+(defn ^:pub ^I32 jf-next [] (return 5))
+(defn ^:pub ^I32 jf-count [] (return 6))
+(defn ^:pub ^I32 jf-parent [] (return 7))
+
+(defn ^:pub ^I32 jk-null [] (return 0))
+(defn ^:pub ^I32 jk-false [] (return 1))
+(defn ^:pub ^I32 jk-true [] (return 2))
+(defn ^:pub ^I32 jk-number [] (return 3))
+(defn ^:pub ^I32 jk-string [] (return 4))
+(defn ^:pub ^I32 jk-array [] (return 5))
+(defn ^:pub ^I32 jk-object [] (return 6))
+
+;; The error codes, each a phrase of `js-phrases` (`js-error-text`).
+(defn ^:pub ^I32 je-none [] (return 0))
+(defn ^:pub ^I32 je-end [] (return 1))
+(defn ^:pub ^I32 je-char [] (return 2))
+(defn ^:pub ^I32 je-number [] (return 3))
+(defn ^:pub ^I32 je-escape [] (return 4))
+(defn ^:pub ^I32 je-control [] (return 5))
+(defn ^:pub ^I32 je-utf8 [] (return 6))
+(defn ^:pub ^I32 je-duplicate [] (return 7))
+(defn ^:pub ^I32 je-depth [] (return 8))
+(defn ^:pub ^I32 je-trailing [] (return 9))
+(defn ^:pub ^I32 je-surrogate [] (return 10))
+
+(defdata js-phrases
+  :emitter nome.lang/phrases
+  :data ["" "the text ends inside a value" "unexpected character"
+         "not a JSON number" "not a JSON string escape"
+         "a control character must be escaped in a string" "not UTF-8"
+         "a key appears twice in one object" "nested more than 128 deep"
+         "text after the value" "an unpaired surrogate escape"]
+  :accessors {^I32 js-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^:pub ^I32 js-error-text [^I32 code ^:mut ^Bytes out]
+  (comment "Writes error `code`'s sentence to `out`; answers its length.")
+  (let [^I32 start (js-phrase-at 0 (+ 1 (* code 2)))
+        ^I32 n (js-phrase-at 0 (+ 2 (* code 2)))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (js-phrase-at 0 (+ start i)))
+          (set i (+ i 1))))
+    (return n)))
+
+;; ------------------------------------------------------------ the tree
+
+(defn ^:pub ^I32 js-at [^Cells t ^I32 rec ^I32 f]
+  (return (cells-at t (+ (* rec (js-stride)) f))))
+
+(defn ^I32 js-put [^:mut ^Cells t ^I32 rec ^I32 f ^I32 v]
+  (cells-set t (+ (* rec (js-stride)) f) v)
+  (return v))
+
+(defn ^I32 js-new [^:mut ^Cells t ^I32 kind ^I32 start ^I32 key ^I32 parent]
+  (let [^I32 rec (quot (cells-len t) (js-stride))]
+    (cells-push t kind)
+    (cells-push t start)
+    (cells-push t start)
+    (cells-push t key)
+    (cells-push t -1)
+    (cells-push t -1)
+    (cells-push t 0)
+    (cells-push t parent)
+    (return rec)))
+
+(defn ^I32 fail [^:mut ^Cells err ^I32 code ^I32 at]
+  (if (== (cells-at err 0) 0)
+    (do (cells-set err 0 code)
+        (cells-set err 1 at)))
+  (return -1))
+
+(defn ^I32 ws [^Blob b ^I32 from]
+  (let [^:mut ^I32 i from ^I32 n (blob-len b)]
+    (while (< i n)
+      (let [^I32 c (blob-u8 b i)]
+        (if (and (!= c 32) (and (!= c 9) (and (!= c 10) (!= c 13))))
+          (return i))
+        (set i (+ i 1))))
+    (return i)))
+
+(defn ^I32 is-digit [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return 1))
+  (return 0))
+
+(defn ^I32 hex-val [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return (- c 48)))
+  (if (and (>= c 97) (<= c 102)) (return (- c 87)))
+  (if (and (>= c 65) (<= c 70)) (return (- c 55)))
+  (return -1))
+
+(defn ^I32 hex4 [^Blob b ^I32 at]
+  (comment "The four hex digits at `at` as a number, or -1.")
+  (if (> (+ at 4) (blob-len b)) (return -1))
+  (let [^:mut ^I32 v 0 ^:mut ^I32 k 0]
+    (while (< k 4)
+      (let [^I32 h (hex-val (blob-u8 b (+ at k)))]
+        (if (< h 0) (return -1))
+        (set v (+ (* v 16) h))
+        (set k (+ k 1))))
+    (return v)))
+
+(defn ^I32 cont [^Blob b ^I32 at ^I32 lo ^I32 hi]
+  (if (>= at (blob-len b)) (return 0))
+  (let [^I32 c (blob-u8 b at)]
+    (if (and (>= c lo) (<= c hi)) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 js-utf8-size [^Blob b ^I32 at]
+  (comment "The length of the well-formed UTF-8 sequence at `at`, or 0.")
+  (let [^I32 c (blob-u8 b at)]
+    (if (< c 128) (return 1))
+    (if (and (>= c 194) (<= c 223))
+      (if (== (cont b (+ at 1) 128 191) 1) (return 2) (return 0)))
+    (if (== c 224)
+      (if (and (== (cont b (+ at 1) 160 191) 1) (== (cont b (+ at 2) 128 191) 1))
+        (return 3) (return 0)))
+    (if (== c 237)
+      (if (and (== (cont b (+ at 1) 128 159) 1) (== (cont b (+ at 2) 128 191) 1))
+        (return 3) (return 0)))
+    (if (and (>= c 225) (<= c 239))
+      (if (and (== (cont b (+ at 1) 128 191) 1) (== (cont b (+ at 2) 128 191) 1))
+        (return 3) (return 0)))
+    (if (== c 240)
+      (if (and (== (cont b (+ at 1) 144 191) 1)
+               (and (== (cont b (+ at 2) 128 191) 1) (== (cont b (+ at 3) 128 191) 1)))
+        (return 4) (return 0)))
+    (if (and (>= c 241) (<= c 243))
+      (if (and (== (cont b (+ at 1) 128 191) 1)
+               (and (== (cont b (+ at 2) 128 191) 1) (== (cont b (+ at 3) 128 191) 1)))
+        (return 4) (return 0)))
+    (if (== c 244)
+      (if (and (== (cont b (+ at 1) 128 143) 1)
+               (and (== (cont b (+ at 2) 128 191) 1) (== (cont b (+ at 3) 128 191) 1)))
+        (return 4) (return 0)))
+    (return 0)))
+
+(defn ^I32 jp-string [^Blob b ^I32 from ^:mut ^Cells err]
+  (comment "The string whose opening quote is at `from`, checked; answers")
+  (comment "the offset after its closing quote, or -1.")
+  (let [^:mut ^I32 i (+ from 1) ^I32 n (blob-len b)]
+    (while (< i n)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 34) (return (+ i 1)))
+        (if (< c 32) (return (fail err (je-control) i)))
+        (if (== c 92)
+          (do (if (>= (+ i 1) n) (return (fail err (je-end) n)))
+              (let [^I32 e (blob-u8 b (+ i 1))]
+                (if (== e 117)
+                  (let [^I32 u (hex4 b (+ i 2))]
+                    (if (< u 0) (return (fail err (je-escape) i)))
+                    (if (and (>= u 56320) (<= u 57343)) (return (fail err (je-surrogate) i)))
+                    (if (and (>= u 55296) (<= u 56319))
+                      (do (if (or (>= (+ i 7) n)
+                                  (or (!= (blob-u8 b (+ i 6)) 92) (!= (blob-u8 b (+ i 7)) 117)))
+                            (return (fail err (je-surrogate) i)))
+                          (let [^I32 lo (hex4 b (+ i 8))]
+                            (if (or (< lo 56320) (> lo 57343)) (return (fail err (je-surrogate) i))))
+                          (set i (+ i 12)))
+                      (set i (+ i 6))))
+                  (do (if (and (!= e 34) (and (!= e 92) (and (!= e 47) (and (!= e 98)
+                          (and (!= e 102) (and (!= e 110) (and (!= e 114) (!= e 116))))))))
+                        (return (fail err (je-escape) i)))
+                      (set i (+ i 2))))))
+          (if (< c 128)
+            (set i (+ i 1))
+            (let [^I32 k (js-utf8-size b i)]
+              (if (== k 0) (return (fail err (je-utf8) i)))
+              (set i (+ i k)))))))
+    (return (fail err (je-end) n))))
+
+(defn ^I32 jp-number [^Blob b ^I32 from ^:mut ^Cells err]
+  (let [^:mut ^I32 i from ^I32 n (blob-len b)]
+    (if (and (< i n) (== (blob-u8 b i) 45)) (set i (+ i 1)))
+    (if (>= i n) (return (fail err (je-number) from)))
+    (if (== (blob-u8 b i) 48)
+      (set i (+ i 1))
+      (do (if (== (is-digit (blob-u8 b i)) 0) (return (fail err (je-number) from)))
+          (while (and (< i n) (== (is-digit (blob-u8 b i)) 1)) (set i (+ i 1)))))
+    (if (and (< i n) (== (blob-u8 b i) 46))
+      (do (set i (+ i 1))
+          (if (or (>= i n) (== (is-digit (blob-u8 b i)) 0)) (return (fail err (je-number) from)))
+          (while (and (< i n) (== (is-digit (blob-u8 b i)) 1)) (set i (+ i 1)))))
+    (if (and (< i n) (or (== (blob-u8 b i) 101) (== (blob-u8 b i) 69)))
+      (do (set i (+ i 1))
+          (if (and (< i n) (or (== (blob-u8 b i) 43) (== (blob-u8 b i) 45))) (set i (+ i 1)))
+          (if (or (>= i n) (== (is-digit (blob-u8 b i)) 0)) (return (fail err (je-number) from)))
+          (while (and (< i n) (== (is-digit (blob-u8 b i)) 1)) (set i (+ i 1)))))
+    (if (and (< i n) (== (is-digit (blob-u8 b i)) 1)) (return (fail err (je-number) from)))
+    (return i)))
+
+(defn ^I32 jp-word [^Blob b ^I32 from ^I32 a ^I32 c ^I32 d ^I32 e ^I32 wlen ^:mut ^Cells err]
+  (comment "`true`, `false` or `null` -- its bytes after the first.")
+  (if (> (+ from wlen) (blob-len b)) (return (fail err (je-char) from)))
+  (if (!= (blob-u8 b (+ from 1)) a) (return (fail err (je-char) from)))
+  (if (!= (blob-u8 b (+ from 2)) c) (return (fail err (je-char) from)))
+  (if (!= (blob-u8 b (+ from 3)) d) (return (fail err (je-char) from)))
+  (if (== wlen 5)
+    (if (!= (blob-u8 b (+ from 4)) e) (return (fail err (je-char) from))))
+  (return (+ from wlen)))
+
+;; ------------------------------------------------------------ decoding
+
+(defn ^:pub ^I32 js-put-cp [^:mut ^Bytes out ^I32 cp]
+  (comment "A code point as UTF-8 onto `out`; answers the bytes written.")
+  (if (< cp 128)
+    (do (bytes-push out cp) (return 1)))
+  (if (< cp 2048)
+    (do (bytes-push out (+ 192 (quot cp 64)))
+        (bytes-push out (+ 128 (rem cp 64)))
+        (return 2)))
+  (if (< cp 65536)
+    (do (bytes-push out (+ 224 (quot cp 4096)))
+        (bytes-push out (+ 128 (rem (quot cp 64) 64)))
+        (bytes-push out (+ 128 (rem cp 64)))
+        (return 3)))
+  (bytes-push out (+ 240 (quot cp 262144)))
+  (bytes-push out (+ 128 (rem (quot cp 4096) 64)))
+  (bytes-push out (+ 128 (rem (quot cp 64) 64)))
+  (bytes-push out (+ 128 (rem cp 64)))
+  (return 4))
+
+(defn ^:pub ^I32 js-decode [^Blob b ^I32 at ^:mut ^Bytes out]
+  (comment "The CHECKED string whose opening quote is at `at`, decoded to")
+  (comment "UTF-8 onto `out`; answers the bytes written.")
+  (let [^I32 mark (bytes-len out) ^:mut ^I32 i (+ at 1) ^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 34)
+          (set more 0)
+          (if (== c 92)
+            (let [^I32 e (blob-u8 b (+ i 1))]
+              (if (== e 117)
+                (let [^I32 u (hex4 b (+ i 2))]
+                  (if (and (>= u 55296) (<= u 56319))
+                    (let [^I32 lo (hex4 b (+ i 8))]
+                      (js-put-cp out (+ 65536 (+ (* (- u 55296) 1024) (- lo 56320))))
+                      (set i (+ i 12)))
+                    (do (js-put-cp out u)
+                        (set i (+ i 6)))))
+                (do (if (== e 98) (bytes-push out 8))
+                    (if (== e 102) (bytes-push out 12))
+                    (if (== e 110) (bytes-push out 10))
+                    (if (== e 114) (bytes-push out 13))
+                    (if (== e 116) (bytes-push out 9))
+                    (if (or (== e 34) (or (== e 92) (== e 47))) (bytes-push out e))
+                    (set i (+ i 2)))))
+            (do (bytes-push out c)
+                (set i (+ i 1)))))))
+    (return (- (bytes-len out) mark))))
+
+(defn ^:pub ^I32 js-string-of [^Blob b ^Cells t ^I32 rec ^:mut ^Bytes out]
+  (comment "A string record's value onto `out`.")
+  (return (js-decode b (js-at t rec (jf-start)) out)))
+
+(defn ^:pub ^I32 js-key-of [^Blob b ^Cells t ^I32 rec ^:mut ^Bytes out]
+  (comment "A member's key onto `out`.")
+  (return (js-decode b (js-at t rec (jf-key)) out)))
+
+(defn ^I32 same-bytes [^Bytes a ^Bytes c]
+  (if (!= (bytes-len a) (bytes-len c)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len a))
+      (do (if (!= (bytes-at a i) (bytes-at c i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 duplicates [^Blob b ^Cells t ^I32 obj ^:mut ^Cells err]
+  (comment "-1 when two members of `obj` have one key (decoded), else 0.")
+  (let [^Bytes x (new-bytes) ^Bytes y (new-bytes) ^:mut ^I32 m (js-at t obj (jf-first))]
+    (while (>= m 0)
+      (do (bytes-drop x 0)
+          (js-key-of b t m x)
+          (let [^:mut ^I32 p (js-at t obj (jf-first))]
+            (while (!= p m)
+              (do (bytes-drop y 0)
+                  (js-key-of b t p y)
+                  (if (== (same-bytes x y) 1)
+                    (return (fail err (je-duplicate) (js-at t m (jf-key)))))
+                  (set p (js-at t p (jf-next))))))
+          (set m (js-at t m (jf-next))))))
+  (return 0))
+
+;; ------------------------------------------------------------ the parser
+
+(defn ^I32 link [^:mut ^Cells t ^I32 parent ^I32 last ^I32 rec]
+  (if (< last 0)
+    (js-put t parent (jf-first) rec)
+    (js-put t last (jf-next) rec))
+  (js-put t parent (jf-count) (+ (js-at t parent (jf-count)) 1))
+  (return rec))
+
+(defn ^I32 jp-value [^Blob b ^:mut ^Cells t ^:mut ^Cells err ^I32 from ^I32 depth
+                     ^I32 parent ^I32 key]
+  (comment "One value from `from` (white space first); answers the offset")
+  (comment "after it, or -1. Its record is the next one made.")
+  (if (> depth 128) (return (fail err (je-depth) from)))
+  (let [^I32 i (ws b from) ^I32 n (blob-len b)]
+    (if (>= i n) (return (fail err (je-end) n)))
+    (let [^I32 c (blob-u8 b i)]
+      (if (== c 123)
+        (let [^I32 rec (js-new t (jk-object) i key parent)
+              ^:mut ^I32 j (ws b (+ i 1))
+              ^:mut ^I32 last -1
+              ^:mut ^I32 more 1]
+          (if (and (< j n) (== (blob-u8 b j) 125))
+            (do (js-put t rec (jf-end) (+ j 1))
+                (return (+ j 1))))
+          (while (== more 1)
+            (do (if (>= j n) (return (fail err (je-end) n)))
+                (if (!= (blob-u8 b j) 34) (return (fail err (je-char) j)))
+                (let [^I32 ks j
+                      ^I32 ke (jp-string b j err)]
+                  (if (< ke 0) (return -1))
+                  (set j (ws b ke))
+                  (if (>= j n) (return (fail err (je-end) n)))
+                  (if (!= (blob-u8 b j) 58) (return (fail err (je-char) j)))
+                  (let [^I32 child (quot (cells-len t) (js-stride))
+                        ^I32 after (jp-value b t err (+ j 1) (+ depth 1) rec ks)]
+                    (if (< after 0) (return -1))
+                    (link t rec last child)
+                    (set last child)
+                    (set j (ws b after))
+                    (if (>= j n) (return (fail err (je-end) n)))
+                    (if (== (blob-u8 b j) 125)
+                      (set more 0)
+                      (do (if (!= (blob-u8 b j) 44) (return (fail err (je-char) j)))
+                          (set j (ws b (+ j 1)))))))))
+          (js-put t rec (jf-end) (+ j 1))
+          (if (< (duplicates b t rec err) 0) (return -1))
+          (return (+ j 1))))
+      (if (== c 91)
+        (let [^I32 rec (js-new t (jk-array) i key parent)
+              ^:mut ^I32 j (ws b (+ i 1))
+              ^:mut ^I32 last -1
+              ^:mut ^I32 more 1]
+          (if (and (< j n) (== (blob-u8 b j) 93))
+            (do (js-put t rec (jf-end) (+ j 1))
+                (return (+ j 1))))
+          (while (== more 1)
+            (let [^I32 child (quot (cells-len t) (js-stride))
+                  ^I32 after (jp-value b t err j (+ depth 1) rec -1)]
+              (if (< after 0) (return -1))
+              (link t rec last child)
+              (set last child)
+              (set j (ws b after))
+              (if (>= j n) (return (fail err (je-end) n)))
+              (if (== (blob-u8 b j) 93)
+                (set more 0)
+                (do (if (!= (blob-u8 b j) 44) (return (fail err (je-char) j)))
+                    (set j (+ j 1))))))
+          (js-put t rec (jf-end) (+ j 1))
+          (return (+ j 1))))
+      (if (== c 34)
+        (let [^I32 rec (js-new t (jk-string) i key parent)
+              ^I32 e (jp-string b i err)]
+          (if (< e 0) (return -1))
+          (js-put t rec (jf-end) e)
+          (return e)))
+      (if (or (== c 45) (== (is-digit c) 1))
+        (let [^I32 rec (js-new t (jk-number) i key parent)
+              ^I32 e (jp-number b i err)]
+          (if (< e 0) (return -1))
+          (js-put t rec (jf-end) e)
+          (return e)))
+      (if (== c 116)
+        (let [^I32 rec (js-new t (jk-true) i key parent)
+              ^I32 e (jp-word b i 114 117 101 0 4 err)]
+          (if (< e 0) (return -1))
+          (js-put t rec (jf-end) e)
+          (return e)))
+      (if (== c 102)
+        (let [^I32 rec (js-new t (jk-false) i key parent)
+              ^I32 e (jp-word b i 97 108 115 101 5 err)]
+          (if (< e 0) (return -1))
+          (js-put t rec (jf-end) e)
+          (return e)))
+      (if (== c 110)
+        (let [^I32 rec (js-new t (jk-null) i key parent)
+              ^I32 e (jp-word b i 117 108 108 0 4 err)]
+          (if (< e 0) (return -1))
+          (js-put t rec (jf-end) e)
+          (return e)))
+      (return (fail err (je-char) i)))))
+
+(defn ^:pub ^I32 js-parse [^Blob b ^:mut ^Cells t ^:mut ^Cells err]
+  (comment "Parses `b` into `t` (emptied first). Answers 0, the root record,")
+  (comment "or -1 with `err` = [code, byte offset].")
+  (cells-drop t 0)
+  (cells-drop err 0)
+  (cells-push err 0)
+  (cells-push err 0)
+  (let [^:mut ^I32 from 0]
+    (if (and (>= (blob-len b) 3)
+             (and (== (blob-u8 b 0) 239) (and (== (blob-u8 b 1) 187) (== (blob-u8 b 2) 191))))
+      (set from 3))
+    (let [^I32 e (jp-value b t err from 0 -1 -1)]
+      (if (< e 0) (return -1))
+      (let [^I32 rest (ws b e)]
+        (if (< rest (blob-len b)) (return (fail err (je-trailing) rest))))))
+  (return 0))
+
+;; ------------------------------------------------------------ positions
+
+(defn ^:pub ^I32 js-line [^Blob b ^I32 at]
+  (comment "The 1-based line of byte offset `at` (a line ends at LF).")
+  (let [^:mut ^I32 line 1 ^:mut ^I32 i 0]
+    (while (and (< i at) (< i (blob-len b)))
+      (do (if (== (blob-u8 b i) 10) (set line (+ line 1)))
+          (set i (+ i 1))))
+    (return line)))
+
+(defn ^:pub ^I32 js-col [^Blob b ^I32 at]
+  (comment "The 1-based column of byte offset `at`, in code points.")
+  (let [^:mut ^I32 col 1 ^:mut ^I32 i 0]
+    (while (and (< i at) (< i (blob-len b)))
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 10)
+          (set col 1)
+          (if (or (< c 128) (>= c 192)) (set col (+ col 1))))
+        (set i (+ i 1))))
+    (return col)))
+
+;; ------------------------------------------------------------ lookups
+
+(defn ^:pub ^I32 js-key-is [^Blob b ^Cells t ^I32 rec ^Blob want]
+  (comment "1 when member `rec`'s decoded key is exactly `want`.")
+  (let [^Bytes k (new-bytes)]
+    (js-key-of b t rec k)
+    (if (!= (bytes-len k) (blob-len want)) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (bytes-len k))
+        (do (if (!= (bytes-at k i) (blob-u8 want i)) (return 0))
+            (set i (+ i 1))))))
+  (return 1))
+
+(defn ^:pub ^I32 js-member [^Blob b ^Cells t ^I32 obj ^Blob want]
+  (comment "The member of object `obj` keyed `want`, or -1.")
+  (let [^:mut ^I32 m (js-at t obj (jf-first))]
+    (while (>= m 0)
+      (do (if (== (js-key-is b t m want) 1) (return m))
+          (set m (js-at t m (jf-next))))))
+  (return -1))
+
+(defn ^:pub ^I32 js-child [^Cells t ^I32 rec ^I32 k]
+  (comment "The `k`th child of an array or object, or -1.")
+  (let [^:mut ^I32 m (js-at t rec (jf-first)) ^:mut ^I32 i 0]
+    (while (>= m 0)
+      (do (if (== i k) (return m))
+          (set i (+ i 1))
+          (set m (js-at t m (jf-next))))))
+  (return -1))
+
+;; ------------------------------------------------------------ writing
+
+(defn ^:pub ^I32 jw-byte-run [^:mut ^Bytes out ^Blob s ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (bytes-push out (blob-u8 s i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 hex-digit [^I32 v]
+  (if (< v 10) (return (+ v 48)))
+  (return (+ v 87)))
+
+(defn ^:pub ^I32 jw-string [^:mut ^Bytes out ^Blob s ^I32 from ^I32 to]
+  (comment "UTF-8 `s[from..to]` as a canonical JSON string: `\"` and `\\`")
+  (comment "escaped, control characters as `\\b \\f \\n \\r \\t` or")
+  (comment "`\\u00xx` (lower-case hex), everything else as itself.")
+  (bytes-push out 34)
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 c (blob-u8 s i)]
+        (if (or (== c 34) (== c 92))
+          (do (bytes-push out 92) (bytes-push out c))
+          (if (< c 32)
+            (do (bytes-push out 92)
+                (if (== c 8) (bytes-push out 98)
+                  (if (== c 12) (bytes-push out 102)
+                    (if (== c 10) (bytes-push out 110)
+                      (if (== c 13) (bytes-push out 114)
+                        (if (== c 9) (bytes-push out 116)
+                          (do (bytes-push out 117) (bytes-push out 48) (bytes-push out 48)
+                              (bytes-push out (hex-digit (quot c 16)))
+                              (bytes-push out (hex-digit (rem c 16))))))))))
+            (bytes-push out c)))
+        (set i (+ i 1)))))
+  (bytes-push out 34)
+  (return 0))
+
+(defn ^:pub ^I32 jw-bytes-string [^:mut ^Bytes out ^Bytes s]
+  (comment "`jw-string` of all of `s`, which is not `out`.")
+  (let [^Blob v (bytes-blob s)]
+    (return (jw-string out v 0 (blob-len v)))))
+
+(defn ^:pub ^I32 jw-indent [^:mut ^Bytes out ^I32 depth]
+  (comment "A newline, then two spaces a level.")
+  (bytes-push out 10)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* depth 2))
+      (do (bytes-push out 32) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 js-scalar [^Cells t ^I32 rec]
+  (comment "1 for a value that is neither an array nor an object.")
+  (let [^I32 k (js-at t rec (jf-kind))]
+    (if (or (== k (jk-array)) (== k (jk-object))) (return 0)))
+  (return 1))
+
+(defn ^I32 key-less [^Blob b ^Cells t ^I32 x ^I32 y]
+  (comment "1 when member `x`'s key sorts before `y`'s, by UTF-8 bytes")
+  (comment "(which is code point order).")
+  (let [^Bytes kx (new-bytes) ^Bytes ky (new-bytes)]
+    (js-key-of b t x kx)
+    (js-key-of b t y ky)
+    (let [^:mut ^I32 i 0]
+      (while (and (< i (bytes-len kx)) (< i (bytes-len ky)))
+        (do (if (< (bytes-at kx i) (bytes-at ky i)) (return 1))
+            (if (> (bytes-at kx i) (bytes-at ky i)) (return 0))
+            (set i (+ i 1))))
+      (if (< (bytes-len kx) (bytes-len ky)) (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 jw-value [^Blob b ^Cells t ^I32 rec ^:mut ^Bytes out ^I32 depth
+                           ^I32 sorted]
+  (comment "Value `rec` in canonical form at nesting `depth`: a number as")
+  (comment "written, a string re-escaped, an array of scalars on one line")
+  (comment "(`[\"a\", \"b\"]`), every other array and object one member a")
+  (comment "line, two spaces a level, empty ones as `[]` and `{}`. With")
+  (comment "`sorted` 1 object keys are sorted (`meta`), else kept in order.")
+  (let [^I32 k (js-at t rec (jf-kind))]
+    (if (== k (jk-string))
+      (let [^Bytes s (new-bytes)]
+        (js-string-of b t rec s)
+        (return (jw-bytes-string out s))))
+    (if (and (!= k (jk-array)) (!= k (jk-object)))
+      (return (jw-byte-run out b (js-at t rec (jf-start)) (js-at t rec (jf-end)))))
+    (if (== (js-at t rec (jf-count)) 0)
+      (do (if (== k (jk-array))
+            (do (bytes-push out 91) (bytes-push out 93))
+            (do (bytes-push out 123) (bytes-push out 125)))
+          (return 0)))
+    (if (== k (jk-array))
+      (let [^:mut ^I32 flat 1 ^:mut ^I32 m (js-at t rec (jf-first))]
+        (while (>= m 0)
+          (do (if (== (js-scalar t m) 0) (set flat 0))
+              (set m (js-at t m (jf-next)))))
+        (bytes-push out 91)
+        (set m (js-at t rec (jf-first)))
+        (while (>= m 0)
+          (do (if (== flat 0) (jw-indent out (+ depth 1)))
+              (jw-value b t m out (+ depth 1) sorted)
+              (set m (js-at t m (jf-next)))
+              (if (>= m 0)
+                (do (bytes-push out 44)
+                    (if (== flat 1) (bytes-push out 32))))))
+        (if (== flat 0) (jw-indent out depth))
+        (bytes-push out 93)
+        (return 0)))
+    (let [^Cells order (new-cells) ^:mut ^I32 m2 (js-at t rec (jf-first))]
+      (while (>= m2 0)
+        (do (cells-push order m2)
+            (set m2 (js-at t m2 (jf-next)))))
+      (if (== sorted 1)
+        (let [^:mut ^I32 i 1]
+          (while (< i (cells-len order))
+            (let [^I32 x (cells-at order i) ^:mut ^I32 j (- i 1)]
+              (while (and (>= j 0) (== (key-less b t x (cells-at order j)) 1))
+                (let [^I32 moved (cells-at order j)]
+                  (cells-set order (+ j 1) moved)
+                  (set j (- j 1))))
+              (cells-set order (+ j 1) x)
+              (set i (+ i 1))))))
+      (bytes-push out 123)
+      (let [^:mut ^I32 i2 0]
+        (while (< i2 (cells-len order))
+          (let [^I32 mem (cells-at order i2) ^Bytes key (new-bytes)]
+            (jw-indent out (+ depth 1))
+            (js-key-of b t mem key)
+            (jw-bytes-string out key)
+            (bytes-push out 58)
+            (bytes-push out 32)
+            (jw-value b t mem out (+ depth 1) sorted)
+            (if (< (+ i2 1) (cells-len order)) (bytes-push out 44))
+            (set i2 (+ i2 1)))))
+      (jw-indent out depth)
+      (bytes-push out 125)
+      (return 0))))

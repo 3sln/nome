@@ -1366,6 +1366,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "FILTER_DPI", 300
 	case 14:
 		return "EAGER_WINDOW_PAGES", 128
+	case 15:
+		return "SCENE", 0
 	}
 	return "UNKNOWN", 0
 }

@@ -50,8 +50,11 @@ internal static class Settings {
     public static int SkEagerWindowPages() {
         return 14;
     }
-    public static int SkKinds() {
+    public static int SkScene() {
         return 15;
+    }
+    public static int SkKinds() {
+        return 16;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -141,6 +144,9 @@ internal static class Settings {
         }
         if (kind == SkEagerWindowPages()) {
             return 1000000;
+        }
+        if (kind == SkScene()) {
+            return 1;
         }
         return -1;
     }

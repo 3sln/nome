@@ -1,0 +1,390 @@
+;; VT1: `nome.vtime`, exact time for the morph timeline (design VT-4).
+;;
+;; A TIME IS A RATIONAL NUMBER OF SECONDS, `num/den`, reduced, `den > 0`. No
+;; existing type is exact for frame times: 29.97 fps is 30000/1001 and its
+;; frame 1 is 1001/30000 s, which no fixed point and no float holds. So a time
+;; is an `I64` numerator and an `I32` denominator, and every comparison and
+;; sum here is exact.
+;;
+;; THE RANGE IS WHAT KEEPS IT EXACT IN 64 BITS (VT-21): |t| <= 2^30 s (34
+;; years) and den <= 2^30. Then |num| <= 2^60, a sum's numerator stays below
+;; 2^62, and a comparison never multiplies two numerators: it compares whole
+;; seconds first and the fractional parts' cross products (< 2^60) after.
+;; A decimal is exact to nine places of a second (10^9 < 2^30); a frame rate
+;; `N/D` has N and D at most 2^20.
+;;
+;; IN AN ARENA A TIME IS THREE CELLS, the numerator in two (`vt-put`,
+;; `vt-num`: floor(num / 2^30) and num mod 2^30) and the denominator.
+;;
+;; THE TEXT FORMS (SPEC-VT §2): `<decimal>s`, `<decimal>ms`, `<integer>f`
+;; (frames at the timeline's fps), a decimal being digits with an optional
+;; `.digits`. Mark references are the timeline's (`nome.timeline`), which
+;; splits `mark+offset` and adds with `vt-add`.
+(ns nome.vtime
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 bytes-push bytes-len]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+;; ------------------------------------------------------------ bounds
+
+(defn ^:pub ^I64 vt-max-den [] (return (i64 1073741824)))
+(defn ^:pub ^I64 vt-max-seconds [] (return (i64 1073741824)))
+(defn ^:pub ^I32 vt-max-rate [] (return 1048576))
+
+;; Parse outcomes.
+(defn ^:pub ^I32 vr-ok [] (return 0))
+(defn ^:pub ^I32 vr-syntax [] (return 1))
+(defn ^:pub ^I32 vr-range [] (return 2))
+(defn ^:pub ^I32 vr-fps [] (return 3))
+
+;; Units, as `vt-unit` answers them.
+(defn ^:pub ^I32 vu-none [] (return -1))
+(defn ^:pub ^I32 vu-s [] (return 0))
+(defn ^:pub ^I32 vu-ms [] (return 1))
+(defn ^:pub ^I32 vu-f [] (return 2))
+
+;; ------------------------------------------------------------ arithmetic
+
+(defn ^:pub ^I64 vt-gcd [^I64 a0 ^I64 b0]
+  (let [^:mut ^I64 a a0 ^:mut ^I64 b b0]
+    (if (< a (i64 0)) (set a (- (i64 0) a)))
+    (if (< b (i64 0)) (set b (- (i64 0) b)))
+    (while (> b (i64 0))
+      (let [^I64 r (rem a b)]
+        (set a b)
+        (set b r)))
+    (return a)))
+
+(defn ^:pub ^I64 vt-floor [^I64 num ^I64 den]
+  (comment "floor(num / den) for den > 0, whatever num's sign.")
+  (let [^I64 q (quot num den)]
+    (if (and (< num (i64 0)) (!= (* q den) num)) (return (- q (i64 1))))
+    (return q)))
+
+(defn ^:pub ^I32 vt-cmp [^I64 an ^I64 ad ^I64 bn ^I64 bd]
+  (comment "-1, 0 or 1 as an/ad is below, equal to or above bn/bd. Both")
+  (comment "in range, so the fractional cross products fit.")
+  (let [^I64 aw (vt-floor an ad) ^I64 bw (vt-floor bn bd)]
+    (if (< aw bw) (return -1))
+    (if (> aw bw) (return 1))
+    (let [^I64 af (- an (* aw ad)) ^I64 bf (- bn (* bw bd))
+          ^I64 l (* af bd) ^I64 r (* bf ad)]
+      (if (< l r) (return -1))
+      (if (> l r) (return 1))
+      (return 0))))
+
+(defn ^:pub ^I32 vt-in-range [^I64 num ^I64 den]
+  (comment "1 when the reduced time is inside nome's exact range.")
+  (if (or (<= den (i64 0)) (> den (vt-max-den))) (return 0))
+  (if (> (vt-cmp num den (vt-max-seconds) (i64 1)) 0) (return 0))
+  (if (< (vt-cmp num den (- (i64 0) (vt-max-seconds)) (i64 1)) 0) (return 0))
+  (return 1))
+
+;; ------------------------------------------------------------ the arena
+
+(defn ^:pub ^I32 vt-size [] (return 3))
+
+(defn ^:pub ^I32 vt-put [^:mut ^Cells c ^I32 at ^I64 num ^I64 den]
+  (comment "Writes `num/den` at `at` (three cells), REDUCED.")
+  (let [^I64 g (vt-gcd num den) ^:mut ^I64 n num ^:mut ^I64 d den]
+    (if (> g (i64 1))
+      (do (set n (quot n g))
+          (set d (quot d g))))
+    (let [^I64 hi (vt-floor n (i64 1073741824))
+          ^I64 lo (- n (* hi (i64 1073741824)))]
+      (while (< (cells-len c) (+ at 3)) (cells-push c 0))
+      (cells-set c at (i32 hi))
+      (cells-set c (+ at 1) (i32 lo))
+      (cells-set c (+ at 2) (i32 d))
+      (return 0))))
+
+(defn ^:pub ^I64 vt-num [^Cells c ^I32 at]
+  (return (+ (* (i64 (cells-at c at)) (i64 1073741824)) (i64 (cells-at c (+ at 1))))))
+
+(defn ^:pub ^I64 vt-den [^Cells c ^I32 at]
+  (return (i64 (cells-at c (+ at 2)))))
+
+(defn ^:pub ^I32 vt-add [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (comment "an/ad + bn/bd into `out` at `at`. Answers `vr-ok`, or")
+  (comment "`vr-range` when the sum's denominator or value leaves the range")
+  (comment "(nothing written).")
+  (let [^I64 g (vt-gcd ad bd) ^I64 l (* (quot ad g) bd)]
+    (if (> l (vt-max-den)) (return (vr-range)))
+    (let [^I64 n (+ (* an (quot l ad)) (* bn (quot l bd)))]
+      (let [^I64 g2 (vt-gcd n l) ^:mut ^I64 rn n ^:mut ^I64 rd l]
+        (if (> g2 (i64 1))
+          (do (set rn (quot rn g2)) (set rd (quot rd g2))))
+        (if (== (vt-in-range rn rd) 0) (return (vr-range)))
+        (vt-put out at rn rd)
+        (return (vr-ok))))))
+
+(defn ^:pub ^I32 vt-cmp-at [^Cells a ^I32 ai ^Cells b ^I32 bi]
+  (return (vt-cmp (vt-num a ai) (vt-den a ai) (vt-num b bi) (vt-den b bi))))
+
+;; ------------------------------------------------------------ text
+
+(defn ^I32 digit [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 vt-unit [^Blob b ^I32 from ^I32 to]
+  (comment "The unit `b[from..to]` ends with, `vu-...`; `vu-none` for none.")
+  (if (and (>= (- to from) 2) (and (== (blob-u8 b (- to 2)) 109) (== (blob-u8 b (- to 1)) 115)))
+    (return (vu-ms)))
+  (if (and (>= (- to from) 1) (== (blob-u8 b (- to 1)) 115)) (return (vu-s)))
+  (if (and (>= (- to from) 1) (== (blob-u8 b (- to 1)) 102)) (return (vu-f)))
+  (return (vu-none)))
+
+(defn ^:pub ^I32 vt-unit-len [^I32 unit]
+  (if (== unit (vu-ms)) (return 2))
+  (if (< unit 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 vt-is-number [^Blob b ^I32 from ^I32 to ^I32 integer]
+  (comment "1 when `b[from..to]` is digits with an optional `.digits`")
+  (comment "(only digits with `integer` 1).")
+  (if (<= to from) (return 0))
+  (let [^:mut ^I32 i from ^:mut ^I32 dot -1]
+    (while (< i to)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 46)
+          (do (if (or (>= dot 0) (== integer 1)) (return 0))
+              (if (or (== i from) (== i (- to 1))) (return 0))
+              (set dot i))
+          (if (== (digit c) 0) (return 0)))
+        (set i (+ i 1)))))
+  (return 1))
+
+;; THE EXACT FORM, `N/Ds` (VT-25): what `vt-format` writes for a time no
+;; decimal ends -- frame 1 at 24000/1001 is `1001/24000s` -- read back, so
+;; every `Time` an API hands out parses to itself.
+(defn ^I32 ratio [^Blob b ^I32 from ^I32 slash ^I32 to ^:mut ^Cells out ^I32 at]
+  (if (== (vt-is-number b from slash 1) 0) (return (vr-syntax)))
+  (if (== (vt-is-number b (+ slash 1) to 1) 0) (return (vr-syntax)))
+  (let [^:mut ^I64 n (i64 0) ^:mut ^I64 d (i64 0) ^:mut ^I32 j from]
+    (while (< j slash)
+      (do (if (> n (quot (* (vt-max-seconds) (vt-max-den)) (i64 10))) (return (vr-range)))
+          (set n (+ (* n (i64 10)) (i64 (- (blob-u8 b j) 48))))
+          (set j (+ j 1))))
+    (set j (+ slash 1))
+    (while (< j to)
+      (do (set d (+ (* d (i64 10)) (i64 (- (blob-u8 b j) 48))))
+          (if (> d (vt-max-den)) (return (vr-range)))
+          (set j (+ j 1))))
+    (if (== d (i64 0)) (return (vr-range)))
+    (let [^I64 g (vt-gcd n d)]
+      (if (== (vt-in-range (quot n g) (quot d g)) 0) (return (vr-range)))
+      (vt-put out at n d)
+      (return (vr-ok)))))
+
+(defn ^:pub ^I32 vt-parse [^Blob b ^I32 from ^I32 to ^I64 fps-n ^I64 fps-d
+                           ^:mut ^Cells out ^I32 at]
+  (comment "A plain time `b[from..to]` (`2.5s`, `250ms`, `75f`) into `out`")
+  (comment "at `at`. `75f` needs a frame rate fps-n/fps-d (fps-n 0: none,")
+  (comment "and the answer is `vr-fps`). Answers a `vr-...`.")
+  (let [^I32 unit (vt-unit b from to)]
+    (if (< unit 0) (return (vr-syntax)))
+    (if (== unit (vu-s))
+      (let [^I32 rend (- to (vt-unit-len unit)) ^:mut ^I32 slash -1 ^:mut ^I32 q from]
+        (while (< q rend)
+          (do (if (== (blob-u8 b q) 47) (set slash q))
+              (set q (+ q 1))))
+        (if (>= slash 0) (return (ratio b from slash rend out at)))))
+    (let [^I32 end (- to (vt-unit-len unit)) ^:mut ^I32 integer 0 ^:mut ^I32 most 9]
+      (if (== unit (vu-f)) (set integer 1))
+      (if (== unit (vu-ms)) (set most 6))
+      (if (== (vt-is-number b from end integer) 0) (return (vr-syntax)))
+      (let [^:mut ^I64 whole (i64 0) ^:mut ^I64 frac (i64 0) ^:mut ^I64 scale (i64 1)
+            ^:mut ^I32 places 0 ^:mut ^I32 in-frac 0 ^:mut ^I32 i from]
+        (while (< i end)
+          (let [^I32 c (blob-u8 b i)]
+            (if (== c 46)
+              (set in-frac 1)
+              (if (== in-frac 1)
+                (do (set places (+ places 1))
+                    (if (> places most)
+                      (if (!= c 48) (return (vr-range)))
+                      (do (set frac (+ (* frac (i64 10)) (i64 (- c 48))))
+                          (set scale (* scale (i64 10))))))
+                (do (set whole (+ (* whole (i64 10)) (i64 (- c 48))))
+                    (if (> whole (* (vt-max-seconds) (i64 1000))) (return (vr-range))))))
+            (set i (+ i 1))))
+        (if (== unit (vu-f))
+          (do (if (== fps-n (i64 0)) (return (vr-fps)))
+              (if (> whole (vt-max-seconds)) (return (vr-range)))
+              (if (> (vt-cmp (* whole fps-d) fps-n (vt-max-seconds) (i64 1)) 0) (return (vr-range)))
+              (vt-put out at (* whole fps-d) fps-n)
+              (return (vr-ok))))
+        (let [^:mut ^I64 den scale]
+          (if (== unit (vu-ms)) (set den (* den (i64 1000))))
+          (let [^I64 g (vt-gcd (+ (* whole scale) frac) den)
+                ^:mut ^I64 rd den]
+            (if (> g (i64 1)) (set rd (quot rd g)))
+            (if (> rd (vt-max-den)) (return (vr-range)))
+            (if (== unit (vu-ms))
+              (if (> whole (* (vt-max-seconds) (i64 1000))) (return (vr-range)))
+              (if (> whole (vt-max-seconds)) (return (vr-range))))
+            (let [^I64 num (+ (* whole scale) frac)]
+              (if (== (vt-in-range (quot num g) rd) 0) (return (vr-range)))
+              (vt-put out at num den)
+              (return (vr-ok)))))))))
+
+;; THE NTSC SHORTHANDS (VT-24): the decimal a rate of N*1000/1001 is
+;; written as, which no one means as the decimal -- 29.97 is 30000/1001, not
+;; 2997/100. Each is a length then its bytes; `ntsc-rates` the N.
+(defdata ntsc-text
+  :emitter kin.lang/flat-array
+  :data [6 50 51 46 57 55 54 5 50 57 46 57 55 6 52 55 46 57 53 50 5 53 57 46 57 52 6 49 49 57 46 56 56]
+  :accessors {^I32 ntsc-text-len [^I32 ignored]
+              ^I32 ntsc-text-byte [^I32 ignored ^I32 i]})
+
+(defn ^I32 ntsc-rate [^I32 k]
+  (if (== k 0) (return 24))
+  (if (== k 1) (return 30))
+  (if (== k 2) (return 48))
+  (if (== k 3) (return 60))
+  (return 120))
+
+(defn ^I32 ntsc-of [^Blob b ^I32 from ^I32 to]
+  (comment "Which shorthand `b[from..to]` is, or -1.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 k 0]
+    (while (< at (ntsc-text-len 0))
+      (let [^I32 n (ntsc-text-byte 0 at) ^:mut ^I32 same 1 ^:mut ^I32 j 0]
+        (if (!= n (- to from)) (set same 0))
+        (while (and (== same 1) (< j n))
+          (do (if (!= (blob-u8 b (+ from j)) (ntsc-text-byte 0 (+ at (+ 1 j)))) (set same 0))
+              (set j (+ j 1))))
+        (if (== same 1) (return k))
+        (set at (+ at (+ n 1)))
+        (set k (+ k 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 vt-parse-rate [^Blob b ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "A frame rate `N` or `N/D` (positive integers at most 2^20), an")
+  (comment "NTSC alias (`29.97` is 30000/1001, VT-50), or any other decimal")
+  (comment "read exactly (`12.5` is 25/2), into `out` as [N, D] reduced.")
+  (comment "Answers a `vr-...`.")
+  (let [^I32 nt (ntsc-of b from to)]
+    (if (>= nt 0)
+      (do (cells-push out (* (ntsc-rate nt) 1000))
+          (cells-push out 1001)
+          (return (vr-ok)))))
+  (let [^:mut ^I32 dot -1 ^:mut ^I32 di from]
+    (while (< di to)
+      (do (if (== (blob-u8 b di) 46) (set dot di))
+          (set di (+ di 1))))
+    (if (>= dot 0)
+      (do (if (== (vt-is-number b from to 0) 0) (return (vr-syntax)))
+          (if (> (- to dot) 7) (return (vr-range)))
+          (let [^:mut ^I64 n (i64 0) ^:mut ^I64 d (i64 1) ^:mut ^I32 j from]
+            (while (< j to)
+              (do (if (!= j dot)
+                    (do (if (> n (i64 (vt-max-rate))) (return (vr-range)))
+                        (set n (+ (* n (i64 10)) (i64 (- (blob-u8 b j) 48))))))
+                  (if (> j dot) (set d (* d (i64 10))))
+                  (set j (+ j 1))))
+            (if (== n (i64 0)) (return (vr-range)))
+            (let [^I64 g (vt-gcd n d)]
+              (if (> (quot n g) (i64 (vt-max-rate))) (return (vr-range)))
+              (if (> (quot d g) (i64 (vt-max-rate))) (return (vr-range)))
+              (cells-push out (i32 (quot n g)))
+              (cells-push out (i32 (quot d g)))
+              (return (vr-ok)))))))
+  (let [^:mut ^I32 slash -1 ^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (blob-u8 b i) 47) (set slash i))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 nend to]
+      (if (>= slash 0) (set nend slash))
+      (if (== (vt-is-number b from nend 1) 0) (return (vr-syntax)))
+      (if (and (>= slash 0) (== (vt-is-number b (+ slash 1) to 1) 0)) (return (vr-syntax)))
+      (let [^:mut ^I64 n (i64 0) ^:mut ^I64 d (i64 1) ^:mut ^I32 j from]
+        (while (< j nend)
+          (do (set n (+ (* n (i64 10)) (i64 (- (blob-u8 b j) 48))))
+              (if (> n (i64 (vt-max-rate))) (return (vr-range)))
+              (set j (+ j 1))))
+        (if (>= slash 0)
+          (do (set d (i64 0))
+              (set j (+ slash 1))
+              (while (< j to)
+                (do (set d (+ (* d (i64 10)) (i64 (- (blob-u8 b j) 48))))
+                    (if (> d (i64 (vt-max-rate))) (return (vr-range)))
+                    (set j (+ j 1))))))
+        (if (or (== n (i64 0)) (== d (i64 0))) (return (vr-range)))
+        (let [^I64 g (vt-gcd n d)]
+          (cells-push out (i32 (quot n g)))
+          (cells-push out (i32 (quot d g)))
+          (return (vr-ok)))))))
+
+(defn ^:pub ^I32 vt-norm-number [^Blob b ^I32 from ^I32 to ^:mut ^Bytes out]
+  (comment "A checked decimal `b[from..to]` normalised onto `out`: leading")
+  (comment "zeros of the whole part dropped (one kept), trailing zeros of")
+  (comment "the fraction dropped, and the point when nothing follows it.")
+  (comment "`007.50` is `7.5`, `0.0` is `0`.")
+  (let [^:mut ^I32 dot to ^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (blob-u8 b i) 46) (if (== dot to) (set dot i)))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 w from]
+      (while (and (< w (- dot 1)) (== (blob-u8 b w) 48)) (set w (+ w 1)))
+      (while (< w dot)
+        (do (bytes-push out (blob-u8 b w)) (set w (+ w 1)))))
+    (if (< dot to)
+      (let [^:mut ^I32 last (- to 1)]
+        (while (and (> last dot) (== (blob-u8 b last) 48)) (set last (- last 1)))
+        (if (> last dot)
+          (let [^:mut ^I32 k dot]
+            (while (<= k last)
+              (do (bytes-push out (blob-u8 b k)) (set k (+ k 1))))))))
+    (return 0)))
+
+(defn ^I32 put-digits [^:mut ^Bytes out ^I64 v]
+  (comment "A non-negative integer in decimal.")
+  (if (>= v (i64 10)) (put-digits out (quot v (i64 10))))
+  (bytes-push out (+ 48 (i32 (rem v (i64 10)))))
+  (return 0))
+
+(defn ^:pub ^I32 vt-format [^I64 num ^I64 den ^:mut ^Bytes out]
+  (comment "The time num/den in canonical text: a terminating decimal of")
+  (comment "seconds (`2.5s`, `0s`, `0.001s`), or `N/Ds` when den has a")
+  (comment "prime factor other than 2 and 5. Answers 1 for a decimal.")
+  (let [^:mut ^I64 n num]
+    (if (< n (i64 0))
+      (do (bytes-push out 45) (set n (- (i64 0) n))))
+    (let [^:mut ^I64 d den ^:mut ^I32 twos 0 ^:mut ^I32 fives 0]
+      (while (== (rem d (i64 2)) (i64 0)) (do (set d (quot d (i64 2))) (set twos (+ twos 1))))
+      (while (== (rem d (i64 5)) (i64 0)) (do (set d (quot d (i64 5))) (set fives (+ fives 1))))
+      (if (!= d (i64 1))
+        (do (put-digits out n) (bytes-push out 47) (put-digits out den) (bytes-push out 115)
+            (return 0)))
+      (let [^:mut ^I32 places twos ^:mut ^I64 scaled n ^:mut ^I64 to-ten den]
+        (if (> fives places) (set places fives))
+        (let [^:mut ^I32 k 0 ^:mut ^I64 p (i64 1)]
+          (while (< k places) (do (set p (* p (i64 10))) (set k (+ k 1))))
+          (set scaled (* n (quot p den)))
+          (set to-ten p))
+        (put-digits out (quot scaled to-ten))
+        (let [^:mut ^I64 f (rem scaled to-ten) ^:mut ^I32 left places]
+          (if (> places 0)
+            (do (bytes-push out 46)
+                (let [^:mut ^I64 unit (quot to-ten (i64 10))]
+                  (while (> left 0)
+                    (do (bytes-push out (+ 48 (i32 (quot f unit))))
+                        (set f (rem f unit))
+                        (set unit (quot unit (i64 10)))
+                        (set left (- left 1))))))))
+        (bytes-push out 115)
+        (return 1)))))
+
+(defn ^:pub ^I32 vt-is-alias [^Blob b ^I32 from ^I32 to]
+  (comment "1 when `b[from..to]` is one of the NTSC decimal aliases.")
+  (if (>= (ntsc-of b from to) 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 vt-rate-text [^I32 n ^I32 d ^:mut ^Bytes out]
+  (comment "A rate as written canonically: `N`, or `N/D`.")
+  (put-digits out (i64 n))
+  (if (!= d 1)
+    (do (bytes-push out 47) (put-digits out (i64 d))))
+  (return 0))

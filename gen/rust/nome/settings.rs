@@ -51,8 +51,11 @@ pub fn sk_filter_dpi() -> i32 {
 pub fn sk_eager_window_pages() -> i32 {
     return 14;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_scene() -> i32 {
     return 15;
+}
+pub fn sk_kinds() -> i32 {
+    return 16;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -142,6 +145,9 @@ pub fn sk_most(kind: i32) -> i32 {
     }
     if kind == sk_eager_window_pages() {
         return 1000000;
+    }
+    if kind == sk_scene() {
+        return 1;
     }
     return -1;
 }

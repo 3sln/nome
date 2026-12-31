@@ -117,7 +117,7 @@ final class Media {
         return 2;
     }
     public static int mediaSize() {
-        return (40 * mcStride()) + 2;
+        return (41 * mcStride()) + 2;
     }
     public static int mediaAt(Port.Cells mctx, int code, int slot) {
         return Port.cellsAt(mctx, (code * mcStride()) + slot);
@@ -366,7 +366,7 @@ final class Media {
         // The row for a feature name, or -1. The table is generated
         // sorted, so this is a binary search over the spec's own list.
         int lo = 0;
-        int hi = 40;
+        int hi = 41;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = nameCmp(b, at, end, mid);
@@ -1540,7 +1540,7 @@ final class Media {
     }
     public static int mediaTypeSlot() {
         // Where the medium's own type lives: past every feature's pair.
-        return 40 * mcStride();
+        return 41 * mcStride();
     }
     public static int matches(Port.Cells stack, Port.Cells prog, Port.Cells mctx, Port.Cells vctx) {
         // Yes or no. UNKNOWN IS NO -- Media Queries 4 says a query that
@@ -1670,6 +1670,35 @@ final class Media {
         }
         return k;
     }
+    public static final int[] MD_VIDEO_TEXT = {
+        45, 110, 111, 109, 101, 45, 118, 105, 100, 101, 111, 59, 117, 112, 100, 97,
+        116, 101, 58, 102, 97, 115, 116, 59
+    };
+    public static int mdVideo(Port.Cells out) {
+        // VT-23: a FRAME OF A SCENE is a screen's (MQ4 3, so a browser
+        // previewing the same document matches the same rules) whose output
+        // animates -- `update: fast`, MQ4 4.4, where print says `none` --
+        // and `(-nome-video)` true, nome's own feature for rules only a frame
+        // takes. Outside a scene that feature is FALSE and not unknown, so
+        // `not (-nome-video)` is a document's rule. `sk-scene` is the hosts'
+        // `time` setting; nothing else sets it.
+        Port.Bytes name = Port.newBytes();
+        int i = 0;
+        while (i < 24) {
+            Port.bytesPush(name, MD_VIDEO_TEXT[i]);
+            i += 1;
+        }
+        byte[] v = Port.bytesBlob(name);
+        int feat = featureRow(v, 0, 11);
+        if (Settings.skOf(Settings.skScene()) == 0) {
+            Port.cellsSet(out, feat * mcStride(), 0);
+            return 0;
+        }
+        Port.cellsSet(out, feat * mcStride(), 1);
+        Port.cellsSet(out, mediaTypeSlot(), mcScreen());
+        mdKey(out, v, 12, 18, 19, 23);
+        return 1;
+    }
     public static int mdFill(Port.Cells out, int w, int h, int dpr) {
         // The medium a query is asked against (D1227): a `w` by `h` page,
         // in LayoutUnits, at `dpr` device pixels a CSS pixel (`ss-one` is
@@ -1744,6 +1773,7 @@ final class Media {
             at = semi + 1;
         }
         Port.cellsSet(out, mediaTypeSlot(), mcPrint());
+        mdVideo(out);
         return 0;
     }
     public static int mdContainer(Port.Cells out, int inl, int blk, int vertical) {

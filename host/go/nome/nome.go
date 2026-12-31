@@ -519,6 +519,14 @@ type Config struct {
 	// so nothing can hand one down the call graph. `New` freezes them in an execution context.
 	settings map[int32]int32
 	limits   map[int32]int32
+	// THE SCENE SETTINGS (VT1): `time` (canonical text; also `sk-scene`),
+	// `strict-timeline`, `frame-size` (the authored size when the timeline
+	// has none) and `output-scale` (a scene frame's raster scale, VT-71).
+	// vtTimeline is the Scene's explicit timeline, never public.
+	vtTime, vtScale   string
+	vtStrict          bool
+	vtWidth, vtHeight int32
+	vtTimeline        *string
 	// job is the JOB'S NON-NUMERIC INPUTS (D1300): attachments, passwords,
 	// permissions, Factur-X, object streams -- `nome.pdfjob`'s table, which
 	// only kin reads or writes.
@@ -1241,7 +1249,8 @@ func settingNamed(name, value string) map[int32]int32 {
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
 		"pdf-ua, duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, "+
 		"encryption, user-password, owner-password, permissions, factur-x, "+
-		"object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.", name))
+		"object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages, "+
+		"time, strict-timeline, frame-size, output-scale.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,
@@ -1257,6 +1266,9 @@ func (c *Config) Setting(name, value string) *Config {
 }
 
 func (c *Config) setting(name, value string) {
+	if c.sceneSetting(name, value) {
+		return
+	}
 	// A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`, which
 	// checks the value and refuses a misspelling by name.
 	if kind := pdfjob.JbFind([]byte(name)); kind >= 0 {

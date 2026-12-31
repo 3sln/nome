@@ -72,6 +72,13 @@ for a in json.load(open(_cond))["atrules"]:
             if d["name"] not in _have and d["value"].strip() == "<length>":
                 feats.append((d["name"], FK_LENGTH, []))
 
+# nome's own feature, VT-23: `(-nome-video)` is true when the document is
+# rendered as a frame of a scene and false otherwise -- a vendor-prefixed
+# boolean (MQ4 2.4 reserves the `-vendor-` space for exactly this), so a
+# browser previewing the same document treats it as unknown and the rule
+# drops out. No webref descriptor names it, so it is added here.
+feats.append(("-nome-video", FK_BOOLEAN, []))
+
 feats.sort()
 blob, words_blob, rows, wspans = [], [], [], []
 for name, kind, words in feats:

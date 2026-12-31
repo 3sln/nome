@@ -97,7 +97,13 @@
 ;; admits, which is what the identity checks force.
 (defn ^:pub ^I32 sk-eager-window-pages [] (return 14))
 
-(defn ^:pub ^I32 sk-kinds [] (return 15))
+;; VT1 (VT-23): 1 while the document is rendered as a frame of a scene --
+;; the hosts set it with the `time` setting, never by its own name -- so the
+;; medium a query is asked against is a video frame's (`md-fill`): `screen`,
+;; `update: fast`, `(-nome-video)` true. 0 is a document, today's print.
+(defn ^:pub ^I32 sk-scene [] (return 15))
+
+(defn ^:pub ^I32 sk-kinds [] (return 16))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -138,6 +144,7 @@
   (if (== kind (sk-filter-dpi)) (return 2400))
   (if (== kind (sk-prince-compat)) (return 1))
   (if (== kind (sk-eager-window-pages)) (return 1000000))
+  (if (== kind (sk-scene)) (return 1))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]

@@ -578,6 +578,9 @@ func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert, lazily bool, mem
 		panic(treeErr(usedTree))
 	}
 	t.used = true
+	// THE `time` SETTING (VT1): the document's timeline applied to the
+	// parsed tree before stage 0, so the morphed tree is what expands.
+	e.cfg.morphFor(t)
 	d := e.newDocument(t)
 	// A NEW PASS OVER THE RENDER'S GENERATORS (BG3a): this document meets
 	// them from the first, in kin's order.
@@ -3754,20 +3757,23 @@ func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	var buf bytes.Buffer
-	if e.renderWindows(&buf, false, source, m, memo) {
+	// A FRAME IS ONE RESIDENT DOCUMENT (VT1): the windowed and unit paths
+	// read the source again, which the morph has not touched.
+	scene := e.cfg.vtTime != ""
+	if !scene && e.renderWindows(&buf, false, source, m, memo) {
 		return buf.Bytes()
 	}
 	// EW2 (D1876): an eager ledger above `eager-window-pages`, a window at a
 	// time from its own bytes.
 	var windowed bytes.Buffer
-	if e.renderEager(&windowed, false, source, m) {
+	if !scene && e.renderEager(&windowed, false, source, m) {
 		return windowed.Bytes()
 	}
 	// EW5 (D1897): any other eager document above the threshold that the
 	// census admits, a window at a time from one resident DOM. One it
 	// refuses is projected from the document it prepared.
 	var d *Document
-	if e.unitsScreen(source) {
+	if !scene && e.unitsScreen(source) {
 		var units bytes.Buffer
 		ok, _, prepared := e.renderUnits(&units, false, source, m, 0, false)
 		if ok {
@@ -4067,11 +4073,12 @@ func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
 func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	if e.renderWindows(w, true, source, m, memo) || e.renderEager(w, true, source, m) {
+	scene := e.cfg.vtTime != ""
+	if !scene && (e.renderWindows(w, true, source, m, memo) || e.renderEager(w, true, source, m)) {
 		return
 	}
 	var d *Document
-	if e.unitsScreen(source) {
+	if !scene && e.unitsScreen(source) {
 		ok, _, prepared := e.renderUnits(w, true, source, m, 0, false)
 		if ok {
 			return

@@ -1885,6 +1885,7 @@ fn setting_spec(kind: i32) -> (&'static str, i32) {
         12 => ("PRINCE_COMPAT", 0),
         13 => ("FILTER_DPI", 300),
         14 => ("EAGER_WINDOW_PAGES", 128),
+        15 => ("SCENE", 0),
         _ => ("UNKNOWN", 0),
     }
 }
