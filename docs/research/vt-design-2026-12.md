@@ -720,7 +720,7 @@ Wasm surface `bb wasm`.
 | VT3 (**done**, branch `vt3`) | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
 | VT4 (**done**, branch `vt4`) | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
 | VT5 (**done**, branches `vt5`, `vt5b`) | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows (Go contiguous, Rust strided chains, VT-172), frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm + C ABI/C++/Dart/pod (VT-171), vello-gpu's texture fallback (VT-174), kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
-| VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
+| VT6 (**done**, branch `vt6`) | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
 | VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
 | VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]` (the editor itself is out of scope, VT-36: the surface is the API only, no deck scrubber card) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
 | VT9 | **Paint-only fast path** | `paint-only` bit, layout reuse within a group, display-list overlay | `bb identity` + `bb vt`: fast path bytes == full path bytes over every fixture (a check setting forces the full path); bench | L |
@@ -1288,6 +1288,73 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   The single-thread gain is the raw path no longer hashing every pixel
   through the stream sink, the bulk answer and the kept session; the
   GIF encoder is serial and is now the largest cost at 8 threads.
+
+### VT6's decisions (VT-180 ..; VT-172 .. VT-176 are VT5b's)
+
+- **VT-180 The media clock is kin's, over an event log.** `nome.vtmedia`
+  records, in the scene's creation walk only (`vt-apply-media`), one row a
+  media fact: an element seen, its connection and removal, each effective
+  source (`src`, else the first `<source src>`) with its fragment and
+  whether `autoplay` was present, `loop` and `muted` changes, and the five
+  commands. A position at `t` folds that element's rows up to `t`
+  (O(its events)), synthesising the end and fragment-end stops at their
+  exact rational times (`T0 + (end - M0)/rate`), so random access, batches
+  and sequences agree by construction. Render walks from checkpoints keep
+  `vt-apply` and never touch the log.
+- **VT-181 HTML's semantics, determinised.** `play` after the end restarts
+  at 0; `pause` keeps the poster flag (HTML clears it only on play/seek);
+  `seek` clears it and clamps to the duration; a load resets rate to 1 and
+  re-arms autoplay; `autoplay` counts at a load or a later connection until
+  something pauses; a removal pauses; the fragment end pauses once and is
+  forgotten; an event at `t` is in the state at `t`. `<source>`'s `type`
+  and `media` are not evaluated (the first `src` wins): a decoder that
+  cannot open it reports so.
+- **VT-182 `rate` and `volume` are decimals with at most three places**
+  (`rate` in (0, 16], `volume` in [0, 1]), stored as exact thousandths, so
+  every host parses them alike; a bad value is a timeline error naming the
+  rule. `seek`'s `to` is a plain time. `play` spans are allowed (their end
+  pauses); spans of the other media commands stay refused (VT-31 lifted
+  for media commands).
+- **VT-183 A decoded frame is an image, stored-deflate PNG at the media's
+  natural size.** The host attaches each picture as the element's image
+  (`d.images[el]`), so the image path -- `object-fit`/`object-position`,
+  PDF, SVG and raster, filters, transforms -- is reused unchanged and print
+  renders are untouched. `vm-frame-image` writes it in kin (filter 0,
+  stored blocks, Adler-32; colour type 2 when opaque), un-premultiplying
+  `rgba8`. The cost is a copy per picture and the decoders' 2048x2048
+  pixel cap (fr-decode) on media frames; a raw-pixel image kind is a later
+  optimisation with the same bytes out.
+- **VT-184 The requested size follows the raster.** `vm-ask-size`: the
+  natural size times the frame's raster dpi/96, rounded up, capped at the
+  natural size, at least 1. No new setting; `draft` and `preview` decode
+  small. The natural size (layout's intrinsic size) is always the media's.
+- **VT-185 The frame print includes the media rows.** Each frame's print
+  (TrPrint + AmSame, VT-160) appends `vm-frames`' rows -- element, poster
+  flag, source, opened, requested size and the exact position -- so a
+  playing video is never held and a paused one is; positions, not
+  presentation times, are compared (a decoder-free decision, at the cost
+  of rastering twice when two positions land on one decoded frame).
+- **VT-186 Failures.** A decoder error, a duration or presentation time
+  that is not a time, an unknown format or a wrong byte count is
+  `media-decoder-failed` (refused), returned, never a panic; setup is
+  retried at the next render, so the scene stays usable. A source that
+  fails to load is a `vt-media-load` warning; a looping element with no
+  duration is `vt-media-duration`. No decoder: posters only, silently.
+- **VT-187 `media-bytes`** (kind 18, default 1 GiB) bounds the pictures a
+  scene keeps, keyed by (source, canonical presentation time, size), with a
+  request memo (source, position, size) in front so a hold asks once;
+  least recently used is evicted. A one-byte limit changes no frame
+  (`bb limits decoder`).
+- **VT-188 One session per source, closed with the scene.** Sources are
+  opened at the first render that needs media (after the plan's creation
+  walk), not at scene creation, so a scene that renders no frame opens
+  nothing. `Scene.Close` (Go; each host's closeable idiom) closes them.
+- **VT-189 The test decoder** (`nome-test-media 1` text files, `*.tpm`) is
+  the same integer formula in every driver, the limits harnesses and the
+  JavaScript test harness: frame n = floor(t*fps), red n*37 mod 256, a
+  green/blue gradient over the natural size sampled at the requested size,
+  a white bar at n/frames. It makes golden frames decoder-independent and
+  exact.
 
 ### Production defaults accepted (owner, 2026-12-31)
 

@@ -142,25 +142,84 @@ template from another document resolve against the scene document, as
 
 ## 4. Media
 
-A media element's position is `M0 + rate*(t - T0)` while playing, `M0`
-paused, re-anchored at every `play`, `pause`, `seek`, `rate`, `src` or
-`loop` change; `autoplay` starts playback at connection or load; a `#t=a,b`
-fragment starts at `a` and pauses at `b`; the end pauses (ended) or wraps
-under `loop`. `muted` is read live. A `<video>` shows its poster while the
-show-poster flag is set, else the `MediaDecoder` port's frame at that
-position (the greatest presentation time `<=` it), else the poster, else
-the empty replaced box.
+As implemented in VT6 (`nome.vtmedia`; decisions VT-180..VT-19x).
 
-**`MediaDecoder` port** (raster-port shape): `name`, `capabilities`,
-`probe(blob, url) -> {duration, width, height, has_audio} | absent`,
-`frame(blob, url, media_time, w, h) -> premultiplied RGBA8 | absent`,
-optional `notice`. Blobs come from the `Resource` port. A failure refuses
-with `media-decoder-failed`.
+**The clock.** A connected `<video>` or `<audio>` has a playback record
+`(playing, T0, M0, rate, volume, muted, loop, poster flag)` changed only at
+events. Its position at time `t` is `M0 + rate*(t - T0)` while playing and
+`M0` paused, with every value an exact rational (no float reaches a frame).
+An event at `t` is in the state at `t`. `play` restarts from 0 when the
+media has ended (HTML's `play()`); `pause`, `rate` and a `loop` change
+re-anchor (`T0 = t`, `M0 = m(t)`); `seek` (`to`, a plain time) sets the
+position, clamped to the duration, and clears the poster flag without
+playing; `volume` is read by audio only. Without `loop`, reaching the
+media's end pauses there at the exact time `T0 + (end - M0)/rate` (ended);
+under `loop` the position wraps modulo the duration. Media with no known
+duration (no decoder, or none given) never ends and never wraps
+(`vt-media-duration` warning when it loops).
 
-**Audio** is a list of segments `{url, node, start, end, in, rate, gain}`
-(maximal connected, playing, unmuted, constant-rate-and-volume intervals,
-split at loop wraps), given to the encoder with each URL's `Blob`. nome
-produces no samples.
+**Attributes are the standard handles.** The effective source is `src`,
+else the first `<source src>` child (its `type`/`media` are not evaluated).
+A source change (an `attr` cue, an insertion, a `<source>` change) runs
+the load algorithm: position = the `#t=a[,b]` media fragment's start (else
+0; Media Fragments 1.0 npt: seconds, `mm:ss`, `hh:mm:ss`, `npt:` prefix;
+an invalid or empty range is ignored), paused, rate 1, poster flag set;
+`autoplay` present at the load, or at a later connection while nothing
+has paused it, starts playback at that event's time. The fragment end
+pauses once and is then forgotten. A removal pauses. `loop` and `muted`
+are read live from the attribute (a cue changing them re-anchors or
+splits a segment). Media commands may target only `<video>`/`<audio>`
+(other elements are skipped, `vt-target-kind`); `rate` is a number in
+(0, 16], `volume` in [0, 1], each with at most three decimals; `play` may
+carry `dur` (its end pauses); spans of `pause`, `seek`, `rate`, `volume`
+are refused (`vt-span-op`).
+
+**Pictures.** A `<video>` shows, at frame time `t`: its poster while the
+poster flag is set and the poster loaded; else the decoder's picture at
+`m(t)` (the frame with the greatest presentation time `<= m(t)`, decoder
+contract); else the poster; else the empty replaced box. The picture is
+the element's image with the media's natural size, so `object-fit`,
+`object-position`, filters and transforms apply as to `<img>`. With no
+decoder configured, media shows posters only and nothing is an error.
+A source that fails to load is a `vt-media-load` warning (posters only).
+
+**`MediaDecoder` port** (the Encoder port's shape; Go spelling, other hosts
+alike):
+
+    MediaDecoder { Name() string; Capabilities() []string;
+                   Open(blob []byte, url string) (MediaSession, error) }
+    MediaSession { Info() MediaInfo; Frame(MediaRequest) (MediaFrame, error);
+                   Close() error }
+    MediaInfo    { Duration Time (zero: unknown); Width, Height int;
+                   Fps string ("N/D" or ""); HasAudio bool;
+                   Primaries, Transfer string (colour tags, "" unknown) }
+    MediaRequest { Time Time; Width, Height int; Format FrameFormat }
+    MediaFrame   { Time Time (the presentation time); Width, Height int;
+                   Format "rgba8" (premultiplied) | "rgba8-straight";
+                   Pixels []byte (nil: no picture) }
+
+Optional `Notice(sentence)`. `Config.MediaDecoder(d)` installs one; a
+scene opens one session per distinct source URL at its first render (the
+blob is what the `Resource` port loaded under the embedder's resolvers) and
+closes them at `Scene.Close`. The requested size is the natural size scaled
+by the frame's raster dpi/96, rounded up, at most the natural size: a
+preset that rasterises small decodes small. Any decoder error, a duration
+that is not a time, a presentation time that is not one, an unknown pixel
+format or a wrong byte count is `media-decoder-failed` (kind `refused`),
+returned by the render, never a panic; the scene stays usable. Pictures
+are kept by `(source, presentation time, size)` under the `media-bytes`
+limit (default 1 GiB; least recently used evicted). Frames are identical on
+every host and the JavaScript SDK given the same decoder.
+
+**CLI.** `--decoder exec:["prog", "arg", ...]` (argv only, the
+`--encoder` rule) and `--decoder exec:ffmpeg` (the stock ffprobe/ffmpeg
+recipe). CLI_CONTRACT_PLACEHOLDER
+
+**Audio** is a list of segments `{element, source, start, end, in, rate,
+gain}`: maximal intervals in which the element is connected, playing and
+unmuted at constant rate and volume, split at loop wraps and merged where
+the position continues (`vm-segments`, internal in VT6; VT7 gives it to the
+encoder with each URL's blob). nome produces no samples.
 
 ## 5. Frames and encoders
 
