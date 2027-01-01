@@ -271,7 +271,7 @@ public sealed partial class Scene : System.IDisposable {
     });
 
     /// <summary>Closes the media sessions like <see cref="Close"/>, without throwing.</summary>
-    public void Dispose() {
+    void System.IDisposable.Dispose() {
         try { Close(); } catch (NomeException) { }
     }
 }

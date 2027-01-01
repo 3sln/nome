@@ -468,6 +468,8 @@ enum Reply {
 struct RasterSession {
     replies: mpsc::Sender<Reply>,
     notices: Vec<Json>,
+    /// A request was handed to the client during this call.
+    used: bool,
 }
 
 thread_local! {
@@ -500,12 +502,15 @@ fn text_json(s: &str) -> Json { Json::Str(s.into()) }
 /// `raster-answer`.
 fn raster_request(kind: &str, value: Json) -> RasterAnswer {
     let (tx, rx) = mpsc::channel();
-    RASTER_SESSION.with(|slot| {
+    // `try_with`: a scene dropped as the thread ends closes its media sessions
+    // after this slot is gone, and that is an error, not a panic.
+    RASTER_SESSION.try_with(|slot| {
         let mut slot = slot.borrow_mut();
         let session = slot.as_mut().ok_or("use raster-start for a render with callbacks")?;
+        session.used = true;
         let event = raster_event(kind, value, std::mem::take(&mut session.notices));
         session.replies.send(Reply::Raster(event, tx)).map_err(|_| "the raster client disconnected")
-    })?;
+    }).map_err(|_| "the raster client is gone")??;
     rx.recv_timeout(Duration::from_secs(300)).map_err(|_| "the raster client did not answer")?
 }
 
@@ -718,6 +723,114 @@ impl nome_api::EncoderSession for PodEncoderSession {
     }
 }
 
+
+// --- the MediaDecoder port (VT6, VT-180) -----------------------------------------
+//
+// A client's own decoder (`config-media-decoder`) is asked through the same
+// machinery as an encoder: the scene's media opens at its first frame, so the
+// vars that render (`scene-frames`, `scene-close`, and `scene-encode`'s siblings
+// `encode-start`/`frames-start`) pause the engine thread, hand the request back
+// as the invoke's reply, and resume on the client's `decoder-answer`:
+//   decoder-open  {name, session, url, blob (hex)}  -> answer {duration (text or
+//                  nil), width, height, fps, hasAudio, primaries, transfer}
+//   decoder-frame {session, time, width, height, format}
+//                  -> answer {time, width, height, format, pixels (hex or nil)},
+//                  or nil for an absent frame
+//   decoder-close {session}                          -> answer nil
+// An error answer (the second argument, a sentence) is the decoder's failure:
+// `media-decoder-failed`, returned, never a crash. The one worker thread is
+// inside the render, so these run serially (`config-threads` above 1 is refused).
+
+thread_local! {
+    static DECODER_CONFIGS: RefCell<std::collections::HashSet<i32>> = RefCell::new(Default::default());
+    static DECODER_SESSIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+struct PodDecoder { name: String, caps: Vec<String> }
+struct PodMediaSession { number: u32, info: nome_api::MediaInfo }
+
+/// What a `decoder-answer` carried: its JSON, as bytes (nil is none).
+fn decoder_request(kind: &str, value: Json) -> Result<Json, String> {
+    let bytes = raster_request(kind, value)?;
+    if bytes.is_empty() { return Ok(Json::Null); }
+    Ok(parse_json(&String::from_utf8_lossy(&bytes)))
+}
+
+impl nome_api::MediaDecoder for PodDecoder {
+    fn name(&self) -> String { self.name.clone() }
+    fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+    fn open(&self, blob: &[u8], url: &str) -> Result<Box<dyn nome_api::MediaSession>, String> {
+        let number = DECODER_SESSIONS.with(|n| { n.set(n.get() + 1); n.get() });
+        let a = decoder_request("decoder-open", Json::Obj(vec![
+            ("name".into(), text_json(&self.name)),
+            ("session".into(), num(number)),
+            ("url".into(), text_json(url)),
+            ("blob".into(), Json::Str(hex(blob))),
+        ]))?;
+        let duration = match field(&a, "duration") {
+            Json::Str(t) if !t.is_empty() => Some(nome_api::Time::parse(t).map_err(|e| e.to_string())?),
+            _ => None,
+        };
+        let info = nome_api::MediaInfo {
+            duration,
+            width: field(&a, "width").i32().max(0) as u32,
+            height: field(&a, "height").i32().max(0) as u32,
+            fps: field(&a, "fps").text(),
+            has_audio: matches!(field(&a, "hasAudio"), Json::Bool(true)),
+            primaries: field(&a, "primaries").text(),
+            transfer: field(&a, "transfer").text(),
+        };
+        Ok(Box::new(PodMediaSession { number, info }))
+    }
+}
+
+impl nome_api::MediaSession for PodMediaSession {
+    fn info(&self) -> nome_api::MediaInfo { self.info.clone() }
+    fn frame(&mut self, req: &nome_api::MediaRequest) -> Result<nome_api::MediaFrame, String> {
+        let a = decoder_request("decoder-frame", Json::Obj(vec![
+            ("session".into(), num(self.number)),
+            ("time".into(), text_json(req.time.as_str())),
+            ("width".into(), num(req.width)),
+            ("height".into(), num(req.height)),
+            ("format".into(), text_json(&req.format.name)),
+        ]))?;
+        let pixels = match field(&a, "pixels") {
+            Json::Str(h) if h.len() % 2 == 0 && h.bytes().all(|b| b.is_ascii_hexdigit()) => Some(unhex(h)),
+            Json::Str(_) => return Err("the frame's pixels are not a hex string".into()),
+            _ => None,
+        };
+        let time = match field(&a, "time") {
+            Json::Str(t) => nome_api::Time::parse(t).map_err(|e| e.to_string())?,
+            _ => req.time.clone(),
+        };
+        Ok(nome_api::MediaFrame {
+            time,
+            width: field(&a, "width").i32().max(0) as u32,
+            height: field(&a, "height").i32().max(0) as u32,
+            format: field(&a, "format").text(),
+            pixels,
+        })
+    }
+    fn close(&mut self) -> Result<(), String> {
+        decoder_request("decoder-close", Json::Obj(vec![("session".into(), num(self.number))])).map(|_| ())
+    }
+    fn notice(&mut self, sentence: &str) {
+        RASTER_SESSION.with(|slot| {
+            if let Some(session) = slot.borrow_mut().as_mut() { session.notices.push(Json::Str(sentence.into())); }
+        });
+    }
+}
+
+/// A `decoder-answer`: its value as JSON bytes (nil is none), or the sentence
+/// of the error the client answered with.
+fn decoder_answer(args: &[Json]) -> RasterAnswer {
+    if let Some(Json::Str(why)) = args.get(1) { return Err(why.clone()); }
+    match args.first() {
+        None | Some(Json::Null) => Ok(Vec::new()),
+        Some(v) => Ok(json_text(v).into_bytes()),
+    }
+}
+
 struct PodProvider;
 
 impl nome_api::Provider for PodProvider {
@@ -781,6 +894,7 @@ const VARS: &[&str] = &[
     "config-raster-backend", "raster-start", "raster-answer",
     "scene", "scene-diagnostics", "scene-size", "scene-drop", "scene-encode",
     "encode-start", "frames-start", "encoder-answer",
+    "config-media-decoder", "scene-frames", "scene-close", "decoder-answer",
     "generator-window-open", "generator-window-feed", "generator-window-take",
     "config-generator", "generator-open", "generator-chunk", "generator-apply", "generator-failed",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
@@ -941,6 +1055,48 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             })
         }
         "encoder-answer" => ok(Err(nome_api::Error::config("no encoder or picture request is pending"))),
+        // VT6: (config-media-decoder config name [capabilities]) installs a client
+        // decoder (a blank name removes it); see the port's comment above.
+        "config-media-decoder" => {
+            let id = arg(0).i32();
+            let name = arg(1).text();
+            let caps = match arg(2) {
+                Json::Arr(words) => words.iter().map(Json::text).collect(),
+                _ => Vec::new(),
+            };
+            CONFIGS.with(|c| {
+                let mut configs = c.borrow_mut();
+                let Some(config) = configs.get_mut(id as usize) else {
+                    return ok(Err(nome_api::Error::config("no such pod config")));
+                };
+                if name.is_empty() {
+                    config.media_decoder(None);
+                    DECODER_CONFIGS.with(|ids| ids.borrow_mut().remove(&id));
+                } else {
+                    config.media_decoder(Some(Arc::new(PodDecoder { name, caps })));
+                    DECODER_CONFIGS.with(|ids| ids.borrow_mut().insert(id));
+                }
+                Json::Null
+            })
+        }
+        // VT6: (scene-frames scene [times] settings): the frames' bytes, each hex,
+        // the decoder's requests handed back on the way.
+        "scene-frames" => {
+            let set = settings_of(arg(2));
+            let times: Vec<nome_api::Time> = match arg(1) {
+                Json::Arr(ts) => ts.iter().map(|t| ok(nome_api::Time::parse(&t.text()))).collect(),
+                _ => Vec::new(),
+            };
+            with_scene(arg(0).i32(), |sc| {
+                let mut frames = vec![Json::Null; times.len()];
+                ok(sc.render_frames(&times, &set, |i, f| { frames[i] = Json::Str(hex(f)); false }));
+                Json::Arr(frames)
+            })
+        }
+        // VT6: (scene-close scene) closes the scene's media sessions: a
+        // `decoder-close` request each, an error answer `media-decoder-failed`.
+        "scene-close" => with_scene(arg(0).i32(), |sc| { ok(sc.close()); Json::Null }),
+        "decoder-answer" => ok(Err(nome_api::Error::config("no decoder request is pending"))),
         "config-fixed-entropy" => {
             let seed = arg(1).text();
             let seed: i64 = match seed.trim().parse() {
@@ -961,6 +1117,9 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             let id = arg(0).i32();
             if k > 1 && RASTER_CONFIGS.with(|ids| ids.borrow().contains(&id)) {
                 ok::<()>(Err(nome_api::Error::config("a pod raster backend requires serial execution")));
+            }
+            if k > 1 && DECODER_CONFIGS.with(|ids| ids.borrow().contains(&id)) {
+                ok::<()>(Err(nome_api::Error::config("a pod media decoder requires serial execution")));
             }
             CONFIGS.with(|c| {
                 if let Some(cfg) = c.borrow_mut().get_mut(id as usize) { cfg.threads(k as usize); }
@@ -1628,17 +1787,24 @@ fn caught_invoke(name: &str, args: &[Json]) -> PodResult {
 
 fn dispatch(calls: mpsc::Receiver<Invocation>, replies: mpsc::Sender<Reply>) {
     while let Ok((name, args)) = calls.recv() {
-        let raster = name == "raster-start" || name == "encode-start" || name == "frames-start";
-        if raster {
+        let raster = name == "raster-start" || name == "encode-start" || name == "frames-start"
+            || name == "scene-frames" || name == "scene-close";
+        // `scene-encode` answers the file's hex as it always did; only when a
+        // client decoder was asked during it (VT6) does it answer as `done`.
+        let maybe = name == "scene-encode";
+        if raster || maybe {
             RASTER_SESSION.with(|slot| *slot.borrow_mut() = Some(RasterSession {
-                replies: replies.clone(), notices: Vec::new(),
+                replies: replies.clone(), notices: Vec::new(), used: false,
             }));
         }
         let mut result = caught_invoke(&name, &args);
-        if raster {
-            let notices = RASTER_SESSION.with(|slot| slot.borrow_mut().take())
-                .map(|session| session.notices).unwrap_or_default();
-            result = result.map(|value| raster_event("done", value, notices));
+        if raster || maybe {
+            let session = RASTER_SESSION.with(|slot| slot.borrow_mut().take());
+            let used = session.as_ref().map_or(false, |s| s.used);
+            let notices = session.map(|session| session.notices).unwrap_or_default();
+            if raster || used {
+                result = result.map(|value| raster_event("done", value, notices));
+            }
         }
         if replies.send(Reply::Done(result)).is_err() { break }
     }
@@ -1683,9 +1849,9 @@ fn main() {
                     Json::Arr(v) => v,
                     other => vec![other],
                 };
-                let result = if (name == "raster-answer" || name == "encoder-answer") && pending.is_some() {
+                let result = if (name == "raster-answer" || name == "encoder-answer" || name == "decoder-answer") && pending.is_some() {
                     if let Some(tx) = pending.take() {
-                        let _ = tx.send(raster_answer(&args));
+                        let _ = tx.send(if name == "decoder-answer" { decoder_answer(&args) } else { raster_answer(&args) });
                     }
                     replies.recv()
                 } else if pending.is_some() {

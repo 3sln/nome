@@ -870,6 +870,15 @@ fn deferred_resource(u: &str) -> resources::Outcome {
     }
     match have {
         Some(outcome) => outcome,
+        // VT6: A MEDIA SOURCE WHILE A PLAN OPENS THEM. Only the media setup
+        // fetches while a batch or a sequence is planned, and what it fetches
+        // goes to the shim decoder, which reads the SDK's answer by URL and
+        // never the bytes: so the bytes never enter this memory, a load the
+        // SDK found failing answers as it did, and one not yet tried answers
+        // found-and-empty, for the shim to ask the SDK about (`media_open`).
+        None if MEDIA_PLANNING.with(|c| c.get()) =>
+            MEDIA_TABLES.with(|t| t.borrow().get(&h).and_then(|m| m.failed.get(u).cloned()))
+                .unwrap_or(resources::Outcome::Found(Vec::new())),
         // Missing is final; deferred URLs are requested again next round.
         None => {
             WANTED.with(|w| {
@@ -1948,7 +1957,9 @@ pub unsafe extern "C" fn nome_scene(eng: i32, p: *const u8, n: i32, tp: *const u
 
 #[no_mangle]
 pub extern "C" fn nome_scene_drop(h: i32) {
+    let load = scene_load(h);
     SCENES.with(|ss| if let Some(s) = ss.borrow_mut().get_mut(h as usize) { *s = None; });
+    MEDIA_TABLES.with(|t| { t.borrow_mut().remove(&load); });
 }
 
 /// The diagnostics as a JSON array of `{name, severity, message, cue, pointer,
@@ -1990,7 +2001,9 @@ pub extern "C" fn nome_scene_size(h: i32) -> i32 {
 }
 
 /// Plans a batch: `times` one canonical time a line, `settings` one
-/// `name=value` a line. A batch handle, or -1 for a scene that is not.
+/// `name=value` a line. A batch handle, or -1 for a scene that is not, -2 an
+/// error, -4 when the scene's media must be opened first (VT6,
+/// `nome_media_wanted`: answer and plan again).
 #[no_mangle]
 pub unsafe extern "C" fn nome_scene_batch(h: i32, tp: *const u8, tn: i32, sp: *const u8, sn: i32) -> i32 {
     let (times, set) = (text(tp, tn), text(sp, sn));
@@ -2001,9 +2014,11 @@ pub unsafe extern "C" fn nome_scene_batch(h: i32, tp: *const u8, tn: i32, sp: *c
     for l in set.lines() {
         if let Some((k, v)) = l.split_once('=') { settings.insert(k.to_string(), v.to_string()); }
     }
-    match with_scene(h, |s| s.batch(&times, &settings)) {
+    let made = media_planning(h, |s| s.batch(&times, &settings));
+    match made {
         None => -1,
         Some(Err(e)) => scene_refused(e),
+        Some(Ok(_)) if media_wanted(h) => -4,
         Some(Ok(b)) => BATCHES.with(|bs| slot(&mut bs.borrow_mut(), (h, b, Vec::new()))),
     }
 }
@@ -2025,7 +2040,8 @@ pub extern "C" fn nome_scene_batch_next(batch: i32) -> i32 {
     let was = RESOLVING.with(|c| c.replace(load));
     let step = with_scene(h, |s| s.next_frame(&mut b));
     RESOLVING.with(|c| c.set(was));
-    let wanted = WANTED.with(|w| w.borrow().get(&load).map_or(false, |v| !v.is_empty()));
+    let wanted = WANTED.with(|w| w.borrow().get(&load).map_or(false, |v| !v.is_empty()))
+        || media_wanted(h);
     if wanted && matches!(step, Some(Ok(Some(_)))) {
         b.again();
         BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, Vec::new())));
@@ -2034,6 +2050,7 @@ pub extern "C" fn nome_scene_batch_next(batch: i32) -> i32 {
     match step {
         Some(Err(e)) => {
             BATCHES.with(|bs| bs.borrow_mut()[batch as usize] = Some((h, b, Vec::new())));
+            media_forget_wants(h);
             scene_refused(e)
         }
         Some(Ok(Some((indices, frame)))) => {
@@ -2064,6 +2081,230 @@ pub extern "C" fn nome_scene_batch_drop(batch: i32) {
     BATCHES.with(|bs| if let Some(b) = bs.borrow_mut().get_mut(batch as usize) { *b = None; });
 }
 
+// --- VT6: the MediaDecoder port ----------------------------------------------
+//
+// A JAVASCRIPT DECODER AWAITS (WebCodecs, a worker, a fetch) and the Rust
+// host's port is called synchronously, in the middle of a plan or a frame. So
+// the decoder the module's config holds is a SHIM that answers out of a table
+// the SDK fills, one table a scene (keyed by its load), and says what it did
+// not have -- the module's "wants resources" retry (VT2, VT-170) again:
+//
+//   - PLANNING (`nome_scene_batch`, `nome_scene_sequence`) is where the Rust
+//     host opens every source (`SceneMedia::setup`). The module plans with
+//     `MEDIA_PLANNING` set, so the source's fetch answers found-and-empty
+//     (`deferred_resource`) unless the SDK already said it failed, and the
+//     shim's `open` answers the info the SDK supplied for the URL -- or, not
+//     yet opened, records the URL and answers a placeholder. A plan that
+//     recorded anything is thrown away and its sources closed
+//     (`Scene::close`, which also forgets the placeholders), and the call
+//     answers -4. The placeholder's duration is known, so the thrown-away
+//     setup writes no diagnostic the real one would not.
+//   - A FRAME (`nome_scene_batch_next`, `nome_scene_sequence_next`) asks a
+//     session for the picture at (source, media time, w x h); a frame the SDK
+//     has not supplied is recorded and answered absent (the poster), and the
+//     step answers -4 and is made again once the SDK has supplied it. A frame
+//     is TAKEN when the session reads it: the Rust host's `media-bytes` memo
+//     keeps the picture, so the module keeps no pixels it was given.
+//
+// `nome_media_wanted` says what is pending (`open\tURL`, `frame\tURL\tTIME\tW\tH`
+// lines) and clears it; `nome_media_opened` / `nome_media_failed` answer an
+// open, `nome_media_frame` a frame. What the JavaScript decoder says wrongly
+// (an error, a bad format, time or size) is refused HERE or in the SDK with
+// the Rust host's own `media-decoder-failed` sentences, never a trap.
+
+#[derive(Default)]
+struct MediaTable {
+    /// What the SDK's decoder said of each source it opened, by URL.
+    opened: std::collections::HashMap<String, nome_api::MediaInfo>,
+    /// The sources whose bytes the SDK could not load, as the Resource outcome.
+    failed: std::collections::HashMap<String, resources::Outcome>,
+    /// Supplied frames not yet read, by (URL, media time, w, h).
+    frames: std::collections::HashMap<(String, String, u32, u32), nome_api::MediaFrame>,
+    want_open: Vec<String>,
+    want_frame: Vec<(String, String, u32, u32)>,
+}
+
+thread_local! {
+    static MEDIA_TABLES: RefCell<std::collections::HashMap<i32, MediaTable>> =
+        RefCell::new(std::collections::HashMap::new());
+    static MEDIA_PLANNING: std::cell::Cell<bool> = std::cell::Cell::new(false);
+}
+
+fn media_table<R>(load: i32, f: impl FnOnce(&mut MediaTable) -> R) -> R {
+    MEDIA_TABLES.with(|t| f(t.borrow_mut().entry(load).or_default()))
+}
+
+/// Does scene `h` want an open or a frame the SDK has not supplied?
+fn media_wanted(h: i32) -> bool {
+    let load = scene_load(h);
+    MEDIA_TABLES.with(|t| t.borrow().get(&load).map_or(false, |m| !m.want_open.is_empty() || !m.want_frame.is_empty()))
+}
+
+fn media_forget_wants(h: i32) {
+    let load = scene_load(h);
+    MEDIA_TABLES.with(|t| if let Some(m) = t.borrow_mut().get_mut(&load) { m.want_open.clear(); m.want_frame.clear(); });
+}
+
+/// Runs a plan with the scene's load resolving and `MEDIA_PLANNING` set; a
+/// plan that wanted an open is answered and its sources closed, so the next
+/// plan opens them again with what the SDK supplied.
+fn media_planning<R>(h: i32, f: impl FnOnce(&nome_api::Scene) -> R) -> Option<R> {
+    let load = scene_load(h);
+    let was = RESOLVING.with(|c| c.replace(load));
+    let planning = MEDIA_PLANNING.with(|c| c.replace(true));
+    let made = with_scene(h, f);
+    MEDIA_PLANNING.with(|c| c.set(planning));
+    RESOLVING.with(|c| c.set(was));
+    if made.is_some() && media_wanted(h) {
+        let _ = with_scene(h, |s| s.close());
+    }
+    made
+}
+
+struct ShimDecoder { name: String, caps: Vec<String> }
+
+impl nome_api::MediaDecoder for ShimDecoder {
+    fn name(&self) -> String { self.name.clone() }
+    fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+    fn open(&self, _blob: &[u8], url: &str) -> Result<Box<dyn nome_api::MediaSession>, String> {
+        let load = RESOLVING.with(|c| c.get());
+        let info = media_table(load, |m| {
+            let info = m.opened.get(url).cloned();
+            if info.is_none() && !m.want_open.iter().any(|u| u == url) { m.want_open.push(url.to_string()); }
+            info
+        });
+        // THE PLACEHOLDER: a known duration, so the setup it is part of (thrown
+        // away) notes no source without one.
+        let info = info.unwrap_or_else(|| nome_api::MediaInfo {
+            duration: nome_api::Time::parse("1s").ok(), ..Default::default() });
+        Ok(Box::new(ShimSession { load, url: url.to_string(), info }))
+    }
+}
+
+struct ShimSession { load: i32, url: String, info: nome_api::MediaInfo }
+
+impl nome_api::MediaSession for ShimSession {
+    fn info(&self) -> nome_api::MediaInfo { self.info.clone() }
+    fn frame(&mut self, req: &nome_api::MediaRequest) -> Result<nome_api::MediaFrame, String> {
+        let key = (self.url.clone(), req.time.as_str().to_string(), req.width, req.height);
+        let have = media_table(self.load, |m| {
+            let f = m.frames.remove(&key);
+            if f.is_none() && !m.want_frame.contains(&key) { m.want_frame.push(key.clone()); }
+            f
+        });
+        // NOT YET: absent, so this frame shows the poster and is made again.
+        Ok(have.unwrap_or_else(|| nome_api::MediaFrame { time: req.time.clone(), width: req.width,
+            height: req.height, format: String::new(), pixels: None }))
+    }
+}
+
+/// The config's MediaDecoder: `on` 1 installs the shim named `name` with
+/// `caps` (words, space-separated), 0 removes it. 0, or -1 for no config.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_media_decoder(cfg: i32, on: i32, np: *const u8, nn: i32, cp: *const u8, cn: i32) -> i32 {
+    let (name, caps) = (text(np, nn), text(cp, cn));
+    CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
+        None => -1,
+        Some(k) => {
+            k.media_decoder(if on == 1 {
+                Some(std::sync::Arc::new(ShimDecoder { name, caps: caps.split_whitespace().map(str::to_owned).collect() }))
+            } else { None });
+            0
+        }
+    })
+}
+
+/// What scene `h`'s last plan or step wanted and the SDK has not supplied,
+/// one request a line (`open\tURL`, `frame\tURL\tTIME\tW\tH`), and the list is
+/// cleared. -1 for a scene that is not.
+#[no_mangle]
+pub extern "C" fn nome_media_wanted(h: i32) -> i32 {
+    let load = scene_load(h);
+    if load == -1 { return -1; }
+    let mut out = String::new();
+    media_table(load, |m| {
+        for u in m.want_open.drain(..) { out.push_str(&format!("open\t{}\n", u)); }
+        for (u, t, w, ht) in m.want_frame.drain(..) { out.push_str(&format!("frame\t{}\t{}\t{}\t{}\n", u, t, w, ht)); }
+    });
+    if out.ends_with('\n') { out.pop(); }
+    said(out)
+}
+
+/// The SDK's decoder opened `url`: `info` is `duration\twidth\theight\tfps\t
+/// audio\tprimaries\ttransfer` (duration "" when unknown, audio 0 or 1).
+/// 0, or -2 for a duration that is not a time (`nome_scene_error`).
+#[no_mangle]
+pub unsafe extern "C" fn nome_media_opened(h: i32, np: *const u8, nn: i32, up: *const u8, un: i32, ip: *const u8, inn: i32) -> i32 {
+    let (name, url, info) = (text(np, nn), text(up, un), text(ip, inn));
+    let f: Vec<&str> = info.split('\t').collect();
+    let at = |i: usize| f.get(i).copied().unwrap_or("");
+    let duration = if at(0).is_empty() { None } else {
+        match nome_api::Time::parse(at(0)) {
+            Ok(t) => Some(t),
+            Err(_) => return scene_refused(nome_api::Error::diagnosed(&format!(
+                "media-decoder-failed: the `{}` decoder gave {} the duration `{}`, which is not a time", name, url, at(0)))),
+        }
+    };
+    let mi = nome_api::MediaInfo { duration, width: at(1).parse().unwrap_or(0), height: at(2).parse().unwrap_or(0),
+        fps: at(3).to_string(), has_audio: at(4) == "1", primaries: at(5).to_string(), transfer: at(6).to_string() };
+    let load = scene_load(h);
+    media_table(load, |m| { m.failed.remove(&url); m.opened.insert(url, mi); });
+    0
+}
+
+/// The SDK could not load `url`'s bytes: `kind` 1 absent, 2 denied, 3 failed
+/// (`message` its reason), as `nome_supply_outcome`'s.
+#[no_mangle]
+pub unsafe extern "C" fn nome_media_failed(h: i32, up: *const u8, un: i32, kind: i32, mp: *const u8, mn: i32) {
+    let (url, msg) = (text(up, un), text(mp, mn));
+    let o = match kind { 2 => resources::Outcome::Denied(msg), 3 => resources::Outcome::Failed(msg), _ => resources::Outcome::Absent };
+    let load = scene_load(h);
+    media_table(load, |m| { m.opened.remove(&url); m.failed.insert(url, o); });
+}
+
+/// The SDK's decoder answered the frame asked at (`url`, `time`, `w` x `h`):
+/// `has` 0 an absent frame, else `fw` x `fh` pixels in `format` at the
+/// presentation time `pts`. 0, or -2 (`nome_scene_error`) for a time or a
+/// size the Rust host would refuse, in its words.
+#[no_mangle]
+pub unsafe extern "C" fn nome_media_frame(h: i32, np: *const u8, nn: i32, up: *const u8, un: i32, tp: *const u8, tn: i32,
+                                          w: i32, ht: i32, has: i32, pp: *const u8, pn: i32, fw: i32, fh: i32,
+                                          fp: *const u8, fln: i32, xp: *const u8, xn: i32) -> i32 {
+    let (name, url, at, pts, format) = (text(np, nn), text(up, un), text(tp, tn), text(pp, pn), text(fp, fln));
+    let Ok(asked) = nome_api::Time::parse(&at) else { return -1 };
+    let refuse = |m: String| scene_refused(nome_api::Error::diagnosed(&format!("media-decoder-failed: the `{}` decoder {}", name, m)));
+    let frame = if has == 0 {
+        nome_api::MediaFrame { time: asked, width: w.max(0) as u32, height: ht.max(0) as u32, format: String::new(), pixels: None }
+    } else {
+        let mut cells = port::Cells::new();
+        if pts.is_empty() || nome::vtmedia::vm_parse_time(pts.as_bytes(), &mut cells, 0) != 1 {
+            return refuse(format!("answered {} at {} with the presentation time `{}`, which is not a time", url, at, pts));
+        }
+        let Ok(time) = nome_api::Time::parse(&pts) else {
+            return refuse(format!("answered {} at {} with the presentation time `{}`, which is not a time", url, at, pts));
+        };
+        let px = bytes(xp, xn);
+        if fw <= 0 || fh <= 0 || px.len() as i64 != fw as i64 * fh as i64 * 4 {
+            return refuse(format!("answered {} at {} with {} bytes for {}x{} pixels", url, at, px.len(), fw, fh));
+        }
+        nome_api::MediaFrame { time, width: fw as u32, height: fh as u32, format, pixels: Some(px) }
+    };
+    let load = scene_load(h);
+    media_table(load, |m| { m.frames.insert((url, at, w.max(0) as u32, ht.max(0) as u32), frame); });
+    0
+}
+
+/// Closes scene `h`'s media sessions and forgets what the SDK answered, so
+/// the next render opens every source again. 0, or -1 for no scene.
+#[no_mangle]
+pub extern "C" fn nome_scene_close(h: i32) -> i32 {
+    let load = scene_load(h);
+    match with_scene(h, |s| s.close()) {
+        None => -1,
+        Some(_) => { MEDIA_TABLES.with(|t| { t.borrow_mut().remove(&load); }); 0 }
+    }
+}
+
 // --- sequences and the built-in encoders (VT5) -------------------------------
 //
 // A SEQUENCE IS A HANDLE, stepped as a batch is: `nome_scene_sequence` plans it
@@ -2080,7 +2321,8 @@ thread_local! {
 }
 
 /// Plans a sequence: `range` and `fps` as text, settings `name=value` lines,
-/// the encoder's frame formats one a line. A handle, -1 or -2.
+/// the encoder's frame formats one a line. A handle, -1 or -2, or -4 (VT6:
+/// the scene's media must be opened first, as `nome_scene_batch`'s).
 #[no_mangle]
 pub unsafe extern "C" fn nome_scene_sequence(h: i32, rp: *const u8, rn: i32, fp: *const u8, fln: i32,
                                              sp: *const u8, sn: i32, xp: *const u8, xn: i32) -> i32 {
@@ -2090,13 +2332,11 @@ pub unsafe extern "C" fn nome_scene_sequence(h: i32, rp: *const u8, rn: i32, fp:
         if let Some((k, v)) = l.split_once('=') { settings.insert(k.to_string(), v.to_string()); }
     }
     let formats: Vec<String> = text(xp, xn).lines().filter(|l| !l.is_empty()).map(String::from).collect();
-    let load = scene_load(h);
-    let was = RESOLVING.with(|c| c.replace(load));
-    let made = with_scene(h, |s| s.sequence(&seq, &settings, &formats));
-    RESOLVING.with(|c| c.set(was));
+    let made = media_planning(h, |s| s.sequence(&seq, &settings, &formats));
     match made {
         None => -1,
         Some(Err(e)) => scene_refused(e),
+        Some(Ok(_)) if media_wanted(h) => -4,
         Some(Ok(p)) => SEQUENCES.with(|ss| slot(&mut ss.borrow_mut(), (h, p, String::new()))),
     }
 }
@@ -2132,7 +2372,8 @@ pub extern "C" fn nome_scene_sequence_next(seq: i32) -> i32 {
     let was = RESOLVING.with(|c| c.replace(load));
     let step = with_scene(h, |s| s.next_picture(&mut p));
     RESOLVING.with(|c| c.set(was));
-    let wanted = WANTED.with(|w| w.borrow().get(&load).map_or(false, |v| !v.is_empty()));
+    let wanted = WANTED.with(|w| w.borrow().get(&load).map_or(false, |v| !v.is_empty()))
+        || media_wanted(h);
     let put = |p: nome_api::SequencePlan, meta: String| SEQUENCES.with(|ss| ss.borrow_mut()[seq as usize] = Some((h, p, meta)));
     if wanted && matches!(step, Some(Ok(Some(_)))) {
         p.again();
@@ -2141,7 +2382,7 @@ pub extern "C" fn nome_scene_sequence_next(seq: i32) -> i32 {
     }
     match step {
         None => -1,
-        Some(Err(e)) => { put(p, String::new()); scene_refused(e) }
+        Some(Err(e)) => { put(p, String::new()); media_forget_wants(h); scene_refused(e) }
         Some(Ok(None)) => { put(p, String::new()); -3 }
         Some(Ok(Some((index, span, time, pixels, damage)))) => {
             let mut meta = format!("{{\"index\":{index},\"span\":{span},\"time\":");

@@ -8,7 +8,8 @@
 # The client drives expansion and raster requests with ordinary invokes.
 # The engine thread can pause emission while the transport returns a raster
 # request to the client and accepts its answer; VT5's client encoders and
-# picture callbacks (`encode-start`, `frames-start`) pause a sequence the same way.
+# picture callbacks (`encode-start`, `frames-start`) pause a sequence the same way;
+# so do VT6's client decoders (`config-media-decoder`, `scene-frames`, `scene-close`).
 # Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
@@ -1029,8 +1030,9 @@ cat >> "$work/vt.clj" <<'CLJ'
                (nome/scene-diagnostics m))]
   (check (= (lines "missing" "diag ") got) "scene-diagnostics: test/vt/missing's diag lines" got)
   (check (= [160 90] (nome/scene-size hold)) "scene-size: seq-hold is 160x90" (nome/scene-size hold)))
-(let [r (try (nome/scene-encode (scene-of e "refused") {} nil "gif") (catch Exception x (word x)))]
-  (check (= r "refused:vt-not-yet") "scene-encode of test/vt/refused is refused, vt-not-yet" r))
+(let [r (try (nome/scene-encode (scene-of e "refused") {} nil "gif") (catch Exception x (word x)))
+      want (str "refused:" (second (re-find #"refused (\S+?):" (slurp (str vt "/refused/expect.txt")))))]
+  (check (= r want) (str "scene-encode of test/vt/refused is refused, by the fixture's own name: " want) r))
 (let [r (try (nome/scene-encode hold {} nil "mp4") (catch Exception x (:kind (ex-data x))))]
   (check (= r "config") "scene-encode with an unknown built-in is kind config" r))
 (nome/scene-drop hold)
@@ -1044,6 +1046,241 @@ else
   sed 's/^  ok   /  ok   pod: /; s/^  FAIL /  FAIL pod: /' < "$work/vt.txt"
   echo "  FAIL pod: the VT5 client did not finish green"
   sed 's/^/    /' < "$work/vt.err" | head -20; bad=1
+fi
+
+# --- the MediaDecoder port (VT6, VT-180) -------------------------------------------
+#
+# The client's decoder (`config-media-decoder`) is the test-pattern decoder of
+# kin/scripts/driver.go's `testDecoder`, written out here in Clojure with integer
+# math: every media fixture's frames through `scene-frames` must be the hosts'
+# bytes (test/vt/media-*/expect.txt's `frame` lines, length and FNV-1a), the
+# decoder's requests (`decoder-open`/`-frame`/`-close`) answered by
+# `decoder-answer`. Its failures are `media-decoder-failed`, returned, and the
+# pod lives: an open answered with an error, a frame answered with an error
+# (the test media's `fail frame`), and a `decoder-close` answered with an error.
+# `scene-close` closes every session once and the scene renders again after it.
+cat > "$work/media-fail-open.tpm" <<TPM
+nome-test-media 1
+size 64x48
+fps 10
+frames 40
+fail open
+TPM
+cat > "$work/media-fail-frame.tpm" <<TPM
+nome-test-media 1
+size 64x48
+fps 10
+frames 40
+fail frame 12
+TPM
+cp "$repo/test/vt/media-play/clip.tpm" "$work/media-ok.tpm"
+# the file resolver refuses a root reached through a symlink (macOS /var): the physical path
+mwork=$(cd "$work" && pwd -P)
+cat > "$work/media.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+(def vt "$repo/test/vt")
+(def work "$mwork")
+CLJ
+cat >> "$work/media.clj" <<'CLJ'
+(require '[clojure.string :as str])
+(defn fnv [hex]
+  (loop [i 0 h (unchecked-long -3750763034362895579)]
+    (if (>= i (count hex)) (format "%016x" h)
+        (let [b (Integer/parseInt (subs hex i (+ i 2)) 16)]
+          (recur (+ i 2) (unchecked-multiply (bit-xor h b) 1099511628211))))))
+(def fails (atom 0))
+(defn check [ok what detail]
+  (if ok (println "  ok  " what) (do (swap! fails inc) (println "  FAIL" what) (println "   " (pr-str detail)))))
+(defn word [e] (str (:kind (ex-data e)) ":" (:name (ex-data e))))
+(defn unhex-str [h]
+  (String. (byte-array (for [i (range 0 (count h) 2)] (unchecked-byte (Integer/parseInt (subs h i (+ i 2)) 16))))
+           "UTF-8"))
+(defn to-hex [^bytes bs] (apply str (map #(format "%02x" (bit-and % 0xff)) bs)))
+(defn to-long [s] (try (Long/parseLong s) (catch Exception _ 0)))
+
+;; THE TEST-PATTERN DECODER (driver.go's testDecoder), integer math only.
+(defn tpm-open [blob url]
+  (let [lines (str/split (unhex-str blob) #"\n" -1)]
+    (when-not (= "nome-test-media 1" (str/trim (first lines)))
+      (throw (ex-info (str url " is not test media") {})))
+    (let [m (atom {:w 0 :h 0 :fpsn 10 :fpsd 1 :frames 0 :audio false :fail-frame -1})]
+      (doseq [l (rest lines)
+              :let [f (str/split (str/trim l) #"\s+")]
+              :when (>= (count f) 2)]
+        (case (first f)
+          "size" (let [[w h] (str/split (second f) #"x" 2)] (swap! m assoc :w (to-long w) :h (to-long h)))
+          "fps" (let [[n d] (str/split (second f) #"/" 2)] (swap! m assoc :fpsn (to-long n) :fpsd (if d (to-long d) 1)))
+          "frames" (swap! m assoc :frames (to-long (second f)))
+          "audio" (swap! m assoc :audio (= "1" (second f)))
+          "fail" (do (when (= "open" (second f)) (throw (ex-info "the test media says it cannot be opened" {})))
+                     (when (and (= "frame" (second f)) (> (count f) 2)) (swap! m assoc :fail-frame (to-long (nth f 2)))))
+          nil))
+      (let [{:keys [w h fpsn fpsd frames]} @m]
+        (when (or (<= w 0) (<= h 0) (<= fpsn 0) (<= fpsd 0) (<= frames 0))
+          (throw (ex-info (str url " lacks a size, fps or frames") {}))))
+      @m)))
+;; An exact `N/Ds` or decimal `2.5s` time as [num den].
+(defn ratio [t]
+  (let [t (if (str/ends-with? t "s") (subs t 0 (dec (count t))) t)]
+    (if (str/includes? t "/")
+      (let [[n d] (str/split t #"/" 2)] [(to-long n) (to-long d)])
+      (let [[whole frac] (str/split t #"\." 2) frac (or frac "")]
+        [(to-long (str whole frac)) (long (Math/pow 10 (count frac)))]))))
+(defn tpm-frame [m {:keys [time width height]}]
+  (let [[tn td] (ratio time)
+        {:keys [w h fpsn fpsd frames fail-frame]} m
+        n (-> (quot (* tn fpsn) (* td fpsd)) (max 0) (min (dec frames)))]
+    (when (and (>= fail-frame 0) (>= n fail-frame))
+      (throw (ex-info (str "the test media says frame " n " cannot be decoded") {})))
+    (let [[fw fh] (if (or (<= width 0) (<= height 0)) [w h] [width height])
+          bar (quot (* n w) frames)
+          px (byte-array (* fw fh 4))]
+      (doseq [y (range fh) x (range fw)]
+        (let [xx (quot (* x w) fw) yy (quot (* y h) fh) i (* (+ (* y fw) x) 4)
+              white (and (>= xx bar) (< xx (+ bar (max 1 (quot w 16)))))
+              r (if white 255 (mod (* n 37) 256))
+              g (if white 255 (quot (* xx 255) (max 1 (dec w))))
+              b (if white 255 (quot (* yy 255) (max 1 (dec h))))]
+          (aset-byte px i (unchecked-byte r)) (aset-byte px (+ i 1) (unchecked-byte g))
+          (aset-byte px (+ i 2) (unchecked-byte b)) (aset-byte px (+ i 3) (unchecked-byte 255))))
+      {:time (str (* n fpsd) "/" fpsn "s") :width fw :height fh :format "rgba8" :pixels (to-hex px)})))
+
+;; The client's loop: answers every decoder request with the test decoder.
+;; `st` notes the opens, frames and closes; `fail-close` answers a close with an error.
+(defn drive [start st & {:keys [fail-close]}]
+  (loop [r (start) sessions (:sessions @st {})]
+    (case (:kind r)
+      "decoder-open" (let [o (:decoder-open r)
+                           m (try (tpm-open (:blob o) (:url o)) (catch Exception x x))]
+                       (swap! st update :opens (fnil inc 0))
+                       (if (instance? Exception m)
+                         (recur (nome/decoder-answer nil (ex-message m)) sessions)
+                         (recur (nome/decoder-answer {:duration (str (* (:frames m) (:fpsd m)) "/" (:fpsn m) "s")
+                                                      :width (:w m) :height (:h m)
+                                                      :fps (str (:fpsn m) "/" (:fpsd m)) :hasAudio (:audio m)})
+                                (do (swap! st assoc-in [:sessions (:session o)] m) (assoc sessions (:session o) m)))))
+      "decoder-frame" (let [f (:decoder-frame r)
+                            a (try (tpm-frame (sessions (:session f)) f) (catch Exception x x))]
+                        (swap! st update :frames (fnil inc 0))
+                        (if (instance? Exception a)
+                          (recur (nome/decoder-answer nil (ex-message a)) sessions)
+                          (recur (nome/decoder-answer a) sessions)))
+      "decoder-close" (do (swap! st update :closes (fnil inc 0))
+                          (recur (if fail-close (nome/decoder-answer nil "the test media cannot be closed") (nome/decoder-answer nil)) sessions))
+      "picture" (let [p (:picture r)]
+                  (swap! st update :pictures (fnil conj []) (str "picture " (:index p) " " (:span p) " " (:time p) " " (fnv (:pixels p))))
+                  (recur (nome/encoder-answer nil) sessions))
+      "done" (:done r)
+      ;; `scene-encode` answers hex plainly when the decoder was not asked
+      (if (string? r) r (throw (ex-info (str "unexpected " (pr-str (:kind r))) {}))))))
+
+(defn engine-with-decoder [root]
+  (let [c (nome/config)]
+    (nome/config-base-url c (str "file://" root "/"))
+    (nome/config-files c root [".tpm" ".svg"])
+    (nome/config-media-decoder c "test" ["video"])
+    (nome/engine c)))
+(defn parse-args [dir]
+  (let [a (str/split (str/trim (slurp (str vt "/" dir "/args"))) #" ")
+        opt (fn [k] (some #(when (str/starts-with? % (str "--" k "=")) (subs % (+ 3 (count k)))) a))]
+    {:at (str/split (opt "at") #",") :settings (when-let [f (opt "frame-setting")] (let [[k v] (str/split f #"=" 2)] {k v}))}))
+(defn expected-frames [dir]
+  (->> (str/split-lines (slurp (str vt "/" dir "/expect.txt"))) (filter #(str/starts-with? % "frame "))))
+
+;; (1) every media fixture that decodes and has no sequence: its frames, the hosts' bytes
+(doseq [dir (->> (.listFiles (java.io.File. vt)) (map #(.getName %)) sort (filter #(str/starts-with? % "media-")))
+        :let [argtext (slurp (str vt "/" dir "/args"))]
+        :when (and (str/includes? argtext "--decoder=test") (not (str/includes? argtext "--sequence")))]
+  (let [{:keys [at settings]} (parse-args dir)
+        st (atom {})
+        root (str vt "/" dir)
+        e (engine-with-decoder root)
+        sc (nome/scene e (slurp (str root "/base.html")) (slurp (str root "/timeline.json")))
+        got (try (let [frames (drive #(nome/scene-frames sc at settings) st)]
+                   (map (fn [t f] (str "frame " t " " (quot (count f) 2) " " (fnv f))) at frames))
+                 (catch Exception x [(str (word x) " " (ex-message x))]))]
+    (check (= (expected-frames dir) got) (str "scene-frames through the client decoder: " dir "'s frames, the hosts' bytes") got)
+    (check (zero? (:closes @st 0)) (str dir ": nothing closed before scene-close") @st)
+    (let [before (:closes @st 0)
+          _ (drive #(nome/scene-close sc) st)]
+      (check (= (:opens @st 0) (:closes @st 0)) (str dir ": scene-close closed every session once") @st))
+    (nome/scene-drop sc)))
+
+;; (1b) a sequence over a playing video, through the pod: media-seq's picture and
+;; encode lines. `frames-start` hands the client its pictures and the decoder's
+;; requests both; `scene-encode` answers its file's hex, and as a `done` event
+;; when a decoder was asked during it; `encode-start`'s client encoder is asked
+;; alongside the decoder.
+(let [dir "media-seq" root (str vt "/" dir)
+      lines (fn [pre] (->> (str/split-lines (slurp (str root "/expect.txt"))) (filter #(str/starts-with? % pre))))
+      seqr {:range "0s..1.2s"}
+      e (engine-with-decoder root)
+      sc (nome/scene e (slurp (str root "/base.html")) (slurp (str root "/timeline.json")))
+      st (atom {})
+      _ (drive #(nome/frames-start sc seqr nil) st)
+      encs (doall (for [k ["gif" "apng" "png"]]
+                    (let [h (drive #(nome/scene-encode sc seqr nil k) st)] (str "encode " k " " (quot (count h) 2) " " (fnv h)))))
+      ;; a client encoder beside the decoder
+      est (atom {})
+      r (try (loop [r (nome/encode-start sc seqr nil {:name "echo" :formats ["rgba8"] :alpha true}) sessions (:sessions @st) seen []]
+               (case (:kind r)
+                 "decoder-open" (recur (nome/decoder-answer nil "unused") sessions seen)
+                 "decoder-frame" (let [f (:decoder-frame r)]
+                                   (recur (nome/decoder-answer (tpm-frame (sessions (:session f)) f)) sessions seen))
+                 "encoder-open" (recur (nome/encoder-answer "6f") sessions (conj seen :open))
+                 "encoder-frame" (recur (nome/encoder-answer "66") sessions (conj seen :frame))
+                 "encoder-finish" (recur (nome/encoder-answer "21") sessions (conj seen :finish))
+                 "done" [(:done r) (first seen) (count (filter #{:frame} seen)) (last seen)]))
+             (catch Exception x [(word x) (ex-message x)]))]
+  (check (= (lines "picture ") (:pictures @st)) "media-seq through the pod: frames-start's pictures, the hosts' lines" (:pictures @st))
+  (check (= (lines "encode ") encs) "media-seq through the pod: scene-encode's gif, apng and png, the hosts' bytes" encs)
+  (check (= ["6f" "66" "21"] [(subs (first r) 0 2) (subs (first r) (- (count (first r)) 4) (- (count (first r)) 2)) (subs (first r) (- (count (first r)) 2))])
+         "media-seq through the pod: a client encoder beside the decoder" r)
+  (nome/scene-drop sc)
+  ;; a FRESH scene's first `scene-encode` opens the source through the encode:
+  ;; the decoder's requests come back as its reply, then `done` with the file
+  (let [fresh (nome/scene e (slurp (str root "/base.html")) (slurp (str root "/timeline.json")))
+        fst (atom {})
+        h (drive #(nome/scene-encode fresh seqr nil "gif") fst)]
+    (check (and (= 1 (:opens @fst)) (= (first (lines "encode gif")) (str "encode gif " (quot (count h) 2) " " (fnv h))))
+           "media-seq through the pod: a fresh scene's scene-encode hands the decoder's requests back, then the gif" [(:opens @fst) (count h)])
+    (nome/scene-drop fresh)))
+
+;; (2) failures are media-decoder-failed, returned, and the pod lives
+(defn media-scene [file]
+  (let [e (engine-with-decoder work)]
+    (nome/scene e (str "<html><head><style>video{display:block;width:64px;height:48px}</style></head><body><video id=\"v\" src=\"" file "\"></video></body></html>") "{\"nome-timeline\":1,\"size\":\"80x64\",\"cues\":[{\"id\":\"p\",\"at\":\"0s\",\"op\":\"play\",\"target\":\"#v\"}]}")))
+(defn try-frames [sc st t]
+  (try (drive #(nome/scene-frames sc [t] nil) st) "rendered" (catch Exception x (str (word x) " " (str/includes? (ex-message x) "media-decoder-failed")))))
+(let [st (atom {})
+      a (try-frames (media-scene "media-fail-open.tpm") st "0s")
+      fsc (media-scene "media-fail-frame.tpm")
+      b0 (try-frames fsc st "0.5s")
+      b1 (try-frames fsc st "1.5s")
+      b2 (try-frames fsc st "0.5s")
+      ok (media-scene "media-ok.tpm")
+      c (try-frames ok st "0.5s")
+      closed (try (drive #(nome/scene-close ok) (atom {}) :fail-close true) "closed" (catch Exception x (word x)))
+      after (try-frames ok st "0.5s")]
+  (check (= a "refused:media-decoder-failed true") "an open answered with an error is media-decoder-failed, refused" a)
+  (check (= [b0 b1 b2] ["rendered" "refused:media-decoder-failed true" "rendered"])
+         "a frame answered with an error is media-decoder-failed and the scene renders again" [b0 b1 b2])
+  (check (= c "rendered") "the working decoder renders" c)
+  (check (= closed "refused:media-decoder-failed") "a close answered with an error is media-decoder-failed, refused" closed)
+  (check (= after "rendered") "the scene renders after a close, reopening its sessions" after))
+(let [e (engine-with-decoder work)
+      r (try (nome/config-threads (nome/config) 4) (nome/render e "<p>x</p>" (nome/medium 19200 12800 16000 0 0)) "alive" (catch Exception x (word x)))]
+  (check (= r "alive") "the pod answers after the decoder failures" r))
+(System/exit (if (zero? @fails) 0 1))
+CLJ
+if guarded 300 "$work/media.txt" "$work/media.err" bb "$work/media.clj"; then
+  sed 's/^  ok   /  ok   pod: /' < "$work/media.txt"
+else
+  sed 's/^  ok   /  ok   pod: /; s/^  FAIL /  FAIL pod: /' < "$work/media.txt"
+  echo "  FAIL pod: the VT6 client did not finish green"
+  sed 's/^/    /' < "$work/media.err" | head -20; bad=1
 fi
 
 if ! "$repo/kin/scripts/binding-render" pod "$work"; then bad=1; fi

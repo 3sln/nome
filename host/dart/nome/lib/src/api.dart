@@ -83,7 +83,12 @@ class NomeConfig {
     this.generators = const {},
     this.rasterBackend,
     this.threads,
+    this.mediaDecoder,
   });
+
+  /// The MediaDecoder port (VT6, SPEC-VT 4): what `<video>` and `<audio>` elements are opened with, on the isolate that
+  /// renders. Null, the default, is none: posters only, and media with no duration.
+  final MediaDecoder? mediaDecoder;
 
   /// The stock pool's worker count (PP0; 0 or 1: serial, the default). The thread count never changes a byte.
   final int? threads;
@@ -691,6 +696,7 @@ class Nome implements Finalizable {
     _Packs? packs;
     _Callbacks? callbacks;
     _RasterCallbacks? raster;
+    _MediaCallbacks? media;
     try {
       _configure(cfg, config);
       if (config.expanders.isNotEmpty || config.generators.isNotEmpty) callbacks = _Callbacks(cfg, config);
@@ -699,6 +705,11 @@ class Nome implements Finalizable {
         raster = _RasterCallbacks(backend);
         raster.install(cfg);
       }
+      final decoder = config.mediaDecoder;
+      if (decoder != null) {
+        media = _MediaCallbacks(decoder);
+        media.install(cfg);
+      }
       if (config.packHandler != null) packs = _Packs(cfg, config.packHandler!);
       final eng = c.nome_engine_new(cfg);
       if (eng == nullptr) throw _failure('the engine was not made');
@@ -706,6 +717,7 @@ class Nome implements Finalizable {
       nome._packs = packs;
       nome._callbacks = callbacks;
       nome._raster = raster;
+      nome._media = media;
       _finalizer.attach(nome, eng.cast(), detach: nome);
       return nome;
     } catch (_) {
@@ -713,6 +725,7 @@ class Nome implements Finalizable {
       packs = null;
       callbacks?.close();
       raster?.close();
+      media?.dispose();
       rethrow;
     } finally {
       // With a pack handler the config lives on: its notes are read through it, and [close] frees it.
@@ -723,12 +736,14 @@ class Nome implements Finalizable {
   _Packs? _packs;
   _Callbacks? _callbacks;
   _RasterCallbacks? _raster;
+  _MediaCallbacks? _media;
 
   /// The failure of a render, with what an embedder's callback threw during it as its cause.
   NomeException _renderFailure(String fallback) {
     final e = _failure(fallback);
-    final thrown = _raster?.thrown ?? _callbacks?.thrown;
+    final thrown = _raster?.thrown ?? _callbacks?.thrown ?? _media?.thrown;
     _raster?.thrown = null;
+    _media?.thrown = null;
     _callbacks?.thrown = null;
     return thrown == null ? e : NomeException(e.message, kind: e.kind, cause: thrown);
   }
@@ -759,6 +774,7 @@ class Nome implements Finalizable {
       final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
       _callbacks?.thrown = null;
       _raster?.thrown = null;
+      _media?.thrown = null;
       final pdf = c.nome_render(_engine, src, len, m, outLen);
       if (pdf == nullptr) throw _renderFailure('the render produced no PDF');
       try {
@@ -789,6 +805,7 @@ class Nome implements Finalizable {
         final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
         _callbacks?.thrown = null;
         _raster?.thrown = null;
+        _media?.thrown = null;
         if (c.nome_render_to(_engine, src, len, m, callback.nativeFunction, nullptr) != 0) {
           throw _renderFailure('the render wrote no PDF');
         }
@@ -824,6 +841,8 @@ class Nome implements Finalizable {
     _callbacks = null;
     _raster?.close();
     _raster = null;
+    _media?.dispose();
+    _media = null;
   }
 }
 
@@ -997,6 +1016,233 @@ String _lastError(String fallback) {
     return utf8.decode(e.ptr.asTypedList(e.len), allowMalformed: true);
   } finally {
     c.nome_str_free(e);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------- VT6: the MediaDecoder port
+//
+// nome decodes no media (SPEC-VT 4): a `<video>`'s picture at media time m is the decoder's. A [MediaDecoder] is given the
+// bytes the resource port loaded for an element's `src`, never a URL to fetch. Its callbacks run synchronously on this
+// isolate, during a render or a sequence. What any of them throws fails that render with the [NomeException]
+// `media-decoder-failed` (kind refused), the thrown object its cause; the scene stays usable and asks again next time.
+
+/// What a decoder knows of a source: [duration] an exact time text (`4s`, `1001/24000s`; empty: unknown, the medium never ends
+/// or wraps), its natural picture size ([width] x [height], 0 without video), [fps] as `N/D` (empty: unknown), [primaries]
+/// and [transfer] colour tags (empty: sRGB).
+class MediaInfo {
+  const MediaInfo({this.duration = '', this.width = 0, this.height = 0, this.fps = '', this.hasAudio = false, this.primaries = '', this.transfer = ''});
+  final String duration;
+  final int width;
+  final int height;
+  final String fps;
+  final bool hasAudio;
+  final String primaries;
+  final String transfer;
+}
+
+/// The picture at media [time] (the frame with the greatest presentation time <= it), at about [width] x [height] in
+/// [format] (`rgba8`); both are hints, and nome scales and converts whatever arrives.
+class MediaRequest {
+  const MediaRequest(this.time, this.width, this.height, this.format);
+  final String time;
+  final int width;
+  final int height;
+  final String format;
+}
+
+/// A decoder's answer: [width] x [height] RGBA8 [pixels] in [format] (empty or `rgba8`: premultiplied; `rgba8-straight`), rows
+/// top to bottom, shown at its presentation [time] (an exact time text). Null [pixels] is an absent frame: the element shows
+/// its poster.
+class MediaFrame {
+  const MediaFrame(this.time, this.width, this.height, this.pixels, {this.format = 'rgba8'});
+  final String time;
+  final int width;
+  final int height;
+  final String format;
+  final Uint8List? pixels;
+}
+
+/// One open source.
+abstract class MediaSession {
+  MediaInfo get info;
+
+  /// The frame for [request]. The bytes are copied when this returns.
+  MediaFrame frame(MediaRequest request);
+
+  /// One sentence about the source.
+  void notice(String sentence) {}
+
+  /// Releases the source; nothing is called on it afterwards. What it throws is [Scene.close]'s `media-decoder-failed`.
+  void close() {}
+}
+
+/// Opens media sources.
+abstract class MediaDecoder {
+  const MediaDecoder();
+
+  String get name;
+
+  /// Words (`video`, `audio-probe`); unknown ones are ignored.
+  List<String> get capabilities;
+
+  /// Opens [blob], the bytes loaded for [url].
+  MediaSession open(Uint8List blob, String url);
+}
+
+/// One open session, with the native strings and pixels its last answer pointed nome at.
+class _MediaHeld {
+  _MediaHeld(this.session);
+  final MediaSession session;
+  final _owned = <Pointer<Uint8>>[];
+  Pointer<Uint8> _pixels = nullptr;
+  var _pixelsCap = 0;
+  final _answer = <Pointer<Uint8>>[];
+
+  Pointer<Uint8> keep(String s) {
+    final bytes = utf8.encode(s);
+    final p = malloc<Uint8>(bytes.length + 1);
+    p.asTypedList(bytes.length + 1)
+      ..setAll(0, bytes)
+      ..[bytes.length] = 0;
+    return p;
+  }
+
+  void free() {
+    for (final p in [..._owned, ..._answer, _pixels]) {
+      if (p != nullptr) malloc.free(p);
+    }
+    _owned.clear();
+    _answer.clear();
+    _pixels = nullptr;
+  }
+}
+
+class _MediaCallbacks {
+  _MediaCallbacks(this.decoder);
+
+  final MediaDecoder decoder;
+  Object? thrown;
+  // A session handle crossing the C ABI is its key here.
+  final _sessions = <int, _MediaHeld>{};
+  var _next = 1;
+  late final _open = NativeCallable<c.NomeMediaOpen>.isolateLocal(_openSession, exceptionalReturn: -1);
+  late final _frame = NativeCallable<c.NomeMediaFrame>.isolateLocal(_frameOf, exceptionalReturn: -1);
+  late final _note = NativeCallable<c.NomeMediaNotice>.isolateLocal(_notice);
+  late final _close = NativeCallable<c.NomeMediaClose>.isolateLocal(_closeSession, exceptionalReturn: -1);
+
+  void install(Pointer<c.nome_config> cfg) {
+    for (final f in [_open, _frame, _note, _close]) {
+      f.keepIsolateAlive = false;
+    }
+    using((arena) {
+      final table = arena<c.nome_media_decoder>();
+      table.ref
+        ..user = nullptr
+        ..name = decoder.name.toNativeUtf8(allocator: arena).cast<Uint8>()
+        ..capabilities = decoder.capabilities.join(' ').toNativeUtf8(allocator: arena).cast<Uint8>()
+        ..open = _open.nativeFunction
+        ..frame = _frame.nativeFunction
+        ..notice = _note.nativeFunction
+        ..close = _close.nativeFunction;
+      if (c.nome_config_media_decoder(cfg, table) != 0) throw _failure('media decoder refused');
+    });
+  }
+
+  int _fail(Object e, Pointer<Uint8> error, int errorCap) {
+    thrown = e;
+    final reason = utf8.encode(e is StateError ? e.message : e.toString());
+    final len = reason.length < errorCap - 1 ? reason.length : errorCap - 1;
+    error.asTypedList(errorCap).setRange(0, len, reason);
+    error[len] = 0;
+    return -1;
+  }
+
+  String _text(Pointer<Uint8> p) => p == nullptr ? '' : p.cast<Utf8>().toDartString();
+
+  int _openSession(Pointer<Void> user, Pointer<Uint8> blob, int blobLen, Pointer<Uint8> url, int urlLen, Pointer<c.nome_media_info> info,
+      Pointer<Pointer<Void>> session, Pointer<Uint8> error, int errorCap) {
+    try {
+      final bytes = Uint8List.fromList(blobLen == 0 ? Uint8List(0) : blob.asTypedList(blobLen));
+      final held = _MediaHeld(decoder.open(bytes, utf8.decode(url.asTypedList(urlLen), allowMalformed: true)));
+      final i = held.session.info;
+      // The strings stay until the session closes: nome reads them as open returns.
+      info.ref
+        ..duration = held.keep(i.duration)
+        ..width = i.width
+        ..height = i.height
+        ..fps = held.keep(i.fps)
+        ..primaries = held.keep(i.primaries)
+        ..transfer = held.keep(i.transfer)
+        ..hasAudio = i.hasAudio ? 1 : 0;
+      held._owned.addAll([info.ref.duration, info.ref.fps, info.ref.primaries, info.ref.transfer]);
+      final id = _next++;
+      _sessions[id] = held;
+      session.value = Pointer<Void>.fromAddress(id);
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  int _frameOf(Pointer<Void> session, Pointer<c.nome_media_request> request, Pointer<c.nome_media_frame> out, Pointer<Uint8> error,
+      int errorCap) {
+    try {
+      final held = _sessions[session.address]!;
+      final r = request.ref;
+      final f = held.session.frame(MediaRequest(_text(r.time), r.width, r.height, _text(r.format)));
+      for (final p in held._answer) {
+        malloc.free(p);
+      }
+      held._answer.clear();
+      final px = f.pixels;
+      if (px != null) {
+        if (px.length + 1 > held._pixelsCap) {
+          if (held._pixels != nullptr) malloc.free(held._pixels);
+          held._pixels = malloc<Uint8>(px.length + 1);
+          held._pixelsCap = px.length + 1;
+        }
+        if (px.isNotEmpty) held._pixels.asTypedList(px.length).setAll(0, px);
+      }
+      final time = held.keep(f.time), format = held.keep(f.format);
+      held._answer.addAll([time, format]);
+      out.ref
+        ..time = time
+        ..width = f.width
+        ..height = f.height
+        ..format = format
+        ..pixels = px == null ? nullptr : held._pixels
+        ..pixelsLen = px?.length ?? 0;
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  void _notice(Pointer<Void> session, Pointer<Uint8> text, int length) {
+    try {
+      _sessions[session.address]?.session.notice(utf8.decode(text.asTypedList(length), allowMalformed: true));
+    } catch (_) {
+      // A notice is observational.
+    }
+  }
+
+  int _closeSession(Pointer<Void> session, Pointer<Uint8> error, int errorCap) {
+    final held = _sessions.remove(session.address);
+    if (held == null) return 0;
+    try {
+      held.session.close();
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    } finally {
+      held.free();
+    }
+  }
+
+  void dispose() {
+    for (final f in [_open, _frame, _note, _close]) {
+      f.close();
+    }
   }
 }
 
@@ -1370,6 +1616,7 @@ class Scene implements Finalizable {
   void frames(Sequence seq, void Function(Picture picture) each, {Map<String, String> settings = const {}}) {
     Object? thrown;
     StackTrace? trace;
+    _owner._media?.thrown = null;
     final callback = NativeCallable<c.NomePicture>.isolateLocal((Pointer<Void> _, Pointer<c.nome_picture> p) {
       try {
         each(_picture(p.ref));
@@ -1388,7 +1635,7 @@ class Scene implements Finalizable {
         return c.nome_scene_frames(_live, rp, rn, fp, fn, sp, sn, callback.nativeFunction, nullptr);
       });
       if (thrown != null) Error.throwWithStackTrace(thrown!, trace!);
-      if (rc < 0) throw _failure('the sequence was refused');
+      if (rc < 0) throw _owner._renderFailure('the sequence was refused');
     } finally {
       callback.close();
     }
@@ -1409,6 +1656,7 @@ class Scene implements Finalizable {
       }
     }, exceptionalReturn: 1);
     final callbacks = encoder is _BuiltinEncoder ? null : _EncoderCallbacks(encoder);
+    _owner._media?.thrown = null;
     try {
       final n = using((arena) {
         final (rp, rn) = _utf8(seq.range, arena);
@@ -1434,8 +1682,8 @@ class Scene implements Finalizable {
         return c.nome_scene_encode(_live, rp, rn, fp, fn, sp, sn, table, writer.nativeFunction, nullptr);
       });
       if (n < 0) {
-        final e = _failure('the sequence was not encoded');
-        final cause = callbacks?.thrown ?? writeThrown;
+        final e = _owner._renderFailure('the sequence was not encoded');
+        final cause = callbacks?.thrown ?? writeThrown ?? e.cause;
         throw cause == null ? e : NomeException(e.message, kind: e.kind, cause: cause);
       }
       return n;
@@ -1445,11 +1693,18 @@ class Scene implements Finalizable {
     }
   }
 
-  /// Frees the scene.
+  /// Closes the scene's media sessions (a scene made with a [MediaDecoder] holds one a source) and frees the scene. A
+  /// session whose `close` threw is the [NomeException] `media-decoder-failed`, thrown after the scene is freed.
   void close() {
     if (_raw == nullptr) return;
     _finalizer.detach(this);
+    NomeException? failure;
+    if (_owner._engine != nullptr) {
+      _owner._media?.thrown = null;
+      if (c.nome_scene_close(_raw) < 0) failure = _owner._renderFailure('a media session did not close');
+    }
     c.nome_scene_free(_raw);
     _raw = nullptr;
+    if (failure != null) throw failure;
   }
 }

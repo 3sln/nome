@@ -430,3 +430,62 @@ external void nome_encoder_free(ffi.Pointer<nome_encoder> encoder);
 external int nome_scene_encode(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Uint8> range, int rangeLen, ffi.Pointer<ffi.Uint8> fps,
     int fpsLen, ffi.Pointer<ffi.Uint8> settings, int settingsLen, ffi.Pointer<nome_encoder> encoder, nome_write_fn write,
     ffi.Pointer<ffi.Void> user);
+
+// THE MEDIADECODER PORT (VT6): nome.h's media structs and callbacks, field for field.
+
+final class nome_media_info extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> duration;
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  external ffi.Pointer<ffi.Uint8> fps;
+  external ffi.Pointer<ffi.Uint8> primaries;
+  external ffi.Pointer<ffi.Uint8> transfer;
+  @ffi.Int32()
+  external int hasAudio;
+}
+
+final class nome_media_request extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> time;
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  external ffi.Pointer<ffi.Uint8> format;
+}
+
+final class nome_media_frame extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> time;
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  external ffi.Pointer<ffi.Uint8> format;
+  external ffi.Pointer<ffi.Uint8> pixels;
+  @ffi.Size()
+  external int pixelsLen;
+}
+
+typedef NomeMediaOpen = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Size, ffi.Pointer<ffi.Uint8>, ffi.Int32,
+    ffi.Pointer<nome_media_info>, ffi.Pointer<ffi.Pointer<ffi.Void>>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeMediaFrame = ffi.Int32 Function(
+    ffi.Pointer<ffi.Void>, ffi.Pointer<nome_media_request>, ffi.Pointer<nome_media_frame>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeMediaNotice = ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeMediaClose = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+
+final class nome_media_decoder extends ffi.Struct {
+  external ffi.Pointer<ffi.Void> user;
+  external ffi.Pointer<ffi.Uint8> name;
+  external ffi.Pointer<ffi.Uint8> capabilities;
+  external ffi.Pointer<ffi.NativeFunction<NomeMediaOpen>> open;
+  external ffi.Pointer<ffi.NativeFunction<NomeMediaFrame>> frame;
+  external ffi.Pointer<ffi.NativeFunction<NomeMediaNotice>> notice;
+  external ffi.Pointer<ffi.NativeFunction<NomeMediaClose>> close;
+}
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<nome_media_decoder>)>()
+external int nome_config_media_decoder(ffi.Pointer<nome_config> cfg, ffi.Pointer<nome_media_decoder> decoder);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_scene>)>()
+external int nome_scene_close(ffi.Pointer<nome_scene> scene);

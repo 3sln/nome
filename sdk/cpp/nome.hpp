@@ -332,6 +332,61 @@ public:
     virtual std::unique_ptr<RasterSession> open() = 0;
 };
 
+// --- the MediaDecoder port (VT6, SPEC-VT 4) ----------------------------------
+//
+// nome decodes no media: a `<video>`'s picture at media time m is the
+// decoder's. A `MediaDecoder` a program writes is installed with
+// `Config::media_decoder`; `open` gets the bytes the resource port loaded for
+// an element's `src` and starts a `MediaSession`. What any method throws fails
+// the render that needed it with `media-decoder-failed` (kind refused); the
+// scene stays usable and asks again next time.
+
+/// What a decoder knows of a source: `duration` an exact time text ("4s",
+/// "1001/24000s"; "" unknown), the natural picture size (0 without video), `fps`
+/// "N/D" or "", `primaries` and `transfer` colour tags ("" sRGB).
+struct MediaInfo {
+    std::string duration;
+    uint32_t width = 0, height = 0;
+    std::string fps, primaries, transfer;
+    bool has_audio = false;
+};
+/// The picture at media `time` (the frame with the greatest presentation time
+/// <= it), at about `width` x `height` in `format`; both are hints.
+struct MediaRequest {
+    std::string time;
+    uint32_t width = 0, height = 0;
+    std::string format;
+};
+/// A decoder's answer: `width` x `height` RGBA8 pixels in `format` ("" or "rgba8"
+/// premultiplied, "rgba8-straight"), rows top to bottom, shown at `time`;
+/// no `pixels` is an absent frame (the element shows its poster).
+struct MediaFrame {
+    std::string time;
+    uint32_t width = 0, height = 0;
+    std::string format;
+    std::optional<std::vector<uint8_t>> pixels;
+};
+/// One open source; destroying it closes it, after `close()`.
+class MediaSession {
+public:
+    virtual ~MediaSession() = default;
+    virtual MediaInfo info() const = 0;
+    virtual MediaFrame frame(const MediaRequest &request) = 0;
+    /// Releases the source (`Scene::close` reports what it throws); nothing is called after.
+    virtual void close() {}
+    /// One sentence about the source.
+    virtual void notice(std::string_view) {}
+};
+/// Opens media sources.
+class MediaDecoder {
+public:
+    virtual ~MediaDecoder() = default;
+    virtual std::string name() const = 0;
+    /// Words (`video`, `audio-probe`) separated by spaces; unknown ones are ignored.
+    virtual std::string capabilities() const = 0;
+    virtual std::unique_ptr<MediaSession> open(const uint8_t *blob, size_t size, std::string_view url) = 0;
+};
+
 namespace detail {
 /// Runs `f`, turning a throw into the callback's nonzero answer and reason.
 template <class F> inline int32_t raster_guard(char *error, int32_t cap, F &&f) {
@@ -355,7 +410,11 @@ public:
     ~Config() { nome_config_free(raw_); }
     Config(const Config &) = delete;
     Config &operator=(const Config &) = delete;
-    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)), exec_(std::move(o.exec_)), gens_(std::move(o.gens_)) { o.raw_ = nullptr; }
+    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)), exec_(std::move(o.exec_)),
+                                raster_(std::move(o.raster_)), raster_name_(std::move(o.raster_name_)),
+                                raster_caps_(std::move(o.raster_caps_)), media_(std::move(o.media_)),
+                                media_name_(std::move(o.media_name_)), media_caps_(std::move(o.media_caps_)),
+                                gens_(std::move(o.gens_)) { o.raw_ = nullptr; }
 
     Config &setting(std::string_view name, std::string_view value) {
         if (nome_config_setting(raw_, name.data(), static_cast<int32_t>(name.size()),
@@ -501,6 +560,67 @@ public:
             try { delete static_cast<RasterSession *>(session); } catch (...) {}
         };
         if (nome_config_raster_backend(raw_, &t) < 0) throw detail::last_failure();
+        return *this;
+    }
+    /// The MediaDecoder port (VT6): what `<video>` and `<audio>` elements are
+    /// opened with. The config keeps it alive, and so must outlive every
+    /// engine built from it and every scene of those engines (their sessions
+    /// call the decoder). A null pointer is none: posters only.
+    Config &media_decoder(std::shared_ptr<MediaDecoder> decoder) {
+        if (!decoder) {
+            media_.reset();
+            if (nome_config_media_decoder(raw_, nullptr) < 0) throw detail::last_failure();
+            return *this;
+        }
+        media_ = std::move(decoder);
+        MediaDecoder *d = media_.get();
+        media_name_ = d->name();
+        media_caps_ = d->capabilities();
+        // One session's state: the decoder's session, and the strings and pixels
+        // of its last answer, which C reads after the callback returns.
+        struct Held { std::unique_ptr<MediaSession> s; MediaInfo info; MediaFrame frame; };
+        nome_media_decoder t{};
+        t.user = d;
+        t.name = media_name_.c_str();
+        t.capabilities = media_caps_.c_str();
+        t.open = [](void *user, const uint8_t *blob, size_t n, const char *url, int32_t url_len, nome_media_info *info,
+                    void **session, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                std::unique_ptr<Held> h(new Held);
+                h->s = static_cast<MediaDecoder *>(user)->open(blob, n, std::string_view(url, static_cast<size_t>(url_len)));
+                if (!h->s) throw std::runtime_error("open gave no session");
+                h->info = h->s->info();
+                info->duration = h->info.duration.c_str();
+                info->width = h->info.width;
+                info->height = h->info.height;
+                info->fps = h->info.fps.c_str();
+                info->primaries = h->info.primaries.c_str();
+                info->transfer = h->info.transfer.c_str();
+                info->has_audio = h->info.has_audio ? 1 : 0;
+                *session = h.release();
+            });
+        };
+        t.frame = [](void *session, const nome_media_request *r, nome_media_frame *out, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                Held *h = static_cast<Held *>(session);
+                MediaRequest req{r->time ? r->time : "", r->width, r->height, r->format ? r->format : ""};
+                h->frame = h->s->frame(req);
+                out->time = h->frame.time.c_str();
+                out->width = h->frame.width;
+                out->height = h->frame.height;
+                out->format = h->frame.format.c_str();
+                out->pixels = h->frame.pixels ? (h->frame.pixels->empty() ? reinterpret_cast<const uint8_t *>("") : h->frame.pixels->data()) : nullptr;
+                out->pixels_len = h->frame.pixels ? h->frame.pixels->size() : 0;
+            });
+        };
+        t.notice = [](void *session, const char *text, int32_t n) {
+            try { static_cast<Held *>(session)->s->notice(std::string_view(text, static_cast<size_t>(n))); } catch (...) {}
+        };
+        t.close = [](void *session, char *error, int32_t cap) -> int32_t {
+            std::unique_ptr<Held> h(static_cast<Held *>(session));
+            return detail::raster_guard(error, cap, [&] { h->s->close(); });
+        };
+        if (nome_config_media_decoder(raw_, &t) < 0) throw detail::last_failure();
         return *this;
     }
     /// `builtin-tape`: the built-in behind the port, the reference backend.
@@ -820,6 +940,9 @@ private:
     /// The raster backend, kept alive here (C holds its address).
     std::shared_ptr<RasterBackend> raster_;
     std::string raster_name_, raster_caps_;
+    /// The media decoder, kept alive here (C holds its address).
+    std::shared_ptr<MediaDecoder> media_;
+    std::string media_name_, media_caps_;
     /// A `unique_ptr` PER EXPANDER AND NOT A `vector` OF THEM BY VALUE, because the
     /// address of each `std::function` is handed to C and must never move: a
     /// `vector<std::function>` reallocates on the second `push_back` and every
@@ -1262,6 +1385,12 @@ public:
             out.write(reinterpret_cast<const char *>(bytes), static_cast<std::streamsize>(len));
             return static_cast<bool>(out);
         });
+    }
+    /// Closes the scene's media sessions (a scene made with a MediaDecoder holds
+    /// one a source); it renders again after, reopening them. Throws
+    /// `media-decoder-failed` when a session's `close` threw.
+    void close() const {
+        if (nome_scene_close(raw_) < 0) throw detail::last_failure();
     }
     nome_scene *raw() const { return raw_; }
 

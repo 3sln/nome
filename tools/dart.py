@@ -99,7 +99,9 @@ C_TO_FFI = {'void': 'ffi.Void', 'int32_t': 'ffi.Int32', 'int64_t': 'ffi.Int64', 
             # VT5: scenes, their diagnostics, the picture callback and the encoder table (its structs and callbacks in bindings.dart)
             'nome_scene *': 'ffi.Pointer<nome_scene>', 'const nome_scene *': 'ffi.Pointer<nome_scene>',
             'nome_diagnostic *': 'ffi.Pointer<nome_diagnostic>', 'nome_picture_fn': 'nome_picture_fn',
-            'nome_encoder *': 'ffi.Pointer<nome_encoder>', 'const nome_encoder *': 'ffi.Pointer<nome_encoder>'}
+            'nome_encoder *': 'ffi.Pointer<nome_encoder>', 'const nome_encoder *': 'ffi.Pointer<nome_encoder>',
+            # VT6: the MediaDecoder table (its structs and callbacks in bindings.dart)
+            'const nome_media_decoder *': 'ffi.Pointer<nome_media_decoder>'}
 
 
 def binding_problems(h, dart):

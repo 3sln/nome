@@ -723,6 +723,70 @@ int64_t nome_scene_encode(const nome_scene *scene, const char *range, int32_t ra
                           const char *fps, int32_t fps_len, const char *settings, int32_t settings_len,
                           const nome_encoder *encoder, nome_write_fn write, void *user);
 
+/* THE MEDIADECODER PORT (VT6, SPEC-VT 4): what a `<video>` or `<audio>` shows.
+ * nome decodes no media. A decoder is a table of callbacks called inline,
+ * copied by nome_config_media_decoder (NULL: none -- posters only, and media
+ * with no duration); `name` and `capabilities` (words, `video`, `audio-probe`,
+ * separated by spaces or commas) are NUL-terminated. open is given the bytes
+ * the resource port loaded for an element's `src` (borrowed for the call) and
+ * its URL; it fills `*info` (strings borrowed until it returns; `duration` an
+ * exact time text such as "4s" or "1001/24000s", "" when unknown; `fps` "N/D"
+ * or ""; `primaries`/`transfer` "" for sRGB), stores its session handle (any
+ * pointer) in *session, and answers 0. frame is asked for the picture at media
+ * time `time` (the decoder's frame with the greatest presentation time <= it)
+ * at about width x height, in `format` ("rgba8"); both are hints. It fills
+ * `*frame`: the frame's presentation time, its size, its format ("" or "rgba8"
+ * premultiplied, "rgba8-straight") and `pixels` (width * height * 4 bytes, rows
+ * top to bottom, owned by the session until its next call; NULL is an absent
+ * frame: the element shows its poster) and answers 0. close (may be NULL) is
+ * called once for every session open made, and nothing is called after; a
+ * nonzero answer is reported by nome_scene_close. notice (may be NULL) hears
+ * one sentence about the source. open, frame and close answer 0, or nonzero
+ * with a NUL-terminated reason in `error` (error_cap bytes): the render then
+ * fails with `media-decoder-failed: the `NAME` decoder ...: REASON`, kind
+ * refused, and the scene renders again later. nome serialises one session's
+ * calls. */
+typedef struct nome_media_info {
+    const char *duration;
+    uint32_t width, height;
+    const char *fps;
+    const char *primaries, *transfer;
+    int32_t has_audio;
+} nome_media_info;
+typedef struct nome_media_request {
+    const char *time;
+    uint32_t width, height;
+    const char *format;
+} nome_media_request;
+typedef struct nome_media_frame {
+    const char *time;
+    uint32_t width, height;
+    const char *format;
+    const uint8_t *pixels;
+    size_t pixels_len;
+} nome_media_frame;
+typedef int32_t (*nome_media_open_fn)(void *user, const uint8_t *blob, size_t blob_len, const char *url,
+                                      int32_t url_len, nome_media_info *info, void **session,
+                                      char *error, int32_t error_cap);
+typedef int32_t (*nome_media_frame_fn)(void *session, const nome_media_request *request,
+                                       nome_media_frame *frame, char *error, int32_t error_cap);
+typedef void (*nome_media_notice_fn)(void *session, const char *text, int32_t text_len);
+typedef int32_t (*nome_media_close_fn)(void *session, char *error, int32_t error_cap);
+typedef struct nome_media_decoder {
+    void *user;
+    const char *name;
+    const char *capabilities;
+    nome_media_open_fn open;
+    nome_media_frame_fn frame;
+    nome_media_notice_fn notice; /* may be NULL */
+    nome_media_close_fn close;   /* may be NULL */
+} nome_media_decoder;
+int32_t nome_config_media_decoder(nome_config *cfg, const nome_media_decoder *decoder);
+/* Closes the scene's media sessions (a scene made with a decoder holds one a
+ * source); it renders again after, reopening them. nome_scene_free closes them
+ * too, its errors unheard. 0, or -1 with `media-decoder-failed`. */
+int32_t nome_scene_close(const nome_scene *scene);
+
 #ifdef __cplusplus
 }
 #endif

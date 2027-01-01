@@ -254,3 +254,24 @@ next_picture     the iterator's step (see `sequence`)
 #   config unless it is a nome sentence.
 # None carries `canonical`, `summary`, `state_at` or `render_frame(s)` yet:
 # VT-171 asked for the sequence and its encoder port only.
+
+# VT6: THE MEDIADECODER PORT on every host, each in its idiom (Go's
+# `MediaDecoder`/`MediaSession` with the optional `MediaNoticer`, as
+# `EncoderNoticer`; Rust's traits with a default `notice`; Java's nested
+# `MediaDecoder.Session`; C#'s `IMediaDecoder`/`IMediaSession`); an unknown
+# duration is Go's zero `Time`, Rust's `None`, Java's and C#'s null/default.
+# `Scene.Close` closes the media sessions: Go `Close() error`, Rust `close` and
+# `Drop`, Java `AutoCloseable.close`, C# `Close` and an explicit
+# `IDisposable.Dispose` (not a public name, so `using` works and the surfaces
+# agree). The wrappers over the Rust host:
+# - C: `nome_media_decoder` (a table of callbacks; NULL `pixels` is no
+#   picture), `nome_config_media_decoder`, `nome_scene_close`.
+# - C++: `MediaDecoder`, `MediaSession`, `MediaInfo`, `MediaRequest`,
+#   `MediaFrame`, `Config::media_decoder`, `Scene::close`.
+# - Dart: `NomeConfig.mediaDecoder`, `MediaDecoder`, `MediaSession` and the
+#   records; `Scene.close`.
+# - The pod: `config-media-decoder`, `scene-frames`, `scene-close`; a client
+#   decoder is asked `decoder-open`/`decoder-frame`/`decoder-close` as the
+#   invoke's reply and resumed with `decoder-answer` (the raster-start pattern).
+# - JavaScript: `Config.mediaDecoder` (async decoders), `Scene.close()`; the
+#   module asks for media with the resources' -4 retry (`nome_media_wanted`).

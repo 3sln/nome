@@ -2101,8 +2101,9 @@ def named(cur, n):
 # `// Internal: for nome's` doc line, Rust's `#[doc(hidden)]`, Java's
 # package-private and C#'s `internal` (the last two fall out of the patterns).
 go = set()
+# VT6: decoder.go holds `Config.MediaDecoder` and `Scene.Close`.
 for f in ('host/go/nome/document.go', 'host/go/nome/nome.go', 'host/go/nome/scene.go',
-          'host/go/nome/sequence.go'):
+          'host/go/nome/sequence.go', 'host/go/nome/decoder.go'):
     text = open(f).read()
     for m in re.finditer(r'^func (?:\(\w+ \*?(\w+)\) )?([A-Z]\w*)\(',
                          text, re.M):
@@ -2161,7 +2162,8 @@ cs, cur = set(), None
 for line in open('host/csharp/Nome/Document.cs').read().split('\n') + \
             open('host/csharp/Nome/Engine.cs').read().split('\n') + \
             open('host/csharp/Nome/Context.cs').read().split('\n') + \
-            open('host/csharp/Nome/Scene.cs').read().split('\n'):
+            open('host/csharp/Nome/Scene.cs').read().split('\n') + \
+            open('host/csharp/Nome/MediaDecoder.cs').read().split('\n'):
     # PUBLIC CLASSES ONLY, as the Java half's own pattern does: a nested
     # INTERNAL class -- `Run`, which the fixpoint carries -- is not a type an
     # embedder names, and letting it set the current class would hide every

@@ -23,6 +23,70 @@ const diff = (a, b) => {
     if (x[i] !== y[i]) out.push(`    want: ${x[i] ?? ""}\n    got:  ${y[i] ?? ""}`);
   return out.join("\n");
 };
+// VT6: THE TEST-PATTERN DECODER, the comment above `type testDecoder` in
+// kin/scripts/driver.go to the byte (integer math only), and ASYNC at every
+// call, so the module's "wants media" retry is what every media fixture runs
+// through. `opened` and `closed` count sessions for the surface checks.
+const fields = (l) => l.trim().split(/\s+/).filter((w) => w !== "");
+const int = (v) => /^[+-]?\d+$/.test(v ?? "") ? Number(v) : 0; // Go's ParseInt, its error as 0
+const div = (a, b) => Math.trunc(a / b);
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const counts = { opened: 0, closed: 0 };
+const testDecoder = {
+  name: "test",
+  capabilities: ["video"],
+  async open(blob, url) {
+    await tick();
+    const lines = new TextDecoder().decode(blob).split("\n");
+    if (lines[0].trim() !== "nome-test-media 1") throw new Error(`${url} is not test media`);
+    const m = { w: 0, h: 0, fpsN: 10, fpsD: 1, frames: 0, audio: false, failFrame: -1 };
+    for (const l of lines.slice(1)) {
+      const f = fields(l);
+      if (f.length < 2) continue;
+      if (f[0] === "size") { const x = f[1].indexOf("x"); m.w = int(x < 0 ? f[1] : f[1].slice(0, x)); m.h = int(x < 0 ? "" : f[1].slice(x + 1)); }
+      else if (f[0] === "fps") { const k = f[1].indexOf("/"); m.fpsN = int(k < 0 ? f[1] : f[1].slice(0, k)); m.fpsD = k < 0 ? 1 : int(f[1].slice(k + 1)); }
+      else if (f[0] === "frames") m.frames = int(f[1]);
+      else if (f[0] === "audio") m.audio = f[1] === "1";
+      else if (f[0] === "fail") {
+        if (f[1] === "open") throw new Error("the test media says it cannot be opened");
+        if (f[1] === "frame" && f.length > 2) m.failFrame = int(f[2]);
+      }
+    }
+    if (m.w <= 0 || m.h <= 0 || m.fpsN <= 0 || m.fpsD <= 0 || m.frames <= 0) throw new Error(`${url} lacks a size, fps or frames`);
+    counts.opened++;
+    return {
+      async info() {
+        await tick();
+        return { duration: nome.time(`${m.frames * m.fpsD}/${m.fpsN}s`), width: m.w, height: m.h, fps: `${m.fpsN}/${m.fpsD}`, hasAudio: m.audio };
+      },
+      async frame(req) {
+        await tick();
+        let t = String(req.time);
+        if (t.endsWith("s")) t = t.slice(0, -1);
+        let tn, td;
+        const k = t.indexOf("/");
+        if (k >= 0) { tn = int(t.slice(0, k)); td = int(t.slice(k + 1)); }
+        else { const d = t.indexOf("."); const frac = d < 0 ? "" : t.slice(d + 1); td = 10 ** frac.length; tn = int((d < 0 ? t : t.slice(0, d)) + frac); }
+        let n = div(tn * m.fpsN, td * m.fpsD);
+        if (n < 0) n = 0;
+        if (n >= m.frames) n = m.frames - 1;
+        if (m.failFrame >= 0 && n >= m.failFrame) throw new Error(`the test media says frame ${n} cannot be decoded`);
+        let w = req.width, h = req.height;
+        if (w <= 0 || h <= 0) { w = m.w; h = m.h; }
+        const px = new Uint8Array(w * h * 4);
+        const bar = div(n * m.w, m.frames);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const X = div(x * m.w, w), Y = div(y * m.h, h), i = (y * w + x) * 4;
+          let r = n * 37 % 256, g = div(X * 255, Math.max(m.w - 1, 1)), b = div(Y * 255, Math.max(m.h - 1, 1));
+          if (X >= bar && X < bar + Math.max(div(m.w, 16), 1)) r = g = b = 255;
+          px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255;
+        }
+        return { time: nome.time(`${n * m.fpsD}/${m.fpsN}s`), width: w, height: h, format: "rgba8", pixels: px };
+      },
+      async close() { await tick(); counts.closed++; },
+    };
+  },
+};
 let passed = 0;
 const fnv64 = (b) => { let h = 14695981039346656037n; for (const c of b) { h ^= BigInt(c); h = (h * 1099511628211n) & 0xffffffffffffffffn; } return h.toString(16).padStart(16, "0"); };
 let fails = 0;
@@ -38,6 +102,10 @@ for (const name of readdirSync(dir).sort()) {
   const cfg = nome.config();
   if (existsSync(join(f, "settings"))) for (const s of readFileSync(join(f, "settings"), "utf8").trim().split(";")) { const [n, ...v] = s.split("="); cfg.setting(n, v.join("=")); }
   if (opt.base) cfg.baseURL(opt.base);
+  if (opt.decoder !== undefined) {
+    if (opt.decoder !== "test") throw new Error(`${name}: --decoder=${opt.decoder} is not a decoder this harness has`);
+    cfg.mediaDecoder(testDecoder);
+  }
   if (opt.root) cfg.resolver(opt.base.slice(0, opt.base.indexOf(":")), (u) => {
     const rel = u.startsWith(opt.base) ? u.slice(opt.base.length) : "";
     if (rel === "" || rel.includes("..")) return null;
@@ -149,6 +217,37 @@ const ds = loaded.diagnostics();
 const [f0, f1] = [await loaded.renderFrame("0s"), await loaded.renderFrame("1s")];
 lines.push(`loads ${asked.join(" ")} ${ds.length} ${f0.length !== f1.length || f0.some((b, i) => b !== f1[i])}`);
 
+// VT6: the media decoder through the SDK. A decoder that fails is
+// `media-decoder-failed` (refused, the instance alive, the scene usable); a
+// size that does not match its pixels is refused by the module in the Rust
+// host's words; `close` closes every session and the scene opens them again.
+{
+  const play = join(dir, "media-play");
+  const html = readFileSync(join(play, "base.html"), "utf8"), tl = readFileSync(join(play, "timeline.json"), "utf8");
+  const clip = readFileSync(join(play, "clip.tpm"), "utf8");
+  const media = (text, decoder = testDecoder) => nome.config().baseURL("https://vt.test/m/").mediaDecoder(decoder)
+    .resolver("https", (u) => u.endsWith("clip.tpm") ? new TextEncoder().encode(text) : null).build();
+  const code = async (f) => { try { await f(); return "ok"; } catch (e) { if (e.fatal) throw e; return `${e.code}:${e.kind}`; } };
+  const failOpen = await media(clip + "fail open\n").scene(html, tl);
+  const a = await code(() => failOpen.renderFrame("1.5s"));
+  const b = await code(() => failOpen.renderFrame("1.5s"));
+  const failAt = await media(clip + "fail frame 7\n").scene(html, tl);
+  const c = [await code(() => failAt.renderFrame("1.5s")), await code(() => failAt.renderFrame("1.8s")), await code(() => failAt.renderFrame("1s"))];
+  const badSize = { ...testDecoder, async open(blob, url) { const s = await testDecoder.open(blob, url); return { ...s, async frame(r) { const f = await s.frame(r); return { ...f, width: f.width + 1 }; } }; } };
+  const bad = await media(clip, badSize).scene(html, tl);
+  let said = "";
+  try { await bad.renderFrame("1.5s"); } catch (e) { if (e.fatal) throw e; said = e.message; }
+  const good = await media(clip).scene(html, tl);
+  const before = { ...counts };
+  const f0 = await good.renderFrame("1.5s");
+  await good.close();
+  const f1 = await good.renderFrame("1.5s");
+  await good.close();
+  const shut = `${counts.opened - before.opened} ${counts.closed - before.closed}`;
+  const same = f0.length === f1.length && f0.every((v, i) => v === f1[i]);
+  for (const s of [failOpen, failAt, bad, good]) s.drop();
+  lines.push(`media ${a} ${b} ${c.join(" ")} ${said.startsWith("media-decoder-failed: the `test` decoder answered https://vt.test/m/clip.tpm at ") && said.includes(" bytes for 65x48 pixels")} ${shut} ${same} ${nome.dead}`);
+}
 
 const WANT = `size 320x180
 time 1.5s 0.1001s true
@@ -160,7 +259,8 @@ cancel 1 stop
 svg true
 canonical true
 dropped vt-dropped refused vt-span-op vt-span-op false false
-loads https://x.test/tl.json https://x.test/parts.html 0 true`;
+loads https://x.test/tl.json https://x.test/parts.html 0 true
+media media-decoder-failed:refused media-decoder-failed:refused ok media-decoder-failed:refused ok true 2 2 true false`;
 if (lines.join("\n") === WANT) console.log("  ok   the JavaScript Scene -- errors are answers, batches share and cancel, loads go through resolvers");
 else { fails++; console.log("  FAIL the JavaScript Scene answered:\n" + diff(WANT, lines.join("\n"))); }
 process.exit(fails === 0 ? 0 : 1);

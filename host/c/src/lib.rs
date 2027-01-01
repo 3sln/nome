@@ -1862,3 +1862,131 @@ pub unsafe extern "C" fn nome_scene_encode(scene: *const nome_api::Scene, range:
         answered(-1, sc.encode(&seq, &set, &ce, &mut w).map(|n| n as i64))
     })
 }
+
+// --- the MediaDecoder port (VT6; SPEC-VT 4) -----------------------------------
+//
+// THE ENCODER'S SHAPE: a table of callbacks called inline (C can block), read
+// when `nome_config_media_decoder` is called and copied. nome decodes no media;
+// a decoder is given the bytes the resource port loaded for an element's `src`
+// and answers info and pictures. Every failure is `media-decoder-failed`,
+// returned: a callback answers nonzero with a reason, and nothing here unwinds
+// across the boundary.
+
+#[repr(C)]
+pub struct NomeMediaInfo {
+    duration: *const c_char, width: u32, height: u32, fps: *const c_char,
+    primaries: *const c_char, transfer: *const c_char, has_audio: i32,
+}
+
+#[repr(C)]
+pub struct NomeMediaRequest { time: *const c_char, width: u32, height: u32, format: *const c_char }
+
+#[repr(C)]
+pub struct NomeMediaFrame { time: *const c_char, width: u32, height: u32, format: *const c_char,
+                            pixels: *const u8, pixels_len: usize }
+
+type MOpen = unsafe extern "C" fn(*mut c_void, *const u8, usize, *const c_char, i32, *mut NomeMediaInfo,
+                                  *mut *mut c_void, *mut c_char, i32) -> i32;
+type MFrame = unsafe extern "C" fn(*mut c_void, *const NomeMediaRequest, *mut NomeMediaFrame, *mut c_char, i32) -> i32;
+type MNotice = unsafe extern "C" fn(*mut c_void, *const c_char, i32);
+type MClose = unsafe extern "C" fn(*mut c_void, *mut c_char, i32) -> i32;
+
+#[repr(C)]
+pub struct NomeMediaDecoder {
+    pub user: *mut c_void, pub name: *const c_char, pub capabilities: *const c_char,
+    pub open: Option<MOpen>, pub frame: Option<MFrame>, pub notice: Option<MNotice>, pub close: Option<MClose>,
+}
+
+struct CMediaDecoder { name: String, caps: Vec<String>, user: *mut c_void,
+                       open: MOpen, frame: MFrame, notice: Option<MNotice>, close: Option<MClose> }
+unsafe impl Send for CMediaDecoder {}
+unsafe impl Sync for CMediaDecoder {}
+
+struct CMediaSession { handle: *mut c_void, info: nome_api::MediaInfo, frame: MFrame,
+                       notice: Option<MNotice>, close: Option<MClose>, closed: bool }
+unsafe impl Send for CMediaSession {}
+
+impl nome_api::MediaDecoder for CMediaDecoder {
+    fn name(&self) -> String { self.name.clone() }
+    fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+    fn open(&self, blob: &[u8], url: &str) -> Result<Box<dyn nome_api::MediaSession>, String> {
+        let u = cstr(url);
+        let mut why = vec![0u8; 512];
+        let mut info = NomeMediaInfo { duration: std::ptr::null(), width: 0, height: 0, fps: std::ptr::null(),
+                                       primaries: std::ptr::null(), transfer: std::ptr::null(), has_audio: 0 };
+        let mut handle: *mut c_void = std::ptr::null_mut();
+        let rc = unsafe { (self.open)(self.user, blob.as_ptr(), blob.len(), u.as_ptr(), url.len() as i32, &mut info,
+                                      &mut handle, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        // From here the session is the caller's to close, even when its info is refused.
+        let mut s = CMediaSession { handle, info: nome_api::MediaInfo::default(), frame: self.frame,
+                                    notice: self.notice, close: self.close, closed: false };
+        let d = unsafe { c_text(info.duration) };
+        let duration = if d.is_empty() { None } else {
+            match nome_api::Time::parse(&d) { Ok(t) => Some(t), Err(_) => return Err(format!("its duration `{}` is not a time", d)) }
+        };
+        s.info = nome_api::MediaInfo { duration, width: info.width, height: info.height, fps: unsafe { c_text(info.fps) },
+            has_audio: info.has_audio != 0, primaries: unsafe { c_text(info.primaries) }, transfer: unsafe { c_text(info.transfer) } };
+        Ok(Box::new(s))
+    }
+}
+
+impl nome_api::MediaSession for CMediaSession {
+    fn info(&self) -> nome_api::MediaInfo { self.info.clone() }
+    fn frame(&mut self, req: &nome_api::MediaRequest) -> Result<nome_api::MediaFrame, String> {
+        let (time, format) = (cstr(req.time.as_str()), cstr(&req.format.name));
+        let r = NomeMediaRequest { time: time.as_ptr(), width: req.width, height: req.height, format: format.as_ptr() };
+        let mut out = NomeMediaFrame { time: std::ptr::null(), width: 0, height: 0, format: std::ptr::null(),
+                                       pixels: std::ptr::null(), pixels_len: 0 };
+        let mut why = vec![0u8; 512];
+        let rc = unsafe { (self.frame)(self.handle, &r, &mut out, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        let t = unsafe { c_text(out.time) };
+        let time = nome_api::Time::parse(&t).map_err(|_| format!("its presentation time `{}` is not a time", t))?;
+        let pixels = if out.pixels.is_null() { None } else if out.pixels_len == 0 { Some(Vec::new()) }
+            else { Some(unsafe { std::slice::from_raw_parts(out.pixels, out.pixels_len) }.to_vec()) };
+        Ok(nome_api::MediaFrame { time, width: out.width, height: out.height, format: unsafe { c_text(out.format) }, pixels })
+    }
+    fn close(&mut self) -> Result<(), String> {
+        if self.closed { return Ok(()); }
+        self.closed = true;
+        let Some(f) = self.close else { return Ok(()) };
+        let mut why = vec![0u8; 512];
+        let rc = unsafe { f(self.handle, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { Err(reason(&why, rc)) } else { Ok(()) }
+    }
+    fn notice(&mut self, sentence: &str) {
+        if let Some(f) = self.notice { unsafe { f(self.handle, sentence.as_ptr() as *const c_char, sentence.len() as i32) } }
+    }
+}
+
+impl Drop for CMediaSession {
+    fn drop(&mut self) { let _ = nome_api::MediaSession::close(self); }
+}
+
+/// Sets the config's media decoder from a table of callbacks (copied; its name
+/// and capabilities are NUL-terminated, the capabilities words separated by
+/// spaces or commas). NULL is no decoder: posters only.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_media_decoder(cfg: *mut nome_api::Config, decoder: *const NomeMediaDecoder) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let Some(d) = decoder.as_ref() else {
+        return guard(-1, || { k.media_decoder(None); 0 });
+    };
+    let (Some(open), Some(frame)) = (d.open, d.frame) else {
+        failed(&nome_api::Error::config("a media decoder needs open and frame"));
+        return -1;
+    };
+    let caps: Vec<String> = c_text(d.capabilities).split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
+    let c = CMediaDecoder { name: c_text(d.name), caps, user: d.user, open, frame, notice: d.notice, close: d.close };
+    guard(-1, || { k.media_decoder(Some(std::sync::Arc::new(c))); 0 })
+}
+
+/// Closes the scene's media sessions; the scene renders again after it. 0, or -1
+/// with `media-decoder-failed` recorded when a session's close failed.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_close(scene: *const nome_api::Scene) -> i32 {
+    let Some(sc) = scene.as_ref() else { return -1 };
+    guard(-1, || answered(-1, sc.close().map(|_| 0)))
+}

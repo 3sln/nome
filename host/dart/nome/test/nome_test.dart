@@ -60,13 +60,51 @@ void main() {
     final refused = nome.scene(_read('test/vt/refused/base.html'), timeline: _read('test/vt/refused/timeline.json'));
     addTearDown(refused.close);
     expect(() => refused.encode(const Sequence(range: '0s..1s'), Encoder.builtin('gif'), (_) {}),
-        throwsA(isA<NomeException>().having((e) => e.message, 'message', startsWith('vt-not-yet:'))));
+        throwsA(isA<NomeException>().having((e) => e.message, 'message', startsWith('${RegExp(r'^refused (vt-[a-z-]+):', multiLine: true).firstMatch(_read('test/vt/refused/expect.txt'))![1]}:'))));
   });
 
   // The `encoder` scenario of `bb limits`, word for word: its agree line is read from kin/scripts/limits.
   test('the encoder scenario: encoder-failed, the frames limit, serial pictures, a reusable scene (VT5)', () {
     final want = RegExp(r'^ *"(refused:encoder-failed[^"]*)"$', multiLine: true).firstMatch(_read('kin/scripts/limits'))![1];
     expect(_encoderScenario(), want);
+  });
+
+  // VT6: the MediaDecoder port through the C library's decoder table: the test-pattern decoder (kin/scripts/driver.go's
+  // testDecoder, in integers) draws test/vt/media-seq's pictures and the built-in files -- the fixture's `picture` and
+  // `encode` lines -- and a session whose close throws is media-decoder-failed from Scene.close.
+  test('a MediaDecoder draws media-seq\'s pictures and files (VT6)', () {
+    final want = _read('test/vt/media-seq/expect.txt').split('\n').where((l) => l.startsWith('picture ') || l.startsWith('encode ')).toList();
+    final decoder = _TestDecoder();
+    final root = Directory.fromUri(_repo.resolve('test/vt/media-seq')).path;
+    final nome = Nome(NomeConfig(baseUrl: 'file://$root/', fileRoot: root, mediaDecoder: decoder));
+    addTearDown(nome.close);
+    final scene = nome.scene(_read('test/vt/media-seq/base.html'), timeline: _read('test/vt/media-seq/timeline.json'));
+    final got = <String>[];
+    scene.frames(const Sequence(range: '0s..1.2s'), (p) => got.add('picture ${p.index} ${p.span} ${p.time} ${_fnv(p.pixels)}'));
+    for (final kind in ['gif', 'apng', 'png']) {
+      final out = BytesBuilder();
+      scene.encode(const Sequence(range: '0s..1.2s'), Encoder.builtin(kind), out.add);
+      final b = out.takeBytes();
+      got.add('encode $kind ${b.length} ${_fnv(b)}');
+    }
+    expect(got, want);
+    expect(decoder.opened, 1, reason: 'one session a source');
+    expect(decoder.closed, 0);
+    scene.close();
+    expect(decoder.closed, 1, reason: 'closing the scene closes its sessions');
+    final again = nome.scene(_read('test/vt/media-seq/base.html'), timeline: _read('test/vt/media-seq/timeline.json'));
+    again.frames(const Sequence(range: '0s..0.1s'), (_) {});
+    decoder.failClose = true;
+    expect(again.close, throwsA(isA<NomeException>()
+        .having((e) => e.kind, 'kind', 'refused')
+        .having((e) => e.message, 'message', startsWith('media-decoder-failed:'))
+        .having((e) => e.message, 'message', contains('cannot be closed'))));
+  });
+
+  // The `decoder` scenario of `bb limits`, word for word: its agree line is read from kin/scripts/limits.
+  test('the decoder scenario: media-decoder-failed, a reusable scene, media-bytes bounds (VT6)', () {
+    final want = RegExp(r'^ *"(refused:media-decoder-failed[^"]*)"$', multiLine: true).firstMatch(_read('kin/scripts/limits'))![1];
+    expect(_decoderScenario(), want);
   });
 
   test('the library is the version.edn release (stamped, not the placeholder)', () {
@@ -589,4 +627,207 @@ class _Forward extends Encoder {
 
   @override
   EncoderSession open(StreamInfo info, EncoderOutput out) => _in.open(info, out);
+}
+
+/// The test-pattern decoder (the spec is the comment above `testDecoder` in kin/scripts/driver.go), in integers.
+class _TestDecoder extends MediaDecoder {
+  var opened = 0, closed = 0;
+  var failClose = false;
+
+  @override
+  String get name => 'test';
+
+  @override
+  List<String> get capabilities => const ['video'];
+
+  @override
+  MediaSession open(Uint8List blob, String url) {
+    final lines = String.fromCharCodes(blob).split('\n');
+    if (lines.isEmpty || lines.first.trim() != 'nome-test-media 1') throw StateError('$url is not test media');
+    final m = _TestMedia(this);
+    for (final l in lines.skip(1)) {
+      final f = l.trim().split(RegExp(r'\s+'));
+      if (f.length < 2) continue;
+      switch (f[0]) {
+        case 'size':
+          final wh = f[1].split('x');
+          m.w = int.parse(wh[0]);
+          m.h = int.parse(wh[1]);
+        case 'fps':
+          final nd = f[1].split('/');
+          m.fpsN = int.parse(nd[0]);
+          m.fpsD = nd.length > 1 ? int.parse(nd[1]) : 1;
+        case 'frames':
+          m.frames = int.parse(f[1]);
+        case 'audio':
+          m.audio = f[1] == '1';
+        case 'fail':
+          if (f[1] == 'open') throw StateError('the test media says it cannot be opened');
+          if (f[1] == 'frame' && f.length > 2) m.failFrame = int.parse(f[2]);
+      }
+    }
+    if (m.w <= 0 || m.h <= 0 || m.fpsN <= 0 || m.fpsD <= 0 || m.frames <= 0) throw StateError('$url lacks a size, fps or frames');
+    opened++;
+    return m;
+  }
+}
+
+class _TestMedia extends MediaSession {
+  _TestMedia(this.d);
+
+  final _TestDecoder d;
+  var w = 0, h = 0, fpsN = 10, fpsD = 1, frames = 0, failFrame = -1;
+  var audio = false;
+
+  @override
+  MediaInfo get info => MediaInfo(
+      duration: '${frames * fpsD}/${fpsN}s', width: w, height: h, fps: '$fpsN/$fpsD', hasAudio: audio);
+
+  /// An exact `N/Ds` or decimal `2.5s` time as num/den.
+  static (int, int) _ratio(String t) {
+    t = t.endsWith('s') ? t.substring(0, t.length - 1) : t;
+    if (t.contains('/')) {
+      final p = t.split('/');
+      return (int.parse(p[0]), int.parse(p[1]));
+    }
+    final p = t.split('.');
+    final frac = p.length > 1 ? p[1] : '';
+    var den = 1;
+    for (var i = 0; i < frac.length; i++) {
+      den *= 10;
+    }
+    return (int.parse(p[0] + frac), den);
+  }
+
+  @override
+  MediaFrame frame(MediaRequest req) {
+    final (tn, td) = _ratio(req.time);
+    var n = tn * fpsN ~/ (td * fpsD);
+    if (n < 0) n = 0;
+    if (n >= frames) n = frames - 1;
+    if (failFrame >= 0 && n >= failFrame) throw StateError('the test media says frame $n cannot be decoded');
+    var fw = req.width, fh = req.height;
+    if (fw <= 0 || fh <= 0) {
+      fw = w;
+      fh = h;
+    }
+    final px = Uint8List(fw * fh * 4);
+    final bar = n * w ~/ frames, bw = w ~/ 16 > 1 ? w ~/ 16 : 1;
+    final dw = w - 1 > 1 ? w - 1 : 1, dh = h - 1 > 1 ? h - 1 : 1;
+    for (var y = 0; y < fh; y++) {
+      for (var x = 0; x < fw; x++) {
+        final xx = x * w ~/ fw, yy = y * h ~/ fh, i = (y * fw + x) * 4;
+        var r = n * 37 % 256, g = xx * 255 ~/ dw, b = yy * 255 ~/ dh;
+        if (xx >= bar && xx < bar + bw) r = g = b = 255;
+        px[i] = r;
+        px[i + 1] = g;
+        px[i + 2] = b;
+        px[i + 3] = 255;
+      }
+    }
+    return MediaFrame('${n * fpsD}/${fpsN}s', fw, fh, px);
+  }
+
+  @override
+  void close() {
+    d.closed++;
+    if (d.failClose) throw StateError('the test media cannot be closed');
+  }
+}
+
+/// kin/scripts/limits.go's probe decoder: fails to open, at the media time [failAt], or answers a byte too many.
+class _ProbeDecoder extends MediaDecoder {
+  _ProbeDecoder({this.failOpen = false, this.badSize = false, this.failAt});
+
+  final bool failOpen, badSize;
+  final String? failAt;
+
+  @override
+  String get name => 'probe';
+
+  @override
+  List<String> get capabilities => const ['video'];
+
+  @override
+  MediaSession open(Uint8List blob, String url) {
+    if (failOpen) throw StateError('no codec');
+    return _ProbeMedia(this);
+  }
+}
+
+class _ProbeMedia extends MediaSession {
+  _ProbeMedia(this.p);
+
+  final _ProbeDecoder p;
+
+  @override
+  MediaInfo get info => const MediaInfo(duration: '4s', width: 16, height: 12);
+
+  @override
+  MediaFrame frame(MediaRequest req) {
+    if (p.failAt != null && req.time == p.failAt) throw StateError('corrupt frame');
+    final px = Uint8List(req.width * req.height * 4 + (p.badSize ? 1 : 0));
+    for (var i = 0; i < px.length; i++) {
+      px[i] = i * 7 & 255;
+    }
+    for (var i = 3; i < px.length; i += 4) {
+      px[i] = 255;
+    }
+    return MediaFrame(req.time, req.width, req.height, px);
+  }
+}
+
+const _decoderDoc = '<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"64x48","fps":10,"cues":['
+    '{"id":"gone","at":"1s","op":"remove","target":"#v"}]}</script>'
+    '<style>body{margin:0}video{width:32px;height:24px}</style></head><body><video id="v" src="data:,media" autoplay></video></body></html>';
+
+String _decoderScenario() {
+  final engines = <Nome>[], scenes = <Scene>[];
+  Scene sceneOf(MediaDecoder d, [Map<String, int> limits = const {}]) {
+    final nome = Nome(NomeConfig(mediaDecoder: d, limits: limits));
+    engines.add(nome);
+    final scene = nome.scene(_decoderDoc);
+    scenes.add(scene);
+    return scene;
+  }
+
+  // One frame at `range`, its pixels; the error word when nome refused it.
+  String attempt(Scene s, String range, [BytesBuilder? into]) {
+    try {
+      s.frames(Sequence(range: range), (p) => into?.add(p.pixels));
+      return 'ok';
+    } on NomeException catch (x) {
+      return _word(x);
+    }
+  }
+
+  String refused(String r) => r == 'ok' ? 'no-error' : r;
+  try {
+    final words = <String>[refused(attempt(sceneOf(_ProbeDecoder(failOpen: true)), '0s..0.1s'))];
+    final sc = sceneOf(_ProbeDecoder(failAt: '0.7s'));
+    final first = BytesBuilder();
+    words.add(attempt(sc, '0s..0.1s', first));
+    words.add(refused(attempt(sc, '0.7s..0.8s')));
+    final again = BytesBuilder();
+    final a = first.toBytes(), b = (attempt(sc, '0s..0.1s', again), again.toBytes()).$2;
+    words.add(a.isNotEmpty && a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x) ? 'reused' : 'not-reused');
+    words.add(refused(attempt(sceneOf(_ProbeDecoder(badSize: true)), '0s..0.1s')));
+    final full = sceneOf(_ProbeDecoder()), tight = sceneOf(_ProbeDecoder(), const {'media-bytes': 1});
+    var same = true;
+    for (final t in ['0s..0.1s', '0.7s..0.8s', '0s..0.1s', '0.3s..0.4s', '0.7s..0.8s']) {
+      final x = BytesBuilder(), y = BytesBuilder();
+      if (attempt(full, t, x) != 'ok' || attempt(tight, t, y) != 'ok') same = false;
+      final p = x.toBytes(), q = y.toBytes();
+      if (p.length != q.length || [for (var i = 0; i < p.length; i++) p[i] == q[i]].any((e) => !e)) same = false;
+    }
+    words.add(same ? 'bounded' : 'not-bounded');
+    return words.join(' ');
+  } finally {
+    for (final s in scenes) {
+      s.close();
+    }
+    for (final e in engines) {
+      e.close();
+    }
+  }
 }

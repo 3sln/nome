@@ -446,7 +446,8 @@ public final class Scene implements AutoCloseable {
      * Throws {@code media-decoder-failed} when a session failed to close (the
      * rest are closed).
      */
-    @Override public void close() {
+    @Override
+    public void close() {
         NomeException.guard(() -> {
             synchronized (lock) {
                 String errs = media.close();

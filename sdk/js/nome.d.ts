@@ -156,6 +156,61 @@ export declare class Time {
 /** A scene time: a Time, or its text. */
 export type TimeLike = Time | string;
 
+/**
+ * VT6: what a decoder knows of a source once it is open. `duration` exact
+ * (null or absent when unknown); `width` x `height` its natural size (0 with
+ * no video); `fps` `N/D` or ""; `primaries` and `transfer` "" for sRGB.
+ */
+export interface MediaInfo {
+  duration?: TimeLike | null;
+  width: number;
+  height: number;
+  fps?: string;
+  hasAudio?: boolean;
+  primaries?: string;
+  transfer?: string;
+}
+
+/** VT6: the picture at media time `time`, drawn at about `width` x `height`; `format` is a hint. */
+export interface MediaRequest {
+  time: Time;
+  width: number;
+  height: number;
+  format: "rgba8";
+}
+
+/**
+ * VT6: a decoder's answer: `width` x `height` pixels in `format` (`rgba8`,
+ * premultiplied, the default, or `rgba8-straight`), rows top to bottom, at
+ * presentation time `time`. `pixels` null is an absent frame (the poster).
+ */
+export interface MediaFrame {
+  time: TimeLike;
+  width: number;
+  height: number;
+  format?: "" | "rgba8" | "rgba8-straight";
+  pixels: Uint8Array | Uint8ClampedArray | ArrayBuffer | null;
+}
+
+/** VT6: one open source; nome serialises a session's calls. */
+export interface MediaSession {
+  info: MediaInfo | (() => MediaInfo | Promise<MediaInfo>);
+  frame(req: MediaRequest): MediaFrame | Promise<MediaFrame>;
+  close?(): void | Promise<void>;
+}
+
+/**
+ * VT6: the MediaDecoder port. `open` is given the bytes the engine's
+ * resolvers loaded for the element's `src`. An error from any call is
+ * `media-decoder-failed` (kind refused); the scene stays usable.
+ */
+export interface MediaDecoder {
+  name: string;
+  /** Words (`video`, `audio-probe`); unknown ones are ignored. */
+  capabilities: string[];
+  open(blob: Uint8Array, url: string): MediaSession | Promise<MediaSession>;
+}
+
 /** One timeline diagnostic (SPEC-VT). */
 export interface SceneDiagnostic {
   name: string;
@@ -207,7 +262,12 @@ export declare class Scene {
   /** Renders `seq` through `encoder` into `write`; resolves to the bytes written. */
   encode(seq: Sequence, settings: Record<string, string | number> | undefined, encoder: Encoder,
          write: (bytes: Uint8Array) => void | Promise<void>, options?: { signal?: AbortSignal }): Promise<number>;
-  /** Releases the scene's handle; the scene cannot be used afterwards. */
+  /**
+   * VT6: closes the scene's media sessions; the scene renders again after it,
+   * opening them anew. A failing session close is `media-decoder-failed`.
+   */
+  close(): Promise<void>;
+  /** Releases the scene's handle (closing its media sessions); the scene cannot be used afterwards. */
   drop(): void;
 }
 
@@ -316,6 +376,8 @@ export interface RasterBackend {
 export declare class Config {
   /** Installs a renderer on the calling JS realm; null restores the built-in. */
   rasterBackend(backend: RasterBackend | null): this;
+  /** VT6: the decoder scenes' `<video>` and `<audio>` are opened with; null (the default) is none. */
+  mediaDecoder(decoder: MediaDecoder | null): this;
   setting(name: string, value: string): this;
   /** The press's ICC profile (B13): PDF/X's output intent and the CMYK sRGB converts to. */
   outputIntent(profile: Uint8Array): this;

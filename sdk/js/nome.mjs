@@ -751,6 +751,7 @@ export class Config {
     this._provider = null;
     this._packs = null;
     this._rasterBackend = null;
+    this._decoder = null;
   }
 
   // Who answers this config's pack requests (D1462): a `Packs`, or null (the
@@ -782,6 +783,7 @@ export class Config {
     for (const [k, v] of this._fontPacks) c._fontPacks.set(k, v);
     c._provider = this._provider;
     c._rasterBackend = this._rasterBackend;
+    c._decoder = this._decoder;
     return c;
   }
 
@@ -825,6 +827,31 @@ export class Config {
     this.expander(tag, null, options.token);
     this._expanders.delete(tag);
     this._generators.set(tag, { open, replayable: !!options.replayable });
+    return this;
+  }
+
+  /**
+   * VT6: the MediaDecoder a scene's `<video>` and `<audio>` elements are
+   * opened with: `{ name, capabilities, open(blob, url) }`, `open` answering
+   * a session `{ info, frame(request), close?() }` (`info` an object or a
+   * method). Any of them may be async. null, the default, is none: posters
+   * only, and media with no duration. An error from the decoder fails the
+   * render that needed it with `media-decoder-failed` (kind refused); the
+   * scene stays usable.
+   */
+  mediaDecoder(decoder) {
+    if (decoder !== null && (typeof decoder?.open !== "function" || typeof decoder.name !== "string" ||
+        !Array.isArray(decoder.capabilities) || !decoder.capabilities.every((w) => typeof w === "string"))) {
+      throw kinded("nome: a media decoder needs a name, capability words and an open function", "config", "", TypeError);
+    }
+    const parts = [decoder?.name ?? "", decoder?.capabilities.join(" ") ?? ""].map((v) => this._nome._send(v));
+    try {
+      if (this._x.nome_config_media_decoder(this._id, decoder ? 1 : 0, ...parts.flat()) !== 0)
+        throw kinded("nome: no such config", "config");
+      this._decoder = decoder;
+    } finally {
+      for (const [p, n] of parts) this._nome._free(p, n);
+    }
     return this;
   }
 
@@ -1055,6 +1082,7 @@ export class Config {
     e._config = this;
     e._packs = this._packs;
     e._rasterBackend = this._rasterBackend;
+    e._decoder = this._decoder;
     return e;
   }
 }
@@ -1602,6 +1630,26 @@ function supplyRenderAssets(engine, doc) {
     .then(([dictionary, resources]) => resources + Number(dictionary));
 }
 
+// One URL through the engine's resolvers: bytes, null (nothing answers it),
+// or `{ kind, message }` (2 denied, 3 failed; a resolver that threw failed).
+async function fetchThrough(engine, u) {
+  const scheme = u.slice(0, u.indexOf(":"));
+  let f = scheme === "nome-font" ? bundledFont : engine._resolvers.get(scheme);
+  if (scheme === "nome-font") {
+    const [fp, fn] = engine._nome._send(u);
+    const face = engine._x.nome_font_id(fp, fn);
+    engine._nome._free(fp, fn);
+    const entry = engine._fontPacks.get(face);
+    if (entry) f = () => packFont(entry);
+  }
+  if (!f) return null;
+  try {
+    return typeof f === "function" ? await f(u) : await stockResolve(engine, f, u);
+  } catch (error) {
+    return { kind: 3, message: error?.message ?? String(error) };
+  }
+}
+
 async function supplyWanted(engine, doc) {
   const said = engine._nome._said(engine._x.nome_wanted(doc._h));
   const urls = said === "" ? [] : said.split("\n");
@@ -1609,23 +1657,7 @@ async function supplyWanted(engine, doc) {
   // ALL OF THEM AT ONCE, which is SPEC §2.0.3's rule for expansion applied here:
   // "several things needed at once are requested as a set ... so a slow data source
   // is not serialised behind a slow file".
-  const got = await Promise.all(urls.map(async (u) => {
-    const scheme = u.slice(0, u.indexOf(":"));
-    let f = scheme === "nome-font" ? bundledFont : engine._resolvers.get(scheme);
-    if (scheme === "nome-font") {
-      const [fp, fn] = engine._nome._send(u);
-      const face = engine._x.nome_font_id(fp, fn);
-      engine._nome._free(fp, fn);
-      const entry = engine._fontPacks.get(face);
-      if (entry) f = () => packFont(entry);
-    }
-    if (!f) return [u, null];
-    try {
-      return [u, typeof f === "function" ? await f(u) : await stockResolve(engine,f,u)];
-    } catch (error) {
-      return [u, {kind:3,message:error?.message??String(error)}];
-    }
-  }));
+  const got = await Promise.all(urls.map(async (u) => [u, await fetchThrough(engine, u)]));
   for (const [u, b] of got) {
     const [up, un] = engine._nome._send(u);
     // AND A FETCH THAT FAILED IS SUPPLIED AS ABSENT rather than left unanswered.
@@ -2061,6 +2093,26 @@ export class Scene {
     this._h = h;
     this._load = load;
     this._busy = false;
+    // VT6: the decoder's open sessions by source URL, and the URLs answered
+    // since the last close (a second ask for one is the module's mistake).
+    this._sessions = new Map();
+    this._answered = new Set();
+  }
+
+  // VT6: a plan (`nome_scene_batch`, `nome_scene_sequence`) that answered -4
+  // wanted its media opened: opened through the decoder and planned again.
+  async _plan(call) {
+    for (;;) {
+      const n = sceneCall(this._nome, this._x, call);
+      if (n !== -4) return n;
+      if (await supplyMedia(this) === 0) throw kinded("nome: a plan wanted media and named none", "internal");
+    }
+  }
+
+  // A step's -4: what the frame wanted, resources and media both, supplied.
+  async _supplyStep() {
+    const [r, m] = [await supplyWanted(this._engine, { _h: this._load }), await supplyMedia(this)];
+    if (r + m === 0) throw kinded("nome: a frame wanted resources and named none", "internal");
   }
 
   _handle() {
@@ -2106,26 +2158,23 @@ export class Scene {
     if (this._busy) throw kinded("vt-busy: a scene renders one batch at a time; finish or leave the other loop first", "refused", "vt-busy");
     const [tp, tn] = this._nome._send(Array.from(times, (t) => timeText(this._nome, t)).join("\n"));
     const [sp, sn] = this._nome._send(settingLines(this._nome, settings));
-    let batch;
-    try {
-      batch = sceneCall(this._nome, this._x, () => this._x.nome_scene_batch(h, tp, tn, sp, sn));
-    } finally {
-      this._nome._free(tp, tn);
-      this._nome._free(sp, sn);
-    }
+    let batch = -1;
     this._busy = true;
     try {
+      try {
+        batch = await this._plan(() => this._x.nome_scene_batch(h, tp, tn, sp, sn));
+      } finally {
+        this._nome._free(tp, tn);
+        this._nome._free(sp, sn);
+      }
       for (;;) {
         signal?.throwIfAborted();
         const n = this._nome._guardCall(() => this._x.nome_scene_batch_next(batch));
         if (n === -3) return;
-        // THE FRAME WANTED SOMETHING (a bundled face, an image): supplied
-        // through the engine's resolvers, and the same frame made again.
-        if (n === -4) {
-          if (await supplyWanted(this._engine, { _h: this._load }) === 0)
-            throw kinded("nome: a frame wanted resources and named none", "internal");
-          continue;
-        }
+        // THE FRAME WANTED SOMETHING (a bundled face, an image, a decoded
+        // picture): supplied through the engine's resolvers and the media
+        // decoder, and the same frame made again.
+        if (n === -4) { await this._supplyStep(); continue; }
         if (n === -2) throw sceneError(this._nome, this._x);
         if (n < 0) throw kinded("nome: the batch has been dropped", "internal");
         const frame = new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
@@ -2134,7 +2183,7 @@ export class Scene {
       }
     } finally {
       this._busy = false;
-      if (!this._nome.dead) this._x.nome_scene_batch_drop(batch);
+      if (batch >= 0 && !this._nome.dead) this._x.nome_scene_batch_drop(batch);
     }
   }
 
@@ -2169,14 +2218,14 @@ export class Scene {
     if (this._busy) throw kinded("vt-busy: a scene renders one batch at a time; finish or leave the other loop first", "refused", "vt-busy");
     const nome = this._nome, x = this._x;
     const parts = [String(seq.range ?? ""), String(seq.fps ?? ""), settingLines(nome, settings), formats.join("\n")].map((v) => nome._send(v));
-    let plan;
-    try {
-      plan = sceneCall(nome, x, () => x.nome_scene_sequence(h, ...parts.flat()));
-    } finally {
-      for (const [p, n] of parts) nome._free(p, n);
-    }
+    let plan = -1;
     this._busy = true;
     try {
+      try {
+        plan = await this._plan(() => x.nome_scene_sequence(h, ...parts.flat()));
+      } finally {
+        for (const [p, n] of parts) nome._free(p, n);
+      }
       const info = JSON.parse(nome._said(x.nome_scene_sequence_info(plan)));
       info.start = new Time(info.start);
       info.duration = new Time(info.duration);
@@ -2185,11 +2234,7 @@ export class Scene {
         signal?.throwIfAborted();
         const n = nome._guardCall(() => x.nome_scene_sequence_next(plan));
         if (n === -3) return;
-        if (n === -4) {
-          if (await supplyWanted(this._engine, { _h: this._load }) === 0)
-            throw kinded("nome: a frame wanted resources and named none", "internal");
-          continue;
-        }
+        if (n === -4) { await this._supplyStep(); continue; }
         if (n === -2) throw sceneError(nome, x);
         if (n < 0) throw kinded("nome: the sequence has been dropped", "internal");
         const pixels = new Uint8Array(x.memory.buffer, x.nome_result_ptr(), n).slice();
@@ -2199,7 +2244,7 @@ export class Scene {
       }
     } finally {
       this._busy = false;
-      if (!nome.dead) x.nome_scene_sequence_drop(plan);
+      if (plan >= 0 && !nome.dead) x.nome_scene_sequence_drop(plan);
     }
   }
 
@@ -2236,14 +2281,123 @@ export class Scene {
     try { return await session.finish(); } catch (e) { throw failed(e); }
   }
 
-  // A scene is dropped explicitly, as a document is.
+  /**
+   * VT6: closes the scene's media sessions (a scene made with a media
+   * decoder holds one a source). The scene renders again after it, opening
+   * them anew. A session's `close` that fails is `media-decoder-failed`,
+   * after every session was asked.
+   */
+  async close() {
+    const h = this._handle();
+    if (this._busy) throw kinded("vt-busy: a scene renders one batch at a time; finish or leave the other loop first", "refused", "vt-busy");
+    const sessions = [...this._sessions.values()];
+    this._sessions.clear();
+    this._answered.clear();
+    this._nome._guardCall(() => this._x.nome_scene_close(h));
+    const errs = [];
+    for (const sess of sessions) {
+      try { await sess.close?.(); } catch (e) { errs.push(e?.message ?? String(e)); }
+    }
+    if (errs.length) throw kinded(`media-decoder-failed: closing: ${errs.join("; ")}`, "refused", "media-decoder-failed");
+  }
+
+  // A scene is dropped explicitly, as a document is; its media sessions are
+  // closed, their errors unheard.
   drop() {
     if (this._h >= 0 && !this._nome.dead) {
       this._x.nome_scene_drop(this._h);
       this._x.nome_scene_load_drop(this._load);
     }
     this._h = -1;
+    for (const sess of this._sessions.values()) closeQuietly(sess);
+    this._sessions.clear();
+    this._answered.clear();
   }
+}
+
+function closeQuietly(sess) {
+  try { Promise.resolve(sess.close?.()).catch(() => {}); } catch { /* unheard */ }
+}
+
+// --- MEDIA DECODERS (VT6; SPEC-VT 4) -------------------------------------------
+//
+// A MediaDecoder is a JavaScript object: `{ name, capabilities, open(blob, url)
+// -> { info, frame(request), close?() } }`, any of whose methods may be async.
+// The module's config holds a shim that answers out of what this side supplied
+// (host/wasm: "VT6: the MediaDecoder port"); a plan or a frame that needed an
+// open or a picture it did not have answers -4, and this reads what it wanted
+// (`nome_media_wanted`), asks the decoder, supplies the answers and lets the
+// caller ask again. The source's bytes come through the engine's resolvers, as
+// every other load does, and never enter the module.
+
+const FRAME_FORMATS = ["", "rgba8", "rgba8-straight"];
+
+async function supplyMedia(scene) {
+  const nome = scene._nome, x = scene._x, engine = scene._engine, dec = engine._decoder;
+  const said = nome._said(x.nome_media_wanted(scene._handle()));
+  if (said === "") return 0;
+  const wants = said.split("\n").map((l) => l.split("\t"));
+  if (!dec) throw kinded("nome: the module asked for media and the engine has no decoder", "internal");
+  const name = dec.name;
+  const reason = (e) => e?.message ?? String(e);
+  const failed = (m) => kinded(`media-decoder-failed: the \`${name}\` decoder ${m}`, "refused", "media-decoder-failed");
+  const call = (f, ...vals) => {
+    const parts = vals.map((v) => typeof v === "number" ? null : nome._send(v));
+    try {
+      return nome._guardCall(() => f(scene._handle(), ...vals.flatMap((v, i) => parts[i] ?? [v])));
+    } finally {
+      for (const p of parts) if (p) nome._free(p[0], p[1]);
+    }
+  };
+  // EVERY OPEN AT ONCE, as a round's loads are fetched.
+  await Promise.all(wants.filter((w) => w[0] === "open").map(async ([, url]) => {
+    if (scene._answered.has(url)) throw kinded(`nome: the module asked again for the media ${url}`, "internal");
+    scene._answered.add(url);
+    const b = await fetchThrough(engine, url);
+    const blob = b instanceof Uint8Array ? b : b?.bytes instanceof Uint8Array ? b.bytes : null;
+    if (blob === null) {
+      const kind = b && (b.kind === 2 || b.kind === 3) ? b.kind : 1;
+      call(x.nome_media_failed, url, kind, kind === 1 ? "" : String(b.message ?? ""));
+      return;
+    }
+    let sess, info;
+    try {
+      sess = await dec.open(blob, url);
+      if (!sess) throw new Error("open answered no session");
+      info = typeof sess.info === "function" ? await sess.info() : sess.info;
+    } catch (e) {
+      if (sess) closeQuietly(sess);
+      scene._answered.delete(url);
+      throw failed(`could not open ${url}: ${reason(e)}`);
+    }
+    if (scene._h < 0) { closeQuietly(sess); return; }
+    scene._sessions.set(url, sess);
+    const i = info ?? {};
+    const text = [i.duration == null ? "" : String(i.duration), (i.width ?? 0) | 0, (i.height ?? 0) | 0,
+      String(i.fps ?? ""), i.hasAudio ? 1 : 0, String(i.primaries ?? ""), String(i.transfer ?? "")].join("\t");
+    if (call(x.nome_media_opened, name, url, text) === -2) throw sceneError(nome, x);
+  }));
+  // THE FRAMES ONE AT A TIME: nome serialises a session's calls.
+  for (const [kind, url, t, w, h] of wants) {
+    if (kind !== "frame") continue;
+    const sess = scene._sessions.get(url);
+    if (!sess) throw kinded(`nome: the module asked for a frame of ${url}, which is not open`, "internal");
+    let f;
+    try { f = await sess.frame({ time: new Time(t), width: Number(w), height: Number(h), format: "rgba8" }); }
+    catch (e) { throw failed(`failed on ${url} at ${t}: ${reason(e)}`); }
+    if (scene._h < 0) return 0;
+    const px = f?.pixels == null ? null
+      : f.pixels instanceof Uint8Array ? f.pixels
+      : ArrayBuffer.isView(f.pixels) ? new Uint8Array(f.pixels.buffer, f.pixels.byteOffset, f.pixels.byteLength)
+      : new Uint8Array(f.pixels);
+    const format = String(f?.format ?? "");
+    if (px && !FRAME_FORMATS.includes(format))
+      throw failed(`answered ${url} at ${t} in \`${format}\`; nome takes rgba8 and rgba8-straight`);
+    const r = call(x.nome_media_frame, name, url, t, Number(w), Number(h), px ? 1 : 0,
+      f?.time == null ? "" : String(f.time), (f?.width ?? 0) | 0, (f?.height ?? 0) | 0, format, px ?? new Uint8Array(0));
+    if (r === -2) throw sceneError(nome, x);
+  }
+  return wants.length;
 }
 
 // --- SEQUENCES AND ENCODERS (VT5; SPEC-VT 5) ----------------------------------
