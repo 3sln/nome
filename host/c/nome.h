@@ -616,6 +616,112 @@ int32_t nome_ctx_expand(nome_context *ctx, int32_t node,
                         nome_str *out_state, int32_t *out_has,
                         int32_t *out_live);
 
+/* --- scenes and frame sequences (VT5, SPEC-VT 5 and 6) ---------------------
+ *
+ * A SCENE is a document and its timeline, read once; a SEQUENCE of it is exact
+ * frame times (`range` "A..B", either end optional, "" the whole scene; `fps`
+ * "30", "24000/1001", "" the timeline's, else 30), drawn as PICTURES: a
+ * picture is a run of `span` identical consecutive frames, starting at frame
+ * `index`, at `time` (canonical text, "0.7s", "1001/24000s"). `settings` is
+ * `name=value` a line (a quality preset, output-scale, raster-dpi, ...), ""
+ * none. Pixels are width * height * 4 bytes of RGBA8, premultiplied unless the
+ * stream's format is "rgba8-straight"; `damage`, when damage_count >= 0, lists
+ * the regions outside which a picture is the previous one's (0 regions: the
+ * same pictures), -1 is unknown. Everything nome hands a callback is borrowed
+ * for that call. Every call answers -1 (NULL) on a failure, with
+ * nome_last_error and its kind: a sequence past the `frames` limit is kind
+ * `limit`, refused before any picture is drawn. */
+typedef struct nome_scene nome_scene;
+/* `timeline` NULL reads the document's own <script
+ * type="application/nome-timeline+json">; a timeline with errors still makes a
+ * scene whose diagnostics say what is wrong, and whose sequences refuse. */
+nome_scene *nome_scene_new(const nome_engine *eng, const char *src, int32_t len,
+                           const char *timeline, int32_t timeline_len);
+void nome_scene_free(nome_scene *scene);
+/* One timeline diagnostic (SPEC-VT 7): name (`vt-...`), severity (error,
+ * warning, info), message, the cue's id, an RFC 6901 pointer, a 1-based line
+ * and column (0: no place). */
+typedef struct {
+    nome_str name, severity, message, cue, pointer;
+    int32_t line, col;
+} nome_diagnostic;
+/* Every diagnostic, `*out_len` of them (NULL when none); free the array and its
+ * strings with nome_diagnostics_free. */
+nome_diagnostic *nome_scene_diagnostics(const nome_scene *scene, int32_t *out_len);
+void nome_diagnostics_free(nome_diagnostic *diagnostics, int32_t len);
+/* The authored size in CSS px (the timeline's size, else 1920x1080); 0, or -1. */
+int32_t nome_scene_size(const nome_scene *scene, int32_t *width, int32_t *height);
+
+typedef struct nome_picture {
+    int32_t index, span;
+    const char *time;
+    uint32_t width, height;
+    const uint8_t *pixels;
+    size_t pixels_len;
+    const nome_raster_rect *damage;
+    int32_t damage_count;
+} nome_picture;
+/* Each picture, in index order, one call at a time. Answer 0 to go on; a
+ * positive answer stops the sequence, and nome_scene_frames answers it with no
+ * error recorded. Pixels are premultiplied RGBA8. Returns 0 when every picture
+ * was given, the callback's answer when it stopped, or -1. */
+typedef int32_t (*nome_picture_fn)(void *user, const nome_picture *picture);
+int32_t nome_scene_frames(const nome_scene *scene, const char *range, int32_t range_len,
+                          const char *fps, int32_t fps_len, const char *settings, int32_t settings_len,
+                          nome_picture_fn each, void *user);
+
+/* THE ENCODER PORT (VT-160): what makes a file of a sequence. `formats` are
+ * frame format names, best first, separated by spaces or commas ("rgba8"
+ * premultiplied, "rgba8-straight"); `alpha` 0 says the encoder keeps no alpha
+ * (a frame with transparency then adds the warning vt-alpha-dropped). open
+ * gets the stream and stores its session handle (any pointer) in *session;
+ * frame gets each picture in index order; finish flushes and stores the bytes
+ * it wrote in *written; notice (may be NULL) hears one sentence about the
+ * stream; close (may be NULL) is called once for every session open made,
+ * after finish or a failure. Each writes its bytes through `write(write_user,
+ * ...)`, which answers 0, or nonzero when the caller's writer refused them.
+ * open, frame and finish answer 0, or nonzero with a NUL-terminated reason in
+ * `error` (error_cap bytes): the encode then fails with `encoder-failed: the
+ * `NAME` encoder failed: REASON`, kind refused, and no retry. */
+typedef struct nome_stream_info {
+    uint32_t width, height;
+    const char *fps;        /* the rate, an exact "N/D" */
+    const char *start, *duration;
+    const char *format;     /* the frame format chosen from `formats` */
+    int32_t frames, pictures, dpi;
+} nome_stream_info;
+typedef int32_t (*nome_encoder_open_fn)(void *user, const nome_stream_info *info, nome_write_fn write,
+                                        void *write_user, void **session, char *error, int32_t error_cap);
+typedef int32_t (*nome_encoder_frame_fn)(void *session, const nome_picture *picture, nome_write_fn write,
+                                         void *write_user, char *error, int32_t error_cap);
+typedef int32_t (*nome_encoder_finish_fn)(void *session, nome_write_fn write, void *write_user,
+                                          int64_t *written, char *error, int32_t error_cap);
+typedef void (*nome_encoder_notice_fn)(void *session, const char *text, int32_t text_len);
+typedef void (*nome_encoder_close_fn)(void *session);
+typedef struct nome_encoder {
+    void *user;
+    const char *name;
+    const char *formats;
+    int32_t alpha;
+    nome_encoder_open_fn open;
+    nome_encoder_frame_fn frame;
+    nome_encoder_finish_fn finish;
+    nome_encoder_notice_fn notice; /* may be NULL */
+    nome_encoder_close_fn close;   /* may be NULL */
+} nome_encoder;
+/* One of nome's built-in encoders -- "gif", "apng", or "png" (a PNG datastream
+ * a frame) -- as an encoder table a program may call, wrap, or pass to
+ * nome_scene_encode; NULL and kind config for a name nome does not know. Free
+ * with nome_encoder_free, which frees only what nome_encoder_builtin answered. */
+nome_encoder *nome_encoder_builtin(const char *name, int32_t len);
+void nome_encoder_free(nome_encoder *encoder);
+/* Renders the sequence through `encoder` (read during the call; NULL is
+ * `vt-encoder-required`: a library never picks one), its bytes handed to
+ * `write` as they are made. Returns what the encoder says it wrote, or -1. */
+int64_t nome_scene_encode(const nome_scene *scene, const char *range, int32_t range_len,
+                          const char *fps, int32_t fps_len, const char *settings, int32_t settings_len,
+                          const nome_encoder *encoder, nome_write_fn write, void *user);
+
 #ifdef __cplusplus
 }
 #endif

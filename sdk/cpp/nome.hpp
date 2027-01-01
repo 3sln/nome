@@ -27,6 +27,8 @@
 #include <functional>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -974,6 +976,301 @@ private:
     nome_tree *raw_;
 };
 
+// --- scenes and frame sequences (VT5) --------------------------------------
+//
+// THE FOUR BLOCKING HOSTS' SHAPE (Go's `Scene.Frames`/`Encode`, Rust's, Java's,
+// C#'s): a `Scene` from `Engine::scene`, its `diagnostics()` and `size()`,
+// `frames()` with a closure, and `encode()` through an `Encoder` -- a class a
+// program writes, or nome's own by name (`BuiltinEncoder("gif")`). What an
+// encoder method throws is the encode's `encoder-failed` (kind refused), and
+// what a `frames` closure throws is rethrown as it was, after nome has
+// stopped: neither crosses the C ABI.
+
+/// One timeline diagnostic (SPEC-VT 7).
+struct Diagnostic {
+    std::string name, severity, message, cue, pointer;
+    int32_t line = 0, col = 0;
+};
+/// A sequence: `range` "A..B" (either end optional; "" the whole scene) and
+/// `fps` ("" the timeline's, else 30).
+struct Sequence {
+    std::string range, fps;
+};
+/// A sequence's settings: a quality preset, output-scale, raster-dpi, ...
+using Settings = std::map<std::string, std::string>;
+/// What an encoder is opened with: the raster size, the exact rate "N/D",
+/// the first frame's time and the duration, frame and picture counts, the
+/// raster dpi, and the frame format chosen from the encoder's.
+struct StreamInfo {
+    uint32_t width = 0, height = 0;
+    std::string fps, start, duration, format;
+    int32_t frames = 0, pictures = 0, dpi = 0;
+};
+/// One picture: sequence frames `index` .. `index + span - 1`, the first at
+/// `time`; `size` bytes of RGBA8 at `pixels`, valid for the call; `damage`,
+/// when set, the regions outside which it is the previous picture.
+struct Picture {
+    int32_t index = 0, span = 1;
+    std::string time;
+    uint32_t width = 0, height = 0;
+    const uint8_t *pixels = nullptr;
+    size_t size = 0;
+    std::optional<std::vector<RasterRect>> damage;
+};
+/// What an encoder takes: frame format names, best first, and whether it keeps alpha.
+struct EncoderCapabilities {
+    std::vector<std::string> formats{"rgba8"};
+    bool alpha = true;
+};
+/// Where an encoder's bytes go: the caller's writer. `write` throws when the
+/// writer refused them.
+class Writer {
+public:
+    Writer(nome_write_fn fn, void *user) : fn_(fn), user_(user) {}
+    void write(const uint8_t *bytes, size_t len) {
+        while (len > 0) {
+            int32_t n = len > 0x7fffffff ? 0x7fffffff : static_cast<int32_t>(len);
+            if (fn_(user_, bytes, n) != 0) throw std::runtime_error("the writer refused the bytes");
+            bytes += n;
+            len -= static_cast<size_t>(n);
+        }
+    }
+    void write(std::string_view s) { write(reinterpret_cast<const uint8_t *>(s.data()), s.size()); }
+    nome_write_fn fn() const { return fn_; }
+    void *user() const { return user_; }
+private:
+    nome_write_fn fn_;
+    void *user_;
+};
+/// One stream: `frame` once a picture, in order, then `finish` once,
+/// answering the bytes written. Destroying it closes it.
+class EncoderSession {
+public:
+    virtual ~EncoderSession() = default;
+    virtual void frame(const Picture &picture, Writer &out) = 0;
+    virtual int64_t finish(Writer &out) = 0;
+    /// One sentence about the stream.
+    virtual void notice(std::string_view) {}
+};
+/// Makes a file of a frame sequence (VT-160's Encoder port).
+class Encoder {
+public:
+    virtual ~Encoder() = default;
+    virtual std::string name() const = 0;
+    virtual EncoderCapabilities capabilities() const = 0;
+    virtual std::unique_ptr<EncoderSession> open(const StreamInfo &info, Writer &out) = 0;
+    /// nome's own table, for the built-ins; nullptr for an encoder of yours.
+    virtual const nome_encoder *table() const { return nullptr; }
+};
+
+namespace detail {
+inline StreamInfo stream_info(const nome_stream_info *i) {
+    StreamInfo s;
+    s.width = i->width; s.height = i->height;
+    s.fps = i->fps ? i->fps : ""; s.start = i->start ? i->start : ""; s.duration = i->duration ? i->duration : "";
+    s.format = i->format ? i->format : "";
+    s.frames = i->frames; s.pictures = i->pictures; s.dpi = i->dpi;
+    return s;
+}
+inline nome_stream_info stream_info(const StreamInfo &s) {
+    nome_stream_info i{};
+    i.width = s.width; i.height = s.height;
+    i.fps = s.fps.c_str(); i.start = s.start.c_str(); i.duration = s.duration.c_str(); i.format = s.format.c_str();
+    i.frames = s.frames; i.pictures = s.pictures; i.dpi = s.dpi;
+    return i;
+}
+inline Picture picture(const nome_picture *p) {
+    Picture f;
+    f.index = p->index; f.span = p->span; f.time = p->time ? p->time : "";
+    f.width = p->width; f.height = p->height; f.pixels = p->pixels; f.size = p->pixels_len;
+    if (p->damage_count >= 0) {
+        std::vector<RasterRect> d;
+        for (int32_t i = 0; i < p->damage_count; i++) d.push_back({p->damage[i].x0, p->damage[i].y0, p->damage[i].x1, p->damage[i].y1});
+        f.damage = std::move(d);
+    }
+    return f;
+}
+inline std::string setting_lines(const Settings &s) {
+    std::string out;
+    for (const auto &kv : s) { out += kv.first; out += '='; out += kv.second; out += '\n'; }
+    return out;
+}
+inline int32_t len(const std::string &s) { return static_cast<int32_t>(s.size()); }
+}  // namespace detail
+
+/// One of nome's kin encoders: `gif`, `apng` or `png` (a PNG datastream a
+/// frame). Throws kind config for a name nome does not know.
+class BuiltinEncoder : public Encoder {
+public:
+    explicit BuiltinEncoder(std::string_view name)
+        : raw_(nome_encoder_builtin(name.data(), static_cast<int32_t>(name.size()))) {
+        if (!raw_) throw detail::last_failure();
+    }
+    ~BuiltinEncoder() override { nome_encoder_free(raw_); }
+    BuiltinEncoder(const BuiltinEncoder &) = delete;
+    BuiltinEncoder &operator=(const BuiltinEncoder &) = delete;
+    std::string name() const override { return raw_->name; }
+    EncoderCapabilities capabilities() const override {
+        EncoderCapabilities c;
+        c.formats.clear();
+        std::string f = raw_->formats;
+        for (size_t at = 0; at < f.size();) {
+            size_t end = f.find_first_of(" ,", at);
+            if (end == std::string::npos) end = f.size();
+            if (end > at) c.formats.push_back(f.substr(at, end - at));
+            at = end + 1;
+        }
+        c.alpha = raw_->alpha != 0;
+        return c;
+    }
+    std::unique_ptr<EncoderSession> open(const StreamInfo &info, Writer &out) override {
+        nome_stream_info i = detail::stream_info(info);
+        void *session = nullptr;
+        char why[512] = {0};
+        if (raw_->open(raw_->user, &i, out.fn(), out.user(), &session, why, sizeof why) != 0) throw std::runtime_error(why);
+        return std::unique_ptr<EncoderSession>(new Session(raw_, session));
+    }
+    const nome_encoder *table() const override { return raw_; }
+private:
+    class Session : public EncoderSession {
+    public:
+        Session(const nome_encoder *t, void *s) : t_(t), s_(s) {}
+        ~Session() override { if (t_->close) t_->close(s_); }
+        void frame(const Picture &f, Writer &out) override {
+            std::vector<nome_raster_rect> rects;
+            if (f.damage) for (const auto &r : *f.damage) rects.push_back({r.x0, r.y0, r.x1, r.y1});
+            nome_picture p{f.index, f.span, f.time.c_str(), f.width, f.height, f.pixels, f.size,
+                           f.damage ? rects.data() : nullptr, f.damage ? static_cast<int32_t>(rects.size()) : -1};
+            char why[512] = {0};
+            if (t_->frame(s_, &p, out.fn(), out.user(), why, sizeof why) != 0) throw std::runtime_error(why);
+        }
+        int64_t finish(Writer &out) override {
+            int64_t n = 0;
+            char why[512] = {0};
+            if (t_->finish(s_, out.fn(), out.user(), &n, why, sizeof why) != 0) throw std::runtime_error(why);
+            return n;
+        }
+    private:
+        const nome_encoder *t_;
+        void *s_;
+    };
+    nome_encoder *raw_;
+};
+
+/// A document and its timeline, read once (`Engine::scene`). Move-only.
+class Scene {
+public:
+    ~Scene() { nome_scene_free(raw_); }
+    Scene(const Scene &) = delete;
+    Scene &operator=(const Scene &) = delete;
+    Scene(Scene &&o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+
+    /// Every timeline diagnostic, errors first in file order.
+    std::vector<Diagnostic> diagnostics() const {
+        int32_t n = 0;
+        nome_diagnostic *d = nome_scene_diagnostics(raw_, &n);
+        std::vector<Diagnostic> out;
+        for (int32_t i = 0; i < n; i++) {
+            auto s = [](const nome_str &x) { return std::string(x.ptr ? x.ptr : "", x.ptr ? static_cast<size_t>(x.len) : 0); };
+            out.push_back({s(d[i].name), s(d[i].severity), s(d[i].message), s(d[i].cue), s(d[i].pointer), d[i].line, d[i].col});
+        }
+        nome_diagnostics_free(d, n);
+        return out;
+    }
+    /// The authored size in CSS px.
+    std::pair<int32_t, int32_t> size() const {
+        int32_t w = 0, h = 0;
+        nome_scene_size(raw_, &w, &h);
+        return {w, h};
+    }
+    /// Gives each picture to `each`, in order (premultiplied RGBA8). What
+    /// `each` throws stops the sequence and is rethrown here.
+    void frames(const Sequence &seq, const Settings &settings, const std::function<void(const Picture &)> &each) const {
+        struct Ctx { const std::function<void(const Picture &)> *each; std::exception_ptr thrown; };
+        Ctx ctx{&each, nullptr};
+        auto trampoline = [](void *user, const nome_picture *p) -> int32_t {
+            Ctx *c = static_cast<Ctx *>(user);
+            try { (*c->each)(detail::picture(p)); return 0; }
+            catch (...) { c->thrown = std::current_exception(); return 1; }
+        };
+        std::string set = detail::setting_lines(settings);
+        int32_t rc = nome_scene_frames(raw_, seq.range.data(), detail::len(seq.range), seq.fps.data(), detail::len(seq.fps),
+                                       set.data(), detail::len(set), trampoline, &ctx);
+        if (ctx.thrown) std::rethrow_exception(ctx.thrown);
+        if (rc < 0) throw detail::last_failure();
+    }
+    /// Renders the sequence through `enc`, its bytes handed to `write` as they
+    /// are made (answer false to refuse them); answers what the encoder wrote.
+    /// Any encoder failure throws nome::Error `encoder-failed`.
+    int64_t encode(const Sequence &seq, const Settings &settings, Encoder &enc,
+                   const std::function<bool(const uint8_t *, size_t)> &write) const {
+        struct W { const std::function<bool(const uint8_t *, size_t)> *write; };
+        W w{&write};
+        auto put = [](void *user, const uint8_t *bytes, int32_t len) -> int32_t {
+            try { return (*static_cast<W *>(user)->write)(bytes, static_cast<size_t>(len)) ? 0 : 1; }
+            catch (...) { return 2; }
+        };
+        std::string set = detail::setting_lines(settings);
+        if (const nome_encoder *t = enc.table()) {
+            int64_t n = nome_scene_encode(raw_, seq.range.data(), detail::len(seq.range), seq.fps.data(), detail::len(seq.fps),
+                                          set.data(), detail::len(set), t, put, &w);
+            if (n < 0) throw detail::last_failure();
+            return n;
+        }
+        struct E { Encoder *enc; std::string name, formats; };
+        EncoderCapabilities caps = enc.capabilities();
+        E e{&enc, enc.name(), ""};
+        for (const auto &f : caps.formats) { if (!e.formats.empty()) e.formats += ' '; e.formats += f; }
+        nome_encoder t{};
+        t.user = &e;
+        t.name = e.name.c_str();
+        t.formats = e.formats.c_str();
+        t.alpha = caps.alpha ? 1 : 0;
+        t.open = [](void *user, const nome_stream_info *info, nome_write_fn fn, void *wu, void **session, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                Writer out(fn, wu);
+                *session = static_cast<E *>(user)->enc->open(detail::stream_info(info), out).release();
+                if (!*session) throw std::runtime_error("open gave no session");
+            });
+        };
+        t.frame = [](void *session, const nome_picture *p, nome_write_fn fn, void *wu, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                Writer out(fn, wu);
+                static_cast<EncoderSession *>(session)->frame(detail::picture(p), out);
+            });
+        };
+        t.finish = [](void *session, nome_write_fn fn, void *wu, int64_t *written, char *error, int32_t cap) -> int32_t {
+            return detail::raster_guard(error, cap, [&] {
+                Writer out(fn, wu);
+                *written = static_cast<EncoderSession *>(session)->finish(out);
+            });
+        };
+        t.notice = [](void *session, const char *text, int32_t n) {
+            try { static_cast<EncoderSession *>(session)->notice(std::string_view(text, static_cast<size_t>(n))); } catch (...) {}
+        };
+        t.close = [](void *session) {
+            try { delete static_cast<EncoderSession *>(session); } catch (...) {}
+        };
+        int64_t n = nome_scene_encode(raw_, seq.range.data(), detail::len(seq.range), seq.fps.data(), detail::len(seq.fps),
+                                      set.data(), detail::len(set), &t, put, &w);
+        if (n < 0) throw detail::last_failure();
+        return n;
+    }
+    /// encode() into a std::ostream; a stream that goes bad fails the encoder.
+    int64_t encode(const Sequence &seq, const Settings &settings, Encoder &enc, std::ostream &out) const {
+        return encode(seq, settings, enc, [&out](const uint8_t *bytes, size_t len) {
+            out.write(reinterpret_cast<const char *>(bytes), static_cast<std::streamsize>(len));
+            return static_cast<bool>(out);
+        });
+    }
+    nome_scene *raw() const { return raw_; }
+
+private:
+    friend class Engine;
+    explicit Scene(nome_scene *raw) : raw_(raw) {}
+    nome_scene *raw_;
+};
+
 class Engine {
 public:
     /// THE CONFIG MUST OUTLIVE THIS, because the closures the C API was handed live
@@ -1063,6 +1360,17 @@ public:
         int32_t n = nome_resolve(doc.raw(), raw_);
         if (n < 0) throw detail::last_failure();
         return n;
+    }
+
+    /// A scene (VT1, VT5): `source` and its timeline -- `timeline`, or the
+    /// document's own when it is nullopt. A timeline with errors still makes a
+    /// scene: diagnostics() says what is wrong, and its sequences throw.
+    Scene scene(std::string_view source, std::optional<std::string_view> timeline = std::nullopt) const {
+        nome_scene *s = nome_scene_new(raw_, source.data(), static_cast<int32_t>(source.size()),
+                                       timeline ? timeline->data() : nullptr,
+                                       timeline ? static_cast<int32_t>(timeline->size()) : 0);
+        if (!s) throw detail::last_failure();
+        return Scene(s);
     }
 
     /// The lazy-expansion diagnostic (BG2a, SPEC §2.0.4), asked after resolve():

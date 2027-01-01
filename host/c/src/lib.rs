@@ -1497,3 +1497,368 @@ pub unsafe extern "C" fn nome_config_pack_status_json(cfg: *const nome_api::Conf
         None => NomeStr::empty(),
     }
 }
+
+// --- scenes and frame sequences (VT5; VT-160's Encoder port in C) -------------
+//
+// THE SAME SHAPE AS THE FOUR BLOCKING HOSTS, because C can block: a picture
+// callback for `frames`, and an encoder as a table of callbacks called inline
+// (`open`, `frame`, `finish`, optional `notice` and `close`), as a raster
+// backend is. A built-in encoder is such a table too (`nome_encoder_builtin`),
+// so a C program can call it, wrap it, or hand it to `nome_scene_encode`. Every
+// encoder failure is `encoder-failed`, returned (D1484): the Rust host names it,
+// and nothing here can unwind across the boundary.
+
+/// One timeline diagnostic; every string owned, freed by `nome_diagnostics_free`.
+#[repr(C)]
+pub struct NomeDiagnostic {
+    name: NomeStr, severity: NomeStr, message: NomeStr, cue: NomeStr, pointer: NomeStr, line: i32, col: i32,
+}
+
+#[repr(C)]
+pub struct NomeStreamInfo {
+    width: u32, height: u32,
+    fps: *const c_char, start: *const c_char, duration: *const c_char, format: *const c_char,
+    frames: i32, pictures: i32, dpi: i32,
+}
+
+#[repr(C)]
+pub struct NomePicture {
+    index: i32, span: i32, time: *const c_char, width: u32, height: u32,
+    pixels: *const u8, pixels_len: usize, damage: *const NomeRasterRect, damage_count: i32,
+}
+
+type EOpen = unsafe extern "C" fn(*mut c_void, *const NomeStreamInfo, NomeWriteFn, *mut c_void,
+                                  *mut *mut c_void, *mut c_char, i32) -> i32;
+type EFrame = unsafe extern "C" fn(*mut c_void, *const NomePicture, NomeWriteFn, *mut c_void, *mut c_char, i32) -> i32;
+type EFinish = unsafe extern "C" fn(*mut c_void, NomeWriteFn, *mut c_void, *mut i64, *mut c_char, i32) -> i32;
+type ENotice = unsafe extern "C" fn(*mut c_void, *const c_char, i32);
+type EClose = unsafe extern "C" fn(*mut c_void);
+
+#[repr(C)]
+pub struct NomeEncoder {
+    pub user: *mut c_void, pub name: *const c_char, pub formats: *const c_char, pub alpha: i32,
+    pub open: Option<EOpen>, pub frame: Option<EFrame>, pub finish: Option<EFinish>,
+    pub notice: Option<ENotice>, pub close: Option<EClose>,
+}
+
+type PictureFn = unsafe extern "C" fn(*mut c_void, *const NomePicture) -> i32;
+
+/// The writer nome hands a C encoder: `user` is a `*mut &mut dyn Write`.
+unsafe extern "C" fn encoder_write(user: *mut c_void, bytes: *const u8, len: i32) -> i32 {
+    if user.is_null() || len < 0 || (bytes.is_null() && len > 0) { return 1; }
+    let w = &mut *(user as *mut &mut dyn std::io::Write);
+    let b: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(bytes, len as usize) };
+    match catch_unwind(AssertUnwindSafe(|| w.write_all(b))) { Ok(Ok(())) => 0, _ => 1 }
+}
+
+struct CEncoder { name: String, formats: Vec<String>, alpha: bool, user: *mut c_void,
+                  open: EOpen, frame: EFrame, finish: EFinish, notice: Option<ENotice>, close: Option<EClose> }
+struct CEncoderSession { handle: *mut c_void, frame: EFrame, finish: EFinish, notice: Option<ENotice>, close: Option<EClose> }
+
+impl nome_api::Encoder for CEncoder {
+    fn name(&self) -> String { self.name.clone() }
+    fn capabilities(&self) -> nome_api::EncoderCapabilities {
+        nome_api::EncoderCapabilities { formats: self.formats.clone(), alpha: self.alpha }
+    }
+    fn open(&self, info: &nome_api::StreamInfo, out: &mut dyn std::io::Write)
+        -> Result<Box<dyn nome_api::EncoderSession>, String> {
+        let (fps, start, duration, format) = (cstr(&info.fps), cstr(info.start.as_str()), cstr(info.duration.as_str()),
+                                              cstr(&info.format.name));
+        let ni = NomeStreamInfo { width: info.width, height: info.height, fps: fps.as_ptr(), start: start.as_ptr(),
+            duration: duration.as_ptr(), format: format.as_ptr(), frames: info.frames as i32,
+            pictures: info.pictures as i32, dpi: info.dpi };
+        let mut why = vec![0u8; 512];
+        let mut handle: *mut c_void = std::ptr::null_mut();
+        let mut w: &mut dyn std::io::Write = out;
+        let rc = unsafe { (self.open)(self.user, &ni, encoder_write, &mut w as *mut &mut dyn std::io::Write as *mut c_void,
+                                      &mut handle, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        Ok(Box::new(CEncoderSession { handle, frame: self.frame, finish: self.finish, notice: self.notice, close: self.close }))
+    }
+}
+
+impl nome_api::EncoderSession for CEncoderSession {
+    fn frame(&mut self, f: &nome_api::Picture<'_>, out: &mut dyn std::io::Write) -> Result<(), String> {
+        let time = cstr(f.time.as_str());
+        let rects: Vec<NomeRasterRect> = f.damage.map(|d| d.iter()
+            .map(|r| NomeRasterRect { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }).collect()).unwrap_or_default();
+        let p = NomePicture { index: f.index as i32, span: f.span as i32, time: time.as_ptr(), width: f.width, height: f.height,
+            pixels: f.pixels.as_ptr(), pixels_len: f.pixels.len(),
+            damage: if f.damage.is_some() { rects.as_ptr() } else { std::ptr::null() },
+            damage_count: if f.damage.is_some() { rects.len() as i32 } else { -1 } };
+        let mut why = vec![0u8; 512];
+        let mut w: &mut dyn std::io::Write = out;
+        let rc = unsafe { (self.frame)(self.handle, &p, encoder_write, &mut w as *mut &mut dyn std::io::Write as *mut c_void,
+                                       why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        Ok(())
+    }
+    fn finish(&mut self, out: &mut dyn std::io::Write) -> Result<u64, String> {
+        let mut why = vec![0u8; 512];
+        let mut written: i64 = 0;
+        let mut w: &mut dyn std::io::Write = out;
+        let rc = unsafe { (self.finish)(self.handle, encoder_write, &mut w as *mut &mut dyn std::io::Write as *mut c_void,
+                                        &mut written, why.as_mut_ptr() as *mut c_char, why.len() as i32) };
+        if rc != 0 { return Err(reason(&why, rc)); }
+        if written < 0 { return Err(format!("finish answered {} bytes written", written)); }
+        Ok(written as u64)
+    }
+    fn notice(&mut self, sentence: &str) {
+        if let Some(f) = self.notice { unsafe { f(self.handle, sentence.as_ptr() as *const c_char, sentence.len() as i32) } }
+    }
+}
+
+impl Drop for CEncoderSession {
+    fn drop(&mut self) {
+        if let Some(f) = self.close { unsafe { f(self.handle) } }
+    }
+}
+
+/// A built-in encoder as a C table: the table first, so the table's address is
+/// the allocation's.
+#[repr(C)]
+struct BuiltinTable { table: NomeEncoder, enc: nome_api::BuiltinEncoder, name: std::ffi::CString, formats: std::ffi::CString }
+
+unsafe fn put_reason(error: *mut c_char, cap: i32, why: &str) {
+    if error.is_null() || cap <= 0 { return; }
+    let b = why.as_bytes();
+    let n = b.len().min(cap as usize - 1);
+    std::ptr::copy_nonoverlapping(b.as_ptr(), error as *mut u8, n);
+    *error.add(n) = 0;
+}
+
+/// A built-in trampoline's body: its error, or its panic, as the reason.
+unsafe fn builtin_call(error: *mut c_char, cap: i32, f: impl FnOnce() -> Result<(), String>) -> i32 {
+    let why = match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(())) => return 0,
+        Ok(Err(e)) => e,
+        Err(_) => "the built-in encoder stopped".to_string(),
+    };
+    put_reason(error, cap, &why);
+    1
+}
+
+fn builtin_time(s: &str) -> nome_api::Time {
+    nome_api::Time::parse(s).unwrap_or_else(|_| nome_api::Time::parse("0s").expect("0s is a time"))
+}
+
+unsafe extern "C" fn builtin_open(user: *mut c_void, info: *const NomeStreamInfo, write: NomeWriteFn, wuser: *mut c_void,
+                                  session: *mut *mut c_void, error: *mut c_char, cap: i32) -> i32 {
+    builtin_call(error, cap, || {
+        let t = (user as *const BuiltinTable).as_ref().ok_or("no built-in encoder")?;
+        let i = info.as_ref().ok_or("no stream information")?;
+        if session.is_null() { return Err("no session pointer".into()); }
+        let si = nome_api::StreamInfo { width: i.width, height: i.height, fps: c_text(i.fps),
+            start: builtin_time(&c_text(i.start)), duration: builtin_time(&c_text(i.duration)),
+            frames: i.frames.max(0) as usize, pictures: i.pictures.max(0) as usize, dpi: i.dpi,
+            format: nome_api::FrameFormat { name: c_text(i.format), ..Default::default() }, audio: Vec::new() };
+        let mut w = CallbackWriter { write, user: wuser };
+        let s = nome_api::Encoder::open(&t.enc, &si, &mut w)?;
+        *session = Box::into_raw(Box::new(s)) as *mut c_void;
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn builtin_frame(session: *mut c_void, picture: *const NomePicture, write: NomeWriteFn, wuser: *mut c_void,
+                                   error: *mut c_char, cap: i32) -> i32 {
+    builtin_call(error, cap, || {
+        let s = (session as *mut Box<dyn nome_api::EncoderSession>).as_mut().ok_or("no session")?;
+        let p = picture.as_ref().ok_or("no picture")?;
+        if p.pixels.is_null() && p.pixels_len > 0 { return Err("no pixels".into()); }
+        let pixels: &[u8] = if p.pixels_len == 0 { &[] } else { std::slice::from_raw_parts(p.pixels, p.pixels_len) };
+        let rects: Vec<nome_api::RasterRect> = if p.damage_count > 0 && !p.damage.is_null() {
+            std::slice::from_raw_parts(p.damage, p.damage_count as usize).iter()
+                .map(|r| nome_api::RasterRect { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }).collect()
+        } else { Vec::new() };
+        let pic = nome_api::Picture { index: p.index.max(0) as usize, span: p.span.max(1) as usize,
+            time: builtin_time(&c_text(p.time)), width: p.width, height: p.height, pixels,
+            damage: if p.damage_count >= 0 { Some(&rects) } else { None } };
+        let mut w = CallbackWriter { write, user: wuser };
+        s.frame(&pic, &mut w)
+    })
+}
+
+unsafe extern "C" fn builtin_finish(session: *mut c_void, write: NomeWriteFn, wuser: *mut c_void, written: *mut i64,
+                                    error: *mut c_char, cap: i32) -> i32 {
+    builtin_call(error, cap, || {
+        let s = (session as *mut Box<dyn nome_api::EncoderSession>).as_mut().ok_or("no session")?;
+        let mut w = CallbackWriter { write, user: wuser };
+        let n = s.finish(&mut w)?;
+        if !written.is_null() { *written = n as i64; }
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn builtin_close(session: *mut c_void) {
+    if !session.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(Box::from_raw(session as *mut Box<dyn nome_api::EncoderSession>))));
+    }
+}
+
+/// One of nome's kin encoders (`gif`, `apng`, `png`) as an encoder table; NULL
+/// with a config error for a name nome does not know. Free with `nome_encoder_free`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_encoder_builtin(name: *const u8, len: i32) -> *mut NomeEncoder {
+    let n = text(name, len);
+    guard(std::ptr::null_mut(), || {
+        let Some(enc) = answered(None, nome_api::BuiltinEncoder::new(&n).map(Some)) else { return std::ptr::null_mut() };
+        let caps = nome_api::Encoder::capabilities(&enc);
+        let mut t = Box::new(BuiltinTable {
+            table: NomeEncoder { user: std::ptr::null_mut(), name: std::ptr::null(), formats: std::ptr::null(),
+                alpha: caps.alpha as i32, open: Some(builtin_open), frame: Some(builtin_frame), finish: Some(builtin_finish),
+                notice: None, close: Some(builtin_close) },
+            enc, name: cstr(&n), formats: cstr(&caps.formats.join(" ")) });
+        t.table.name = t.name.as_ptr();
+        t.table.formats = t.formats.as_ptr();
+        let raw = Box::into_raw(t);
+        (*raw).table.user = raw as *mut c_void;
+        raw as *mut NomeEncoder
+    })
+}
+
+/// Frees what `nome_encoder_builtin` answered; any other table is the caller's
+/// and is left alone.
+#[no_mangle]
+pub unsafe extern "C" fn nome_encoder_free(enc: *mut NomeEncoder) {
+    let Some(t) = enc.as_ref() else { return };
+    if t.open == Some(builtin_open as EOpen) && t.user == enc as *mut c_void {
+        drop(Box::from_raw(enc as *mut BuiltinTable));
+    }
+}
+
+/// A scene from `src` and its timeline: `timeline`'s text, or, when it is
+/// NULL, the document's own. NULL with the error recorded when nome refuses.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_new(eng: *const nome_api::Engine, src: *const u8, len: i32,
+                                        timeline: *const u8, timeline_len: i32) -> *mut nome_api::Scene {
+    let Some(e) = eng.as_ref() else { return std::ptr::null_mut() };
+    let s = text(src, len);
+    let tl = if timeline.is_null() { None } else { Some(text(timeline, timeline_len)) };
+    guard(std::ptr::null_mut(), || match e.scene(&s, tl.as_deref()) {
+        Ok(sc) => Box::into_raw(Box::new(sc)),
+        Err(x) => { failed(&x); std::ptr::null_mut() }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_free(scene: *mut nome_api::Scene) {
+    if !scene.is_null() { drop(Box::from_raw(scene)); }
+}
+
+/// The scene's diagnostics, `*out_len` of them; free with `nome_diagnostics_free`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_diagnostics(scene: *const nome_api::Scene, out_len: *mut i32) -> *mut NomeDiagnostic {
+    if !out_len.is_null() { *out_len = 0; }
+    let Some(sc) = scene.as_ref() else { return std::ptr::null_mut() };
+    guard(std::ptr::null_mut(), || {
+        let ds: Vec<NomeDiagnostic> = sc.diagnostics().into_iter().map(|d| NomeDiagnostic {
+            name: NomeStr::new(d.name), severity: NomeStr::new(d.severity), message: NomeStr::new(d.message),
+            cue: NomeStr::new(d.cue), pointer: NomeStr::new(d.pointer), line: d.line, col: d.col }).collect();
+        if !out_len.is_null() { *out_len = ds.len() as i32; }
+        if ds.is_empty() { return std::ptr::null_mut(); }
+        Box::into_raw(ds.into_boxed_slice()) as *mut NomeDiagnostic
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_diagnostics_free(d: *mut NomeDiagnostic, len: i32) {
+    if d.is_null() || len <= 0 { return; }
+    let ds = Box::from_raw(std::ptr::slice_from_raw_parts_mut(d, len as usize));
+    for x in ds.into_vec() {
+        for s in [x.name, x.severity, x.message, x.cue, x.pointer] { nome_str_free(s); }
+    }
+}
+
+/// The scene's authored size in CSS px; 0, or -1 for no scene.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_size(scene: *const nome_api::Scene, width: *mut i32, height: *mut i32) -> i32 {
+    let Some(sc) = scene.as_ref() else { return -1 };
+    let (w, h) = sc.size();
+    if !width.is_null() { *width = w; }
+    if !height.is_null() { *height = h; }
+    0
+}
+
+/// `name=value` a line.
+fn setting_lines(s: &str) -> std::result::Result<std::collections::HashMap<String, String>, nome_api::Error> {
+    let mut out = std::collections::HashMap::new();
+    for line in s.split('\n') {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() { continue; }
+        match line.split_once('=') {
+            Some((k, v)) => { out.insert(k.trim().to_string(), v.trim().to_string()); }
+            None => return Err(nome_api::Error::config(&format!("a sequence setting is a `name=value` line, not `{}`", line))),
+        }
+    }
+    Ok(out)
+}
+
+/// Gives each picture of the sequence to `each`, in order; see nome.h.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_frames(scene: *const nome_api::Scene, range: *const u8, range_len: i32,
+                                           fps: *const u8, fps_len: i32, settings: *const u8, settings_len: i32,
+                                           each: Option<PictureFn>, user: *mut c_void) -> i32 {
+    let Some(sc) = scene.as_ref() else { return -1 };
+    let Some(each) = each else { return -1 };
+    let seq = nome_api::Sequence { range: text(range, range_len), fps: text(fps, fps_len) };
+    let set = text(settings, settings_len);
+    let stopped = std::cell::Cell::new(0);
+    let rc = guard(-1, || {
+        let set = match setting_lines(&set) { Ok(s) => s, Err(e) => { failed(&e); return -1 } };
+        let r = sc.frames(&seq, &set, |f| {
+            let time = cstr(f.time.as_str());
+            let rects: Vec<NomeRasterRect> = f.damage.map(|d| d.iter()
+                .map(|r| NomeRasterRect { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }).collect()).unwrap_or_default();
+            let p = NomePicture { index: f.index as i32, span: f.span as i32, time: time.as_ptr(), width: f.width, height: f.height,
+                pixels: f.pixels.as_ptr(), pixels_len: f.pixels.len(),
+                damage: if f.damage.is_some() { rects.as_ptr() } else { std::ptr::null() },
+                damage_count: if f.damage.is_some() { rects.len() as i32 } else { -1 } };
+            let answer = each(user, &p);
+            if answer != 0 {
+                stopped.set(answer);
+                return Err(nome_api::Error::config("the picture callback stopped the sequence"));
+            }
+            Ok(())
+        });
+        answered(-1, r.map(|_| 0))
+    });
+    if stopped.get() != 0 {
+        LAST_ERROR.with(|e| e.borrow_mut().clear());
+        LAST_KIND.with(|e| e.borrow_mut().clear());
+        return stopped.get();
+    }
+    rc
+}
+
+/// Encodes the sequence through `encoder` into `write`; the bytes the encoder
+/// says it wrote, or -1.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_encode(scene: *const nome_api::Scene, range: *const u8, range_len: i32,
+                                           fps: *const u8, fps_len: i32, settings: *const u8, settings_len: i32,
+                                           encoder: *const NomeEncoder, write: Option<NomeWriteFn>, user: *mut c_void) -> i64 {
+    let Some(sc) = scene.as_ref() else { return -1 };
+    let seq = nome_api::Sequence { range: text(range, range_len), fps: text(fps, fps_len) };
+    let set = text(settings, settings_len);
+    let enc = encoder.as_ref();
+    guard(-1, || {
+        let Some(enc) = enc else {
+            failed(&nome_api::Error::diagnosed("vt-encoder-required: a sequence needs an encoder; a library never picks one (nome_encoder_builtin names nome's)"));
+            return -1;
+        };
+        let (Some(open), Some(frame), Some(finish)) = (enc.open, enc.frame, enc.finish) else {
+            failed(&nome_api::Error::config("an encoder needs open, frame and finish"));
+            return -1;
+        };
+        let Some(write) = write else {
+            failed(&nome_api::Error::config("nome_scene_encode needs a write callback"));
+            return -1;
+        };
+        let set = match setting_lines(&set) { Ok(s) => s, Err(e) => { failed(&e); return -1 } };
+        let formats: Vec<String> = c_text(enc.formats).split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
+        let ce = CEncoder { name: c_text(enc.name), formats, alpha: enc.alpha != 0, user: enc.user,
+                            open, frame, finish, notice: enc.notice, close: enc.close };
+        let mut w = CallbackWriter { write, user };
+        answered(-1, sc.encode(&seq, &set, &ce, &mut w).map(|n| n as i64))
+    })
+}

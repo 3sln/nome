@@ -2310,6 +2310,408 @@ CXXGEN
 fi
 fi
 
+# --- scenes, sequences and the Encoder port (VT5; VT-160 in C and C++) ----------
+#
+# `nome_scene_frames` and `nome_scene_encode` draw test/vt/seq-hold's pictures and
+# the built-in gif, apng and png encoders' files, which must be the bytes every
+# host's driver prints (the fixture's `picture` and `encode` lines); a picture
+# callback's positive answer stops the sequence with no error; no encoder is
+# `vt-encoder-required`; an unknown built-in is kind config; and the scene
+# diagnostics of test/vt/missing and test/vt/refused are the fixtures' `diag`
+# lines, a refused timeline's sequence refused by name. Then the `encoder`
+# scenario of `bb limits`, word for word (its `agree` line is read from
+# kin/scripts/limits, so the two cannot drift): a failing open and a failing
+# frame are `encoder-failed`, a sequence past the `frames` limit is that
+# limit's breach before any picture, the pictures arrive in order at four
+# threads with the session closed once, and the scene encodes the same GIF
+# after. The same through C++: `Engine::scene`, `Scene::frames`/`encode`,
+# `BuiltinEncoder` and an `Encoder` of the program's own (a throwing one, and
+# one forwarding to a built-in, whose bytes must be the built-in's).
+vt=$repo/test/vt
+enc_want=$(sed -n 's/^ *"\(refused:encoder-failed[^"]*\)"$/\1/p' "$repo/kin/scripts/limits")
+[ -n "$enc_want" ] || { echo "  FAIL kin/scripts/limits has no encoder agree line to compare with"; bad=1; }
+cat > "$work/carm/seq.c" <<'CSEQ'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nome.h"
+#define S(x) (x), (int32_t)strlen(x)
+static char *slurp(const char *dir, const char *name) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) { fprintf(stderr, "no %s\n", path); exit(2); }
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    char *b = malloc(n + 1); fread(b, 1, n, f); b[n] = 0; fclose(f);
+    return b;
+}
+static char *fnv(const uint8_t *b, size_t n) {
+    static char out[17];
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ULL; }
+    snprintf(out, sizeof out, "%016llx", (unsigned long long)h);
+    return out;
+}
+/* The last error as `kind:name`, the name the sentence's first word. */
+static void word(char *out, size_t cap) {
+    nome_str k = nome_last_error_kind(), m = nome_last_error();
+    const char *at = m.ptr;
+    size_t n = strcspn(m.ptr, ": ");
+    if (!strncmp(m.ptr, "the ", 4) && strstr(m.ptr, " limit is ")) { at = m.ptr + 4; n = strcspn(at, " "); }
+    snprintf(out, cap, "%s:%.*s", k.len ? k.ptr : "no-error", (int)n, at);
+    nome_str_free(k); nome_str_free(m);
+}
+typedef struct { uint8_t *b; size_t n, cap; } buf;
+static int32_t put(void *user, const uint8_t *bytes, int32_t len) {
+    buf *w = user;
+    if (w->n + len > w->cap) { w->cap = (w->n + len) * 2 + 64; w->b = realloc(w->b, w->cap); }
+    memcpy(w->b + w->n, bytes, len); w->n += len;
+    return 0;
+}
+static int32_t picture(void *user, const nome_picture *p) {
+    (void)user;
+    printf("picture %d %d %s %s\n", p->index, p->span, p->time, fnv(p->pixels, p->pixels_len));
+    return 0;
+}
+static int32_t stop_at(void *user, const nome_picture *p) {
+    int *seen = user;
+    (*seen)++;
+    return p->index >= 7 ? 3 : 0;
+}
+static void diags(nome_scene *sc) {
+    int32_t n = 0;
+    nome_diagnostic *d = nome_scene_diagnostics(sc, &n);
+    for (int32_t i = 0; i < n; i++)
+        printf("diag %s %s %s %s %d %d %s\n", d[i].severity.ptr, d[i].name.ptr, d[i].cue.ptr, d[i].pointer.ptr,
+               d[i].line, d[i].col, d[i].message.ptr);
+    nome_diagnostics_free(d, n);
+}
+/* A probe encoder (kin/scripts/limits.rs's): fails to open, or at frame 7, and
+ * checks that the pictures arrive in order, spans covering every frame. */
+typedef struct { int fail_open, fail_at, next, frames, order, finished, closed; } probe;
+static int32_t p_open(void *user, const nome_stream_info *info, nome_write_fn w, void *wu, void **session, char *error, int32_t cap) {
+    probe *p = user; (void)w; (void)wu;
+    if (p->fail_open) { snprintf(error, cap, "no codec"); return 1; }
+    p->frames = info->frames; p->order = 1;
+    *session = p;
+    return 0;
+}
+static int32_t p_frame(void *session, const nome_picture *f, nome_write_fn w, void *wu, char *error, int32_t cap) {
+    probe *p = session; (void)w; (void)wu;
+    if (f->index != p->next || f->span < 1 || f->pixels_len != (size_t)f->width * f->height * 4) p->order = 0;
+    p->next = f->index + f->span;
+    if (p->fail_at >= 0 && f->index >= p->fail_at) { snprintf(error, cap, "disk full"); return 1; }
+    return 0;
+}
+static int32_t p_finish(void *session, nome_write_fn w, void *wu, int64_t *written, char *error, int32_t cap) {
+    probe *p = session; (void)w; (void)wu; (void)error; (void)cap;
+    p->finished++; *written = 0;
+    return 0;
+}
+static void p_close(void *session) { ((probe *)session)->closed++; }
+static nome_encoder probe_table(probe *p) {
+    nome_encoder e = {p, "probe", "rgba8", 1, p_open, p_frame, p_finish, NULL, p_close};
+    return e;
+}
+static const char *ENCODER_DOC = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":["
+    "{\"id\":\"a\",\"at\":\"0.5s\",\"op\":\"class\",\"target\":\"#b\",\"add\":\"on\"},"
+    "{\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>"
+    "<style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>";
+static buf gif(nome_scene *sc) {
+    buf b = {0, 0, 0};
+    nome_encoder *g = nome_encoder_builtin(S("gif"));
+    if (nome_scene_encode(sc, "", 0, "", 0, "", 0, g, put, &b) < 0) b.n = 0;
+    nome_encoder_free(g);
+    return b;
+}
+static nome_scene *scene_of(int32_t frames_limit, int32_t threads, const char *doc) {
+    nome_config *cfg = nome_config_new();
+    if (frames_limit > 0) nome_config_limit(cfg, S("frames"), frames_limit);
+    if (threads > 0) nome_config_threads(cfg, threads);
+    nome_engine *e = nome_engine_new(cfg);
+    nome_config_free(cfg);
+    nome_scene *sc = nome_scene_new(e, S(doc), NULL, 0);
+    nome_engine_free(e);
+    return sc;
+}
+/* The `encoder` scenario of kin/scripts/limits, word for word. */
+static void encoder_scenario(void) {
+    char w[256];
+    nome_scene *sc = scene_of(0, 0, ENCODER_DOC);
+    buf first = gif(sc);
+    probe p = {1, -1, 0, 0, 0, 0, 0};
+    nome_encoder t = probe_table(&p);
+    if (nome_scene_encode(sc, "", 0, "", 0, "", 0, &t, put, &(buf){0, 0, 0}) < 0) word(w, sizeof w); else strcpy(w, "no-error");
+    printf("%s", w);
+    probe q = {0, 7, 0, 0, 0, 0, 0};
+    t = probe_table(&q);
+    if (nome_scene_encode(sc, "", 0, "", 0, "", 0, &t, put, &(buf){0, 0, 0}) < 0) word(w, sizeof w); else strcpy(w, "no-error");
+    printf(" %s", w);
+    nome_scene *limited = scene_of(5, 0, ENCODER_DOC);
+    probe l = {0, -1, 0, 0, 0, 0, 0};
+    t = probe_table(&l);
+    if (nome_scene_encode(limited, "", 0, "", 0, "", 0, &t, put, &(buf){0, 0, 0}) < 0) word(w, sizeof w); else strcpy(w, "no-error");
+    if (l.next == 0) printf(" %s", w); else printf(" framed-past-the-limit(%d)", l.next);
+    nome_scene *wide = scene_of(0, 4, ENCODER_DOC);
+    probe s = {0, -1, 0, 0, 0, 0, 0};
+    t = probe_table(&s);
+    int64_t rc = nome_scene_encode(wide, "", 0, "", 0, "", 0, &t, put, &(buf){0, 0, 0});
+    if (rc == 0 && s.order && s.next == s.frames && s.frames == 20 && s.finished == 1 && s.closed == 1) printf(" serial");
+    else printf(" not-serial(rc=%lld order=%d next=%d frames=%d finished=%d closed=%d)", (long long)rc, s.order, s.next, s.frames, s.finished, s.closed);
+    buf again = gif(sc), widened = gif(wide);
+    if (first.n > 100 && again.n == first.n && widened.n == first.n && !memcmp(again.b, first.b, first.n) && !memcmp(widened.b, first.b, first.n)) printf(" reused\n");
+    else printf(" not-reused\n");
+    nome_scene_free(sc); nome_scene_free(limited); nome_scene_free(wide);
+}
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "encoder")) { encoder_scenario(); return 0; }
+    /* seq-hold: the pictures and the built-in encoders' files, as the driver prints them. */
+    const char *dir = argv[1];
+    char *html = slurp(dir, "base.html"), *tl = slurp(dir, "timeline.json");
+    nome_config *cfg = nome_config_new();
+    nome_engine *e = nome_engine_new(cfg);
+    nome_config_free(cfg);
+    nome_scene *sc = nome_scene_new(e, S(html), S(tl));
+    int32_t w = 0, h = 0;
+    nome_scene_size(sc, &w, &h);
+    printf("size %dx%d\n", w, h);
+    if (nome_scene_frames(sc, S("0s..2.5s"), "", 0, "", 0, picture, NULL) != 0) { char x[256]; word(x, sizeof x); printf("refused %s\n", x); }
+    const char *kinds[] = {"gif", "apng", "png"};
+    for (int i = 0; i < 3; i++) {
+        nome_encoder *enc = nome_encoder_builtin(S(kinds[i]));
+        buf b = {0, 0, 0};
+        int64_t n = nome_scene_encode(sc, S("0s..2.5s"), "", 0, "", 0, enc, put, &b);
+        if (n < 0) { char x[256]; word(x, sizeof x); printf("refused %s\n", x); }
+        else printf("encode %s %lld %s%s\n", kinds[i], (long long)b.n, fnv(b.b, b.n), (size_t)n == b.n ? "" : " (the count differs)");
+        nome_encoder_free(enc); free(b.b);
+    }
+    diags(sc);
+    /* A picture callback's positive answer stops the sequence and is the answer. */
+    int seen = 0;
+    int32_t rc = nome_scene_frames(sc, "", 0, "", 0, "", 0, stop_at, &seen);
+    nome_str le = nome_last_error();
+    printf("stopped %d after %d, error \"%s\"\n", rc, seen, le.ptr); nome_str_free(le);
+    char x[256];
+    printf("null encoder %lld ", (long long)nome_scene_encode(sc, "", 0, "", 0, "", 0, NULL, put, &(buf){0, 0, 0}));
+    word(x, sizeof x); printf("%s\n", x);
+    printf("builtin mp4 %s ", nome_encoder_builtin(S("mp4")) ? "made" : "NULL"); word(x, sizeof x); printf("%s\n", x);
+    { nome_encoder *g = nome_encoder_builtin(S("gif")); buf b = {0, 0, 0};
+      printf("bad setting %lld ", (long long)nome_scene_encode(sc, "", 0, "", 0, S("quality"), g, put, &b)); word(x, sizeof x); printf("%s\n", x);
+      nome_encoder_free(g); free(b.b); }
+    nome_scene_free(sc);
+    /* missing: a warning with its cue and place; refused: an error, and the sequence refused. */
+    for (int k = 2; k < argc; k++) {
+        char *h2 = slurp(argv[k], "base.html"), *t2 = slurp(argv[k], "timeline.json");
+        nome_scene *s2 = nome_scene_new(e, S(h2), S(t2));
+        diags(s2);
+        nome_encoder *g = nome_encoder_builtin(S("gif"));
+        buf b = {0, 0, 0};
+        if (nome_scene_encode(s2, S("0s..1s"), "", 0, "", 0, g, put, &b) < 0) { word(x, sizeof x); printf("encode refused %s\n", x); }
+        else printf("encode ok\n");
+        nome_encoder_free(g); free(b.b); nome_scene_free(s2); free(h2); free(t2);
+    }
+    nome_engine_free(e);
+    return 0;
+}
+CSEQ
+{ echo "size 160x90"
+  grep -E '^(picture|encode) ' "$vt/seq-hold/expect.txt"
+  echo 'stopped 3 after 2, error ""'
+  echo "null encoder -1 refused:vt-encoder-required"
+  echo 'builtin mp4 NULL config:`mp4`'
+  echo "bad setting -1 config:a"
+  grep '^diag ' "$vt/missing/expect.txt"; echo "encode ok"
+  grep '^diag ' "$vt/refused/expect.txt"; echo "encode refused refused:vt-not-yet"
+} > "$work/seq.want"
+if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/seq" "$work/carm/seq.c" "$work/c/libnome.a" -lpthread > "$work/seq.err" 2>&1; then
+  if guarded 300 "$work/seq.c.txt" "$work/seq.run.err" "$work/carm/seq" "$vt/seq-hold" "$vt/missing" "$vt/refused" &&
+     cmp -s "$work/seq.want" "$work/seq.c.txt"; then
+    echo "  ok   C: nome_scene_frames and nome_scene_encode make seq-hold's pictures and the built-in gif, apng and png files; diagnostics are the fixtures'"
+  else
+    echo "  FAIL C: the scene's sequence:"
+    diff "$work/seq.want" "$work/seq.c.txt" 2>/dev/null | sed 's/^/    /' | head -12
+    head -5 "$work/seq.run.err" | sed 's/^/    /'; bad=1
+  fi
+  got=$(guarded 300 "$work/seqenc.out" "$work/seqenc.err" "$work/carm/seq" encoder && cat "$work/seqenc.out" || true)
+  if [ -n "$enc_want" ] && [ "$got" = "$enc_want" ]; then
+    echo "  ok   C: the encoder scenario -- $got"
+  else
+    echo "  FAIL C: the encoder scenario answered"; echo "    got:  $got"; echo "    want: $enc_want"; head -5 "$work/seqenc.err" | sed 's/^/    /'; bad=1
+  fi
+else
+  echo "  FAIL the C sequence program does not build:"; sed 's/^/    /' < "$work/seq.err" | head -20; bad=1
+fi
+if command -v "$CXX" > /dev/null; then
+  cat > "$work/carm/seq.cpp" <<'CXXSEQ'
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <stdexcept>
+#include "nome.hpp"
+static std::string slurp(const std::string &p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+static std::string fnv(const uint8_t *b, size_t n) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ULL; }
+    char out[17];
+    std::snprintf(out, sizeof out, "%016llx", static_cast<unsigned long long>(h));
+    return out;
+}
+/* `kind:name`: the name the sentence's first word, or a limit's (`the NAME limit is`). */
+static std::string word(const nome::Error &e) {
+    std::string m = e.what();
+    std::string name = m.substr(0, m.find_first_of(": "));
+    if (m.rfind("the ", 0) == 0) name = m.substr(4, m.find(' ', 4) - 4);
+    return e.kind() + ":" + name;
+}
+static const char *ENCODER_DOC = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":["
+    "{\"id\":\"a\",\"at\":\"0.5s\",\"op\":\"class\",\"target\":\"#b\",\"add\":\"on\"},"
+    "{\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>"
+    "<style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>";
+struct ProbeState { int next = 0, frames = 0, finished = 0, closed = 0; bool order = false; };
+class Probe : public nome::Encoder {
+public:
+    Probe(bool fail_open, int fail_at, ProbeState &st) : fail_open_(fail_open), fail_at_(fail_at), st_(st) {}
+    std::string name() const override { return "probe"; }
+    nome::EncoderCapabilities capabilities() const override { return {}; }
+    std::unique_ptr<nome::EncoderSession> open(const nome::StreamInfo &info, nome::Writer &) override {
+        if (fail_open_) throw std::runtime_error("no codec");
+        st_.frames = info.frames; st_.order = true;
+        return std::unique_ptr<nome::EncoderSession>(new Session(fail_at_, st_));
+    }
+private:
+    struct Session : nome::EncoderSession {
+        Session(int fail_at, ProbeState &st) : fail_at(fail_at), st(st) {}
+        ~Session() override { st.closed++; }
+        void frame(const nome::Picture &f, nome::Writer &) override {
+            if (f.index != st.next || f.span < 1 || f.size != size_t(f.width) * f.height * 4) st.order = false;
+            st.next = f.index + f.span;
+            if (fail_at >= 0 && f.index >= fail_at) throw std::runtime_error("disk full");
+        }
+        int64_t finish(nome::Writer &) override { st.finished++; return 0; }
+        int fail_at; ProbeState &st;
+    };
+    bool fail_open_; int fail_at_; ProbeState &st_;
+};
+/* A C++ encoder of its own, forwarding to the built-in: the same bytes through the trampolines. */
+class Forward : public nome::Encoder {
+public:
+    explicit Forward(const char *kind) : in_(kind) {}
+    std::string name() const override { return "forward"; }
+    nome::EncoderCapabilities capabilities() const override { return in_.capabilities(); }
+    std::unique_ptr<nome::EncoderSession> open(const nome::StreamInfo &info, nome::Writer &out) override { return in_.open(info, out); }
+private:
+    nome::BuiltinEncoder in_;
+};
+static std::string gif(const nome::Scene &sc) {
+    nome::BuiltinEncoder g("gif");
+    std::ostringstream out;
+    try { sc.encode({}, {}, g, out); } catch (const nome::Error &) { return ""; }
+    return out.str();
+}
+static void encoder_scenario() {
+    nome::Config cfg;
+    nome::Engine e(cfg);
+    nome::Scene sc = e.scene(ENCODER_DOC);
+    std::string first = gif(sc);
+    std::ostringstream sink;
+    std::string out;
+    auto attempt = [&](const nome::Scene &s, nome::Encoder &enc) -> std::string {
+        try { s.encode({}, {}, enc, sink); return "no-error"; } catch (const nome::Error &x) { return word(x); }
+    };
+    ProbeState a, b, l, w;
+    Probe fo(true, -1, a), fa(false, 7, b);
+    out += attempt(sc, fo);
+    out += " " + attempt(sc, fa);
+    nome::Config lc; lc.limit("frames", 5);
+    nome::Engine le(lc);
+    nome::Scene limited = le.scene(ENCODER_DOC);
+    Probe pl(false, -1, l);
+    std::string r = attempt(limited, pl);
+    out += l.next == 0 ? " " + r : " framed-past-the-limit(" + std::to_string(l.next) + ")";
+    nome::Config wc; wc.threads(4);
+    nome::Engine we(wc);
+    nome::Scene wide = we.scene(ENCODER_DOC);
+    Probe pw(false, -1, w);
+    r = attempt(wide, pw);
+    if (r == "no-error" && w.order && w.next == w.frames && w.frames == 20 && w.finished == 1 && w.closed == 1) out += " serial";
+    else out += " not-serial(" + r + ")";
+    out += first.size() > 100 && gif(sc) == first && gif(wide) == first ? " reused" : " not-reused";
+    std::printf("%s\n", out.c_str());
+}
+int main(int argc, char **argv) {
+    if (argc > 1 && std::string(argv[1]) == "encoder") { encoder_scenario(); return 0; }
+    std::string dir = argv[1];
+    nome::Config cfg;
+    nome::Engine e(cfg);
+    std::string tl = slurp(dir + "/timeline.json");
+    nome::Scene sc = e.scene(slurp(dir + "/base.html"), tl);
+    auto sz = sc.size();
+    std::printf("size %dx%d\n", sz.first, sz.second);
+    sc.frames({"0s..2.5s", ""}, {}, [](const nome::Picture &p) {
+        std::printf("picture %d %d %s %s\n", p.index, p.span, p.time.c_str(), fnv(p.pixels, p.size).c_str());
+    });
+    for (const char *kind : {"gif", "apng", "png"}) {
+        nome::BuiltinEncoder enc(kind);
+        std::ostringstream out;
+        int64_t n = sc.encode({"0s..2.5s", ""}, {}, enc, out);
+        std::string b = out.str();
+        std::printf("encode %s %zu %s%s\n", kind, b.size(), fnv(reinterpret_cast<const uint8_t *>(b.data()), b.size()).c_str(),
+                    size_t(n) == b.size() ? "" : " (the count differs)");
+    }
+    for (const auto &d : sc.diagnostics())
+        std::printf("diag %s %s %s %s %d %d %s\n", d.severity.c_str(), d.name.c_str(), d.cue.c_str(), d.pointer.c_str(), d.line, d.col, d.message.c_str());
+    {
+        Forward f("apng");
+        std::ostringstream out;
+        sc.encode({"0s..2.5s", ""}, {}, f, out);
+        std::string b = out.str();
+        std::printf("forwarded apng %zu %s\n", b.size(), fnv(reinterpret_cast<const uint8_t *>(b.data()), b.size()).c_str());
+    }
+    int seen = 0;
+    try {
+        sc.frames({}, {}, [&](const nome::Picture &p) { seen++; if (p.index >= 7) throw std::out_of_range("enough"); });
+        std::printf("not stopped\n");
+    } catch (const std::out_of_range &x) { std::printf("stopped by %s after %d\n", x.what(), seen); }
+    try {
+        nome::BuiltinEncoder g("gif");
+        sc.encode({}, {}, g, [](const uint8_t *, size_t) { return false; });
+        std::printf("a refusing writer: no error\n");
+    } catch (const nome::Error &x) { std::printf("a refusing writer: %s\n", word(x).c_str()); }
+    try { nome::BuiltinEncoder m("mp4"); std::printf("mp4 made\n"); } catch (const nome::Error &x) { std::printf("mp4 %s\n", x.kind().c_str()); }
+    return 0;
+}
+CXXSEQ
+  { echo "size 160x90"
+    grep -E '^(picture|encode) ' "$vt/seq-hold/expect.txt"
+    grep '^encode apng ' "$vt/seq-hold/expect.txt" | sed 's/^encode apng/forwarded apng/'
+    echo "stopped by enough after 2"
+    echo "a refusing writer: refused:encoder-failed"
+    echo "mp4 config"
+  } > "$work/seqxx.want"
+  if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/seqxx" "$work/carm/seq.cpp" "$work/c/libnome.a" -lpthread > "$work/seqxx.err" 2>&1; then
+    if guarded 300 "$work/seq.cc.txt" "$work/seqxx.run.err" "$work/carm/seqxx" "$vt/seq-hold" &&
+       cmp -s "$work/seqxx.want" "$work/seq.cc.txt"; then
+      echo "  ok   C++: Scene::frames and Scene::encode make seq-hold's pictures and files; an Encoder of its own forwards the built-in's bytes"
+    else
+      echo "  FAIL C++: the scene's sequence:"
+      diff "$work/seqxx.want" "$work/seq.cc.txt" 2>/dev/null | sed 's/^/    /' | head -12
+      head -5 "$work/seqxx.run.err" | sed 's/^/    /'; bad=1
+    fi
+    got=$(guarded 300 "$work/seqencxx.out" "$work/seqencxx.err" "$work/carm/seqxx" encoder && cat "$work/seqencxx.out" || true)
+    if [ -n "$enc_want" ] && [ "$got" = "$enc_want" ]; then
+      echo "  ok   C++: the encoder scenario, its encoder throwing -- $got"
+    else
+      echo "  FAIL C++: the encoder scenario answered"; echo "    got:  $got"; echo "    want: $enc_want"; head -5 "$work/seqencxx.err" | sed 's/^/    /'; bad=1
+    fi
+  else
+    echo "  FAIL the C++ sequence program does not build:"; sed 's/^/    /' < "$work/seqxx.err" | head -20; bad=1
+  fi
+fi
+
 if ! "$repo/kin/scripts/binding-render" capi "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1
