@@ -30306,12 +30306,17 @@ func main() {
         vpaint(ecjk, lrdoc("vertical-rl"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}, true, 1),
         "fill 6312..6712,0..8000 92@7200,7040 fill 6312..6712,8000..12864 18r@7712,8000")
       // A LINE MOVED PAST A FLOAT keeps its band: the float spans the
-      // whole inline size and is 100px (6400 LU) thick, so the lines (its
-      // drop, `cum`) start at 6400 and 14400 -- as in `vertical-rl`, from
-      // the other side -- and each turns about its own moved band.
+      // whole inline size and is 100px (6400 LU) thick. It comes after 日本,
+      // which fills the first line, so it cannot sit beside that line (CSS
+      // 2.1 9.5.1, rule 6 and 8): the first line stays at 0, the float
+      // takes [8000, 14400] below it and 語A's line starts at 14400 -- as the
+      // same document laid out horizontally does (D2068's "a float after a
+      // full line" row). Until D2068 the float's rows were its x and y read
+      // as inline and block, and the first line was moved to 6400 past a
+      // float drawn at 8000; each line still turns about its own band.
       check("B9 vertical: a vertical-lr line moved past a float turns about its own band",
         vpaint(ecjk, `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:vertical-lr}body{margin:0;font:125px/125px V;height:250px}i{float:left;width:100px;height:250px}</style><body>日本<i></i>語A`, lrmedium, true, 0),
-        "82@6400,7040 85@6400,15040 92@14400,7040 18r@14912,8000")
+        "82@0,7040 85@0,15040 92@14400,7040 18r@14912,8000")
       check("B9 vertical: vertical-lr's page box is the medium's physical size",
         mediaBoxesOf(mustNome(ecjk.Render(lrdoc("vertical-lr"), lrmedium))), "/MediaBox [0 0 450 3000]")
       // THE ORACLE, RUN: every glyph of an upright run where HarfBuzz puts it.
@@ -32891,6 +32896,8 @@ func main() {
 				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div><div style="float:right;height:30px;width:75px;background:#008000"></div>` + words},
 			{"a cleared block after the float", `<div style="float:left;width:50px;height:45px;background:#ff0000"></div><i></i><div style="clear:left">` + words + `</div>`,
 				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div><i></i><div style="clear:left">` + words + `</div>`},
+			{"a float after a full line", `<i></i><i></i><i></i><i></i><i></i><span style="float:left;width:200px;height:45px;background:#ff0000"></span><i></i><i></i>`,
+				`<i></i><i></i><i></i><i></i><i></i><span style="float:left;height:200px;width:45px;background:#ff0000"></span><i></i><i></i>`},
 			{"the root's own right float (the root is the paragraph)", `<span style="float:right;width:50px;height:45px;background:#ff0000"></span>` + words,
 				`<span style="float:right;height:50px;width:45px;background:#ff0000"></span>` + words},
 			{"a paragraph's own float", `<p><span style="float:left;width:50px;height:45px;background:#ff0000"></span>` + words + `</p>`,
