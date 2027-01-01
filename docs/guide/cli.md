@@ -335,7 +335,7 @@ The protocol is JSON lines on the program's standard input and output. One
 process per program, started at its first element and given every element of
 every tag that names the same argv, one request at a time:
 
-```json
+```json unverified: protocol shape; bb cli exercises it (expander-card, kin/scripts/cli, D2062)
 {"tag":"x-card","attributes":{"title":"Hi"},"children":"<p>The body.</p>"}
 ```
 
@@ -345,7 +345,7 @@ serialization: text escaped, a template's contents, a child's declarative
 shadow root as its `<template shadowrootmode>`), so it parses back to the same
 children. The program answers one line, each member optional:
 
-```json
+```json unverified: protocol shape; bb cli exercises it (expander-card, kin/scripts/cli, D2062)
 {"shadow":"<div class=\"card\"><h2>Hi</h2><slot></slot></div>","children":"...","state":"..."}
 ```
 
