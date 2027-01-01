@@ -45,6 +45,8 @@
                                     system-keyword parse-color ck-rgba]]
             [nome.anum :refer [an-one an-micro an-scan an-scaled an-put an-mul-s an-abs an-floor
                                an-put-int]]
+            [nome.trig :refer [tg-sin tg-cos tg-tan tg-atan2 tg-quarter tg-turn]]
+            [nome.lu :refer [lu-root]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment
                               + - * < > <= >= == != quot rem and or]]))
 
@@ -54,6 +56,8 @@
 (declarefn same-word)
 (declarefn pad-one)
 (declarefn accumulate-fns)
+(declarefn tf-decompose-mix)
+(declarefn size-mix)
 
 (defn ^I32 if-i [^I32 test ^I32 a ^I32 c]
   (comment "`a` when `test` is not 0, else `c`: kin has no conditional")
@@ -95,6 +99,19 @@
 (defn ^:pub ^I32 ak-scale [] (return 13))
 (defn ^:pub ^I32 ak-text-shadow [] (return 14))
 (defn ^:pub ^I32 ak-length [] (return 15))
+;; VT4 (VT-135): `display` and `content-visibility` animate discretely with
+;; css-display-4's and css-contain-2's rule: between a `none` (`hidden`) end
+;; and any other, the other value for the whole interval, so an element
+;; entering or leaving is visible all the way through.
+(defn ^:pub ^I32 ak-display [] (return 17))
+(defn ^:pub ^I32 ak-content-visibility [] (return 18))
+;; VT4 (VT-137): a size (`width`, `height`, their bounds, the logical sizes,
+;; `flex-basis`): a `calc-size()` interpolates with another of the same basis
+;; or with a length-percentage; `ak-size-keywords` is the same with
+;; `interpolate-size: allow-keywords`, where `auto` and the intrinsic size
+;; keywords are `calc-size(keyword, size)` (css-values-5 11).
+(defn ^:pub ^I32 ak-size-numeric [] (return 19))
+(defn ^:pub ^I32 ak-size-keywords [] (return 20))
 
 ;; ------------------------------------------------------------ words
 
@@ -113,7 +130,9 @@
          "grayscale" "hue-rotate" "invert" "opacity" "saturate" "sepia" "left" "center"
          "right" "top" "bottom" "auto" "at" "circle" "ellipse" "polygon" "x" "y" "z"
          "thin" "medium" "thick" "normal" "closest-side" "farthest-side" "round" "xywh"
-         "rect" "cover" "contain" "evenodd" "nonzero"]
+         "rect" "cover" "contain" "evenodd" "nonzero" "hidden" "min-content" "max-content"
+         "fit-content" "calc-size" "size" "any" "content" "px" "in" "cm" "mm" "q" "pt" "pc"
+         "stretch"]
   :accessors {^I32 ip-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 w-len [^I32 k] (return (ip-phrase-at 0 (+ 2 (* k 2)))))
@@ -142,6 +161,11 @@
 (defn ^I32 w-none [] (return 24))
 (defn ^I32 w-inset [] (return 25))
 (defn ^I32 w-visible [] (return 26))
+(defn ^I32 w-auto [] (return 63))
+(defn ^I32 w-hidden [] (return 84))
+(defn ^I32 w-calc-size [] (return 88))
+(defn ^I32 w-size [] (return 89))
+(defn ^I32 w-any [] (return 90))
 
 ;; ------------------------------------------------------------ tokens
 ;;
@@ -1200,6 +1224,21 @@
   (comment "Answers 1 when the pair interpolated, 0 when it flipped")
   (comment "discretely.")
   (let [^I64 p (clamp-p p0)]
+    (if (or (== kind (ak-display)) (== kind (ak-content-visibility)))
+      (let [^Cells da (new-cells) ^Cells db (new-cells)
+            ^I32 w (if-i (eqi kind (ak-display)) (w-none) (w-hidden))]
+        (ip-lex a af at da)
+        (ip-lex b bf bt db)
+        (let [^I32 va (* (eqi (tk-count da) 1) (word-at a da 0 w))
+              ^I32 vb (* (eqi (tk-count db) 1) (word-at b db 0 w))]
+          (if (== va vb) (do (ip-discrete out a af at b bf bt p) (return 0)))
+          (if (<= p (i64 0)) (do (copy-blob out a af at) (return 1)))
+          (if (>= p (an-one)) (do (copy-blob out b bf bt) (return 1)))
+          (if (== va 1) (copy-blob out b bf bt) (copy-blob out a af at))
+          (return 1))))
+    (if (or (== kind (ak-size-numeric)) (== kind (ak-size-keywords)))
+      (let [^I32 sr (size-mix out kind a af at b bf bt p cc ccf cct)]
+        (if (>= sr 0) (return sr))))
     (if (or (== kind (ak-none)) (== kind (ak-discrete)))
       (do (ip-discrete out a af at b bf bt p) (return 0)))
     (if (== p (i64 0)) (do (copy-blob out a af at) (return 1)))
@@ -1219,7 +1258,9 @@
           (return 1)))
       (let [^Bytes na (new-bytes) ^Bytes nb (new-bytes)]
         (if (== (normalise na nb kind a ta b tb) 0)
-          (do (ip-discrete out a af at b bf bt p) (return 0)))
+          (do (if (== kind (ak-transform))
+                (if (== (tf-decompose-mix out a ta b tb p cc ccf cct) 1) (return 1)))
+              (ip-discrete out a af at b bf bt p) (return 0)))
         (if (or (== kind (ak-translate)) (or (== kind (ak-rotate)) (== kind (ak-scale))))
           (pad-individual na nb kind))
         (let [^Cells xa (new-cells) ^Cells xb (new-cells) ^Cells st (new-cells)
@@ -1402,3 +1443,327 @@
           (return any)))
     (if (== any 0) (copy-range out tf 0 (blob-len tf)))
     (return any)))
+
+;; ------------------------------------------------------------ matrices (VT4)
+;;
+;; VT4 (VT-136): css-transforms-2 10's interpolation of two transform lists
+;; whose functions do not pair: the longest common prefix of functions with a
+;; common primitive interpolates function by function, and what is left of
+;; each list is multiplied into one matrix, and the two matrices interpolate
+;; by decomposition (css-transforms-1 20.3's 2D algorithm: translation,
+;; scale, angle and the remaining 2x2, each interpolated, then recomposed).
+;;
+;; IN FIXED POINT, one answer on every host: ratios at 65536 (`nome.trig`'s
+;; scale), translations in layout units (a 64th of a px), angles in a 64th
+;; of a degree; square roots by `lu-root`, the angle by `tg-atan2`'s
+;; bisection, sines from `nome.trig`'s table. A matrix is six cells in the
+;; ROW form the specification's pseudo-code uses (m11 m12 m21 m22 m41 m42),
+;; which is also `matrix(a, b, c, d, e, f)`'s order.
+;;
+;; ONLY WHAT TEXT CAN SAY: 2D functions whose lengths are absolute (px, in,
+;; cm, mm, Q, pt, pc or 0). A percentage, a relative length, a `calc()` or a
+;; 3D function needs a box or a depth this module does not have, and such a
+;; pair still flips at 50% (the deviation SPEC-VT 3.5 records).
+
+(defn ^I32 mx-round [^I64 v]
+  (comment "A product at 65536 brought back down, half away from zero.")
+  (if (< v (i64 0)) (return (- 0 (i32 (quot (+ (- (i64 0) v) (i64 32768)) (i64 65536))))))
+  (return (i32 (quot (+ v (i64 32768)) (i64 65536)))))
+
+(defn ^I32 mx-set [^:mut ^Cells m ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e ^I32 f]
+  (cells-drop m 0)
+  (cells-push m a) (cells-push m b) (cells-push m c) (cells-push m d)
+  (cells-push m e) (cells-push m f)
+  (return 0))
+
+(defn ^I32 mx-mul [^:mut ^Cells out ^Cells x ^Cells y]
+  (comment "Row-form x * y: x applied first, then y.")
+  (let [^I64 a11 (i64 (cells-at x 0)) ^I64 a12 (i64 (cells-at x 1))
+        ^I64 a21 (i64 (cells-at x 2)) ^I64 a22 (i64 (cells-at x 3))
+        ^I64 a41 (i64 (cells-at x 4)) ^I64 a42 (i64 (cells-at x 5))
+        ^I64 b11 (i64 (cells-at y 0)) ^I64 b12 (i64 (cells-at y 1))
+        ^I64 b21 (i64 (cells-at y 2)) ^I64 b22 (i64 (cells-at y 3))]
+    (mx-set out (mx-round (+ (* a11 b11) (* a12 b21))) (mx-round (+ (* a11 b12) (* a12 b22)))
+            (mx-round (+ (* a21 b11) (* a22 b21))) (mx-round (+ (* a21 b12) (* a22 b22)))
+            (+ (mx-round (+ (* a41 b11) (* a42 b21))) (cells-at y 4))
+            (+ (mx-round (+ (* a41 b12) (* a42 b22))) (cells-at y 5)))
+    (return 0)))
+
+(defn ^I32 mx-bad [] (return -2147483647))
+
+(defn ^I32 mx-unit-is [^Blob b ^Cells t ^I32 i ^I32 k]
+  (return (ip-word b (tk-unit t i) (tk-to t i) k)))
+
+(defn ^I32 mx-length [^Blob b ^Cells t ^I32 f ^I32 e]
+  (comment "An absolute length argument in layout units, or `mx-bad`.")
+  (if (!= (- e f) 1) (return (mx-bad)))
+  (let [^Cells n (new-cells) ^I64 v (value-of b t f n) ^I32 k (tk-kind t f)]
+    (if (and (== k (tk-num)) (== v (i64 0))) (return 0))
+    (if (!= k (tk-dim)) (return (mx-bad)))
+    (comment "v is at a millionth of the unit; a layout unit is a 64th px.")
+    (if (== (mx-unit-is b t f 92) 1) (return (i32 (quot (* v (i64 64)) (an-micro)))))
+    (if (== (mx-unit-is b t f 93) 1) (return (i32 (quot (* v (i64 6144)) (an-micro)))))
+    (if (== (mx-unit-is b t f 94) 1) (return (i32 (quot (* v (i64 241890)) (* (an-micro) (i64 100))))))
+    (if (== (mx-unit-is b t f 95) 1) (return (i32 (quot (* v (i64 241890)) (* (an-micro) (i64 1000))))))
+    (if (== (mx-unit-is b t f 96) 1) (return (i32 (quot (* v (i64 241890)) (* (an-micro) (i64 4000))))))
+    (if (== (mx-unit-is b t f 97) 1) (return (i32 (quot (* v (i64 256)) (* (an-micro) (i64 3))))))
+    (if (== (mx-unit-is b t f 98) 1) (return (i32 (quot (* v (i64 1024)) (an-micro)))))
+    (return (mx-bad))))
+
+(defn ^I32 mx-angle [^Blob b ^Cells t ^I32 f ^I32 e]
+  (comment "An angle argument in a 64th of a degree, or `mx-bad`.")
+  (if (!= (- e f) 1) (return (mx-bad)))
+  (let [^Cells n (new-cells) ^I64 v (value-of b t f n)]
+    (if (and (== (tk-kind t f) (tk-num)) (== v (i64 0))) (return 0))
+    (if (!= (ip-class b t f) (uc-angle)) (return (mx-bad)))
+    (return (i32 (quot (* (in-canonical b t f v) (i64 64)) (an-micro))))))
+
+(defn ^I32 mx-number [^Blob b ^Cells t ^I32 f ^I32 e]
+  (comment "A number (or a percentage, for a scale) at 65536, or `mx-bad`.")
+  (if (!= (- e f) 1) (return (mx-bad)))
+  (let [^Cells n (new-cells) ^I64 v (value-of b t f n)]
+    (if (== (tk-kind t f) (tk-num)) (return (i32 (quot (* v (i64 65536)) (an-micro)))))
+    (if (== (tk-kind t f) (tk-pct)) (return (i32 (quot (* v (i64 65536)) (* (an-micro) (i64 100))))))
+    (return (mx-bad))))
+
+(defn ^I32 mx-fn [^:mut ^Cells m ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "Transform function `t[i..e)` as a row-form matrix: 1, or 0 when")
+  (comment "it is not one this module can write (see the header).")
+  (let [^I32 k (first-word b t i 27 47) ^Cells cuts (new-cells)
+        ^I32 n (args-of t i e cuts)
+        ^Cells v (new-cells) ^:mut ^I32 q 0]
+    (while (< q n)
+      (let [^I32 f (ip-item-from cuts q) ^I32 g (ip-item-to cuts q) ^:mut ^I32 x (mx-bad)]
+        (if (and (>= k 27) (<= k 29))
+          (set x (mx-length b t f g))
+          (if (or (and (>= k 32) (<= k 34)) (== k 45))
+            (set x (mx-number b t f g))
+            (set x (mx-angle b t f g))))
+        (if (== x (mx-bad)) (return 0))
+        (cells-push v x)
+        (set q (+ q 1))))
+    (if (== n 0) (return 0))
+    (if (== k 27) (do (if (> n 2) (return 0))
+                      (mx-set m 65536 0 0 65536 (cells-at v 0) 0)
+                      (if (== n 2) (cells-set m 5 (cells-at v 1)))
+                      (return 1)))
+    (if (== k 28) (do (mx-set m 65536 0 0 65536 (cells-at v 0) 0) (return (eqi n 1))))
+    (if (== k 29) (do (mx-set m 65536 0 0 65536 0 (cells-at v 0)) (return (eqi n 1))))
+    (if (== k 32) (do (if (> n 2) (return 0))
+                      (mx-set m (cells-at v 0) 0 0 (cells-at v (- n 1)) 0 0) (return 1)))
+    (if (== k 33) (do (mx-set m (cells-at v 0) 0 0 65536 0 0) (return (eqi n 1))))
+    (if (== k 34) (do (mx-set m 65536 0 0 (cells-at v 0) 0 0) (return (eqi n 1))))
+    (if (or (== k 37) (== k 40))
+      (let [^I32 c (tg-cos (cells-at v 0)) ^I32 sn (tg-sin (cells-at v 0))]
+        (mx-set m c sn (- 0 sn) c 0 0)
+        (return (eqi n 1))))
+    (if (== k 42) (do (if (> n 2) (return 0))
+                      (mx-set m 65536 (if-i (eqi n 2) (tg-tan (cells-at v (- n 1))) 0)
+                              (tg-tan (cells-at v 0)) 65536 0 0)
+                      (return 1)))
+    (if (== k 43) (do (mx-set m 65536 0 (tg-tan (cells-at v 0)) 65536 0 0) (return (eqi n 1))))
+    (if (== k 44) (do (mx-set m 65536 (tg-tan (cells-at v 0)) 0 65536 0 0) (return (eqi n 1))))
+    (if (== k 45)
+      (do (if (!= n 6) (return 0))
+          (comment "matrix()'s e and f are px numbers: read as numbers at")
+          (comment "65536, they are a 1024th of a layout unit.")
+          (mx-set m (cells-at v 0) (cells-at v 1) (cells-at v 2) (cells-at v 3)
+                  (quot (cells-at v 4) 1024) (quot (cells-at v 5) 1024))
+          (return 1)))
+    (return 0)))
+
+(defn ^I32 mx-list [^:mut ^Cells m ^Blob b ^Cells t ^Cells fns ^I32 from ^I32 to]
+  (comment "Functions from..to of a list (`tf-list`'s spans) multiplied into")
+  (comment "one matrix, each applied after those on its right: 1, or 0.")
+  (let [^Cells f (new-cells) ^Cells r (new-cells) ^:mut ^I32 k from]
+    (mx-set m 65536 0 0 65536 0 0)
+    (while (< k to)
+      (do (if (== (mx-fn f b t (cells-at fns (* k 2)) (cells-at fns (+ (* k 2) 1))) 0) (return 0))
+          (mx-mul r f m)
+          (mx-set m (cells-at r 0) (cells-at r 1) (cells-at r 2) (cells-at r 3) (cells-at r 4)
+                  (cells-at r 5))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 mx-div [^I32 x ^I32 s]
+  (return (i32 (quot (* (i64 x) (i64 65536)) (i64 s)))))
+
+(defn ^I32 mx-decompose [^:mut ^Cells d ^Cells m]
+  (comment "css-transforms-1 20.3's 2D decomposition into `d`: translate x,")
+  (comment "y, scale x, y, angle, then the remaining m11 m12 m21 m22.")
+  (let [^:mut ^I32 r0x (cells-at m 0) ^:mut ^I32 r0y (cells-at m 1)
+        ^:mut ^I32 r1x (cells-at m 2) ^:mut ^I32 r1y (cells-at m 3)
+        ^:mut ^I32 sx (lu-root (+ (* (i64 r0x) (i64 r0x)) (* (i64 r0y) (i64 r0y))))
+        ^:mut ^I32 sy (lu-root (+ (* (i64 r1x) (i64 r1x)) (* (i64 r1y) (i64 r1y))))
+        ^I64 det (- (* (i64 r0x) (i64 r1y)) (* (i64 r0y) (i64 r1x)))
+        ^:mut ^I32 angle 0]
+    (if (< det (i64 0))
+      (if (< r0x r1y) (set sx (- 0 sx)) (set sy (- 0 sy))))
+    (if (!= sx 0) (do (set r0x (mx-div r0x sx)) (set r0y (mx-div r0y sx))))
+    (if (!= sy 0) (do (set r1x (mx-div r1x sy)) (set r1y (mx-div r1y sy))))
+    (if (or (!= r0x 0) (!= r0y 0))
+      (do (set angle (- (tg-atan2 r0x r0y) (tg-quarter)))
+          (if (> angle (* 2 (tg-quarter))) (set angle (- angle (tg-turn))))))
+    (if (!= angle 0)
+      (let [^I32 sn (- 0 r0y) ^I32 cs r0x
+            ^I32 m11 r0x ^I32 m12 r0y ^I32 m21 r1x ^I32 m22 r1y]
+        (set r0x (mx-round (+ (* (i64 cs) (i64 m11)) (* (i64 sn) (i64 m21)))))
+        (set r0y (mx-round (+ (* (i64 cs) (i64 m12)) (* (i64 sn) (i64 m22)))))
+        (set r1x (mx-round (- (* (i64 cs) (i64 m21)) (* (i64 sn) (i64 m11)))))
+        (set r1y (mx-round (- (* (i64 cs) (i64 m22)) (* (i64 sn) (i64 m12)))))))
+    (cells-drop d 0)
+    (cells-push d (cells-at m 4)) (cells-push d (cells-at m 5))
+    (cells-push d sx) (cells-push d sy) (cells-push d angle)
+    (cells-push d r0x) (cells-push d r0y) (cells-push d r1x) (cells-push d r1y)
+    (return 0)))
+
+(defn ^I32 mx-lerp [^I32 x ^I32 y ^I64 p]
+  (return (i32 (lerp (i64 x) (i64 y) p))))
+
+(defn ^I32 mx-put [^:mut ^Bytes out ^I32 v ^I32 scale]
+  (return (an-put out (i64 v) (i64 scale) 6)))
+
+(defn ^:pub ^I32 ip-mx-mix [^:mut ^Bytes out ^Cells ma ^Cells mb ^I64 p]
+  (comment "Two row-form matrices interpolated by decomposition (css-")
+  (comment "transforms-1 20.3/20.4), written as `matrix(...)`.")
+  (let [^Cells da (new-cells) ^Cells db (new-cells)
+        ^:mut ^I32 sxa 0 ^:mut ^I32 sya 0 ^:mut ^I32 aa 0 ^:mut ^I32 ab 0
+        ^Cells t (new-cells) ^Cells r (new-cells) ^Cells k (new-cells) ^Cells w (new-cells)]
+    (mx-decompose da ma)
+    (mx-decompose db mb)
+    (set sxa (cells-at da 2)) (set sya (cells-at da 3))
+    (set aa (cells-at da 4)) (set ab (cells-at db 4))
+    (if (or (and (< sxa 0) (< (cells-at db 3) 0)) (and (< sya 0) (< (cells-at db 2) 0)))
+      (do (set sxa (- 0 sxa)) (set sya (- 0 sya))
+          (if (< aa 0) (set aa (+ aa (* 2 (tg-quarter)))) (set aa (- aa (* 2 (tg-quarter)))))))
+    (if (== aa 0) (set aa (tg-turn)))
+    (if (== ab 0) (set ab (tg-turn)))
+    (if (> (- aa ab) (* 2 (tg-quarter))) (set aa (- aa (tg-turn))))
+    (if (> (- ab aa) (* 2 (tg-quarter))) (set ab (- ab (tg-turn))))
+    (let [^I32 tx (mx-lerp (cells-at da 0) (cells-at db 0) p)
+          ^I32 ty (mx-lerp (cells-at da 1) (cells-at db 1) p)
+          ^I32 sx (mx-lerp sxa (cells-at db 2) p)
+          ^I32 sy (mx-lerp sya (cells-at db 3) p)
+          ^I32 an (mx-lerp aa ab p)
+          ^I32 cs (tg-cos an) ^I32 sn (tg-sin an)]
+      (mx-set t 65536 0 0 65536 tx ty)
+      (mx-set r cs sn (- 0 sn) cs 0 0)
+      (mx-mul w r t)
+      (mx-set k (mx-lerp (cells-at da 5) (cells-at db 5) p) (mx-lerp (cells-at da 6) (cells-at db 6) p)
+              (mx-lerp (cells-at da 7) (cells-at db 7) p) (mx-lerp (cells-at da 8) (cells-at db 8) p) 0 0)
+      (mx-mul t k w)
+      (say out 45)
+      (bytes-push out 40)
+      (mx-put out (mx-round (* (i64 (cells-at t 0)) (i64 sx))) 65536) (put-args-sep out)
+      (mx-put out (mx-round (* (i64 (cells-at t 1)) (i64 sx))) 65536) (put-args-sep out)
+      (mx-put out (mx-round (* (i64 (cells-at t 2)) (i64 sy))) 65536) (put-args-sep out)
+      (mx-put out (mx-round (* (i64 (cells-at t 3)) (i64 sy))) 65536) (put-args-sep out)
+      (mx-put out (cells-at t 4) 64) (put-args-sep out)
+      (mx-put out (cells-at t 5) 64)
+      (bytes-push out 41)
+      (return 1))))
+
+(defn ^I32 tf-decompose-mix [^:mut ^Bytes out ^Blob a ^Cells ta ^Blob b ^Cells tb ^I64 p
+                             ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "css-transforms-2 10 for two lists that do not pair: the common")
+  (comment "prefix function by function, the rest as matrices. 1, or 0 when")
+  (comment "a remainder is not a matrix this module can write.")
+  (let [^Cells fa (new-cells) ^Cells fb (new-cells)
+        ^I32 na (tk-count ta) ^I32 nb (tk-count tb)
+        ^I32 n (tf-list a ta 0 na fa) ^I32 m (tf-list b tb 0 nb fb)
+        ^:mut ^I32 k 0 ^Cells xa (new-cells) ^Cells xb (new-cells)]
+    (if (or (< n 0) (< m 0)) (return 0))
+    (while (and (< k n) (and (< k m)
+                (and (>= (ip-tf-family a ta (cells-at fa (* k 2))) 0)
+                     (== (ip-tf-family a ta (cells-at fa (* k 2)))
+                         (ip-tf-family b tb (cells-at fb (* k 2)))))))
+      (set k (+ k 1)))
+    (if (== (mx-list xa a ta fa k n) 0) (return 0))
+    (if (== (mx-list xb b tb fb k m) 0) (return 0))
+    (if (> k 0)
+      (let [^I32 ae (tk-from ta (cells-at fa (* k 2))) ^I32 be (tk-from tb (cells-at fb (* k 2)))
+            ^I32 as (tk-from ta 0) ^I32 bs (tk-from tb 0)]
+        (if (== (ip-mix out (ak-transform) a as ae b bs be p cc ccf cct) 0) (return 0))
+        (bytes-push out 32)))
+    (return (ip-mx-mix out xa xb p))))
+
+;; ------------------------------------------------------------ sizes (VT4)
+;;
+;; VT4 (VT-137): css-values-5 11. `calc-size(basis, calc)` interpolates with
+;; another of the same basis, or with a length-percentage (whose basis is
+;; `any`), as `calc-size(basis, (A) * (1 - p) + (B) * p)`; under
+;; `interpolate-size: allow-keywords` a size keyword `K` is `calc-size(K,
+;; size)` first. Anything else with a keyword flips at 50%.
+
+(defn ^I32 size-side [^Blob b ^Cells t ^I32 kind ^:mut ^Cells out]
+  (comment "What one side is: `out` gets basis from, to (tokens; -1 for")
+  (comment "`any`) and calc from, to (-1 for `size`). Answers 2 for a")
+  (comment "calc-size or an allowed keyword, 1 for a keyword that may not")
+  (comment "interpolate, 0 for a length-percentage.")
+  (cells-drop out 0)
+  (let [^I32 n (tk-count t)]
+    (if (and (== n 1) (== (tk-kind t 0) (tk-ident)))
+      (let [^I32 w (first-word b t 0 84 99)]
+        (if (or (== (word-at b t 0 (w-auto)) 1) (or (== w 85) (or (== w 86) (or (== w 87) (or (== w 91) (== w 99))))))
+          (do (cells-push out 0) (cells-push out 1) (cells-push out -1) (cells-push out -1)
+              (if (== kind (ak-size-keywords)) (return 2))
+              (return 1)))
+        (return 1)))
+    (if (and (> n 0) (and (== (word-at b t 0 (w-calc-size)) 1) (== (span-end t 0 n) n)))
+      (let [^Cells cuts (new-cells) ^I32 k (args-of t 0 n cuts)]
+        (if (!= k 2) (return 1))
+        (let [^I32 bf (ip-item-from cuts 0) ^I32 be (ip-item-to cuts 0)]
+          (if (and (== (- be bf) 1) (== (word-at b t bf (w-any)) 1))
+            (do (cells-push out -1) (cells-push out -1))
+            (do (cells-push out bf) (cells-push out be)))
+          (cells-push out (ip-item-from cuts 1)) (cells-push out (ip-item-to cuts 1))
+          (return 2))))
+    (cells-push out -1) (cells-push out -1) (cells-push out 0) (cells-push out n)
+    (return 0)))
+
+(defn ^I32 size-calc [^:mut ^Bytes out ^Blob b ^Cells t ^Cells side ^I64 w]
+  (comment "`(X) * w`; a unitless 0 side (a <length>, css-values-4 6.1) is")
+  (comment "written `0px` for the sum's type.")
+  (bytes-push out 40)
+  (if (< (cells-at side 2) 0)
+    (say out (w-size))
+    (let [^I32 at (bytes-len out)]
+      (put-span out b t (cells-at side 2) (cells-at side 3))
+      (if (and (== (bytes-len out) (+ at 1)) (== (bytes-at out at) 48))
+        (do (bytes-push out 112) (bytes-push out 120)))))
+  (bytes-push out 41) (bytes-push out 32) (bytes-push out 42) (bytes-push out 32)
+  (weight out w)
+  (return 0))
+
+(defn ^I32 size-mix [^:mut ^Bytes out ^I32 kind ^Blob a ^I32 af ^I32 at ^Blob b ^I32 bf ^I32 bt
+                     ^I64 p ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "-1 when neither side is a keyword or a calc-size (the value")
+  (comment "walk's), else `ip-mix`'s answer.")
+  (let [^Cells ta (new-cells) ^Cells tb (new-cells) ^Cells sa (new-cells) ^Cells sb (new-cells)]
+    (ip-lex a af at ta)
+    (ip-lex b bf bt tb)
+    (let [^I32 ka (size-side a ta kind sa) ^I32 kb (size-side b tb kind sb)]
+      (if (and (== ka 0) (== kb 0)) (return -1))
+      (if (or (== ka 1) (== kb 1)) (do (ip-discrete out a af at b bf bt p) (return 0)))
+      (comment "Both bases given: the same text, else no interpolation.")
+      (if (and (>= (cells-at sa 0) 0) (>= (cells-at sb 0) 0))
+        (let [^Bytes xa (new-bytes) ^Bytes xb (new-bytes)]
+          (put-span xa a ta (cells-at sa 0) (cells-at sa 1))
+          (put-span xb b tb (cells-at sb 0) (cells-at sb 1))
+          (if (== (same-word (bytes-blob xa) 0 (bytes-len xa) (bytes-blob xb) 0 (bytes-len xb)) 0)
+            (do (ip-discrete out a af at b bf bt p) (return 0)))))
+      (if (<= p (i64 0)) (do (copy-blob out a af at) (return 1)))
+      (if (>= p (an-one)) (do (copy-blob out b bf bt) (return 1)))
+      (say out (w-calc-size))
+      (bytes-push out 40)
+      (if (>= (cells-at sa 0) 0)
+        (put-span out a ta (cells-at sa 0) (cells-at sa 1))
+        (if (>= (cells-at sb 0) 0)
+          (put-span out b tb (cells-at sb 0) (cells-at sb 1))
+          (say out (w-any))))
+      (put-args-sep out)
+      (size-calc out a ta sa (- (an-one) p))
+      (bytes-push out 32) (bytes-push out 43) (bytes-push out 32)
+      (size-calc out b tb sb p)
+      (bytes-push out 41)
+      (return 1))))

@@ -1418,6 +1418,18 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 			tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmSizeKw(), code)
 		}
 	}
+	// VT4 (VT-137): a `calc-size()` with a keyword basis.
+	var csz *port.Cells = port.NewCells()
+	if usedlen.UlCalcSize(lens, el, blockK, csz) == 1 {
+		tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmCsBlock(), 1)
+		tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmCsBlockA(), port.CellsAt(csz, 0))
+		tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmCsBlockB(), port.CellsAt(csz, 1))
+	}
+	if usedlen.UlCalcSize(lens, el, pctK, csz) == 1 {
+		tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmCsInline(), 1)
+		tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmCsInlineA(), port.CellsAt(csz, 0))
+		tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmCsInlineB(), port.CellsAt(csz, 1))
+	}
 	if blockp != sizing.SzAuto() {
 		blocklayout.BmSetBlockPct(model, row, blockp)
 		blocklayout.BmSetBlockPctAdd(model, row, usedlen.UlPctAdd(t, rows, lens, el, blockK))

@@ -790,7 +790,8 @@ final class Shorthand {
         114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
         97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
         112, 97, 103, 101, 32, 45, 119, 101, 98, 107, 105, 116, 45, 108, 101, 103,
-        97, 99, 121
+        97, 99, 121, 32, 97, 108, 108, 32, 48, 115, 32, 101, 97, 115, 101, 32,
+        110, 111, 114, 109, 97, 108, 32, 114, 117, 110, 110, 105, 110, 103
     };
     public static final int[] SYN_SLOTS = {
         0, 0, 4,
@@ -807,7 +808,12 @@ final class Shorthand {
         0, 68, 4,
         0, 73, 6,
         0, 80, 4,
-        0, 85, 14
+        0, 85, 14,
+        0, 100, 3,
+        11, 104, 2,
+        0, 107, 4,
+        0, 112, 6,
+        0, 119, 7
     };
     public static int synNone() {
         return 0;
@@ -854,6 +860,53 @@ final class Shorthand {
     public static int synWebkitLegacy() {
         return 14;
     }
+    public static int synAll() {
+        return 15;
+    }
+    public static int synZeroS() {
+        return 16;
+    }
+    public static int synEase() {
+        return 17;
+    }
+    public static int synNormal() {
+        return 18;
+    }
+    public static int synRunning() {
+        return 19;
+    }
+    public static int synInitial(int row) {
+        // VT4 (VT-141): the lexicon entry that spells a list longhand's
+        // INITIAL value, for a layer of `transition` or `animation` that
+        // omits it (css-transitions-1 2.5, css-animations-1 3.11: an
+        // omitted component is its longhand's initial value AT THAT
+        // POSITION), or -1.
+        if ((row == Props.propTransitionDelay()) || ((row == Props.propTransitionDuration()) || ((row == Props.propAnimationDelay()) || (row == Props.propAnimationDuration())))) {
+            return synZeroS();
+        }
+        if (row == Props.propTransitionProperty()) {
+            return synAll();
+        }
+        if ((row == Props.propTransitionTimingFunction()) || (row == Props.propAnimationTimingFunction())) {
+            return synEase();
+        }
+        if ((row == Props.propTransitionBehavior()) || (row == Props.propAnimationDirection())) {
+            return synNormal();
+        }
+        if ((row == Props.propAnimationName()) || (row == Props.propAnimationFillMode())) {
+            return synNone();
+        }
+        if (row == Props.propAnimationIterationCount()) {
+            return synOne();
+        }
+        if (row == Props.propAnimationPlayState()) {
+            return synRunning();
+        }
+        if (row == Props.propAnimationTimeline()) {
+            return synAuto();
+        }
+        return -1;
+    }
     public static int synBase(byte[] b) {
         // Where the lexicon starts in this blob, or -1 when the blob does
         // not end with it.
@@ -866,7 +919,7 @@ final class Shorthand {
         // lexicon only to a blob that does not already end with it, so a
         // sheet rebuilt from a bundle -- whose bytes came back WITH the
         // lexicon -- does not grow a second copy each time it is read.
-        int n = 99;
+        int n = 126;
         int at = Port.blobLen(b) - n;
         int i = 0;
         if (at < 0) {
@@ -1205,7 +1258,8 @@ final class Shorthand {
         if (comma < 0) {
             return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, nk, count);
         }
-        int want = -1;
+        int want = 0;
+        int every = -1;
         int i = 0;
         while (i < count) {
             int z = itemEnd(vals, toks, i, count);
@@ -1216,16 +1270,27 @@ final class Shorthand {
             if (m < 0) {
                 return -1;
             }
-            if (want < 0) {
-                want = m;
-            }
-            if (m != want) {
-                return -1;
-            }
+            want |= m;
+            every &= m;
             i = z + 1;
         }
         if (want <= 0) {
             return -1;
+        }
+        if (want != every) {
+            int base = synBase(b);
+            int q = 0;
+            if (base < 0) {
+                return -1;
+            }
+            while (q < nk) {
+                if (((want & bitOf(q)) != 0) && ((every & bitOf(q)) == 0)) {
+                    if (synInitial(Propname.longhandAt(prop, q)) < 0) {
+                        return -1;
+                    }
+                }
+                q += 1;
+            }
         }
         int name = Sheet.declAt(decls, d, Sheet.dfName());
         int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
@@ -1248,7 +1313,11 @@ final class Shorthand {
                         copyTokens(toks, Values.valueStart(vals, comma), Values.valueEnd(vals, comma));
                     }
                     lead = 0;
-                    copyTokens(toks, Values.valueStart(vals, Port.cellsAt(got, k * 2)), Values.valueEnd(vals, Port.cellsAt(got, (k * 2) + 1) - 1));
+                    if (Port.cellsAt(got, k * 2) < 0) {
+                        synPush(toks, synBase(b), synInitial(lh));
+                    } else {
+                        copyTokens(toks, Values.valueStart(vals, Port.cellsAt(got, k * 2)), Values.valueEnd(vals, Port.cellsAt(got, (k * 2) + 1) - 1));
+                    }
                     j = z + 1;
                 }
                 int stop = Port.cellsLen(toks);

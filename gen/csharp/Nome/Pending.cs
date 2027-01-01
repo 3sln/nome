@@ -28,7 +28,7 @@ internal static class Pending {
         Port.CellsDrop(toks, 0);
         Csstokens.CssTokenize(toks, Port.BytesBlob(source));
         i = 0;
-        while (i < 99) {
+        while (i < 126) {
             Port.BytesPush(source, Shorthand.SynText[i]);
             i += 1;
         }

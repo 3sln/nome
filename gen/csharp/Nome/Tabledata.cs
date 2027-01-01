@@ -18,13 +18,13 @@ internal static class Tabledata {
         return 1048576;
     }
     public static int TdColdCount() {
-        return 62;
+        return 68;
     }
     public static int TdColdTag() {
         return -1774001;
     }
     public static int TdColdWidth() {
-        return 64;
+        return 70;
     }
     public static int TdColdDefault(int field) {
         int k = field - TdColdBase();

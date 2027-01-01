@@ -24,12 +24,13 @@
                                cells-drop]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
                                 rf-first-kid rf-name rf-prelude rf-prelude-end
-                                rk-at at-is-media at-is-supports at-is-container
+                                rk-at rk-style at-is-media at-is-supports at-is-container
+                                at-is-starting-style
                                 next-in-tree]]
             [nome.media :refer [parse-media matches]]
             [nome.supports :refer [supports-condition]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot and or]]))
 
 (declarefn condition-holds)
 
@@ -75,12 +76,23 @@
               (if (>= ok 1)
                 (if (== (rule-at rules r (rf-kind)) (rk-at))
                   (if (== (at-is-container b toks (rule-at rules r (rf-name))) 1)
-                    (set ok 2)
+                    (if (!= ok 3) (set ok 2))
                     (if (== (condition-holds rules b toks prog levels tmp stack
                                              mctx vctx ev pstack work accs vals
                                              flags mprog mops mstack vmctx sels
                                              r) 0)
                       (set ok 0)))))
+              (comment "VT4: `@starting-style` (css-transitions-2 3) and")
+              (comment "everything under it is marked 3: a rule only the")
+              (comment "starting style's cascade reads (`cd-starting`). The")
+              (comment "nested form is a style rule that kept the at-keyword")
+              (comment "as its name.")
+              (if (>= ok 1)
+                (if (>= (rule-at rules r (rf-name)) 0)
+                  (if (or (== (rule-at rules r (rf-kind)) (rk-at))
+                          (== (rule-at rules r (rf-kind)) (rk-style)))
+                    (if (== (at-is-starting-style b toks (rule-at rules r (rf-name))) 1)
+                      (set ok 3)))))
               (cells-set applies r ok))
             (set r (next-in-tree rules r)))))
     (return n)))
@@ -126,3 +138,25 @@
   (if (>= r (cells-len applies))
     (return 1))
   (return (cells-at applies r)))
+
+(defn ^:pub ^I32 cd-starting [^Cells applies ^:mut ^Cells out]
+  (comment "VT4: the marks the STARTING STYLE's cascade reads (css-")
+  (comment "transitions-2 3): a `@starting-style` rule (3) applies as any")
+  (comment "other (1). Answers how many rules are under one.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0 ^:mut ^I32 n 0]
+    (while (< i (cells-len applies))
+      (let [^I32 m (cells-at applies i)]
+        (if (== m 3)
+          (do (cells-push out 1) (set n (+ n 1)))
+          (cells-push out m))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 cd-any-starting [^Cells applies]
+  (comment "VT4: 1 when any rule is a `@starting-style` one.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len applies))
+      (do (if (== (cells-at applies i) 3) (return 1))
+          (set i (+ i 1))))
+    (return 0)))

@@ -2168,15 +2168,12 @@ public final class Engine {
     }
 
     /**
-     * The {@code time} setting's run (VT3): a document with a timeline and a
-     * {@code @keyframes} rule in its text or its timeline's has its animations
-     * started as its scene starts them; any other's start at 0.
+     * The {@code time} setting's run (VT3): the document's animations and
+     * transitions started as its scene starts them (VT-139: no text sniff);
+     * a document with no timeline has its animations start at 0.
      */
     private AnimRun timeRun(TreeBuilder t, boolean prepended) {
         String at = cfg.vtTime;
-        if (!AnimRun.mentionsKeyframes(t.src) && (cfg.vtTimeline == null
-                || !AnimRun.mentionsKeyframes(cfg.vtTimeline.getBytes(java.nio.charset.StandardCharsets.UTF_8))))
-            return AnimRun.base(at);
         Port.Cells n = Port.newCells(), a = Port.newCells(), x = Port.newCells();
         Morph.vtCopy(t.nodes, n);
         Morph.vtCopy(t.attrs, a);

@@ -1329,6 +1329,18 @@ final class Layoutfill {
                 Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmSizeKw(), code);
             }
         }
+        // VT4 (VT-137): a `calc-size()` with a keyword basis.
+        Port.Cells csz = Port.newCells();
+        if (Usedlen.ulCalcSize(lens, el, blockK, csz) == 1) {
+            Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmCsBlock(), 1);
+            Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmCsBlockA(), Port.cellsAt(csz, 0));
+            Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmCsBlockB(), Port.cellsAt(csz, 1));
+        }
+        if (Usedlen.ulCalcSize(lens, el, pctK, csz) == 1) {
+            Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmCsInline(), 1);
+            Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmCsInlineA(), Port.cellsAt(csz, 0));
+            Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmCsInlineB(), Port.cellsAt(csz, 1));
+        }
         if (blockp != Sizing.szAuto()) {
             Blocklayout.bmSetBlockPct(model, row, blockp);
             Blocklayout.bmSetBlockPctAdd(model, row, Usedlen.ulPctAdd(t, rows, lens, el, blockK));

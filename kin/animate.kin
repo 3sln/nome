@@ -39,12 +39,15 @@
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-set cells-push cells-drop]]
             [nome.dom :refer [node-count node-at nf-parent nf-prev nf-kind nk-element flat-parent]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at]]
-            [nome.substitute :refer [su-text su-substitute su-initial-into su-inherited-into]]
+            [nome.substitute :refer [su-text su-substitute su-initial-into su-inherited-into
+                                     su-pseudo-value]]
+            [nome.selectors :refer [ps-before ps-after ps-marker]]
             [nome.props :refer [prop-anim prop-at prop-byte prop-display prop-color
                                 prop-animation-name prop-animation-duration prop-animation-delay
                                 prop-animation-timing-function prop-animation-iteration-count
                                 prop-animation-direction prop-animation-fill-mode
-                                prop-animation-play-state prop-animation-composition]]
+                                prop-animation-play-state prop-animation-composition
+                                prop-interpolate-size]]
             [nome.custom :refer [cp-is-custom cp-index cn-count cn-name-at cn-name-span
                                  cn-syntax-type]]
             [nome.grammar :refer [api-ty-integer api-ty-transform-function api-ty-transform-list
@@ -58,7 +61,8 @@
                                    at-play-state at-composition at-item rt-sub]]
             [nome.easing :refer [ea-parse ea-eval]]
             [nome.keyframes :refer [kf-find kt-at kf-at kd-at]]
-            [nome.interp :refer [ip-mix ip-add ak-discrete ak-value ak-integer ak-transform]]
+            [nome.interp :refer [ip-mix ip-add ak-discrete ak-value ak-integer ak-transform
+                                 ak-size-numeric ak-size-keywords]]
             [kin.lang :refer [defn declarefn return let set while if do comment
                               + - * < > <= >= == != quot rem and or]]))
 
@@ -71,6 +75,29 @@
   (comment "Property `prop`'s computed text on `el`, from the normal cascade.")
   (bytes-drop out 0)
   (return (su-text style index nodes cnames ctext cdt cdx cdb el prop out)))
+
+(defn ^:pub ^I32 am-cv [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
+                        ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells pb ^Cells pa ^Cells pm
+                        ^I32 el ^I32 pseudo ^I32 prop ^:mut ^Bytes out]
+  (comment "VT4: property `prop`'s computed text on `el` (pseudo -1) or on")
+  (comment "its `::before`, `::after` or `::marker` (`ps-` codes; `pb`, `pa`,")
+  (comment "`pm` are their cascade arenas).")
+  (bytes-drop out 0)
+  (if (< pseudo 0)
+    (return (su-text style index nodes cnames ctext cdt cdx cdb el prop out)))
+  (if (== pseudo (ps-before))
+    (return (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pb pseudo el prop out)))
+  (if (== pseudo (ps-after))
+    (return (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pa pseudo el prop out)))
+  (return (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pm pseudo el prop out)))
+
+(defn ^:pub ^I32 am-pseudo-of [^I32 k]
+  (comment "VT4: the k-th animated box of an element: itself, then its")
+  (comment "`::before`, `::after` and `::marker`.")
+  (if (== k 0) (return -1))
+  (if (== k 1) (return (ps-before)))
+  (if (== k 2) (return (ps-after)))
+  (return (ps-marker)))
 
 (defn ^I32 app [^:mut ^Bytes out ^Blob b ^I32 from ^I32 to]
   (let [^:mut ^I32 i from]
@@ -133,9 +160,10 @@
 ;;
 ;; `am-fs` cells an animation: key, node, slot (its index in the
 ;; `animation-name` list), name at, name length (in the facts' bytes),
-;; paused, then `tp-stride` cells of timing parameters.
+;; paused, then `tp-stride` cells of timing parameters, then the
+;; pseudo-element (-1 the element itself; VT4).
 
-(defn ^:pub ^I32 am-fs [] (return 17))
+(defn ^:pub ^I32 am-fs [] (return 18))
 (defn ^I32 f-key [] (return 0))
 (defn ^I32 f-node [] (return 1))
 (defn ^I32 f-slot [] (return 2))
@@ -143,6 +171,7 @@
 (defn ^I32 f-name-len [] (return 4))
 (defn ^I32 f-paused [] (return 5))
 (defn ^I32 f-tp [] (return 6))
+(defn ^I32 f-pseudo [] (return 17))
 
 (defn ^I32 hidden [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
                    ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells memo ^I32 el]
@@ -202,11 +231,12 @@
     (return 0)))
 
 (defn ^:pub ^I32 am-facts [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
-                           ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel ^Cells keys
+                           ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells pb ^Cells pa ^Cells pm
+                           ^Cells cel ^Cells keys
                            ^:mut ^Cells facts ^:mut ^Bytes fb]
   (comment "Every element's animations after the normal cascade, in document")
-  (comment "order and each element's in `animation-name` order. Answers how")
-  (comment "many.")
+  (comment "order and each element's in `animation-name` order, then those of")
+  (comment "its `::before`, `::after` and `::marker` (VT4). Answers how many.")
   (cells-drop facts 0)
   (bytes-drop fb 0)
   (let [^Cells memo (new-cells) ^I32 ne (cw-el-count cel) ^:mut ^I32 p 0
@@ -216,57 +246,62 @@
         ^:mut ^I32 count 0]
     (while (< (cells-len memo) (node-count nodes)) (cells-push memo -1))
     (while (< p ne)
-      (let [^I32 el (cw-el-at cel p)]
-        (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-name) names)
-        (if (and (> (bytes-len names) 0)
-                 (== (is-none (bytes-blob names) 0 (bytes-len names)) 0))
-          (if (== (hidden style index nodes cnames ctext cdt cdx cdb memo el) 0)
-            (let [^I32 n (at-item (bytes-blob names) 0 (bytes-len names) 0 at)
-                  ^:mut ^I32 k 0]
-              (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-duration) dur)
-              (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-delay) del)
-              (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-iteration-count) its)
-              (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-direction) dir)
-              (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-fill-mode) fill)
-              (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-play-state) play)
-              (while (< k n)
-                (do (item-text names k at)
-                    (let [^:mut ^I32 f (cells-at at 0) ^:mut ^I32 e (cells-at at 1)
-                          ^Blob nb (bytes-blob names)]
-                      (if (and (> (- e f) 1) (or (== (blob-u8 nb f) 34) (== (blob-u8 nb f) 39)))
-                        (do (set f (+ f 1)) (set e (- e 1))))
-                      (if (and (> e f) (== (is-none nb f e) 0))
-                        (let [^I32 na (bytes-len fb)]
-                          (app fb nb f e)
-                          (cells-push facts (cells-at keys el))
-                          (cells-push facts el)
-                          (cells-push facts k)
-                          (cells-push facts na)
-                          (cells-push facts (- e f))
-                          (item-text play k at)
-                          (if (== (at-play-state (bytes-blob play) (cells-at at 0) (cells-at at 1)) 1)
-                            (cells-push facts 1)
-                            (cells-push facts 0))
-                          (am-params tp 0 dur del its dir fill k)
-                          (let [^:mut ^I32 c 0]
-                            (while (< c (tp-stride))
-                              (do (cells-push facts (cells-at tp c))
-                                  (set c (+ c 1)))))
-                          (set count (+ count 1)))))
-                    (set k (+ k 1))))))))
-      (set p (+ p 1)))
+      (let [^I32 el (cw-el-at cel p) ^:mut ^I32 box 0]
+        (while (< box 4)
+          (let [^I32 ps (am-pseudo-of box)]
+            (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-name) names)
+            (if (and (> (bytes-len names) 0)
+                     (== (is-none (bytes-blob names) 0 (bytes-len names)) 0))
+              (if (== (hidden style index nodes cnames ctext cdt cdx cdb memo el) 0)
+                (let [^I32 n (at-item (bytes-blob names) 0 (bytes-len names) 0 at)
+                      ^:mut ^I32 k 0]
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-duration) dur)
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-delay) del)
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-iteration-count) its)
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-direction) dir)
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-fill-mode) fill)
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-play-state) play)
+                  (while (< k n)
+                    (do (item-text names k at)
+                        (let [^:mut ^I32 f (cells-at at 0) ^:mut ^I32 e (cells-at at 1)
+                              ^Blob nb (bytes-blob names)]
+                          (if (and (> (- e f) 1) (or (== (blob-u8 nb f) 34) (== (blob-u8 nb f) 39)))
+                            (do (set f (+ f 1)) (set e (- e 1))))
+                          (if (and (> e f) (== (is-none nb f e) 0))
+                            (let [^I32 na (bytes-len fb)]
+                              (app fb nb f e)
+                              (cells-push facts (cells-at keys el))
+                              (cells-push facts el)
+                              (cells-push facts k)
+                              (cells-push facts na)
+                              (cells-push facts (- e f))
+                              (item-text play k at)
+                              (if (== (at-play-state (bytes-blob play) (cells-at at 0) (cells-at at 1)) 1)
+                                (cells-push facts 1)
+                                (cells-push facts 0))
+                              (am-params tp 0 dur del its dir fill k)
+                              (let [^:mut ^I32 c 0]
+                                (while (< c (tp-stride))
+                                  (do (cells-push facts (cells-at tp c))
+                                      (set c (+ c 1)))))
+                              (cells-push facts ps)
+                              (set count (+ count 1)))))
+                        (set k (+ k 1)))))))
+            (set box (+ box 1))))
+        (set p (+ p 1))))
     (return count)))
 
 ;; ------------------------------------------------------------ the ledger
 ;;
 ;; `am-ls` cells an animation: the facts' first six (name in the ledger's
 ;; bytes), its start time and its held local time (three cells each, exact
-;; rationals), then its timing parameters.
+;; rationals), then its timing parameters, then its pseudo-element (VT4).
 
-(defn ^:pub ^I32 am-ls [] (return 23))
+(defn ^:pub ^I32 am-ls [] (return 24))
 (defn ^I32 l-start [] (return 6))
 (defn ^I32 l-hold [] (return 9))
 (defn ^I32 l-tp [] (return 12))
+(defn ^I32 l-pseudo [] (return 23))
 
 (defn ^:pub ^I32 am-count [^Cells ledger] (return (quot (cells-len ledger) (am-ls))))
 
@@ -291,9 +326,11 @@
         ^Cells used (new-cells) ^Cells matched (new-cells) ^:mut ^I32 i 0]
     (while (< (cells-len used) no) (cells-push used 0))
     (while (< i nf)
-      (let [^I32 key (cells-at facts (+ (* i (am-fs)) (f-key))) ^:mut ^I32 j i]
-        (comment "This element's run of facts is i..j.")
-        (while (and (< j nf) (== (cells-at facts (+ (* j (am-fs)) (f-key))) key))
+      (let [^I32 key (cells-at facts (+ (* i (am-fs)) (f-key)))
+            ^I32 ps (cells-at facts (+ (* i (am-fs)) (f-pseudo))) ^:mut ^I32 j i]
+        (comment "This element's (or pseudo-element's) run of facts is i..j.")
+        (while (and (< j nf) (and (== (cells-at facts (+ (* j (am-fs)) (f-key))) key)
+                                  (== (cells-at facts (+ (* j (am-fs)) (f-pseudo))) ps)))
           (set j (+ j 1)))
         (cells-drop matched 0)
         (while (< (cells-len matched) (- j i)) (cells-push matched -1))
@@ -303,7 +340,8 @@
               (while (and (>= o 0) (< found 0))
                 (do (if (and (== (cells-at used o) 0)
                              (and (== (cells-at old (+ (* o (am-ls)) (f-key))) key)
-                                  (== (same-name old olb o (am-ls) facts fb k (am-fs)) 1)))
+                                  (and (== (cells-at old (+ (* o (am-ls)) (l-pseudo))) ps)
+                                       (== (same-name old olb o (am-ls) facts fb k (am-fs)) 1))))
                       (set found o))
                     (set o (- o 1))))
               (if (>= found 0) (cells-set used found 1))
@@ -322,6 +360,7 @@
               (cells-set ledger (+ row (f-name)) na)
               (cells-set ledger (+ row (f-name-len)) (cells-at facts (+ fr (f-name-len))))
               (cells-set ledger (+ row (f-paused)) np)
+              (cells-set ledger (+ row (l-pseudo)) ps)
               (if (< o 0)
                 (do (vt-put ledger (+ row (l-start)) tn td)
                     (vt-put ledger (+ row (l-hold)) (i64 0) (i64 1)))
@@ -356,6 +395,9 @@
 
 (defn ^:pub ^I32 am-node [^Cells ledger ^I32 a]
   (return (cells-at ledger (+ (* a (am-ls)) (f-node)))))
+
+(defn ^:pub ^I32 am-pseudo [^Cells ledger ^I32 a]
+  (return (cells-at ledger (+ (* a (am-ls)) (l-pseudo)))))
 
 (defn ^:pub ^I32 am-print [^Cells ledger ^I64 tn ^I64 td ^:mut ^Cells out]
   (comment "The fingerprint at tn/td: for each animation, its effect's")
@@ -399,6 +441,19 @@
       (return (ak-discrete)))
     (return (ak-value))))
 
+(defn ^:pub ^I32 am-kind-at [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
+                             ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells pb ^Cells pa ^Cells pm
+                             ^I32 el ^I32 pseudo ^I32 prop]
+  (comment "VT4 (VT-137): `am-kind` on one box: a size is `ak-size-keywords`")
+  (comment "where its `interpolate-size` is `allow-keywords`.")
+  (let [^I32 k (am-kind cnames ctext prop)]
+    (if (!= k (ak-size-numeric)) (return k))
+    (let [^Bytes v (new-bytes)]
+      (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el pseudo (prop-interpolate-size) v)
+      (if (and (> (bytes-len v) 0) (== (blob-u8 (bytes-blob v) 0) 97))
+        (return (ak-size-keywords)))
+      (return k))))
+
 (defn ^I32 put-utf8 [^:mut ^Bytes out ^I32 c]
   (if (< c 128) (do (bytes-push out c) (return 0)))
   (if (< c 2048)
@@ -416,7 +471,7 @@
   (bytes-push out (+ 128 (rem c 64)))
   (return 0))
 
-(defn ^I32 put-name [^:mut ^Bytes out ^Cells cnames ^Cells ctext ^I32 prop]
+(defn ^:pub ^I32 am-put-name [^:mut ^Bytes out ^Cells cnames ^Cells ctext ^I32 prop]
   (comment "A property's name as CSS text.")
   (if (== (cp-is-custom prop) 1)
     (let [^I32 i (cp-index prop) ^I32 ca (cn-name-at cnames i) ^I32 cl (cn-name-span cnames i)
@@ -456,7 +511,7 @@
     (return 0)))
 
 (defn ^I32 frame-value [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
-                        ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 prop
+                        ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 pseudo ^I32 prop
                         ^Bytes kb ^I32 at ^I32 vn ^Bytes under ^:mut ^Bytes out]
   (comment "A keyframe's value for `prop` on `el`: its `var()`s substituted")
   (comment "from the element, a CSS-wide keyword resolved (`unset` and")
@@ -467,6 +522,8 @@
     (app raw (bytes-blob kb) at (+ at vn))
     (let [^I32 w (wide (bytes-blob raw) 0 (bytes-len raw))]
       (if (== w 1) (return (su-initial-into cnames ctext prop out)))
+      (if (and (== w 2) (>= pseudo 0))
+        (do (su-text style index nodes cnames ctext cdt cdx cdb el prop out) (return 1)))
       (if (== w 2)
         (let [^I32 p (flat-parent nodes el)]
           (if (and (>= p 0) (== (node-at nodes p (nf-kind)) (nk-element)))
@@ -557,7 +614,7 @@
   (return 0))
 
 (defn ^I32 endpoint [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
-                     ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 prop ^I32 kind
+                     ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 pseudo ^I32 prop ^I32 kind
                      ^Cells kf ^Cells kd ^Bytes kb ^Cells list ^I32 q ^Bytes comp
                      ^Bytes under ^Bytes cc ^:mut ^Bytes out]
   (comment "Property-specific keyframe `q`'s value, composited onto the")
@@ -569,7 +626,7 @@
     (if (< f 0)
       (do (app out (bytes-blob under) 0 (bytes-len under)) (return 0)))
     (let [^Bytes v (new-bytes) ^:mut ^I32 op 0]
-      (if (== (frame-value style index nodes cnames ctext cdt cdx cdb el prop kb
+      (if (== (frame-value style index nodes cnames ctext cdt cdx cdb el pseudo prop kb
                            (kd-at kd d 1) (kd-at kd d 2) under v) 0)
         (do (app out (bytes-blob v) 0 (bytes-len v)) (return 0)))
       (if (> (kf-at kf f 4) 0)
@@ -583,7 +640,7 @@
       (return 1))))
 
 (defn ^I32 effect [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
-                   ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 prop
+                   ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 pseudo ^I32 prop ^I32 kind
                    ^Cells kt ^Cells kf ^Cells kd ^Bytes kb ^I32 rule
                    ^I64 p ^I32 before ^Bytes ease ^Bytes comp ^Bytes under ^Bytes cc
                    ^:mut ^Bytes out]
@@ -591,7 +648,6 @@
   (comment "(web-animations-1 5.3.4, \"the effect value of a keyframe")
   (comment "effect\"), onto `under`, into `out`.")
   (let [^Cells list (new-cells) ^I32 n (frames-of kt kf kd kb rule prop list)
-        ^I32 kind (am-kind cnames ctext prop)
         ^:mut ^I32 zeros 0 ^:mut ^I32 ones 0 ^:mut ^I32 q 0
         ^:mut ^I32 s -1 ^:mut ^I32 single 0]
     (while (< q n)
@@ -613,7 +669,7 @@
                   (do (if (== (cells-at list (* q 3)) 0) (set s q))
                       (set q (+ q 1))))))))
     (let [^Bytes a (new-bytes)]
-      (endpoint style index nodes cnames ctext cdt cdx cdb el prop kind kf kd kb list s comp
+      (endpoint style index nodes cnames ctext cdt cdx cdb el pseudo prop kind kf kd kb list s comp
                 under cc a)
       (if (or (== single 1) (>= (+ s 1) n))
         (do (bytes-drop out 0) (app out (bytes-blob a) 0 (bytes-len a)) (return 1)))
@@ -621,7 +677,7 @@
             ^I64 so (i64 (cells-at list (* s 3))) ^I64 eo (i64 (cells-at list (* e 3)))
             ^Cells rec (new-cells) ^I32 f (cells-at list (+ (* s 3) 1))
             ^:mut ^I64 dist (i64 0) ^:mut ^I64 eased (i64 0)]
-        (endpoint style index nodes cnames ctext cdt cdx cdb el prop kind kf kd kb list e comp
+        (endpoint style index nodes cnames ctext cdt cdx cdb el pseudo prop kind kf kd kb list e comp
                   under cc b)
         (if (> eo so)
           (set dist (quot (- (* p (i64 1000000)) (* so (an-one))) (- eo so))))
@@ -637,25 +693,46 @@
                 (bytes-blob cc) 0 (bytes-len cc))
         (return 1)))))
 
+(defn ^I32 tv-find [^Cells tv ^I32 el ^I32 pseudo ^I32 prop]
+  (comment "The row of `tv` (the transitions' values at t: node, pseudo,")
+  (comment "property, at, length) for one box's property, or -1.")
+  (let [^I32 n (quot (cells-len tv) 5) ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (if (and (== (cells-at tv (* r 5)) el)
+                   (and (== (cells-at tv (+ (* r 5) 1)) pseudo) (== (cells-at tv (+ (* r 5) 2)) prop)))
+            (return r))
+          (set r (+ r 1))))
+    (return -1)))
+
 (defn ^:pub ^I32 am-blocks [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
-                            ^Bytes cdt ^Cells cdx ^Cells cdb
+                            ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells pb ^Cells pa ^Cells pm
                             ^Cells kt ^Cells kf ^Cells kd ^Bytes kb
                             ^Cells ledger ^Bytes lb ^I64 tn ^I64 td
-                            ^:mut ^Bytes out ^:mut ^Cells idx]
-  (comment "Each animated element's declaration block at tn/td into `out`,")
-  (comment "`idx` three cells a block: the element, where its text starts,")
-  (comment "its length. Answers how many blocks.")
+                            ^Cells tv ^Bytes tvb ^:mut ^Cells used
+                            ^:mut ^Bytes out ^:mut ^Cells idx ^:mut ^Cells vals]
+  (comment "Each animated box's declaration block at tn/td into `out`, `idx`")
+  (comment "five cells a block: the element, the pseudo-element (-1 none),")
+  (comment "where its text starts, its length, and 0 (the animation origin).")
+  (comment "VT4: a transition's value at t (`tv`, `tvb`) is the underlying")
+  (comment "value of an animation of the same property (web-animations-1")
+  (comment "5.4.2: CSS transitions sort below CSS animations), and `used`")
+  (comment "marks each `tv` row so taken; `vals` gets every animated value as")
+  (comment "(node, pseudo, property, at, length) into `out`, which is what the")
+  (comment "transitions' after-change style reads. Answers how many blocks.")
   (bytes-drop out 0)
   (cells-drop idx 0)
+  (cells-drop vals 0)
+  (while (< (cells-len used) (quot (cells-len tv) 5)) (cells-push used 0))
   (let [^I32 n (am-count ledger) ^:mut ^I32 a 0
         ^Cells r (new-cells) ^Cells live (new-cells) ^Cells touched (new-cells)
         ^Bytes under (new-bytes) ^Bytes next (new-bytes) ^Bytes cc (new-bytes)
         ^Bytes eases (new-bytes) ^Bytes comps (new-bytes) ^Bytes ease (new-bytes)
         ^Bytes comp (new-bytes) ^Cells at (new-cells)]
     (while (< a n)
-      (let [^I32 el (am-node ledger a) ^:mut ^I32 z a]
-        (while (and (< z n) (== (am-node ledger z) el)) (set z (+ z 1)))
-        (comment "The element's animations a..z with an effect at t, as")
+      (let [^I32 el (am-node ledger a) ^I32 ps (am-pseudo ledger a) ^:mut ^I32 z a]
+        (while (and (< z n) (and (== (am-node ledger z) el) (== (am-pseudo ledger z) ps)))
+          (set z (+ z 1)))
+        (comment "The box's animations a..z with an effect at t, as")
         (comment "(animation, rule, progress hi, progress lo, before).")
         (cells-drop live 0)
         (cells-drop touched 0)
@@ -686,12 +763,19 @@
               (set x (+ x 1)))))
         (if (> (cells-len touched) 0)
           (let [^I32 start (bytes-len out) ^:mut ^I32 q 0]
-            (cv style index nodes cnames ctext cdt cdx cdb el (prop-color) cc)
-            (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-timing-function) eases)
-            (cv style index nodes cnames ctext cdt cdx cdb el (prop-animation-composition) comps)
+            (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-color) cc)
+            (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-timing-function) eases)
+            (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps (prop-animation-composition) comps)
             (while (< q (cells-len touched))
-              (let [^I32 pr (cells-at touched q) ^:mut ^I32 m 0]
-                (cv style index nodes cnames ctext cdt cdx cdb el pr under)
+              (let [^I32 pr (cells-at touched q) ^:mut ^I32 m 0
+                    ^I32 kind (am-kind-at style index nodes cnames ctext cdt cdx cdb pb pa pm el ps pr)
+                    ^I32 tr (tv-find tv el ps pr)]
+                (if (>= tr 0)
+                  (do (bytes-drop under 0)
+                      (app under (bytes-blob tvb) (cells-at tv (+ (* tr 5) 3))
+                           (+ (cells-at tv (+ (* tr 5) 3)) (cells-at tv (+ (* tr 5) 4))))
+                      (cells-set used tr 1))
+                  (am-cv style index nodes cnames ctext cdt cdx cdb pb pa pm el ps pr under))
                 (while (< m (quot (cells-len live) 5))
                   (let [^I32 lx (cells-at live (* m 5)) ^I32 rule (cells-at live (+ (* m 5) 1))
                         ^I32 slot (cells-at ledger (+ (* lx (am-ls)) (f-slot)))
@@ -704,19 +788,26 @@
                     (bytes-drop comp 0)
                     (item-text comps slot at)
                     (app comp (bytes-blob comps) (cells-at at 0) (cells-at at 1))
-                    (effect style index nodes cnames ctext cdt cdx cdb el pr kt kf kd kb rule
+                    (effect style index nodes cnames ctext cdt cdx cdb el ps pr kind kt kf kd kb rule
                             (an-get64 pv 0) (cells-at live (+ (* m 5) 4)) ease comp under cc next)
                     (bytes-drop under 0)
                     (app under (bytes-blob next) 0 (bytes-len next))
                     (set m (+ m 1))))
-                (put-name out cnames ctext pr)
+                (am-put-name out cnames ctext pr)
                 (bytes-push out 58)
                 (bytes-push out 32)
+                (cells-push vals el)
+                (cells-push vals ps)
+                (cells-push vals pr)
+                (cells-push vals (bytes-len out))
+                (cells-push vals (bytes-len under))
                 (app out (bytes-blob under) 0 (bytes-len under))
                 (bytes-push out 59)
                 (set q (+ q 1))))
             (cells-push idx el)
+            (cells-push idx ps)
             (cells-push idx start)
-            (cells-push idx (- (bytes-len out) start))))
+            (cells-push idx (- (bytes-len out) start))
+            (cells-push idx 0)))
         (set a z)))
-    (return (quot (cells-len idx) 3))))
+    (return (quot (cells-len idx) 5))))

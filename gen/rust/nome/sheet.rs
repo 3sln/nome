@@ -319,7 +319,54 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 16 {
         return unicode_range_byte(k);
     }
+    // AND `starting-style` (VT4, css-transitions-2 3): a body of rules at
+    // the top level, of declarations inside a style rule.
+    if which == 17 {
+        return starting_style_byte(k);
+    }
     return import_byte(k);
+}
+pub(crate) fn starting_style_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 115;
+    }
+    if k == 1 {
+        return 116;
+    }
+    if k == 2 {
+        return 97;
+    }
+    if k == 3 {
+        return 114;
+    }
+    if k == 4 {
+        return 116;
+    }
+    if k == 5 {
+        return 105;
+    }
+    if k == 6 {
+        return 110;
+    }
+    if k == 7 {
+        return 103;
+    }
+    if k == 8 {
+        return 45;
+    }
+    if k == 9 {
+        return 115;
+    }
+    if k == 10 {
+        return 116;
+    }
+    if k == 11 {
+        return 121;
+    }
+    if k == 12 {
+        return 108;
+    }
+    return 101;
 }
 pub(crate) fn page_byte(k: i32) -> i32 {
     if k == 0 {
@@ -1117,8 +1164,15 @@ pub fn at_is_layer(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // and nothing else in this file's table.
     return at_name_is(b, toks, i, 5, 2);
 }
+pub fn at_is_starting_style(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // VT4: is the at-keyword at token `i` `@starting-style`?
+    return at_name_is(b, toks, i, 14, 17);
+}
 pub(crate) fn body_mode(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // 0 for a body of rules, 1 for a body of declarations.
+    if at_name_is(b, toks, i, 14, 17) == 1 {
+        return 0;
+    }
     if at_name_is(b, toks, i, 5, 0) == 1 {
         return 0;
     }
@@ -1334,7 +1388,21 @@ pub(crate) fn read_at_rule(mut rules: &mut crate::port::Cells, mut jobs: &mut cr
     let open: i32 = crate::port::cells_at(ev, after + 1);
     let shut: i32 = block_end(toks, open, n);
     rule_set(rules, r, rf_prelude_end(), open);
-    push_job(jobs, open + 3, shut, r, body_mode(b, toks, name));
+    // VT4: `@starting-style` INSIDE A STYLE RULE holds declarations
+    // and means its parent's selector (css-transitions-2 3, the
+    // nested form): it becomes a style rule with the parent's
+    // selector program, after the parent's own declarations, and
+    // keeps its at-keyword as its name so `cd-mark` knows it.
+    if (parent >= 0) && ((rule_at(rules, parent, rf_kind()) == rk_style()) && (at_name_is(b, toks, name, 14, 17) == 1)) {
+        let psel: i32 = rule_at(rules, parent, rf_sel());
+        let plen: i32 = rule_at(rules, parent, rf_sel_len());
+        rule_set(rules, r, rf_kind(), rk_style());
+        rule_set(rules, r, rf_sel(), psel);
+        rule_set(rules, r, rf_sel_len(), plen);
+        push_job(jobs, open + 3, shut, r, 1);
+    } else {
+        push_job(jobs, open + 3, shut, r, body_mode(b, toks, name));
+    }
     return skip_group(ev, after + 2, to) + 2;
 }
 pub(crate) fn read_qualified(mut rules: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, ev: &mut crate::port::Cells, toks: &mut crate::port::Cells, j: i32, to: i32, parent: i32, b: &[u8], n: i32) -> i32 {

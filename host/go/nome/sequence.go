@@ -13,6 +13,7 @@ import (
 	"nome/emitfile"
 	"nome/morph"
 	"nome/port"
+	"nome/transit"
 	"nome/settings"
 	"nome/vtenc"
 	"nome/vtseq"
@@ -189,7 +190,7 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 		}
 		print := port.NewCells()
 		tn, td := timeRational(t.text)
-		animate.AmPrint(se.ledgers[c].cells, tn, td, print)
+		transit.TrPrint(se.ledgers[c].cells, se.ledgers[c].tx, tn, td, print)
 		if n := len(pics); n > 0 && pics[n-1].count == c && animate.AmSame(last, print) == 1 {
 			pics[n-1].span++
 			continue

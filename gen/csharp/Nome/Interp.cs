@@ -86,6 +86,18 @@ internal static class Interp {
     public static int AkLength() {
         return 15;
     }
+    public static int AkDisplay() {
+        return 17;
+    }
+    public static int AkContentVisibility() {
+        return 18;
+    }
+    public static int AkSizeNumeric() {
+        return 19;
+    }
+    public static int AkSizeKeywords() {
+        return 20;
+    }
     internal static int KwFold(int c) {
         if ((c >= 65) && (c <= 90)) {
             return c + 32;
@@ -93,17 +105,19 @@ internal static class Interp {
         return c;
     }
     internal static readonly int[] IpWords = new int[] {
-        84, 169, 12, 181, 11, 192, 3, 195, 4, 199, 3, 202, 4, 206, 3, 209,
-        3, 212, 3, 215, 5, 220, 5, 225, 5, 230, 9, 239, 10, 249, 4, 253,
-        3, 256, 3, 259, 5, 264, 5, 269, 3, 272, 3, 275, 3, 278, 4, 282,
-        3, 285, 4, 289, 5, 294, 7, 301, 9, 310, 10, 320, 10, 330, 10, 340,
-        11, 351, 5, 356, 6, 362, 6, 368, 6, 374, 7, 381, 6, 387, 7, 394,
-        7, 401, 7, 408, 8, 416, 4, 420, 5, 425, 5, 430, 6, 436, 8, 444,
-        11, 455, 4, 459, 10, 469, 8, 477, 11, 488, 9, 497, 10, 507, 6, 513,
-        7, 520, 8, 528, 5, 533, 4, 537, 6, 543, 5, 548, 3, 551, 6, 557,
-        4, 561, 2, 563, 6, 569, 7, 576, 7, 583, 1, 584, 1, 585, 1, 586,
-        4, 590, 6, 596, 5, 601, 6, 607, 12, 619, 13, 632, 5, 637, 4, 641,
-        4, 645, 5, 650, 7, 657, 7, 664, 7, 99, 117, 114, 114, 101, 110, 116,
+        100, 201, 12, 213, 11, 224, 3, 227, 4, 231, 3, 234, 4, 238, 3, 241,
+        3, 244, 3, 247, 5, 252, 5, 257, 5, 262, 9, 271, 10, 281, 4, 285,
+        3, 288, 3, 291, 5, 296, 5, 301, 3, 304, 3, 307, 3, 310, 4, 314,
+        3, 317, 4, 321, 5, 326, 7, 333, 9, 342, 10, 352, 10, 362, 10, 372,
+        11, 383, 5, 388, 6, 394, 6, 400, 6, 406, 7, 413, 6, 419, 7, 426,
+        7, 433, 7, 440, 8, 448, 4, 452, 5, 457, 5, 462, 6, 468, 8, 476,
+        11, 487, 4, 491, 10, 501, 8, 509, 11, 520, 9, 529, 10, 539, 6, 545,
+        7, 552, 8, 560, 5, 565, 4, 569, 6, 575, 5, 580, 3, 583, 6, 589,
+        4, 593, 2, 595, 6, 601, 7, 608, 7, 615, 1, 616, 1, 617, 1, 618,
+        4, 622, 6, 628, 5, 633, 6, 639, 12, 651, 13, 664, 5, 669, 4, 673,
+        4, 677, 5, 682, 7, 689, 7, 696, 7, 703, 6, 709, 11, 720, 11, 731,
+        11, 742, 9, 751, 4, 755, 3, 758, 7, 765, 2, 767, 2, 769, 2, 771,
+        2, 773, 1, 774, 2, 776, 2, 778, 7, 99, 117, 114, 114, 101, 110, 116,
         99, 111, 108, 111, 114, 116, 114, 97, 110, 115, 112, 97, 114, 101, 110, 116,
         114, 103, 98, 114, 103, 98, 97, 104, 115, 108, 104, 115, 108, 97, 104, 119,
         98, 108, 97, 98, 108, 99, 104, 111, 107, 108, 97, 98, 111, 107, 108, 99,
@@ -134,7 +148,13 @@ internal static class Interp {
         108, 111, 115, 101, 115, 116, 45, 115, 105, 100, 101, 102, 97, 114, 116, 104,
         101, 115, 116, 45, 115, 105, 100, 101, 114, 111, 117, 110, 100, 120, 121, 119,
         104, 114, 101, 99, 116, 99, 111, 118, 101, 114, 99, 111, 110, 116, 97, 105,
-        110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111
+        110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111, 104,
+        105, 100, 100, 101, 110, 109, 105, 110, 45, 99, 111, 110, 116, 101, 110, 116,
+        109, 97, 120, 45, 99, 111, 110, 116, 101, 110, 116, 102, 105, 116, 45, 99,
+        111, 110, 116, 101, 110, 116, 99, 97, 108, 99, 45, 115, 105, 122, 101, 115,
+        105, 122, 101, 97, 110, 121, 99, 111, 110, 116, 101, 110, 116, 112, 120, 105,
+        110, 99, 109, 109, 109, 113, 112, 116, 112, 99, 115, 116, 114, 101, 116, 99,
+        104
     };
     internal static int WLen(int k) {
         return IpWords[2 + (k * 2)];
@@ -184,6 +204,21 @@ internal static class Interp {
     }
     internal static int WVisible() {
         return 26;
+    }
+    internal static int WAuto() {
+        return 63;
+    }
+    internal static int WHidden() {
+        return 84;
+    }
+    internal static int WCalcSize() {
+        return 88;
+    }
+    internal static int WSize() {
+        return 89;
+    }
+    internal static int WAny() {
+        return 90;
     }
     public static int TkStride() {
         return 4;
@@ -1839,6 +1874,39 @@ internal static class Interp {
         // Answers 1 when the pair interpolated, 0 when it flipped
         // discretely.
         long p = ClampP(p0);
+        if ((kind == AkDisplay()) || (kind == AkContentVisibility())) {
+            Port.Cells da = Port.NewCells();
+            Port.Cells db = Port.NewCells();
+            int w = IfI(Eqi(kind, AkDisplay()), WNone(), WHidden());
+            IpLex(a, af, at, da);
+            IpLex(b, bf, bt, db);
+            int va = Eqi(TkCount(da), 1) * WordAt(a, da, 0, w);
+            int vb = Eqi(TkCount(db), 1) * WordAt(b, db, 0, w);
+            if (va == vb) {
+                IpDiscrete(@out, a, af, at, b, bf, bt, p);
+                return 0;
+            }
+            if (p <= ((long) 0)) {
+                CopyBlob(@out, a, af, at);
+                return 1;
+            }
+            if (p >= Anum.AnOne()) {
+                CopyBlob(@out, b, bf, bt);
+                return 1;
+            }
+            if (va == 1) {
+                CopyBlob(@out, b, bf, bt);
+            } else {
+                CopyBlob(@out, a, af, at);
+            }
+            return 1;
+        }
+        if ((kind == AkSizeNumeric()) || (kind == AkSizeKeywords())) {
+            int sr = SizeMix(@out, kind, a, af, at, b, bf, bt, p, cc, ccf, cct);
+            if (sr >= 0) {
+                return sr;
+            }
+        }
         if ((kind == AkNone()) || (kind == AkDiscrete())) {
             IpDiscrete(@out, a, af, at, b, bf, bt, p);
             return 0;
@@ -1876,6 +1944,11 @@ internal static class Interp {
         Port.Bytes na = Port.NewBytes();
         Port.Bytes nb = Port.NewBytes();
         if (Normalise(na, nb, kind, a, ta, b, tb) == 0) {
+            if (kind == AkTransform()) {
+                if (TfDecomposeMix(@out, a, ta, b, tb, p, cc, ccf, cct) == 1) {
+                    return 1;
+                }
+            }
             IpDiscrete(@out, a, af, at, b, bf, bt, p);
             return 0;
         }
@@ -2133,5 +2206,513 @@ internal static class Interp {
             CopyRange(@out, tf, 0, Port.BlobLen(tf));
         }
         return any;
+    }
+    internal static int MxRound(long v) {
+        // A product at 65536 brought back down, half away from zero.
+        if (v < ((long) 0)) {
+            return 0 - ((int) (((((long) 0) - v) + ((long) 32768)) / ((long) 65536)));
+        }
+        return (int) ((v + ((long) 32768)) / ((long) 65536));
+    }
+    internal static int MxSet(Port.Cells m, int a, int b, int c, int d, int e, int f) {
+        Port.CellsDrop(m, 0);
+        Port.CellsPush(m, a);
+        Port.CellsPush(m, b);
+        Port.CellsPush(m, c);
+        Port.CellsPush(m, d);
+        Port.CellsPush(m, e);
+        Port.CellsPush(m, f);
+        return 0;
+    }
+    internal static int MxMul(Port.Cells @out, Port.Cells x, Port.Cells y) {
+        // Row-form x * y: x applied first, then y.
+        long a11 = (long) Port.CellsAt(x, 0);
+        long a12 = (long) Port.CellsAt(x, 1);
+        long a21 = (long) Port.CellsAt(x, 2);
+        long a22 = (long) Port.CellsAt(x, 3);
+        long a41 = (long) Port.CellsAt(x, 4);
+        long a42 = (long) Port.CellsAt(x, 5);
+        long b11 = (long) Port.CellsAt(y, 0);
+        long b12 = (long) Port.CellsAt(y, 1);
+        long b21 = (long) Port.CellsAt(y, 2);
+        long b22 = (long) Port.CellsAt(y, 3);
+        MxSet(@out, MxRound((a11 * b11) + (a12 * b21)), MxRound((a11 * b12) + (a12 * b22)), MxRound((a21 * b11) + (a22 * b21)), MxRound((a21 * b12) + (a22 * b22)), MxRound((a41 * b11) + (a42 * b21)) + Port.CellsAt(y, 4), MxRound((a41 * b12) + (a42 * b22)) + Port.CellsAt(y, 5));
+        return 0;
+    }
+    internal static int MxBad() {
+        return -2147483647;
+    }
+    internal static int MxUnitIs(byte[] b, Port.Cells t, int i, int k) {
+        return IpWord(b, TkUnit(t, i), TkTo(t, i), k);
+    }
+    internal static int MxLength(byte[] b, Port.Cells t, int f, int e) {
+        // An absolute length argument in layout units, or `mx-bad`.
+        if ((e - f) != 1) {
+            return MxBad();
+        }
+        Port.Cells n = Port.NewCells();
+        long v = ValueOf(b, t, f, n);
+        int k = TkKind(t, f);
+        if ((k == TkNum()) && (v == ((long) 0))) {
+            return 0;
+        }
+        if (k != TkDim()) {
+            return MxBad();
+        }
+        // v is at a millionth of the unit; a layout unit is a 64th px.
+        if (MxUnitIs(b, t, f, 92) == 1) {
+            return (int) ((v * ((long) 64)) / Anum.AnMicro());
+        }
+        if (MxUnitIs(b, t, f, 93) == 1) {
+            return (int) ((v * ((long) 6144)) / Anum.AnMicro());
+        }
+        if (MxUnitIs(b, t, f, 94) == 1) {
+            return (int) ((v * ((long) 241890)) / (Anum.AnMicro() * ((long) 100)));
+        }
+        if (MxUnitIs(b, t, f, 95) == 1) {
+            return (int) ((v * ((long) 241890)) / (Anum.AnMicro() * ((long) 1000)));
+        }
+        if (MxUnitIs(b, t, f, 96) == 1) {
+            return (int) ((v * ((long) 241890)) / (Anum.AnMicro() * ((long) 4000)));
+        }
+        if (MxUnitIs(b, t, f, 97) == 1) {
+            return (int) ((v * ((long) 256)) / (Anum.AnMicro() * ((long) 3)));
+        }
+        if (MxUnitIs(b, t, f, 98) == 1) {
+            return (int) ((v * ((long) 1024)) / Anum.AnMicro());
+        }
+        return MxBad();
+    }
+    internal static int MxAngle(byte[] b, Port.Cells t, int f, int e) {
+        // An angle argument in a 64th of a degree, or `mx-bad`.
+        if ((e - f) != 1) {
+            return MxBad();
+        }
+        Port.Cells n = Port.NewCells();
+        long v = ValueOf(b, t, f, n);
+        if ((TkKind(t, f) == TkNum()) && (v == ((long) 0))) {
+            return 0;
+        }
+        if (IpClass(b, t, f) != UcAngle()) {
+            return MxBad();
+        }
+        return (int) ((InCanonical(b, t, f, v) * ((long) 64)) / Anum.AnMicro());
+    }
+    internal static int MxNumber(byte[] b, Port.Cells t, int f, int e) {
+        // A number (or a percentage, for a scale) at 65536, or `mx-bad`.
+        if ((e - f) != 1) {
+            return MxBad();
+        }
+        Port.Cells n = Port.NewCells();
+        long v = ValueOf(b, t, f, n);
+        if (TkKind(t, f) == TkNum()) {
+            return (int) ((v * ((long) 65536)) / Anum.AnMicro());
+        }
+        if (TkKind(t, f) == TkPct()) {
+            return (int) ((v * ((long) 65536)) / (Anum.AnMicro() * ((long) 100)));
+        }
+        return MxBad();
+    }
+    internal static int MxFn(Port.Cells m, byte[] b, Port.Cells t, int i, int e) {
+        // Transform function `t[i..e)` as a row-form matrix: 1, or 0 when
+        // it is not one this module can write (see the header).
+        int k = FirstWord(b, t, i, 27, 47);
+        Port.Cells cuts = Port.NewCells();
+        int n = ArgsOf(t, i, e, cuts);
+        Port.Cells v = Port.NewCells();
+        int q = 0;
+        while (q < n) {
+            int f = IpItemFrom(cuts, q);
+            int g = IpItemTo(cuts, q);
+            int x = MxBad();
+            if ((k >= 27) && (k <= 29)) {
+                x = MxLength(b, t, f, g);
+            } else if (((k >= 32) && (k <= 34)) || (k == 45)) {
+                x = MxNumber(b, t, f, g);
+            } else {
+                x = MxAngle(b, t, f, g);
+            }
+            if (x == MxBad()) {
+                return 0;
+            }
+            Port.CellsPush(v, x);
+            q += 1;
+        }
+        if (n == 0) {
+            return 0;
+        }
+        if (k == 27) {
+            if (n > 2) {
+                return 0;
+            }
+            MxSet(m, 65536, 0, 0, 65536, Port.CellsAt(v, 0), 0);
+            if (n == 2) {
+                Port.CellsSet(m, 5, Port.CellsAt(v, 1));
+            }
+            return 1;
+        }
+        if (k == 28) {
+            MxSet(m, 65536, 0, 0, 65536, Port.CellsAt(v, 0), 0);
+            return Eqi(n, 1);
+        }
+        if (k == 29) {
+            MxSet(m, 65536, 0, 0, 65536, 0, Port.CellsAt(v, 0));
+            return Eqi(n, 1);
+        }
+        if (k == 32) {
+            if (n > 2) {
+                return 0;
+            }
+            MxSet(m, Port.CellsAt(v, 0), 0, 0, Port.CellsAt(v, n - 1), 0, 0);
+            return 1;
+        }
+        if (k == 33) {
+            MxSet(m, Port.CellsAt(v, 0), 0, 0, 65536, 0, 0);
+            return Eqi(n, 1);
+        }
+        if (k == 34) {
+            MxSet(m, 65536, 0, 0, Port.CellsAt(v, 0), 0, 0);
+            return Eqi(n, 1);
+        }
+        if ((k == 37) || (k == 40)) {
+            int c = Trig.TgCos(Port.CellsAt(v, 0));
+            int sn = Trig.TgSin(Port.CellsAt(v, 0));
+            MxSet(m, c, sn, 0 - sn, c, 0, 0);
+            return Eqi(n, 1);
+        }
+        if (k == 42) {
+            if (n > 2) {
+                return 0;
+            }
+            MxSet(m, 65536, IfI(Eqi(n, 2), Trig.TgTan(Port.CellsAt(v, n - 1)), 0), Trig.TgTan(Port.CellsAt(v, 0)), 65536, 0, 0);
+            return 1;
+        }
+        if (k == 43) {
+            MxSet(m, 65536, 0, Trig.TgTan(Port.CellsAt(v, 0)), 65536, 0, 0);
+            return Eqi(n, 1);
+        }
+        if (k == 44) {
+            MxSet(m, 65536, Trig.TgTan(Port.CellsAt(v, 0)), 0, 65536, 0, 0);
+            return Eqi(n, 1);
+        }
+        if (k == 45) {
+            if (n != 6) {
+                return 0;
+            }
+            // matrix()'s e and f are px numbers: read as numbers at
+            // 65536, they are a 1024th of a layout unit.
+            MxSet(m, Port.CellsAt(v, 0), Port.CellsAt(v, 1), Port.CellsAt(v, 2), Port.CellsAt(v, 3), Port.CellsAt(v, 4) / 1024, Port.CellsAt(v, 5) / 1024);
+            return 1;
+        }
+        return 0;
+    }
+    internal static int MxList(Port.Cells m, byte[] b, Port.Cells t, Port.Cells fns, int from, int to) {
+        // Functions from..to of a list (`tf-list`'s spans) multiplied into
+        // one matrix, each applied after those on its right: 1, or 0.
+        Port.Cells f = Port.NewCells();
+        Port.Cells r = Port.NewCells();
+        int k = from;
+        MxSet(m, 65536, 0, 0, 65536, 0, 0);
+        while (k < to) {
+            if (MxFn(f, b, t, Port.CellsAt(fns, k * 2), Port.CellsAt(fns, (k * 2) + 1)) == 0) {
+                return 0;
+            }
+            MxMul(r, f, m);
+            MxSet(m, Port.CellsAt(r, 0), Port.CellsAt(r, 1), Port.CellsAt(r, 2), Port.CellsAt(r, 3), Port.CellsAt(r, 4), Port.CellsAt(r, 5));
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int MxDiv(int x, int s) {
+        return (int) ((((long) x) * ((long) 65536)) / ((long) s));
+    }
+    internal static int MxDecompose(Port.Cells d, Port.Cells m) {
+        // css-transforms-1 20.3's 2D decomposition into `d`: translate x,
+        // y, scale x, y, angle, then the remaining m11 m12 m21 m22.
+        int r0x = Port.CellsAt(m, 0);
+        int r0y = Port.CellsAt(m, 1);
+        int r1x = Port.CellsAt(m, 2);
+        int r1y = Port.CellsAt(m, 3);
+        int sx = Lu.LuRoot((((long) r0x) * ((long) r0x)) + (((long) r0y) * ((long) r0y)));
+        int sy = Lu.LuRoot((((long) r1x) * ((long) r1x)) + (((long) r1y) * ((long) r1y)));
+        long det = (((long) r0x) * ((long) r1y)) - (((long) r0y) * ((long) r1x));
+        int angle = 0;
+        if (det < ((long) 0)) {
+            if (r0x < r1y) {
+                sx = 0 - sx;
+            } else {
+                sy = 0 - sy;
+            }
+        }
+        if (sx != 0) {
+            r0x = MxDiv(r0x, sx);
+            r0y = MxDiv(r0y, sx);
+        }
+        if (sy != 0) {
+            r1x = MxDiv(r1x, sy);
+            r1y = MxDiv(r1y, sy);
+        }
+        if ((r0x != 0) || (r0y != 0)) {
+            angle = Trig.TgAtan2(r0x, r0y) - Trig.TgQuarter();
+            if (angle > (2 * Trig.TgQuarter())) {
+                angle -= Trig.TgTurn();
+            }
+        }
+        if (angle != 0) {
+            int sn = 0 - r0y;
+            int cs = r0x;
+            int m11 = r0x;
+            int m12 = r0y;
+            int m21 = r1x;
+            int m22 = r1y;
+            r0x = MxRound((((long) cs) * ((long) m11)) + (((long) sn) * ((long) m21)));
+            r0y = MxRound((((long) cs) * ((long) m12)) + (((long) sn) * ((long) m22)));
+            r1x = MxRound((((long) cs) * ((long) m21)) - (((long) sn) * ((long) m11)));
+            r1y = MxRound((((long) cs) * ((long) m22)) - (((long) sn) * ((long) m12)));
+        }
+        Port.CellsDrop(d, 0);
+        Port.CellsPush(d, Port.CellsAt(m, 4));
+        Port.CellsPush(d, Port.CellsAt(m, 5));
+        Port.CellsPush(d, sx);
+        Port.CellsPush(d, sy);
+        Port.CellsPush(d, angle);
+        Port.CellsPush(d, r0x);
+        Port.CellsPush(d, r0y);
+        Port.CellsPush(d, r1x);
+        Port.CellsPush(d, r1y);
+        return 0;
+    }
+    internal static int MxLerp(int x, int y, long p) {
+        return (int) Lerp((long) x, (long) y, p);
+    }
+    internal static int MxPut(Port.Bytes @out, int v, int scale) {
+        return Anum.AnPut(@out, (long) v, (long) scale, 6);
+    }
+    public static int IpMxMix(Port.Bytes @out, Port.Cells ma, Port.Cells mb, long p) {
+        // Two row-form matrices interpolated by decomposition (css-
+        // transforms-1 20.3/20.4), written as `matrix(...)`.
+        Port.Cells da = Port.NewCells();
+        Port.Cells db = Port.NewCells();
+        int sxa = 0;
+        int sya = 0;
+        int aa = 0;
+        int ab = 0;
+        Port.Cells t = Port.NewCells();
+        Port.Cells r = Port.NewCells();
+        Port.Cells k = Port.NewCells();
+        Port.Cells w = Port.NewCells();
+        MxDecompose(da, ma);
+        MxDecompose(db, mb);
+        sxa = Port.CellsAt(da, 2);
+        sya = Port.CellsAt(da, 3);
+        aa = Port.CellsAt(da, 4);
+        ab = Port.CellsAt(db, 4);
+        if (((sxa < 0) && (Port.CellsAt(db, 3) < 0)) || ((sya < 0) && (Port.CellsAt(db, 2) < 0))) {
+            sxa = 0 - sxa;
+            sya = 0 - sya;
+            if (aa < 0) {
+                aa += 2 * Trig.TgQuarter();
+            } else {
+                aa -= 2 * Trig.TgQuarter();
+            }
+        }
+        if (aa == 0) {
+            aa = Trig.TgTurn();
+        }
+        if (ab == 0) {
+            ab = Trig.TgTurn();
+        }
+        if ((aa - ab) > (2 * Trig.TgQuarter())) {
+            aa -= Trig.TgTurn();
+        }
+        if ((ab - aa) > (2 * Trig.TgQuarter())) {
+            ab -= Trig.TgTurn();
+        }
+        int tx = MxLerp(Port.CellsAt(da, 0), Port.CellsAt(db, 0), p);
+        int ty = MxLerp(Port.CellsAt(da, 1), Port.CellsAt(db, 1), p);
+        int sx = MxLerp(sxa, Port.CellsAt(db, 2), p);
+        int sy = MxLerp(sya, Port.CellsAt(db, 3), p);
+        int an = MxLerp(aa, ab, p);
+        int cs = Trig.TgCos(an);
+        int sn = Trig.TgSin(an);
+        MxSet(t, 65536, 0, 0, 65536, tx, ty);
+        MxSet(r, cs, sn, 0 - sn, cs, 0, 0);
+        MxMul(w, r, t);
+        MxSet(k, MxLerp(Port.CellsAt(da, 5), Port.CellsAt(db, 5), p), MxLerp(Port.CellsAt(da, 6), Port.CellsAt(db, 6), p), MxLerp(Port.CellsAt(da, 7), Port.CellsAt(db, 7), p), MxLerp(Port.CellsAt(da, 8), Port.CellsAt(db, 8), p), 0, 0);
+        MxMul(t, k, w);
+        Say(@out, 45);
+        Port.BytesPush(@out, 40);
+        MxPut(@out, MxRound(((long) Port.CellsAt(t, 0)) * ((long) sx)), 65536);
+        PutArgsSep(@out);
+        MxPut(@out, MxRound(((long) Port.CellsAt(t, 1)) * ((long) sx)), 65536);
+        PutArgsSep(@out);
+        MxPut(@out, MxRound(((long) Port.CellsAt(t, 2)) * ((long) sy)), 65536);
+        PutArgsSep(@out);
+        MxPut(@out, MxRound(((long) Port.CellsAt(t, 3)) * ((long) sy)), 65536);
+        PutArgsSep(@out);
+        MxPut(@out, Port.CellsAt(t, 4), 64);
+        PutArgsSep(@out);
+        MxPut(@out, Port.CellsAt(t, 5), 64);
+        Port.BytesPush(@out, 41);
+        return 1;
+    }
+    internal static int TfDecomposeMix(Port.Bytes @out, byte[] a, Port.Cells ta, byte[] b, Port.Cells tb, long p, byte[] cc, int ccf, int cct) {
+        // css-transforms-2 10 for two lists that do not pair: the common
+        // prefix function by function, the rest as matrices. 1, or 0 when
+        // a remainder is not a matrix this module can write.
+        Port.Cells fa = Port.NewCells();
+        Port.Cells fb = Port.NewCells();
+        int na = TkCount(ta);
+        int nb = TkCount(tb);
+        int n = TfList(a, ta, 0, na, fa);
+        int m = TfList(b, tb, 0, nb, fb);
+        int k = 0;
+        Port.Cells xa = Port.NewCells();
+        Port.Cells xb = Port.NewCells();
+        if ((n < 0) || (m < 0)) {
+            return 0;
+        }
+        while ((k < n) && ((k < m) && ((IpTfFamily(a, ta, Port.CellsAt(fa, k * 2)) >= 0) && (IpTfFamily(a, ta, Port.CellsAt(fa, k * 2)) == IpTfFamily(b, tb, Port.CellsAt(fb, k * 2)))))) {
+            k += 1;
+        }
+        if (MxList(xa, a, ta, fa, k, n) == 0) {
+            return 0;
+        }
+        if (MxList(xb, b, tb, fb, k, m) == 0) {
+            return 0;
+        }
+        if (k > 0) {
+            int ae = TkFrom(ta, Port.CellsAt(fa, k * 2));
+            int be = TkFrom(tb, Port.CellsAt(fb, k * 2));
+            int @as = TkFrom(ta, 0);
+            int bs = TkFrom(tb, 0);
+            if (IpMix(@out, AkTransform(), a, @as, ae, b, bs, be, p, cc, ccf, cct) == 0) {
+                return 0;
+            }
+            Port.BytesPush(@out, 32);
+        }
+        return IpMxMix(@out, xa, xb, p);
+    }
+    internal static int SizeSide(byte[] b, Port.Cells t, int kind, Port.Cells @out) {
+        // What one side is: `out` gets basis from, to (tokens; -1 for
+        // `any`) and calc from, to (-1 for `size`). Answers 2 for a
+        // calc-size or an allowed keyword, 1 for a keyword that may not
+        // interpolate, 0 for a length-percentage.
+        Port.CellsDrop(@out, 0);
+        int n = TkCount(t);
+        if ((n == 1) && (TkKind(t, 0) == TkIdent())) {
+            int w = FirstWord(b, t, 0, 84, 99);
+            if ((WordAt(b, t, 0, WAuto()) == 1) || ((w == 85) || ((w == 86) || ((w == 87) || ((w == 91) || (w == 99)))))) {
+                Port.CellsPush(@out, 0);
+                Port.CellsPush(@out, 1);
+                Port.CellsPush(@out, -1);
+                Port.CellsPush(@out, -1);
+                if (kind == AkSizeKeywords()) {
+                    return 2;
+                }
+                return 1;
+            }
+            return 1;
+        }
+        if ((n > 0) && ((WordAt(b, t, 0, WCalcSize()) == 1) && (SpanEnd(t, 0, n) == n))) {
+            Port.Cells cuts = Port.NewCells();
+            int k = ArgsOf(t, 0, n, cuts);
+            if (k != 2) {
+                return 1;
+            }
+            int bf = IpItemFrom(cuts, 0);
+            int be = IpItemTo(cuts, 0);
+            if (((be - bf) == 1) && (WordAt(b, t, bf, WAny()) == 1)) {
+                Port.CellsPush(@out, -1);
+                Port.CellsPush(@out, -1);
+            } else {
+                Port.CellsPush(@out, bf);
+                Port.CellsPush(@out, be);
+            }
+            Port.CellsPush(@out, IpItemFrom(cuts, 1));
+            Port.CellsPush(@out, IpItemTo(cuts, 1));
+            return 2;
+        }
+        Port.CellsPush(@out, -1);
+        Port.CellsPush(@out, -1);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, n);
+        return 0;
+    }
+    internal static int SizeCalc(Port.Bytes @out, byte[] b, Port.Cells t, Port.Cells side, long w) {
+        // `(X) * w`; a unitless 0 side (a <length>, css-values-4 6.1) is
+        // written `0px` for the sum's type.
+        Port.BytesPush(@out, 40);
+        if (Port.CellsAt(side, 2) < 0) {
+            Say(@out, WSize());
+        } else {
+            int at = Port.BytesLen(@out);
+            PutSpan(@out, b, t, Port.CellsAt(side, 2), Port.CellsAt(side, 3));
+            if ((Port.BytesLen(@out) == (at + 1)) && (Port.BytesAt(@out, at) == 48)) {
+                Port.BytesPush(@out, 112);
+                Port.BytesPush(@out, 120);
+            }
+        }
+        Port.BytesPush(@out, 41);
+        Port.BytesPush(@out, 32);
+        Port.BytesPush(@out, 42);
+        Port.BytesPush(@out, 32);
+        Weight(@out, w);
+        return 0;
+    }
+    internal static int SizeMix(Port.Bytes @out, int kind, byte[] a, int af, int at, byte[] b, int bf, int bt, long p, byte[] cc, int ccf, int cct) {
+        // -1 when neither side is a keyword or a calc-size (the value
+        // walk's), else `ip-mix`'s answer.
+        Port.Cells ta = Port.NewCells();
+        Port.Cells tb = Port.NewCells();
+        Port.Cells sa = Port.NewCells();
+        Port.Cells sb = Port.NewCells();
+        IpLex(a, af, at, ta);
+        IpLex(b, bf, bt, tb);
+        int ka = SizeSide(a, ta, kind, sa);
+        int kb = SizeSide(b, tb, kind, sb);
+        if ((ka == 0) && (kb == 0)) {
+            return -1;
+        }
+        if ((ka == 1) || (kb == 1)) {
+            IpDiscrete(@out, a, af, at, b, bf, bt, p);
+            return 0;
+        }
+        // Both bases given: the same text, else no interpolation.
+        if ((Port.CellsAt(sa, 0) >= 0) && (Port.CellsAt(sb, 0) >= 0)) {
+            Port.Bytes xa = Port.NewBytes();
+            Port.Bytes xb = Port.NewBytes();
+            PutSpan(xa, a, ta, Port.CellsAt(sa, 0), Port.CellsAt(sa, 1));
+            PutSpan(xb, b, tb, Port.CellsAt(sb, 0), Port.CellsAt(sb, 1));
+            if (SameWord(Port.BytesBlob(xa), 0, Port.BytesLen(xa), Port.BytesBlob(xb), 0, Port.BytesLen(xb)) == 0) {
+                IpDiscrete(@out, a, af, at, b, bf, bt, p);
+                return 0;
+            }
+        }
+        if (p <= ((long) 0)) {
+            CopyBlob(@out, a, af, at);
+            return 1;
+        }
+        if (p >= Anum.AnOne()) {
+            CopyBlob(@out, b, bf, bt);
+            return 1;
+        }
+        Say(@out, WCalcSize());
+        Port.BytesPush(@out, 40);
+        if (Port.CellsAt(sa, 0) >= 0) {
+            PutSpan(@out, a, ta, Port.CellsAt(sa, 0), Port.CellsAt(sa, 1));
+        } else if (Port.CellsAt(sb, 0) >= 0) {
+            PutSpan(@out, b, tb, Port.CellsAt(sb, 0), Port.CellsAt(sb, 1));
+        } else {
+            Say(@out, WAny());
+        }
+        PutArgsSep(@out);
+        SizeCalc(@out, a, ta, sa, Anum.AnOne() - p);
+        Port.BytesPush(@out, 32);
+        Port.BytesPush(@out, 43);
+        Port.BytesPush(@out, 32);
+        SizeCalc(@out, b, tb, sb, p);
+        Port.BytesPush(@out, 41);
+        return 1;
     }
 }

@@ -42,9 +42,25 @@ pub fn cd_mark(mut applies: &mut crate::port::Cells, rules: &mut crate::port::Ce
         if ok >= 1 {
             if rule_at(rules, r, rf_kind()) == rk_at() {
                 if at_is_container(b, toks, rule_at(rules, r, rf_name())) == 1 {
-                    ok = 2;
+                    if ok != 3 {
+                        ok = 2;
+                    }
                 } else if condition_holds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0 {
                     ok = 0;
+                }
+            }
+        }
+        // VT4: `@starting-style` (css-transitions-2 3) and
+        // everything under it is marked 3: a rule only the
+        // starting style's cascade reads (`cd-starting`). The
+        // nested form is a style rule that kept the at-keyword
+        // as its name.
+        if ok >= 1 {
+            if rule_at(rules, r, rf_name()) >= 0 {
+                if (rule_at(rules, r, rf_kind()) == rk_at()) || (rule_at(rules, r, rf_kind()) == rk_style()) {
+                    if at_is_starting_style(b, toks, rule_at(rules, r, rf_name())) == 1 {
+                        ok = 3;
+                    }
                 }
             }
         }
@@ -89,4 +105,34 @@ pub fn cd_applies(applies: &mut crate::port::Cells, r: i32) -> i32 {
         return 1;
     }
     return crate::port::cells_at(applies, r);
+}
+pub fn cd_starting(applies: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // VT4: the marks the STARTING STYLE's cascade reads (css-
+    // transitions-2 3): a `@starting-style` rule (3) applies as any
+    // other (1). Answers how many rules are under one.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    let mut n: i32 = 0;
+    while i < crate::port::cells_len(applies) {
+        let m: i32 = crate::port::cells_at(applies, i);
+        if m == 3 {
+            crate::port::cells_push(out, 1);
+            n += 1;
+        } else {
+            crate::port::cells_push(out, m);
+        }
+        i += 1;
+    }
+    return n;
+}
+pub fn cd_any_starting(applies: &mut crate::port::Cells) -> i32 {
+    // VT4: 1 when any rule is a `@starting-style` one.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(applies) {
+        if crate::port::cells_at(applies, i) == 3 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
 }

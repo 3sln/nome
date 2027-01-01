@@ -571,7 +571,15 @@ pub fn ul_size_kw_at(t: &[u8], from: i32, to: i32) -> i32 {
     // `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
     // function, nought for anything else -- a length, `auto`, `none`.
     // One byte decides most texts: only an `m` or an `f` can start one.
+    // VT4 (VT-137): a `calc-size()` is its basis's.
     if from >= to {
+        return 0;
+    }
+    if kw_fold(crate::port::blob_u8(t, from)) == 99 {
+        let cs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if ul_cs_parse(t, from, to, cs) == 1 {
+            return ul_size_kw_at(t, crate::port::cells_at(cs, 0), crate::port::cells_at(cs, 1));
+        }
         return 0;
     }
     let c: i32 = kw_fold(crate::port::blob_u8(t, from));
@@ -1072,6 +1080,210 @@ pub fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port::Cells,
     ul_copy(out, t, cp, mto);
     return 1;
 }
+pub fn ul_cs_mark() -> i32 {
+    return -1370137;
+}
+pub(crate) fn ul_cs_ident_byte(c: i32) -> i32 {
+    if (c >= 97) && (c <= 122) {
+        return 1;
+    }
+    if (c >= 65) && (c <= 90) {
+        return 1;
+    }
+    if (c >= 48) && (c <= 57) {
+        return 1;
+    }
+    if (c == 45) || (c == 95) {
+        return 1;
+    }
+    if c >= 128 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ul_cs_parse(t: &[u8], from0: i32, to0: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // VT4: is `t[from0..to0)` (trimmed) `calc-size(B, E)`? 1 and `out`
+    // B's and E's trimmed ranges, else 0.
+    crate::port::cells_drop(out, 0);
+    let mut from: i32 = from0;
+    let mut to: i32 = to0;
+    while (from < to) && (kw_space(crate::port::blob_u8(t, from)) == 1) {
+        from += 1;
+    }
+    while (to > from) && (kw_space(crate::port::blob_u8(t, to - 1)) == 1) {
+        to -= 1;
+    }
+    if (to - from) < 14 {
+        return 0;
+    }
+    if crate::port::blob_u8(t, to - 1) != 41 {
+        return 0;
+    }
+    let c0: i32 = kw_fold(crate::port::blob_u8(t, from));
+    let c1: i32 = kw_fold(crate::port::blob_u8(t, from + 1));
+    let c2: i32 = kw_fold(crate::port::blob_u8(t, from + 2));
+    let c3: i32 = kw_fold(crate::port::blob_u8(t, from + 3));
+    let c4: i32 = crate::port::blob_u8(t, from + 4);
+    let c5: i32 = kw_fold(crate::port::blob_u8(t, from + 5));
+    let c6: i32 = kw_fold(crate::port::blob_u8(t, from + 6));
+    let c7: i32 = kw_fold(crate::port::blob_u8(t, from + 7));
+    let c8: i32 = kw_fold(crate::port::blob_u8(t, from + 8));
+    let c9: i32 = crate::port::blob_u8(t, from + 9);
+    if (c0 != 99) || ((c1 != 97) || ((c2 != 108) || ((c3 != 99) || (c4 != 45)))) {
+        return 0;
+    }
+    if (c5 != 115) || ((c6 != 105) || ((c7 != 122) || ((c8 != 101) || (c9 != 40)))) {
+        return 0;
+    }
+    let mut j: i32 = from + 10;
+    let mut depth: i32 = 0;
+    let mut comma: i32 = -1;
+    while j < (to - 1) {
+        let c: i32 = crate::port::blob_u8(t, j);
+        if c == 40 {
+            depth += 1;
+        }
+        if c == 41 {
+            depth -= 1;
+        }
+        if (c == 44) && ((depth == 0) && (comma < 0)) {
+            comma = j;
+        }
+        j += 1;
+    }
+    if comma < 0 {
+        return 0;
+    }
+    let mut bf: i32 = from + 10;
+    let mut bt: i32 = comma;
+    let mut ef: i32 = comma + 1;
+    let mut et: i32 = to - 1;
+    while (bf < bt) && (kw_space(crate::port::blob_u8(t, bf)) == 1) {
+        bf += 1;
+    }
+    while (bt > bf) && (kw_space(crate::port::blob_u8(t, bt - 1)) == 1) {
+        bt -= 1;
+    }
+    while (ef < et) && (kw_space(crate::port::blob_u8(t, ef)) == 1) {
+        ef += 1;
+    }
+    while (et > ef) && (kw_space(crate::port::blob_u8(t, et - 1)) == 1) {
+        et -= 1;
+    }
+    if (bf >= bt) || (ef >= et) {
+        return 0;
+    }
+    crate::port::cells_push(out, bf);
+    crate::port::cells_push(out, bt);
+    crate::port::cells_push(out, ef);
+    crate::port::cells_push(out, et);
+    return 1;
+}
+pub(crate) fn ul_cs_word(t: &[u8], from: i32, to: i32, w: i32) -> i32 {
+    // 1 when `t[from..to)` is word `w`: 0 `auto`, 1 `any`, 2 `stretch`.
+    let x: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    if w == 0 {
+        crate::port::bytes_push(x, 97);
+        crate::port::bytes_push(x, 117);
+        crate::port::bytes_push(x, 116);
+        crate::port::bytes_push(x, 111);
+    }
+    if w == 1 {
+        crate::port::bytes_push(x, 97);
+        crate::port::bytes_push(x, 110);
+        crate::port::bytes_push(x, 121);
+    }
+    if w == 2 {
+        crate::port::bytes_push(x, 115);
+        crate::port::bytes_push(x, 116);
+        crate::port::bytes_push(x, 114);
+        crate::port::bytes_push(x, 101);
+        crate::port::bytes_push(x, 116);
+        crate::port::bytes_push(x, 99);
+        crate::port::bytes_push(x, 104);
+    }
+    if (to - from) != ((x).len() as i32) {
+        return 0;
+    }
+    while i < ((x).len() as i32) {
+        if kw_fold(crate::port::blob_u8(t, from + i)) != ((x)[(i) as usize] as i32) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn ul_cs_copy(mut out: &mut Vec<u8>, t: &[u8], from: i32, to: i32) -> i32 {
+    let mut i: i32 = from;
+    while i < to {
+        crate::port::bytes_push(out, crate::port::blob_u8(t, i));
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn ul_cs_px(mut out: &mut Vec<u8>, n: i32) -> i32 {
+    // `n` px, n a non-negative integer.
+    crate::port::bytes_drop(out, 0);
+    if n >= 1000 {
+        crate::port::bytes_push(out, 48 + ((n / 1000) % 10));
+    }
+    if n >= 100 {
+        crate::port::bytes_push(out, 48 + ((n / 100) % 10));
+    }
+    if n >= 10 {
+        crate::port::bytes_push(out, 48 + ((n / 10) % 10));
+    }
+    crate::port::bytes_push(out, 48 + (n % 10));
+    crate::port::bytes_push(out, 112);
+    crate::port::bytes_push(out, 120);
+    return 0;
+}
+pub(crate) fn ul_cs_expr(mut out: &mut Vec<u8>, t: &[u8], from: i32, to: i32, sub: &[u8], sf: i32, st: i32) -> i32 {
+    // `calc(E)` with every `size` keyword of E written `(sub)`.
+    crate::port::bytes_drop(out, 0);
+    crate::port::bytes_push(out, 99);
+    crate::port::bytes_push(out, 97);
+    crate::port::bytes_push(out, 108);
+    crate::port::bytes_push(out, 99);
+    crate::port::bytes_push(out, 40);
+    let mut j: i32 = from;
+    while j < to {
+        let c: i32 = crate::port::blob_u8(t, j);
+        if ((j + 4) <= to) && ((kw_fold(c) == 115) && ((kw_fold(crate::port::blob_u8(t, j + 1)) == 105) && ((kw_fold(crate::port::blob_u8(t, j + 2)) == 122) && ((kw_fold(crate::port::blob_u8(t, j + 3)) == 101) && (((j == from) || (ul_cs_ident_byte(crate::port::blob_u8(t, j - 1)) == 0)) && (((j + 4) == to) || (ul_cs_ident_byte(crate::port::blob_u8(t, j + 4)) == 0))))))) {
+            crate::port::bytes_push(out, 40);
+            ul_cs_copy(out, sub, sf, st);
+            crate::port::bytes_push(out, 41);
+            j += 4;
+        } else {
+            crate::port::bytes_push(out, c);
+            j += 1;
+        }
+    }
+    crate::port::bytes_push(out, 41);
+    return 0;
+}
+pub fn ul_calc_size(lens: &mut crate::port::Cells, el: i32, k: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // VT4 (VT-137): slot `k`'s `calc-size()` with a keyword basis as
+    // `out` a (at 65536) and b (LayoutUnits): 1, else 0.
+    crate::port::cells_drop(out, 0);
+    let i: i32 = ul_rec_at(lens, el, k);
+    if i < 0 {
+        return 0;
+    }
+    if (i + 4) >= crate::port::cells_len(lens) {
+        return 0;
+    }
+    if crate::port::cells_at(lens, i) != ev_invalid() {
+        return 0;
+    }
+    if crate::port::cells_at(lens, i + 4) != ul_cs_mark() {
+        return 0;
+    }
+    crate::port::cells_push(out, crate::port::cells_at(lens, i + 3));
+    crate::port::cells_push(out, crate::port::cells_at(lens, i + 1));
+    return 1;
+}
 pub(crate) fn ul_eval_text(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: i32, em: i32, sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, lhv: i32, rlhv: i32) -> i32 {
     // Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
     // writer `lw`: its five cells pushed onto `lens`. 1 when the slot
@@ -1129,6 +1341,58 @@ pub(crate) fn ul_eval_text(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: 
     return late;
 }
 pub(crate) fn ul_eval_slot(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: i32, em: i32, sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, lhv: i32, rlhv: i32) -> i32 {
+    // VT4 (VT-137): `calc-size(B, E)` (css-values-5 7). With a length or
+    // percentage basis, or `any`, it is `calc(E)` with `size` that basis
+    // (nought for `any`); with a keyword basis the slot is the keyword's
+    // and E is a LINEAR FORM of the size, a x size + b, found by
+    // evaluating E at two sizes: its cells say invalid, then b, nought,
+    // a (at 65536) and `ul-cs-mark` (`ul-calc-size`).
+    if (k >= ul_width()) && (k <= ul_max_height()) {
+        let cs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if ul_cs_parse(b, lfrom, lto, cs) == 1 {
+            let bf: i32 = crate::port::cells_at(cs, 0);
+            let bt: i32 = crate::port::cells_at(cs, 1);
+            let ef: i32 = crate::port::cells_at(cs, 2);
+            let et: i32 = crate::port::cells_at(cs, 3);
+            let x: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let sub: &mut Vec<u8> = &mut Vec::<u8>::new();
+            if (ul_size_kw_at(b, bf, bt) != 0) || ((ul_cs_word(b, bf, bt, 0) == 1) || (ul_cs_word(b, bf, bt, 2) == 1)) {
+                let l0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let l1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                ul_cs_px(sub, 0);
+                ul_cs_expr(x, b, ef, et, &(sub)[..], 0, (sub).len() as i32);
+                ul_eval_text(&(x)[..], 0, (x).len() as i32, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l0, lhv, rlhv);
+                crate::port::bytes_drop(x, 0);
+                ul_cs_px(sub, 1000);
+                ul_cs_expr(x, b, ef, et, &(sub)[..], 0, (sub).len() as i32);
+                ul_eval_text(&(x)[..], 0, (x).len() as i32, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l1, lhv, rlhv);
+                crate::port::cells_push(lens, ev_invalid());
+                if (crate::port::cells_at(l0, 0) == ev_length()) && (crate::port::cells_at(l1, 0) == ev_length()) {
+                    crate::port::cells_push(lens, crate::port::cells_at(l0, 1));
+                    crate::port::cells_push(lens, 0);
+                    crate::port::cells_push(lens, ((((crate::port::cells_at(l1, 1) - crate::port::cells_at(l0, 1)) as i64) * (65536 as i64)) / (64000 as i64)) as i32);
+                    crate::port::cells_push(lens, ul_cs_mark());
+                } else {
+                    // An E that is no length at both sizes (a percentage
+                    // of an indefinite basis): the basis alone.
+                    crate::port::cells_push(lens, 0);
+                    crate::port::cells_push(lens, 0);
+                    crate::port::cells_push(lens, 65536);
+                    crate::port::cells_push(lens, ul_cs_mark());
+                }
+                return 0;
+            }
+            if ul_cs_word(b, bf, bt, 1) == 1 {
+                ul_cs_px(sub, 0);
+            } else {
+                crate::port::bytes_push(sub, 40);
+                ul_cs_copy(sub, b, bf, bt);
+                crate::port::bytes_push(sub, 41);
+            }
+            ul_cs_expr(x, b, ef, et, &(sub)[..], 0, (sub).len() as i32);
+            return ul_eval_text(&(x)[..], 0, (x).len() as i32, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+        }
+    }
     if (k >= ul_width()) && (k <= ul_max_height()) {
         let kw: i32 = ul_size_kw_at(b, lfrom, lto);
         if kw != 0 {
@@ -1907,6 +2171,10 @@ pub fn ul_size(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::
         return sz_auto();
     }
     if ul_size_kw(t, rows, el, k) != 0 {
+        return sz_auto();
+    }
+    let cs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if ul_calc_size(lens, el, k, cs) == 1 {
         return sz_auto();
     }
     return ul_length(lens, el, k);

@@ -37,7 +37,7 @@
                                   pf-style-tag pf-style-stride pf-style-dropped]]
             [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-has mp-trial-size mp-base mp-owned]]
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
-            [nome.lang :refer [I32 Cells new-cells]]
+            [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
             [nome.aspectratio :refer [ar-cell-flags ar-collapsed ar-size-contained ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
             [nome.replacedsize :refer [nr-inline nr-block nr-fit nr-base]]
             [nome.tablepage :refer [tp-fragments tp-rows tp-caption-tag tp-caption-auto tp-caption-shown tp-caption-host]]
@@ -323,6 +323,29 @@
 ;; `fit-content()` argument is `bm-fit-arg`, a length of the `box-sizing` box.
 (defn ^:pub ^I32 bm-size-kw [] (return (+ (td-cold-base) 60)))
 (defn ^:pub ^I32 bm-fit-arg [] (return (+ (td-cold-base) 61)))
+;; VT4 (VT-137): AND A `calc-size()` WITH A KEYWORD BASIS (css-values-5 7) on
+;; the block or inline size: 1 in the first cell, then a (at 65536) and b
+;; (LayoutUnits) of its linear form a x size + b (`ul-calc-size`). The size
+;; cell is the basis's; the form is applied where the basis settles the
+;; content size (`bl-block-size`, `bl-cs-inline`).
+(defn ^:pub ^I32 bm-cs-block [] (return (+ (td-cold-base) 62)))
+(defn ^:pub ^I32 bm-cs-block-a [] (return (+ (td-cold-base) 63)))
+(defn ^:pub ^I32 bm-cs-block-b [] (return (+ (td-cold-base) 64)))
+(defn ^:pub ^I32 bm-cs-inline [] (return (+ (td-cold-base) 65)))
+(defn ^:pub ^I32 bm-cs-inline-a [] (return (+ (td-cold-base) 66)))
+(defn ^:pub ^I32 bm-cs-inline-b [] (return (+ (td-cold-base) 67)))
+
+(defn ^:pub ^I32 bm-cs-apply [^Cells model ^I32 box ^I32 axis ^I32 size]
+  (comment "`size` through the box's `calc-size()` linear form on `axis` (0")
+  (comment "block, 1 inline), or `size` itself when it has none.")
+  (let [^I32 row (* box (bm-stride))
+        ^:mut ^I32 on (bm-cs-block) ^:mut ^I32 fa (bm-cs-block-a) ^:mut ^I32 fb (bm-cs-block-b)]
+    (if (== axis 1) (do (set on (bm-cs-inline)) (set fa (bm-cs-inline-a)) (set fb (bm-cs-inline-b))))
+    (if (!= (td-cold-get model row on) 1) (return size))
+    (let [^I64 v (+ (quot (* (i64 size) (i64 (td-cold-get model row fa))) (i64 65536))
+                    (i64 (td-cold-get model row fb)))]
+      (if (< v (i64 0)) (return 0))
+      (return (i32 v)))))
 ;; D1857: AND THE WIDTH A BOX'S PERCENTAGE MARGINS, PADDINGS AND INLINE CLAMPS
 ;; WERE LAST RESOLVED AGAINST, `sz-auto` for never. css-sizing-3 5.2.1c: under
 ;; a box whose width its content decides (a shrink-to-fit inline-block or
@@ -1833,6 +1856,20 @@
   (comment "block is `avail` wide: its percentage of `avail` where it has")
   (comment "one, and its computed size -- a length or `auto` -- otherwise.")
   (let [^I32 pct (bm-pct-of model box)]
+    (comment "VT4 (VT-137): `calc-size(auto, E)` in the inline axis of a box")
+    (comment "in flow is E of the stretch-fit size (css-sizing-3 5.1): the")
+    (comment "room less its margins (an `auto` one nought) and edges.")
+    (if (== (td-cold-get model (* box (bm-stride)) (bm-cs-inline)) 1)
+      (if (and (== (sz-is-auto pct) 1) (== (sz-is-auto avail) 0))
+        (if (== (sz-is-auto (bm-inline-of model box)) 1)
+          (let [^:mut ^I32 room avail ^I32 ms (bm-at model box (bm-margin-inline-start))
+                ^I32 me (bm-at model box (bm-margin-inline-end))]
+            (if (== (sz-is-auto ms) 0) (set room (lu-sub room ms)))
+            (if (== (sz-is-auto me) 0) (set room (lu-sub room me)))
+            (set room (lu-sub room (lu-clamp (bm-at model box (bm-edges-inline-start)))))
+            (set room (lu-sub room (lu-clamp (bm-at model box (bm-edges-inline-end)))))
+            (if (< room 0) (set room 0))
+            (return (bm-cs-apply model box 1 room))))))
     (if (== (sz-is-auto pct) 1)
       (let [^I32 preferred (bm-inline-of model box)]
         (return (ar-width model box preferred))))
@@ -2776,6 +2813,10 @@
         ^:mut ^I32 inside (lu-sub (lu-sub raw top) bottom-edge)
         ^I32 hi (bm-block-max-of model box)
         ^I32 lo (bm-at model box (bm-min-block))]
+    (comment "VT4 (VT-137): `calc-size(auto, E)` is E of the auto size,")
+    (comment "before the clamps (css-values-5 7).")
+    (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1)
+      (set inside (bm-cs-apply model box 0 inside)))
     (if (== (ar-content-min model box) 1)
       (if (< inside (bm-at model box (bm-block-size))) (set inside (bm-at model box (bm-block-size)))))
     (if (== (sz-is-auto hi) 0)

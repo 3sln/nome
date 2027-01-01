@@ -1365,6 +1365,18 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
             td_cold_put(model, row * bm_stride(), bm_size_kw(), code);
         }
     }
+    // VT4 (VT-137): a `calc-size()` with a keyword basis.
+    let csz: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if ul_calc_size(lens, el, block_k, csz) == 1 {
+        td_cold_put(model, row * bm_stride(), bm_cs_block(), 1);
+        td_cold_put(model, row * bm_stride(), bm_cs_block_a(), crate::port::cells_at(csz, 0));
+        td_cold_put(model, row * bm_stride(), bm_cs_block_b(), crate::port::cells_at(csz, 1));
+    }
+    if ul_calc_size(lens, el, pct_k, csz) == 1 {
+        td_cold_put(model, row * bm_stride(), bm_cs_inline(), 1);
+        td_cold_put(model, row * bm_stride(), bm_cs_inline_a(), crate::port::cells_at(csz, 0));
+        td_cold_put(model, row * bm_stride(), bm_cs_inline_b(), crate::port::cells_at(csz, 1));
+    }
     if blockp != sz_auto() {
         bm_set_block_pct(model, row, blockp);
         bm_set_block_pct_add(model, row, ul_pct_add(t, rows, lens, el, block_k));

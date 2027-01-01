@@ -817,17 +817,18 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
-var SynText [99]int32 = [99]int32{
+var SynText [126]int32 = [126]int32{
 	110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
 	32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
 	101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
 	114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
 	97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
 	112, 97, 103, 101, 32, 45, 119, 101, 98, 107, 105, 116, 45, 108, 101, 103,
-	97, 99, 121,
+	97, 99, 121, 32, 97, 108, 108, 32, 48, 115, 32, 101, 97, 115, 101, 32,
+	110, 111, 114, 109, 97, 108, 32, 114, 117, 110, 110, 105, 110, 103,
 }
 
-var SynSlots [45]int32 = [45]int32{
+var SynSlots [60]int32 = [60]int32{
 	0, 0, 4,
 	0, 5, 4,
 	10, 10, 2,
@@ -843,6 +844,11 @@ var SynSlots [45]int32 = [45]int32{
 	0, 73, 6,
 	0, 80, 4,
 	0, 85, 14,
+	0, 100, 3,
+	11, 104, 2,
+	0, 107, 4,
+	0, 112, 6,
+	0, 119, 7,
 }
 
 func SynNone() int32 {
@@ -905,6 +911,59 @@ func SynWebkitLegacy() int32 {
 	return 14
 }
 
+func SynAll() int32 {
+	return 15
+}
+
+func SynZeroS() int32 {
+	return 16
+}
+
+func SynEase() int32 {
+	return 17
+}
+
+func SynNormal() int32 {
+	return 18
+}
+
+func SynRunning() int32 {
+	return 19
+}
+
+func synInitial(row int32) int32 {
+	// VT4 (VT-141): the lexicon entry that spells a list longhand's
+	// INITIAL value, for a layer of `transition` or `animation` that
+	// omits it (css-transitions-1 2.5, css-animations-1 3.11: an
+	// omitted component is its longhand's initial value AT THAT
+	// POSITION), or -1.
+	if (row == props.PropTransitionDelay()) || ((row == props.PropTransitionDuration()) || ((row == props.PropAnimationDelay()) || (row == props.PropAnimationDuration()))) {
+		return SynZeroS()
+	}
+	if row == props.PropTransitionProperty() {
+		return SynAll()
+	}
+	if (row == props.PropTransitionTimingFunction()) || (row == props.PropAnimationTimingFunction()) {
+		return SynEase()
+	}
+	if (row == props.PropTransitionBehavior()) || (row == props.PropAnimationDirection()) {
+		return SynNormal()
+	}
+	if (row == props.PropAnimationName()) || (row == props.PropAnimationFillMode()) {
+		return SynNone()
+	}
+	if row == props.PropAnimationIterationCount() {
+		return SynOne()
+	}
+	if row == props.PropAnimationPlayState() {
+		return SynRunning()
+	}
+	if row == props.PropAnimationTimeline() {
+		return SynAuto()
+	}
+	return -1
+}
+
 func SynBase(b []byte) int32 {
 	// Where the lexicon starts in this blob, or -1 when the blob does
 	// not end with it.
@@ -917,7 +976,7 @@ func SynBase(b []byte) int32 {
 	// lexicon only to a blob that does not already end with it, so a
 	// sheet rebuilt from a bundle -- whose bytes came back WITH the
 	// lexicon -- does not grow a second copy each time it is read.
-	var n int32 = 99
+	var n int32 = 126
 	var at int32 = port.BlobLen(b) - n
 	var i int32 = 0
 	if at < 0 {
@@ -1268,7 +1327,8 @@ func expandClany(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 	if comma < 0 {
 		return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, nk, count)
 	}
-	var want int32 = -1
+	var want int32 = 0
+	var every int32 = -1
 	var i int32 = 0
 	for i < count {
 		var z int32 = itemEnd(vals, toks, i, count)
@@ -1279,16 +1339,27 @@ func expandClany(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 		if m < 0 {
 			return -1
 		}
-		if want < 0 {
-			want = m
-		}
-		if m != want {
-			return -1
-		}
+		want |= m
+		every &= m
 		i = z + 1
 	}
 	if want <= 0 {
 		return -1
+	}
+	if want != every {
+		var base int32 = SynBase(b)
+		var q int32 = 0
+		if base < 0 {
+			return -1
+		}
+		for q < nk {
+			if ((want & bitOf(q)) != 0) && ((every & bitOf(q)) == 0) {
+				if synInitial(propname.LonghandAt(prop, q)) < 0 {
+					return -1
+				}
+			}
+			q += 1
+		}
 	}
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
@@ -1311,7 +1382,11 @@ func expandClany(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 					copyTokens(toks, values.ValueStart(vals, comma), values.ValueEnd(vals, comma))
 				}
 				lead = 0
-				copyTokens(toks, values.ValueStart(vals, port.CellsAt(got, k*2)), values.ValueEnd(vals, port.CellsAt(got, (k*2)+1)-1))
+				if port.CellsAt(got, k*2) < 0 {
+					synPush(toks, SynBase(b), synInitial(lh))
+				} else {
+					copyTokens(toks, values.ValueStart(vals, port.CellsAt(got, k*2)), values.ValueEnd(vals, port.CellsAt(got, (k*2)+1)-1))
+				}
 				j = z + 1
 			}
 			var stop int32 = port.CellsLen(toks)

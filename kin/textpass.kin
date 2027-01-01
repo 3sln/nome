@@ -140,7 +140,7 @@
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-clamp-inline bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-cs-apply bm-clamp-inline bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -3579,6 +3579,8 @@
           (comment "only `bl-block-size-raw` read, so a box holding text kept its")
           (comment "lines' height).")
           (if (== (ar-size-contained model b) 1) (set held 0))
+          (comment "VT4 (VT-137): `calc-size(auto, E)` is E of the lines' size.")
+          (set held (bm-cs-apply model b 0 held))
           (cells-set auto b 1)
           (bm-set-content-block model b)
           (cells-set model (+ (* b (bm-stride)) (bm-block-size))

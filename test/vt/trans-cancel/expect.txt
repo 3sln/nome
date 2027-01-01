@@ -1,0 +1,9 @@
+canonical 511 695556c42ea1d1c9
+frame 0s 503 cd4f4b9b17242aae
+frame 1s 503 cd4f4b9b17242aae
+frame 1.25s 503 50b1bbc28a35d09d
+frame 1.5s 511 883636eb35126bb0
+frame 1.75s 511 883636eb35126bb0
+frame 2s 511 883636eb35126bb0
+frame 3s 511 883636eb35126bb0
+diag info vt-exit-cut rm /cues/3/target 8 58 cue rm at 1.5s: removes an element whose animation or transition is running at that time, which ends it at once; for an exit, change a class first and remove the element later

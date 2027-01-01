@@ -511,6 +511,13 @@ pub fn cc_animation_rank() -> i32 {
     // stacking `nome.animate` has already done.
     return ((4 * 1024) * 2) * cc_layer_span();
 }
+pub fn cc_transition_rank() -> i32 {
+    // VT4 (VT-134): a transition's declaration's rank -- the
+    // TRANSITION ORIGIN, precedence 8, above every other declaration,
+    // important UA ones included (css-cascade-5 6.1). One rank for all
+    // of them, as `cc-animation-rank`.
+    return ((8 * 1024) * 2) * cc_layer_span();
+}
 pub fn cc_inline_rank(important: i32) -> i32 {
     // A `style` attribute declaration's rank, `cc-inline`'s: the
     // author origin, the document's context, the style tier, no layer.

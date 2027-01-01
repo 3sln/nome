@@ -89,7 +89,7 @@
             [nome.conds :refer [cd-applies]]
             [nome.cq :refer [cq-rule-holds cq-any]]
             [nome.countercapture :refer [cc-counter-sheet]]
-            [nome.cascade :refer [cc-rank cc-rule-slot cc-inline-rank cc-animation-rank
+            [nome.cascade :refer [cc-rank cc-rule-slot cc-inline-rank
                                   cc-sheet-index cc-name-slot
                                   cc-reach-scope cc-sel-spec cc-want-slots
                                   cc-want-slot cc-slot-want cc-ix-head
@@ -1410,7 +1410,7 @@
       (return next))
     (set r (rule-at rules 0 (rf-first-kid)))
     (while (>= r 0)
-      (do (if (>= (cd-applies applies r) 1)
+      (do (if (and (>= (cd-applies applies r) 1) (<= (cd-applies applies r) 2))
             (if (== (rule-at rules r (rf-kind)) (rk-style))
               (let [^I32 start next
                     ^:mut ^I32 d (rule-at rules r (rf-first-decl))
@@ -1531,11 +1531,14 @@
                               ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
                               ^:mut ^Bytes cdt
                               ^Cells rules ^Cells decls ^Blob b ^Cells toks
-                              ^I32 at ^I32 el]
+                              ^I32 at ^I32 el ^I32 want ^I32 rank]
   (comment "VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s")
   (comment "declaration block for `el` at one time, handed in after its")
   (comment "`style` attribute: `cw-inline`'s match with the animation")
   (comment "origin's rank. Answers its `which`.")
+  (comment "VT4: for the pseudo-element `want` (-1 the element itself), at")
+  (comment "`rank` (`cc-animation-rank`, or `cc-transition-rank` for")
+  (comment "`nome.transit`'s block).")
   (let [^I32 which (cw-decl-facts cdt cdx cdb cpp decls b toks)
         ^I32 start (quot (cells-len cdr) (cw-decl-stride))
         ^I32 pos (cw-pos-of cel el)
@@ -1545,13 +1548,13 @@
       (do (cells-push cdr (decl-at decls d (df-prop)))
           (cells-push cdr which)
           (cells-push cdr d)
-          (cells-push cdr (cc-animation-rank))
+          (cells-push cdr rank)
           (cells-push cdr (or-author))
           (set many (+ many 1))
           (set d (decl-at decls d (df-next)))))
     (if (and (> many 0) (>= pos 0))
       (do (cells-push cmt pos)
-          (cells-push cmt -1)
+          (cells-push cmt want)
           (cells-push cmt start)
           (cells-push cmt many)
           (cells-push cmt 0)))

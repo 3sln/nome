@@ -1,0 +1,11 @@
+{
+  "nome-timeline": 1,
+  "size": "240x40",
+  "cues": [
+    {"id": "fade", "at": "1s", "op": "class", "target": "#a", "add": "out"},
+    {"id": "gone", "at": "1.5s", "op": "remove", "target": "#a"},
+    {"id": "cut", "at": "1s", "op": "remove", "target": "#b"},
+    {"id": "early", "at": "1s", "op": "class", "target": "#c", "add": "out"},
+    {"id": "snip", "at": "1.25s", "op": "remove", "target": "#c"}
+  ]
+}

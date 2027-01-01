@@ -370,7 +370,55 @@ func atWord(which int32, k int32) int32 {
 	if which == 16 {
 		return unicodeRangeByte(k)
 	}
+	// AND `starting-style` (VT4, css-transitions-2 3): a body of rules at
+	// the top level, of declarations inside a style rule.
+	if which == 17 {
+		return startingStyleByte(k)
+	}
 	return importByte(k)
+}
+
+func startingStyleByte(k int32) int32 {
+	if k == 0 {
+		return 115
+	}
+	if k == 1 {
+		return 116
+	}
+	if k == 2 {
+		return 97
+	}
+	if k == 3 {
+		return 114
+	}
+	if k == 4 {
+		return 116
+	}
+	if k == 5 {
+		return 105
+	}
+	if k == 6 {
+		return 110
+	}
+	if k == 7 {
+		return 103
+	}
+	if k == 8 {
+		return 45
+	}
+	if k == 9 {
+		return 115
+	}
+	if k == 10 {
+		return 116
+	}
+	if k == 11 {
+		return 121
+	}
+	if k == 12 {
+		return 108
+	}
+	return 101
 }
 
 func pageByte(k int32) int32 {
@@ -1231,8 +1279,16 @@ func AtIsLayer(b []byte, toks *port.Cells, i int32) int32 {
 	return atNameIs(b, toks, i, 5, 2)
 }
 
+func AtIsStartingStyle(b []byte, toks *port.Cells, i int32) int32 {
+	// VT4: is the at-keyword at token `i` `@starting-style`?
+	return atNameIs(b, toks, i, 14, 17)
+}
+
 func bodyMode(b []byte, toks *port.Cells, i int32) int32 {
 	// 0 for a body of rules, 1 for a body of declarations.
+	if atNameIs(b, toks, i, 14, 17) == 1 {
+		return 0
+	}
 	if atNameIs(b, toks, i, 5, 0) == 1 {
 		return 0
 	}
@@ -1460,7 +1516,21 @@ func readAtRule(rules *port.Cells, jobs *port.Cells, ev *port.Cells, toks *port.
 	var open int32 = evV[after+1]
 	var shut int32 = BlockEnd(toks, open, n)
 	ruleSet(rules, r, RfPreludeEnd(), open)
-	pushJob(jobs, open+3, shut, r, bodyMode(b, toks, name))
+	// VT4: `@starting-style` INSIDE A STYLE RULE holds declarations
+	// and means its parent's selector (css-transitions-2 3, the
+	// nested form): it becomes a style rule with the parent's
+	// selector program, after the parent's own declarations, and
+	// keeps its at-keyword as its name so `cd-mark` knows it.
+	if (parent >= 0) && ((RuleAt(rules, parent, RfKind()) == RkStyle()) && (atNameIs(b, toks, name, 14, 17) == 1)) {
+		var psel int32 = RuleAt(rules, parent, RfSel())
+		var plen int32 = RuleAt(rules, parent, RfSelLen())
+		ruleSet(rules, r, RfKind(), RkStyle())
+		ruleSet(rules, r, RfSel(), psel)
+		ruleSet(rules, r, RfSelLen(), plen)
+		pushJob(jobs, open+3, shut, r, 1)
+	} else {
+		pushJob(jobs, open+3, shut, r, bodyMode(b, toks, name))
+	}
 	return skipGroup(ev, after+2, to) + 2
 }
 

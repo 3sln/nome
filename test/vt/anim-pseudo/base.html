@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff}
+@keyframes grow { from { width: 0px } to { width: 200px } }
+.r::before{content:"";display:block;height:10px;width:20px;background:#124;animation:grow 1s linear}
+.r::after{content:"";display:block;height:10px;width:20px;background:#e80;transition:width 1s linear}
+.r.on::after{width:220px}
+li{margin-left:40px;font:10px/10px sans-serif;color:#000}
+li::marker{color:#e80;transition:color 1s linear}
+li.on::marker{color:#124}
+</style></head><body><div class=r id=x></div><ul style="margin:0"><li id=l>x</li></ul></body></html>

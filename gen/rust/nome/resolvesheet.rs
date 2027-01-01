@@ -23,7 +23,7 @@ pub(crate) fn rb_parse_plain(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut 
     rp_copy(out, src, 0, crate::port::blob_len(src));
     if syn_base(src) < 0 {
         let mut i: i32 = 0;
-        while i < 99 {
+        while i < 126 {
             crate::port::bytes_push(out, SYN_TEXT[(i) as usize]);
             i += 1;
         }
@@ -79,7 +79,7 @@ pub(crate) fn rb_style_plain(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut
     rp_copy(out, attr, 0, crate::port::blob_len(attr));
     if syn_base(attr) < 0 {
         let mut i: i32 = 0;
-        while i < 99 {
+        while i < 126 {
             crate::port::bytes_push(out, SYN_TEXT[(i) as usize]);
             i += 1;
         }

@@ -1,0 +1,8 @@
+canonical 578 281045fe1a6a1519
+frame 0s 517 53876e9963181846
+frame 1s 503 0cf453be21285326
+frame 1.25s 503 e193fd28e59c8082
+frame 1.5s 490 d527b630dd36a5f8
+frame 2s 490 d527b630dd36a5f8
+diag info vt-exit-cut cut /cues/2/target 7 57 cue cut at 1s: removes an element whose animation or transition is running at that time, which ends it at once; for an exit, change a class first and remove the element later
+diag info vt-exit-cut snip /cues/4/target 9 61 cue snip at 1.25s: removes an element whose animation or transition is running at that time, which ends it at once; for an exit, change a class first and remove the element later

@@ -302,6 +302,12 @@ fn timeline_command(argv: &[String]) -> Result<(), String> {
     if strict { cfg.setting("strict-timeline", "on").map_err(said)?; }
     let engine = Engine::new(&cfg);
     let scene = engine.scene(&doc, Some(&text)).map_err(said)?;
+    // WITH THE DOCUMENT, every event group is walked (VT4, VT-142): what a
+    // `remove` cuts short (`vt-exit-cut`) is known only once the animations
+    // and transitions running at its time are.
+    if sub == "check" && html.is_some() && !scene.diagnostics().iter().any(|d| d.severity == "error") {
+        if let Ok(end) = nome::Time::parse("1000000000s") { let _ = scene.state_at(&end); }
+    }
     let shown: Vec<_> = scene.diagnostics().into_iter()
         .filter(|d| html.is_some() || !(d.name.starts_with("vt-target-") || d.name == "vt-template-missing"))
         .collect();

@@ -1363,7 +1363,7 @@ pub(crate) fn cw_sheet_rows(mut cdr: &mut crate::port::Cells, mut rd: &mut crate
     }
     r = rule_at(rules, 0, rf_first_kid());
     while r >= 0 {
-        if cd_applies(applies, r) >= 1 {
+        if (cd_applies(applies, r) >= 1) && (cd_applies(applies, r) <= 2) {
             if rule_at(rules, r, rf_kind()) == rk_style() {
                 let start: i32 = next;
                 let mut d: i32 = rule_at(rules, r, rf_first_decl());
@@ -1477,11 +1477,14 @@ pub fn cw_inline(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells,
     }
     return which;
 }
-pub fn cw_animated(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
+pub fn cw_animated(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, el: i32, want: i32, rank: i32) -> i32 {
     // VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s
     // declaration block for `el` at one time, handed in after its
     // `style` attribute: `cw-inline`'s match with the animation
     // origin's rank. Answers its `which`.
+    // VT4: for the pseudo-element `want` (-1 the element itself), at
+    // `rank` (`cc-animation-rank`, or `cc-transition-rank` for
+    // `nome.transit`'s block).
     let which: i32 = cw_decl_facts(cdt, cdx, cdb, cpp, decls, b, toks);
     let start: i32 = crate::port::cells_len(cdr) / cw_decl_stride();
     let pos: i32 = cw_pos_of(cel, el);
@@ -1491,14 +1494,14 @@ pub fn cw_animated(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cell
         crate::port::cells_push(cdr, decl_at(decls, d, df_prop()));
         crate::port::cells_push(cdr, which);
         crate::port::cells_push(cdr, d);
-        crate::port::cells_push(cdr, cc_animation_rank());
+        crate::port::cells_push(cdr, rank);
         crate::port::cells_push(cdr, or_author());
         many += 1;
         d = decl_at(decls, d, df_next());
     }
     if (many > 0) && (pos >= 0) {
         crate::port::cells_push(cmt, pos);
-        crate::port::cells_push(cmt, -1);
+        crate::port::cells_push(cmt, want);
         crate::port::cells_push(cmt, start);
         crate::port::cells_push(cmt, many);
         crate::port::cells_push(cmt, 0);

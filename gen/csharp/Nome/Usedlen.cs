@@ -559,7 +559,15 @@ internal static class Usedlen {
         // `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
         // function, nought for anything else -- a length, `auto`, `none`.
         // One byte decides most texts: only an `m` or an `f` can start one.
+        // VT4 (VT-137): a `calc-size()` is its basis's.
         if (from >= to) {
+            return 0;
+        }
+        if (Kwtable.KwFold(Port.BlobU8(t, from)) == 99) {
+            Port.Cells cs = Port.NewCells();
+            if (UlCsParse(t, from, to, cs) == 1) {
+                return UlSizeKwAt(t, Port.CellsAt(cs, 0), Port.CellsAt(cs, 1));
+            }
             return 0;
         }
         int c = Kwtable.KwFold(Port.BlobU8(t, from));
@@ -1060,6 +1068,210 @@ internal static class Usedlen {
         UlCopy(@out, t, cp, mto);
         return 1;
     }
+    public static int UlCsMark() {
+        return -1370137;
+    }
+    internal static int UlCsIdentByte(int c) {
+        if ((c >= 97) && (c <= 122)) {
+            return 1;
+        }
+        if ((c >= 65) && (c <= 90)) {
+            return 1;
+        }
+        if ((c >= 48) && (c <= 57)) {
+            return 1;
+        }
+        if ((c == 45) || (c == 95)) {
+            return 1;
+        }
+        if (c >= 128) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UlCsParse(byte[] t, int from0, int to0, Port.Cells @out) {
+        // VT4: is `t[from0..to0)` (trimmed) `calc-size(B, E)`? 1 and `out`
+        // B's and E's trimmed ranges, else 0.
+        Port.CellsDrop(@out, 0);
+        int from = from0;
+        int to = to0;
+        while ((from < to) && (Kwtable.KwSpace(Port.BlobU8(t, from)) == 1)) {
+            from += 1;
+        }
+        while ((to > from) && (Kwtable.KwSpace(Port.BlobU8(t, to - 1)) == 1)) {
+            to -= 1;
+        }
+        if ((to - from) < 14) {
+            return 0;
+        }
+        if (Port.BlobU8(t, to - 1) != 41) {
+            return 0;
+        }
+        int c0 = Kwtable.KwFold(Port.BlobU8(t, from));
+        int c1 = Kwtable.KwFold(Port.BlobU8(t, from + 1));
+        int c2 = Kwtable.KwFold(Port.BlobU8(t, from + 2));
+        int c3 = Kwtable.KwFold(Port.BlobU8(t, from + 3));
+        int c4 = Port.BlobU8(t, from + 4);
+        int c5 = Kwtable.KwFold(Port.BlobU8(t, from + 5));
+        int c6 = Kwtable.KwFold(Port.BlobU8(t, from + 6));
+        int c7 = Kwtable.KwFold(Port.BlobU8(t, from + 7));
+        int c8 = Kwtable.KwFold(Port.BlobU8(t, from + 8));
+        int c9 = Port.BlobU8(t, from + 9);
+        if ((c0 != 99) || ((c1 != 97) || ((c2 != 108) || ((c3 != 99) || (c4 != 45))))) {
+            return 0;
+        }
+        if ((c5 != 115) || ((c6 != 105) || ((c7 != 122) || ((c8 != 101) || (c9 != 40))))) {
+            return 0;
+        }
+        int j = from + 10;
+        int depth = 0;
+        int comma = -1;
+        while (j < (to - 1)) {
+            int c = Port.BlobU8(t, j);
+            if (c == 40) {
+                depth += 1;
+            }
+            if (c == 41) {
+                depth -= 1;
+            }
+            if ((c == 44) && ((depth == 0) && (comma < 0))) {
+                comma = j;
+            }
+            j += 1;
+        }
+        if (comma < 0) {
+            return 0;
+        }
+        int bf = from + 10;
+        int bt = comma;
+        int ef = comma + 1;
+        int et = to - 1;
+        while ((bf < bt) && (Kwtable.KwSpace(Port.BlobU8(t, bf)) == 1)) {
+            bf += 1;
+        }
+        while ((bt > bf) && (Kwtable.KwSpace(Port.BlobU8(t, bt - 1)) == 1)) {
+            bt -= 1;
+        }
+        while ((ef < et) && (Kwtable.KwSpace(Port.BlobU8(t, ef)) == 1)) {
+            ef += 1;
+        }
+        while ((et > ef) && (Kwtable.KwSpace(Port.BlobU8(t, et - 1)) == 1)) {
+            et -= 1;
+        }
+        if ((bf >= bt) || (ef >= et)) {
+            return 0;
+        }
+        Port.CellsPush(@out, bf);
+        Port.CellsPush(@out, bt);
+        Port.CellsPush(@out, ef);
+        Port.CellsPush(@out, et);
+        return 1;
+    }
+    internal static int UlCsWord(byte[] t, int from, int to, int w) {
+        // 1 when `t[from..to)` is word `w`: 0 `auto`, 1 `any`, 2 `stretch`.
+        Port.Bytes x = Port.NewBytes();
+        int i = 0;
+        if (w == 0) {
+            Port.BytesPush(x, 97);
+            Port.BytesPush(x, 117);
+            Port.BytesPush(x, 116);
+            Port.BytesPush(x, 111);
+        }
+        if (w == 1) {
+            Port.BytesPush(x, 97);
+            Port.BytesPush(x, 110);
+            Port.BytesPush(x, 121);
+        }
+        if (w == 2) {
+            Port.BytesPush(x, 115);
+            Port.BytesPush(x, 116);
+            Port.BytesPush(x, 114);
+            Port.BytesPush(x, 101);
+            Port.BytesPush(x, 116);
+            Port.BytesPush(x, 99);
+            Port.BytesPush(x, 104);
+        }
+        if ((to - from) != Port.BytesLen(x)) {
+            return 0;
+        }
+        while (i < Port.BytesLen(x)) {
+            if (Kwtable.KwFold(Port.BlobU8(t, from + i)) != Port.BytesAt(x, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int UlCsCopy(Port.Bytes @out, byte[] t, int from, int to) {
+        int i = from;
+        while (i < to) {
+            Port.BytesPush(@out, Port.BlobU8(t, i));
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int UlCsPx(Port.Bytes @out, int n) {
+        // `n` px, n a non-negative integer.
+        Port.BytesDrop(@out, 0);
+        if (n >= 1000) {
+            Port.BytesPush(@out, 48 + ((n / 1000) % 10));
+        }
+        if (n >= 100) {
+            Port.BytesPush(@out, 48 + ((n / 100) % 10));
+        }
+        if (n >= 10) {
+            Port.BytesPush(@out, 48 + ((n / 10) % 10));
+        }
+        Port.BytesPush(@out, 48 + (n % 10));
+        Port.BytesPush(@out, 112);
+        Port.BytesPush(@out, 120);
+        return 0;
+    }
+    internal static int UlCsExpr(Port.Bytes @out, byte[] t, int from, int to, byte[] sub, int sf, int st) {
+        // `calc(E)` with every `size` keyword of E written `(sub)`.
+        Port.BytesDrop(@out, 0);
+        Port.BytesPush(@out, 99);
+        Port.BytesPush(@out, 97);
+        Port.BytesPush(@out, 108);
+        Port.BytesPush(@out, 99);
+        Port.BytesPush(@out, 40);
+        int j = from;
+        while (j < to) {
+            int c = Port.BlobU8(t, j);
+            if (((j + 4) <= to) && ((Kwtable.KwFold(c) == 115) && ((Kwtable.KwFold(Port.BlobU8(t, j + 1)) == 105) && ((Kwtable.KwFold(Port.BlobU8(t, j + 2)) == 122) && ((Kwtable.KwFold(Port.BlobU8(t, j + 3)) == 101) && (((j == from) || (UlCsIdentByte(Port.BlobU8(t, j - 1)) == 0)) && (((j + 4) == to) || (UlCsIdentByte(Port.BlobU8(t, j + 4)) == 0)))))))) {
+                Port.BytesPush(@out, 40);
+                UlCsCopy(@out, sub, sf, st);
+                Port.BytesPush(@out, 41);
+                j += 4;
+            } else {
+                Port.BytesPush(@out, c);
+                j += 1;
+            }
+        }
+        Port.BytesPush(@out, 41);
+        return 0;
+    }
+    public static int UlCalcSize(Port.Cells lens, int el, int k, Port.Cells @out) {
+        // VT4 (VT-137): slot `k`'s `calc-size()` with a keyword basis as
+        // `out` a (at 65536) and b (LayoutUnits): 1, else 0.
+        Port.CellsDrop(@out, 0);
+        int i = UlRecAt(lens, el, k);
+        if (i < 0) {
+            return 0;
+        }
+        if ((i + 4) >= Port.CellsLen(lens)) {
+            return 0;
+        }
+        if (Port.CellsAt(lens, i) != Cssvalues.EvInvalid()) {
+            return 0;
+        }
+        if (Port.CellsAt(lens, i + 4) != UlCsMark()) {
+            return 0;
+        }
+        Port.CellsPush(@out, Port.CellsAt(lens, i + 3));
+        Port.CellsPush(@out, Port.CellsAt(lens, i + 1));
+        return 1;
+    }
     internal static int UlEvalText(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, Port.Cells sizes, Port.Cells um, Port.Cells cqv, Port.Cells nodes, int root, int vw, int vh, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells lens, int lhv, int rlhv) {
         // Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
         // writer `lw`: its five cells pushed onto `lens`. 1 when the slot
@@ -1117,6 +1329,58 @@ internal static class Usedlen {
         return late;
     }
     internal static int UlEvalSlot(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, Port.Cells sizes, Port.Cells um, Port.Cells cqv, Port.Cells nodes, int root, int vw, int vh, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells lens, int lhv, int rlhv) {
+        // VT4 (VT-137): `calc-size(B, E)` (css-values-5 7). With a length or
+        // percentage basis, or `any`, it is `calc(E)` with `size` that basis
+        // (nought for `any`); with a keyword basis the slot is the keyword's
+        // and E is a LINEAR FORM of the size, a x size + b, found by
+        // evaluating E at two sizes: its cells say invalid, then b, nought,
+        // a (at 65536) and `ul-cs-mark` (`ul-calc-size`).
+        if ((k >= UlWidth()) && (k <= UlMaxHeight())) {
+            Port.Cells cs = Port.NewCells();
+            if (UlCsParse(b, lfrom, lto, cs) == 1) {
+                int bf = Port.CellsAt(cs, 0);
+                int bt = Port.CellsAt(cs, 1);
+                int ef = Port.CellsAt(cs, 2);
+                int et = Port.CellsAt(cs, 3);
+                Port.Bytes x = Port.NewBytes();
+                Port.Bytes sub = Port.NewBytes();
+                if ((UlSizeKwAt(b, bf, bt) != 0) || ((UlCsWord(b, bf, bt, 0) == 1) || (UlCsWord(b, bf, bt, 2) == 1))) {
+                    Port.Cells l0 = Port.NewCells();
+                    Port.Cells l1 = Port.NewCells();
+                    UlCsPx(sub, 0);
+                    UlCsExpr(x, b, ef, et, Port.BytesBlob(sub), 0, Port.BytesLen(sub));
+                    UlEvalText(Port.BytesBlob(x), 0, Port.BytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l0, lhv, rlhv);
+                    Port.BytesDrop(x, 0);
+                    UlCsPx(sub, 1000);
+                    UlCsExpr(x, b, ef, et, Port.BytesBlob(sub), 0, Port.BytesLen(sub));
+                    UlEvalText(Port.BytesBlob(x), 0, Port.BytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l1, lhv, rlhv);
+                    Port.CellsPush(lens, Cssvalues.EvInvalid());
+                    if ((Port.CellsAt(l0, 0) == Cssvalues.EvLength()) && (Port.CellsAt(l1, 0) == Cssvalues.EvLength())) {
+                        Port.CellsPush(lens, Port.CellsAt(l0, 1));
+                        Port.CellsPush(lens, 0);
+                        Port.CellsPush(lens, (int) ((((long) (Port.CellsAt(l1, 1) - Port.CellsAt(l0, 1))) * ((long) 65536)) / ((long) 64000)));
+                        Port.CellsPush(lens, UlCsMark());
+                    } else {
+                        // An E that is no length at both sizes (a percentage
+                        // of an indefinite basis): the basis alone.
+                        Port.CellsPush(lens, 0);
+                        Port.CellsPush(lens, 0);
+                        Port.CellsPush(lens, 65536);
+                        Port.CellsPush(lens, UlCsMark());
+                    }
+                    return 0;
+                }
+                if (UlCsWord(b, bf, bt, 1) == 1) {
+                    UlCsPx(sub, 0);
+                } else {
+                    Port.BytesPush(sub, 40);
+                    UlCsCopy(sub, b, bf, bt);
+                    Port.BytesPush(sub, 41);
+                }
+                UlCsExpr(x, b, ef, et, Port.BytesBlob(sub), 0, Port.BytesLen(sub));
+                return UlEvalText(Port.BytesBlob(x), 0, Port.BytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+            }
+        }
         if ((k >= UlWidth()) && (k <= UlMaxHeight())) {
             int kw = UlSizeKwAt(b, lfrom, lto);
             if (kw != 0) {
@@ -1895,6 +2159,10 @@ internal static class Usedlen {
             return Sizing.SzAuto();
         }
         if (UlSizeKw(t, rows, el, k) != 0) {
+            return Sizing.SzAuto();
+        }
+        Port.Cells cs = Port.NewCells();
+        if (UlCalcSize(lens, el, k, cs) == 1) {
             return Sizing.SzAuto();
         }
         return UlLength(lens, el, k);

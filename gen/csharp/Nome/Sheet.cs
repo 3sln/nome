@@ -317,7 +317,54 @@ internal static class Sheet {
         if (which == 16) {
             return UnicodeRangeByte(k);
         }
+        // AND `starting-style` (VT4, css-transitions-2 3): a body of rules at
+        // the top level, of declarations inside a style rule.
+        if (which == 17) {
+            return StartingStyleByte(k);
+        }
         return ImportByte(k);
+    }
+    internal static int StartingStyleByte(int k) {
+        if (k == 0) {
+            return 115;
+        }
+        if (k == 1) {
+            return 116;
+        }
+        if (k == 2) {
+            return 97;
+        }
+        if (k == 3) {
+            return 114;
+        }
+        if (k == 4) {
+            return 116;
+        }
+        if (k == 5) {
+            return 105;
+        }
+        if (k == 6) {
+            return 110;
+        }
+        if (k == 7) {
+            return 103;
+        }
+        if (k == 8) {
+            return 45;
+        }
+        if (k == 9) {
+            return 115;
+        }
+        if (k == 10) {
+            return 116;
+        }
+        if (k == 11) {
+            return 121;
+        }
+        if (k == 12) {
+            return 108;
+        }
+        return 101;
     }
     internal static int PageByte(int k) {
         if (k == 0) {
@@ -1115,8 +1162,15 @@ internal static class Sheet {
         // and nothing else in this file's table.
         return AtNameIs(b, toks, i, 5, 2);
     }
+    public static int AtIsStartingStyle(byte[] b, Port.Cells toks, int i) {
+        // VT4: is the at-keyword at token `i` `@starting-style`?
+        return AtNameIs(b, toks, i, 14, 17);
+    }
     internal static int BodyMode(byte[] b, Port.Cells toks, int i) {
         // 0 for a body of rules, 1 for a body of declarations.
+        if (AtNameIs(b, toks, i, 14, 17) == 1) {
+            return 0;
+        }
         if (AtNameIs(b, toks, i, 5, 0) == 1) {
             return 0;
         }
@@ -1332,7 +1386,21 @@ internal static class Sheet {
         int open = Port.CellsAt(ev, after + 1);
         int shut = BlockEnd(toks, open, n);
         RuleSet(rules, r, RfPreludeEnd(), open);
-        PushJob(jobs, open + 3, shut, r, BodyMode(b, toks, name));
+        // VT4: `@starting-style` INSIDE A STYLE RULE holds declarations
+        // and means its parent's selector (css-transitions-2 3, the
+        // nested form): it becomes a style rule with the parent's
+        // selector program, after the parent's own declarations, and
+        // keeps its at-keyword as its name so `cd-mark` knows it.
+        if ((parent >= 0) && ((RuleAt(rules, parent, RfKind()) == RkStyle()) && (AtNameIs(b, toks, name, 14, 17) == 1))) {
+            int psel = RuleAt(rules, parent, RfSel());
+            int plen = RuleAt(rules, parent, RfSelLen());
+            RuleSet(rules, r, RfKind(), RkStyle());
+            RuleSet(rules, r, RfSel(), psel);
+            RuleSet(rules, r, RfSelLen(), plen);
+            PushJob(jobs, open + 3, shut, r, 1);
+        } else {
+            PushJob(jobs, open + 3, shut, r, BodyMode(b, toks, name));
+        }
         return SkipGroup(ev, after + 2, to) + 2;
     }
     internal static int ReadQualified(Port.Cells rules, Port.Cells sels, Port.Cells jobs, Port.Cells ev, Port.Cells toks, int j, int to, int parent, byte[] b, int n) {

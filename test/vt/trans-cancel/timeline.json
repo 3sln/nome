@@ -1,0 +1,10 @@
+{
+  "nome-timeline": 1,
+  "size": "240x40",
+  "cues": [
+    {"id": "on", "at": "1s", "op": "class", "target": ".r", "add": "on"},
+    {"id": "stop", "at": "1.5s", "op": "class", "target": "#x", "add": "stop"},
+    {"id": "back", "at": "1.5s", "op": "class", "target": "#z", "add": ["back", "stop"]},
+    {"id": "rm", "at": "1.5s", "op": "remove", "target": "#y"}
+  ]
+}

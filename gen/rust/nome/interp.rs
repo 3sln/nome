@@ -4,6 +4,8 @@
 use crate::nome::anum::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::lu::*;
+use crate::nome::trig::*;
 
 pub(crate) fn if_i(test: i32, a: i32, c: i32) -> i32 {
     // `a` when `test` is not 0, else `c`: kin has no conditional
@@ -86,24 +88,38 @@ pub fn ak_text_shadow() -> i32 {
 pub fn ak_length() -> i32 {
     return 15;
 }
+pub fn ak_display() -> i32 {
+    return 17;
+}
+pub fn ak_content_visibility() -> i32 {
+    return 18;
+}
+pub fn ak_size_numeric() -> i32 {
+    return 19;
+}
+pub fn ak_size_keywords() -> i32 {
+    return 20;
+}
 pub(crate) fn kw_fold(c: i32) -> i32 {
     if (c >= 65) && (c <= 90) {
         return c + 32;
     }
     return c;
 }
-pub(crate) static IP_WORDS: [i32; 671] = [
-    84, 169, 12, 181, 11, 192, 3, 195, 4, 199, 3, 202, 4, 206, 3, 209,
-    3, 212, 3, 215, 5, 220, 5, 225, 5, 230, 9, 239, 10, 249, 4, 253,
-    3, 256, 3, 259, 5, 264, 5, 269, 3, 272, 3, 275, 3, 278, 4, 282,
-    3, 285, 4, 289, 5, 294, 7, 301, 9, 310, 10, 320, 10, 330, 10, 340,
-    11, 351, 5, 356, 6, 362, 6, 368, 6, 374, 7, 381, 6, 387, 7, 394,
-    7, 401, 7, 408, 8, 416, 4, 420, 5, 425, 5, 430, 6, 436, 8, 444,
-    11, 455, 4, 459, 10, 469, 8, 477, 11, 488, 9, 497, 10, 507, 6, 513,
-    7, 520, 8, 528, 5, 533, 4, 537, 6, 543, 5, 548, 3, 551, 6, 557,
-    4, 561, 2, 563, 6, 569, 7, 576, 7, 583, 1, 584, 1, 585, 1, 586,
-    4, 590, 6, 596, 5, 601, 6, 607, 12, 619, 13, 632, 5, 637, 4, 641,
-    4, 645, 5, 650, 7, 657, 7, 664, 7, 99, 117, 114, 114, 101, 110, 116,
+pub(crate) static IP_WORDS: [i32; 785] = [
+    100, 201, 12, 213, 11, 224, 3, 227, 4, 231, 3, 234, 4, 238, 3, 241,
+    3, 244, 3, 247, 5, 252, 5, 257, 5, 262, 9, 271, 10, 281, 4, 285,
+    3, 288, 3, 291, 5, 296, 5, 301, 3, 304, 3, 307, 3, 310, 4, 314,
+    3, 317, 4, 321, 5, 326, 7, 333, 9, 342, 10, 352, 10, 362, 10, 372,
+    11, 383, 5, 388, 6, 394, 6, 400, 6, 406, 7, 413, 6, 419, 7, 426,
+    7, 433, 7, 440, 8, 448, 4, 452, 5, 457, 5, 462, 6, 468, 8, 476,
+    11, 487, 4, 491, 10, 501, 8, 509, 11, 520, 9, 529, 10, 539, 6, 545,
+    7, 552, 8, 560, 5, 565, 4, 569, 6, 575, 5, 580, 3, 583, 6, 589,
+    4, 593, 2, 595, 6, 601, 7, 608, 7, 615, 1, 616, 1, 617, 1, 618,
+    4, 622, 6, 628, 5, 633, 6, 639, 12, 651, 13, 664, 5, 669, 4, 673,
+    4, 677, 5, 682, 7, 689, 7, 696, 7, 703, 6, 709, 11, 720, 11, 731,
+    11, 742, 9, 751, 4, 755, 3, 758, 7, 765, 2, 767, 2, 769, 2, 771,
+    2, 773, 1, 774, 2, 776, 2, 778, 7, 99, 117, 114, 114, 101, 110, 116,
     99, 111, 108, 111, 114, 116, 114, 97, 110, 115, 112, 97, 114, 101, 110, 116,
     114, 103, 98, 114, 103, 98, 97, 104, 115, 108, 104, 115, 108, 97, 104, 119,
     98, 108, 97, 98, 108, 99, 104, 111, 107, 108, 97, 98, 111, 107, 108, 99,
@@ -134,7 +150,13 @@ pub(crate) static IP_WORDS: [i32; 671] = [
     108, 111, 115, 101, 115, 116, 45, 115, 105, 100, 101, 102, 97, 114, 116, 104,
     101, 115, 116, 45, 115, 105, 100, 101, 114, 111, 117, 110, 100, 120, 121, 119,
     104, 114, 101, 99, 116, 99, 111, 118, 101, 114, 99, 111, 110, 116, 97, 105,
-    110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111
+    110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111, 104,
+    105, 100, 100, 101, 110, 109, 105, 110, 45, 99, 111, 110, 116, 101, 110, 116,
+    109, 97, 120, 45, 99, 111, 110, 116, 101, 110, 116, 102, 105, 116, 45, 99,
+    111, 110, 116, 101, 110, 116, 99, 97, 108, 99, 45, 115, 105, 122, 101, 115,
+    105, 122, 101, 97, 110, 121, 99, 111, 110, 116, 101, 110, 116, 112, 120, 105,
+    110, 99, 109, 109, 109, 113, 112, 116, 112, 99, 115, 116, 114, 101, 116, 99,
+    104
 ];
 pub(crate) fn w_len(k: i32) -> i32 {
     return IP_WORDS[(2 + (k * 2)) as usize];
@@ -184,6 +206,21 @@ pub(crate) fn w_inset() -> i32 {
 }
 pub(crate) fn w_visible() -> i32 {
     return 26;
+}
+pub(crate) fn w_auto() -> i32 {
+    return 63;
+}
+pub(crate) fn w_hidden() -> i32 {
+    return 84;
+}
+pub(crate) fn w_calc_size() -> i32 {
+    return 88;
+}
+pub(crate) fn w_size() -> i32 {
+    return 89;
+}
+pub(crate) fn w_any() -> i32 {
+    return 90;
 }
 pub fn tk_stride() -> i32 {
     return 4;
@@ -1839,6 +1876,39 @@ pub fn ip_mix(mut out: &mut Vec<u8>, kind: i32, a: &[u8], af: i32, at: i32, b: &
     // Answers 1 when the pair interpolated, 0 when it flipped
     // discretely.
     let p: i64 = clamp_p(p0);
+    if (kind == ak_display()) || (kind == ak_content_visibility()) {
+        let da: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let db: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let w: i32 = if_i(eqi(kind, ak_display()), w_none(), w_hidden());
+        ip_lex(a, af, at, da);
+        ip_lex(b, bf, bt, db);
+        let va: i32 = eqi(tk_count(da), 1) * word_at(a, da, 0, w);
+        let vb: i32 = eqi(tk_count(db), 1) * word_at(b, db, 0, w);
+        if va == vb {
+            ip_discrete(out, a, af, at, b, bf, bt, p);
+            return 0;
+        }
+        if p <= (0 as i64) {
+            copy_blob(out, a, af, at);
+            return 1;
+        }
+        if p >= an_one() {
+            copy_blob(out, b, bf, bt);
+            return 1;
+        }
+        if va == 1 {
+            copy_blob(out, b, bf, bt);
+        } else {
+            copy_blob(out, a, af, at);
+        }
+        return 1;
+    }
+    if (kind == ak_size_numeric()) || (kind == ak_size_keywords()) {
+        let sr: i32 = size_mix(out, kind, a, af, at, b, bf, bt, p, cc, ccf, cct);
+        if sr >= 0 {
+            return sr;
+        }
+    }
     if (kind == ak_none()) || (kind == ak_discrete()) {
         ip_discrete(out, a, af, at, b, bf, bt, p);
         return 0;
@@ -1876,6 +1946,11 @@ pub fn ip_mix(mut out: &mut Vec<u8>, kind: i32, a: &[u8], af: i32, at: i32, b: &
     let na: &mut Vec<u8> = &mut Vec::<u8>::new();
     let nb: &mut Vec<u8> = &mut Vec::<u8>::new();
     if normalise(na, nb, kind, a, ta, b, tb) == 0 {
+        if kind == ak_transform() {
+            if tf_decompose_mix(out, a, ta, b, tb, p, cc, ccf, cct) == 1 {
+                return 1;
+            }
+        }
         ip_discrete(out, a, af, at, b, bf, bt, p);
         return 0;
     }
@@ -2133,4 +2208,512 @@ pub fn ip_individual(mut out: &mut Vec<u8>, tr: &[u8], ro: &[u8], sc: &[u8], tf:
         copy_range(out, tf, 0, crate::port::blob_len(tf));
     }
     return any;
+}
+pub(crate) fn mx_round(v: i64) -> i32 {
+    // A product at 65536 brought back down, half away from zero.
+    if v < (0 as i64) {
+        return 0 - (((((0 as i64) - v) + (32768 as i64)) / (65536 as i64)) as i32);
+    }
+    return ((v + (32768 as i64)) / (65536 as i64)) as i32;
+}
+pub(crate) fn mx_set(mut m: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
+    crate::port::cells_drop(m, 0);
+    crate::port::cells_push(m, a);
+    crate::port::cells_push(m, b);
+    crate::port::cells_push(m, c);
+    crate::port::cells_push(m, d);
+    crate::port::cells_push(m, e);
+    crate::port::cells_push(m, f);
+    return 0;
+}
+pub(crate) fn mx_mul(mut out: &mut crate::port::Cells, x: &mut crate::port::Cells, y: &mut crate::port::Cells) -> i32 {
+    // Row-form x * y: x applied first, then y.
+    let a11: i64 = crate::port::cells_at(x, 0) as i64;
+    let a12: i64 = crate::port::cells_at(x, 1) as i64;
+    let a21: i64 = crate::port::cells_at(x, 2) as i64;
+    let a22: i64 = crate::port::cells_at(x, 3) as i64;
+    let a41: i64 = crate::port::cells_at(x, 4) as i64;
+    let a42: i64 = crate::port::cells_at(x, 5) as i64;
+    let b11: i64 = crate::port::cells_at(y, 0) as i64;
+    let b12: i64 = crate::port::cells_at(y, 1) as i64;
+    let b21: i64 = crate::port::cells_at(y, 2) as i64;
+    let b22: i64 = crate::port::cells_at(y, 3) as i64;
+    mx_set(out, mx_round((a11 * b11) + (a12 * b21)), mx_round((a11 * b12) + (a12 * b22)), mx_round((a21 * b11) + (a22 * b21)), mx_round((a21 * b12) + (a22 * b22)), mx_round((a41 * b11) + (a42 * b21)) + crate::port::cells_at(y, 4), mx_round((a41 * b12) + (a42 * b22)) + crate::port::cells_at(y, 5));
+    return 0;
+}
+pub(crate) fn mx_bad() -> i32 {
+    return -2147483647;
+}
+pub(crate) fn mx_unit_is(b: &[u8], t: &mut crate::port::Cells, i: i32, k: i32) -> i32 {
+    return ip_word(b, tk_unit(t, i), tk_to(t, i), k);
+}
+pub(crate) fn mx_length(b: &[u8], t: &mut crate::port::Cells, f: i32, e: i32) -> i32 {
+    // An absolute length argument in layout units, or `mx-bad`.
+    if (e - f) != 1 {
+        return mx_bad();
+    }
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: i64 = value_of(b, t, f, n);
+    let k: i32 = tk_kind(t, f);
+    if (k == tk_num()) && (v == (0 as i64)) {
+        return 0;
+    }
+    if k != tk_dim() {
+        return mx_bad();
+    }
+    // v is at a millionth of the unit; a layout unit is a 64th px.
+    if mx_unit_is(b, t, f, 92) == 1 {
+        return ((v * (64 as i64)) / an_micro()) as i32;
+    }
+    if mx_unit_is(b, t, f, 93) == 1 {
+        return ((v * (6144 as i64)) / an_micro()) as i32;
+    }
+    if mx_unit_is(b, t, f, 94) == 1 {
+        return ((v * (241890 as i64)) / (an_micro() * (100 as i64))) as i32;
+    }
+    if mx_unit_is(b, t, f, 95) == 1 {
+        return ((v * (241890 as i64)) / (an_micro() * (1000 as i64))) as i32;
+    }
+    if mx_unit_is(b, t, f, 96) == 1 {
+        return ((v * (241890 as i64)) / (an_micro() * (4000 as i64))) as i32;
+    }
+    if mx_unit_is(b, t, f, 97) == 1 {
+        return ((v * (256 as i64)) / (an_micro() * (3 as i64))) as i32;
+    }
+    if mx_unit_is(b, t, f, 98) == 1 {
+        return ((v * (1024 as i64)) / an_micro()) as i32;
+    }
+    return mx_bad();
+}
+pub(crate) fn mx_angle(b: &[u8], t: &mut crate::port::Cells, f: i32, e: i32) -> i32 {
+    // An angle argument in a 64th of a degree, or `mx-bad`.
+    if (e - f) != 1 {
+        return mx_bad();
+    }
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: i64 = value_of(b, t, f, n);
+    if (tk_kind(t, f) == tk_num()) && (v == (0 as i64)) {
+        return 0;
+    }
+    if ip_class(b, t, f) != uc_angle() {
+        return mx_bad();
+    }
+    return ((in_canonical(b, t, f, v) * (64 as i64)) / an_micro()) as i32;
+}
+pub(crate) fn mx_number(b: &[u8], t: &mut crate::port::Cells, f: i32, e: i32) -> i32 {
+    // A number (or a percentage, for a scale) at 65536, or `mx-bad`.
+    if (e - f) != 1 {
+        return mx_bad();
+    }
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: i64 = value_of(b, t, f, n);
+    if tk_kind(t, f) == tk_num() {
+        return ((v * (65536 as i64)) / an_micro()) as i32;
+    }
+    if tk_kind(t, f) == tk_pct() {
+        return ((v * (65536 as i64)) / (an_micro() * (100 as i64))) as i32;
+    }
+    return mx_bad();
+}
+pub(crate) fn mx_fn(mut m: &mut crate::port::Cells, b: &[u8], t: &mut crate::port::Cells, i: i32, e: i32) -> i32 {
+    // Transform function `t[i..e)` as a row-form matrix: 1, or 0 when
+    // it is not one this module can write (see the header).
+    let k: i32 = first_word(b, t, i, 27, 47);
+    let cuts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = args_of(t, i, e, cuts);
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    while q < n {
+        let f: i32 = ip_item_from(cuts, q);
+        let g: i32 = ip_item_to(cuts, q);
+        let mut x: i32 = mx_bad();
+        if (k >= 27) && (k <= 29) {
+            x = mx_length(b, t, f, g);
+        } else if ((k >= 32) && (k <= 34)) || (k == 45) {
+            x = mx_number(b, t, f, g);
+        } else {
+            x = mx_angle(b, t, f, g);
+        }
+        if x == mx_bad() {
+            return 0;
+        }
+        crate::port::cells_push(v, x);
+        q += 1;
+    }
+    if n == 0 {
+        return 0;
+    }
+    if k == 27 {
+        if n > 2 {
+            return 0;
+        }
+        mx_set(m, 65536, 0, 0, 65536, crate::port::cells_at(v, 0), 0);
+        if n == 2 {
+            crate::port::cells_set(m, 5, crate::port::cells_at(v, 1));
+        }
+        return 1;
+    }
+    if k == 28 {
+        mx_set(m, 65536, 0, 0, 65536, crate::port::cells_at(v, 0), 0);
+        return eqi(n, 1);
+    }
+    if k == 29 {
+        mx_set(m, 65536, 0, 0, 65536, 0, crate::port::cells_at(v, 0));
+        return eqi(n, 1);
+    }
+    if k == 32 {
+        if n > 2 {
+            return 0;
+        }
+        mx_set(m, crate::port::cells_at(v, 0), 0, 0, crate::port::cells_at(v, n - 1), 0, 0);
+        return 1;
+    }
+    if k == 33 {
+        mx_set(m, crate::port::cells_at(v, 0), 0, 0, 65536, 0, 0);
+        return eqi(n, 1);
+    }
+    if k == 34 {
+        mx_set(m, 65536, 0, 0, crate::port::cells_at(v, 0), 0, 0);
+        return eqi(n, 1);
+    }
+    if (k == 37) || (k == 40) {
+        let c: i32 = tg_cos(crate::port::cells_at(v, 0));
+        let sn: i32 = tg_sin(crate::port::cells_at(v, 0));
+        mx_set(m, c, sn, 0 - sn, c, 0, 0);
+        return eqi(n, 1);
+    }
+    if k == 42 {
+        if n > 2 {
+            return 0;
+        }
+        mx_set(m, 65536, if_i(eqi(n, 2), tg_tan(crate::port::cells_at(v, n - 1)), 0), tg_tan(crate::port::cells_at(v, 0)), 65536, 0, 0);
+        return 1;
+    }
+    if k == 43 {
+        mx_set(m, 65536, 0, tg_tan(crate::port::cells_at(v, 0)), 65536, 0, 0);
+        return eqi(n, 1);
+    }
+    if k == 44 {
+        mx_set(m, 65536, tg_tan(crate::port::cells_at(v, 0)), 0, 65536, 0, 0);
+        return eqi(n, 1);
+    }
+    if k == 45 {
+        if n != 6 {
+            return 0;
+        }
+        // matrix()'s e and f are px numbers: read as numbers at
+        // 65536, they are a 1024th of a layout unit.
+        mx_set(m, crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), crate::port::cells_at(v, 3), crate::port::cells_at(v, 4) / 1024, crate::port::cells_at(v, 5) / 1024);
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn mx_list(mut m: &mut crate::port::Cells, b: &[u8], t: &mut crate::port::Cells, fns: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Functions from..to of a list (`tf-list`'s spans) multiplied into
+    // one matrix, each applied after those on its right: 1, or 0.
+    let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = from;
+    mx_set(m, 65536, 0, 0, 65536, 0, 0);
+    while k < to {
+        if mx_fn(f, b, t, crate::port::cells_at(fns, k * 2), crate::port::cells_at(fns, (k * 2) + 1)) == 0 {
+            return 0;
+        }
+        mx_mul(r, f, m);
+        mx_set(m, crate::port::cells_at(r, 0), crate::port::cells_at(r, 1), crate::port::cells_at(r, 2), crate::port::cells_at(r, 3), crate::port::cells_at(r, 4), crate::port::cells_at(r, 5));
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn mx_div(x: i32, s: i32) -> i32 {
+    return (((x as i64) * (65536 as i64)) / (s as i64)) as i32;
+}
+pub(crate) fn mx_decompose(mut d: &mut crate::port::Cells, m: &mut crate::port::Cells) -> i32 {
+    // css-transforms-1 20.3's 2D decomposition into `d`: translate x,
+    // y, scale x, y, angle, then the remaining m11 m12 m21 m22.
+    let mut r0x: i32 = crate::port::cells_at(m, 0);
+    let mut r0y: i32 = crate::port::cells_at(m, 1);
+    let mut r1x: i32 = crate::port::cells_at(m, 2);
+    let mut r1y: i32 = crate::port::cells_at(m, 3);
+    let mut sx: i32 = lu_root(((r0x as i64) * (r0x as i64)) + ((r0y as i64) * (r0y as i64)));
+    let mut sy: i32 = lu_root(((r1x as i64) * (r1x as i64)) + ((r1y as i64) * (r1y as i64)));
+    let det: i64 = ((r0x as i64) * (r1y as i64)) - ((r0y as i64) * (r1x as i64));
+    let mut angle: i32 = 0;
+    if det < (0 as i64) {
+        if r0x < r1y {
+            sx = 0 - sx;
+        } else {
+            sy = 0 - sy;
+        }
+    }
+    if sx != 0 {
+        r0x = mx_div(r0x, sx);
+        r0y = mx_div(r0y, sx);
+    }
+    if sy != 0 {
+        r1x = mx_div(r1x, sy);
+        r1y = mx_div(r1y, sy);
+    }
+    if (r0x != 0) || (r0y != 0) {
+        angle = tg_atan2(r0x, r0y) - tg_quarter();
+        if angle > (2 * tg_quarter()) {
+            angle -= tg_turn();
+        }
+    }
+    if angle != 0 {
+        let sn: i32 = 0 - r0y;
+        let cs: i32 = r0x;
+        let m11: i32 = r0x;
+        let m12: i32 = r0y;
+        let m21: i32 = r1x;
+        let m22: i32 = r1y;
+        r0x = mx_round(((cs as i64) * (m11 as i64)) + ((sn as i64) * (m21 as i64)));
+        r0y = mx_round(((cs as i64) * (m12 as i64)) + ((sn as i64) * (m22 as i64)));
+        r1x = mx_round(((cs as i64) * (m21 as i64)) - ((sn as i64) * (m11 as i64)));
+        r1y = mx_round(((cs as i64) * (m22 as i64)) - ((sn as i64) * (m12 as i64)));
+    }
+    crate::port::cells_drop(d, 0);
+    crate::port::cells_push(d, crate::port::cells_at(m, 4));
+    crate::port::cells_push(d, crate::port::cells_at(m, 5));
+    crate::port::cells_push(d, sx);
+    crate::port::cells_push(d, sy);
+    crate::port::cells_push(d, angle);
+    crate::port::cells_push(d, r0x);
+    crate::port::cells_push(d, r0y);
+    crate::port::cells_push(d, r1x);
+    crate::port::cells_push(d, r1y);
+    return 0;
+}
+pub(crate) fn mx_lerp(x: i32, y: i32, p: i64) -> i32 {
+    return lerp(x as i64, y as i64, p) as i32;
+}
+pub(crate) fn mx_put(mut out: &mut Vec<u8>, v: i32, scale: i32) -> i32 {
+    return an_put(out, v as i64, scale as i64, 6);
+}
+pub fn ip_mx_mix(mut out: &mut Vec<u8>, ma: &mut crate::port::Cells, mb: &mut crate::port::Cells, p: i64) -> i32 {
+    // Two row-form matrices interpolated by decomposition (css-
+    // transforms-1 20.3/20.4), written as `matrix(...)`.
+    let da: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let db: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sxa: i32 = 0;
+    let mut sya: i32 = 0;
+    let mut aa: i32 = 0;
+    let mut ab: i32 = 0;
+    let t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    mx_decompose(da, ma);
+    mx_decompose(db, mb);
+    sxa = crate::port::cells_at(da, 2);
+    sya = crate::port::cells_at(da, 3);
+    aa = crate::port::cells_at(da, 4);
+    ab = crate::port::cells_at(db, 4);
+    if ((sxa < 0) && (crate::port::cells_at(db, 3) < 0)) || ((sya < 0) && (crate::port::cells_at(db, 2) < 0)) {
+        sxa = 0 - sxa;
+        sya = 0 - sya;
+        if aa < 0 {
+            aa += 2 * tg_quarter();
+        } else {
+            aa -= 2 * tg_quarter();
+        }
+    }
+    if aa == 0 {
+        aa = tg_turn();
+    }
+    if ab == 0 {
+        ab = tg_turn();
+    }
+    if (aa - ab) > (2 * tg_quarter()) {
+        aa -= tg_turn();
+    }
+    if (ab - aa) > (2 * tg_quarter()) {
+        ab -= tg_turn();
+    }
+    let tx: i32 = mx_lerp(crate::port::cells_at(da, 0), crate::port::cells_at(db, 0), p);
+    let ty: i32 = mx_lerp(crate::port::cells_at(da, 1), crate::port::cells_at(db, 1), p);
+    let sx: i32 = mx_lerp(sxa, crate::port::cells_at(db, 2), p);
+    let sy: i32 = mx_lerp(sya, crate::port::cells_at(db, 3), p);
+    let an: i32 = mx_lerp(aa, ab, p);
+    let cs: i32 = tg_cos(an);
+    let sn: i32 = tg_sin(an);
+    mx_set(t, 65536, 0, 0, 65536, tx, ty);
+    mx_set(r, cs, sn, 0 - sn, cs, 0, 0);
+    mx_mul(w, r, t);
+    mx_set(k, mx_lerp(crate::port::cells_at(da, 5), crate::port::cells_at(db, 5), p), mx_lerp(crate::port::cells_at(da, 6), crate::port::cells_at(db, 6), p), mx_lerp(crate::port::cells_at(da, 7), crate::port::cells_at(db, 7), p), mx_lerp(crate::port::cells_at(da, 8), crate::port::cells_at(db, 8), p), 0, 0);
+    mx_mul(t, k, w);
+    say(out, 45);
+    crate::port::bytes_push(out, 40);
+    mx_put(out, mx_round((crate::port::cells_at(t, 0) as i64) * (sx as i64)), 65536);
+    put_args_sep(out);
+    mx_put(out, mx_round((crate::port::cells_at(t, 1) as i64) * (sx as i64)), 65536);
+    put_args_sep(out);
+    mx_put(out, mx_round((crate::port::cells_at(t, 2) as i64) * (sy as i64)), 65536);
+    put_args_sep(out);
+    mx_put(out, mx_round((crate::port::cells_at(t, 3) as i64) * (sy as i64)), 65536);
+    put_args_sep(out);
+    mx_put(out, crate::port::cells_at(t, 4), 64);
+    put_args_sep(out);
+    mx_put(out, crate::port::cells_at(t, 5), 64);
+    crate::port::bytes_push(out, 41);
+    return 1;
+}
+pub(crate) fn tf_decompose_mix(mut out: &mut Vec<u8>, a: &[u8], ta: &mut crate::port::Cells, b: &[u8], tb: &mut crate::port::Cells, p: i64, cc: &[u8], ccf: i32, cct: i32) -> i32 {
+    // css-transforms-2 10 for two lists that do not pair: the common
+    // prefix function by function, the rest as matrices. 1, or 0 when
+    // a remainder is not a matrix this module can write.
+    let fa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let na: i32 = tk_count(ta);
+    let nb: i32 = tk_count(tb);
+    let n: i32 = tf_list(a, ta, 0, na, fa);
+    let m: i32 = tf_list(b, tb, 0, nb, fb);
+    let mut k: i32 = 0;
+    let xa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if (n < 0) || (m < 0) {
+        return 0;
+    }
+    while (k < n) && ((k < m) && ((ip_tf_family(a, ta, crate::port::cells_at(fa, k * 2)) >= 0) && (ip_tf_family(a, ta, crate::port::cells_at(fa, k * 2)) == ip_tf_family(b, tb, crate::port::cells_at(fb, k * 2))))) {
+        k += 1;
+    }
+    if mx_list(xa, a, ta, fa, k, n) == 0 {
+        return 0;
+    }
+    if mx_list(xb, b, tb, fb, k, m) == 0 {
+        return 0;
+    }
+    if k > 0 {
+        let ae: i32 = tk_from(ta, crate::port::cells_at(fa, k * 2));
+        let be: i32 = tk_from(tb, crate::port::cells_at(fb, k * 2));
+        let r#as: i32 = tk_from(ta, 0);
+        let bs: i32 = tk_from(tb, 0);
+        if ip_mix(out, ak_transform(), a, r#as, ae, b, bs, be, p, cc, ccf, cct) == 0 {
+            return 0;
+        }
+        crate::port::bytes_push(out, 32);
+    }
+    return ip_mx_mix(out, xa, xb, p);
+}
+pub(crate) fn size_side(b: &[u8], t: &mut crate::port::Cells, kind: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // What one side is: `out` gets basis from, to (tokens; -1 for
+    // `any`) and calc from, to (-1 for `size`). Answers 2 for a
+    // calc-size or an allowed keyword, 1 for a keyword that may not
+    // interpolate, 0 for a length-percentage.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = tk_count(t);
+    if (n == 1) && (tk_kind(t, 0) == tk_ident()) {
+        let w: i32 = first_word(b, t, 0, 84, 99);
+        if (word_at(b, t, 0, w_auto()) == 1) || ((w == 85) || ((w == 86) || ((w == 87) || ((w == 91) || (w == 99))))) {
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 1);
+            crate::port::cells_push(out, -1);
+            crate::port::cells_push(out, -1);
+            if kind == ak_size_keywords() {
+                return 2;
+            }
+            return 1;
+        }
+        return 1;
+    }
+    if (n > 0) && ((word_at(b, t, 0, w_calc_size()) == 1) && (span_end(t, 0, n) == n)) {
+        let cuts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let k: i32 = args_of(t, 0, n, cuts);
+        if k != 2 {
+            return 1;
+        }
+        let bf: i32 = ip_item_from(cuts, 0);
+        let be: i32 = ip_item_to(cuts, 0);
+        if ((be - bf) == 1) && (word_at(b, t, bf, w_any()) == 1) {
+            crate::port::cells_push(out, -1);
+            crate::port::cells_push(out, -1);
+        } else {
+            crate::port::cells_push(out, bf);
+            crate::port::cells_push(out, be);
+        }
+        crate::port::cells_push(out, ip_item_from(cuts, 1));
+        crate::port::cells_push(out, ip_item_to(cuts, 1));
+        return 2;
+    }
+    crate::port::cells_push(out, -1);
+    crate::port::cells_push(out, -1);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, n);
+    return 0;
+}
+pub(crate) fn size_calc(mut out: &mut Vec<u8>, b: &[u8], t: &mut crate::port::Cells, side: &mut crate::port::Cells, w: i64) -> i32 {
+    // `(X) * w`; a unitless 0 side (a <length>, css-values-4 6.1) is
+    // written `0px` for the sum's type.
+    crate::port::bytes_push(out, 40);
+    if crate::port::cells_at(side, 2) < 0 {
+        say(out, w_size());
+    } else {
+        let at: i32 = (out).len() as i32;
+        put_span(out, b, t, crate::port::cells_at(side, 2), crate::port::cells_at(side, 3));
+        if (((out).len() as i32) == (at + 1)) && (((out)[(at) as usize] as i32) == 48) {
+            crate::port::bytes_push(out, 112);
+            crate::port::bytes_push(out, 120);
+        }
+    }
+    crate::port::bytes_push(out, 41);
+    crate::port::bytes_push(out, 32);
+    crate::port::bytes_push(out, 42);
+    crate::port::bytes_push(out, 32);
+    weight(out, w);
+    return 0;
+}
+pub(crate) fn size_mix(mut out: &mut Vec<u8>, kind: i32, a: &[u8], af: i32, at: i32, b: &[u8], bf: i32, bt: i32, p: i64, cc: &[u8], ccf: i32, cct: i32) -> i32 {
+    // -1 when neither side is a keyword or a calc-size (the value
+    // walk's), else `ip-mix`'s answer.
+    let ta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ip_lex(a, af, at, ta);
+    ip_lex(b, bf, bt, tb);
+    let ka: i32 = size_side(a, ta, kind, sa);
+    let kb: i32 = size_side(b, tb, kind, sb);
+    if (ka == 0) && (kb == 0) {
+        return -1;
+    }
+    if (ka == 1) || (kb == 1) {
+        ip_discrete(out, a, af, at, b, bf, bt, p);
+        return 0;
+    }
+    // Both bases given: the same text, else no interpolation.
+    if (crate::port::cells_at(sa, 0) >= 0) && (crate::port::cells_at(sb, 0) >= 0) {
+        let xa: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let xb: &mut Vec<u8> = &mut Vec::<u8>::new();
+        put_span(xa, a, ta, crate::port::cells_at(sa, 0), crate::port::cells_at(sa, 1));
+        put_span(xb, b, tb, crate::port::cells_at(sb, 0), crate::port::cells_at(sb, 1));
+        if same_word(&(xa)[..], 0, (xa).len() as i32, &(xb)[..], 0, (xb).len() as i32) == 0 {
+            ip_discrete(out, a, af, at, b, bf, bt, p);
+            return 0;
+        }
+    }
+    if p <= (0 as i64) {
+        copy_blob(out, a, af, at);
+        return 1;
+    }
+    if p >= an_one() {
+        copy_blob(out, b, bf, bt);
+        return 1;
+    }
+    say(out, w_calc_size());
+    crate::port::bytes_push(out, 40);
+    if crate::port::cells_at(sa, 0) >= 0 {
+        put_span(out, a, ta, crate::port::cells_at(sa, 0), crate::port::cells_at(sa, 1));
+    } else if crate::port::cells_at(sb, 0) >= 0 {
+        put_span(out, b, tb, crate::port::cells_at(sb, 0), crate::port::cells_at(sb, 1));
+    } else {
+        say(out, w_any());
+    }
+    put_args_sep(out);
+    size_calc(out, a, ta, sa, an_one() - p);
+    crate::port::bytes_push(out, 32);
+    crate::port::bytes_push(out, 43);
+    crate::port::bytes_push(out, 32);
+    size_calc(out, b, tb, sb, p);
+    crate::port::bytes_push(out, 41);
+    return 1;
 }

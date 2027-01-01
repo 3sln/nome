@@ -16,6 +16,7 @@ import (
 	"nome/keyframes"
 	"nome/port"
 	"nome/props"
+	"nome/selectors"
 	"nome/substitute"
 	"nome/vtime"
 )
@@ -24,6 +25,38 @@ func cv(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Ce
 	// Property `prop`'s computed text on `el`, from the normal cascade.
 	port.BytesDrop(out, 0)
 	return substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out)
+}
+
+func AmCv(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, el int32, pseudo int32, prop int32, out *port.Bytes) int32 {
+	// VT4: property `prop`'s computed text on `el` (pseudo -1) or on
+	// its `::before`, `::after` or `::marker` (`ps-` codes; `pb`, `pa`,
+	// `pm` are their cascade arenas).
+	port.BytesDrop(out, 0)
+	if pseudo < 0 {
+		return substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out)
+	}
+	if pseudo == selectors.PsBefore() {
+		return substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pseudo, el, prop, out)
+	}
+	if pseudo == selectors.PsAfter() {
+		return substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pseudo, el, prop, out)
+	}
+	return substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, pseudo, el, prop, out)
+}
+
+func AmPseudoOf(k int32) int32 {
+	// VT4: the k-th animated box of an element: itself, then its
+	// `::before`, `::after` and `::marker`.
+	if k == 0 {
+		return -1
+	}
+	if k == 1 {
+		return selectors.PsBefore()
+	}
+	if k == 2 {
+		return selectors.PsAfter()
+	}
+	return selectors.PsMarker()
 }
 
 func app(out *port.Bytes, b []byte, from int32, to int32) int32 {
@@ -113,7 +146,7 @@ func AmKeys(nodes *port.Cells, fixed int32, keys *port.Cells) int32 {
 }
 
 func AmFs() int32 {
-	return 17
+	return 18
 }
 
 func fKey() int32 {
@@ -142,6 +175,10 @@ func fPaused() int32 {
 
 func fTp() int32 {
 	return 6
+}
+
+func fPseudo() int32 {
+	return 17
 }
 
 func hidden(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, memo *port.Cells, el int32) int32 {
@@ -223,11 +260,11 @@ func AmParams(tp *port.Cells, p int32, dur *port.Bytes, del *port.Bytes, its *po
 	return 0
 }
 
-func AmFacts(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, keys *port.Cells, facts *port.Cells, fb *port.Bytes) int32 {
+func AmFacts(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, cel *port.Cells, keys *port.Cells, facts *port.Cells, fb *port.Bytes) int32 {
 	keysV := keys.V
 	// Every element's animations after the normal cascade, in document
-	// order and each element's in `animation-name` order. Answers how
-	// many.
+	// order and each element's in `animation-name` order, then those of
+	// its `::before`, `::after` and `::marker` (VT4). Answers how many.
 	port.CellsDrop(facts, 0)
 	port.BytesDrop(fb, 0)
 	var memo *port.Cells = port.NewCells()
@@ -248,51 +285,57 @@ func AmFacts(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	}
 	for p < ne {
 		var el int32 = cascadeloop.CwElAt(cel, p)
-		cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationName(), names)
-		if (port.BytesLen(names) > 0) && (isNone(port.BytesBlob(names), 0, port.BytesLen(names)) == 0) {
-			if hidden(style, index, nodes, cnames, ctext, cdt, cdx, cdb, memo, el) == 0 {
-				var n int32 = animtime.AtItem(port.BytesBlob(names), 0, port.BytesLen(names), 0, at)
-				var k int32 = 0
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationDuration(), dur)
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationDelay(), del)
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationIterationCount(), its)
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationDirection(), dir)
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationFillMode(), fill)
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationPlayState(), play)
-				for k < n {
-					itemText(names, k, at)
-					var f int32 = port.CellsAt(at, 0)
-					var e int32 = port.CellsAt(at, 1)
-					var nb []byte = port.BytesBlob(names)
-					if ((e - f) > 1) && ((port.BlobU8(nb, f) == 34) || (port.BlobU8(nb, f) == 39)) {
-						f += 1
-						e -= 1
-					}
-					if (e > f) && (isNone(nb, f, e) == 0) {
-						var na int32 = port.BytesLen(fb)
-						app(fb, nb, f, e)
-						port.CellsPush(facts, keysV[el])
-						port.CellsPush(facts, el)
-						port.CellsPush(facts, k)
-						port.CellsPush(facts, na)
-						port.CellsPush(facts, e-f)
-						itemText(play, k, at)
-						if animtime.AtPlayState(port.BytesBlob(play), port.CellsAt(at, 0), port.CellsAt(at, 1)) == 1 {
-							port.CellsPush(facts, 1)
-						} else {
-							port.CellsPush(facts, 0)
+		var box int32 = 0
+		for box < 4 {
+			var ps int32 = AmPseudoOf(box)
+			AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationName(), names)
+			if (port.BytesLen(names) > 0) && (isNone(port.BytesBlob(names), 0, port.BytesLen(names)) == 0) {
+				if hidden(style, index, nodes, cnames, ctext, cdt, cdx, cdb, memo, el) == 0 {
+					var n int32 = animtime.AtItem(port.BytesBlob(names), 0, port.BytesLen(names), 0, at)
+					var k int32 = 0
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationDuration(), dur)
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationDelay(), del)
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationIterationCount(), its)
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationDirection(), dir)
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationFillMode(), fill)
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationPlayState(), play)
+					for k < n {
+						itemText(names, k, at)
+						var f int32 = port.CellsAt(at, 0)
+						var e int32 = port.CellsAt(at, 1)
+						var nb []byte = port.BytesBlob(names)
+						if ((e - f) > 1) && ((port.BlobU8(nb, f) == 34) || (port.BlobU8(nb, f) == 39)) {
+							f += 1
+							e -= 1
 						}
-						AmParams(tp, 0, dur, del, its, dir, fill, k)
-						var c int32 = 0
-						for c < animtime.TpStride() {
-							port.CellsPush(facts, port.CellsAt(tp, c))
-							c += 1
+						if (e > f) && (isNone(nb, f, e) == 0) {
+							var na int32 = port.BytesLen(fb)
+							app(fb, nb, f, e)
+							port.CellsPush(facts, keysV[el])
+							port.CellsPush(facts, el)
+							port.CellsPush(facts, k)
+							port.CellsPush(facts, na)
+							port.CellsPush(facts, e-f)
+							itemText(play, k, at)
+							if animtime.AtPlayState(port.BytesBlob(play), port.CellsAt(at, 0), port.CellsAt(at, 1)) == 1 {
+								port.CellsPush(facts, 1)
+							} else {
+								port.CellsPush(facts, 0)
+							}
+							AmParams(tp, 0, dur, del, its, dir, fill, k)
+							var c int32 = 0
+							for c < animtime.TpStride() {
+								port.CellsPush(facts, port.CellsAt(tp, c))
+								c += 1
+							}
+							port.CellsPush(facts, ps)
+							count += 1
 						}
-						count += 1
+						k += 1
 					}
-					k += 1
 				}
 			}
+			box += 1
 		}
 		p += 1
 	}
@@ -300,7 +343,7 @@ func AmFacts(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 }
 
 func AmLs() int32 {
-	return 23
+	return 24
 }
 
 func lStart() int32 {
@@ -313,6 +356,10 @@ func lHold() int32 {
 
 func lTp() int32 {
 	return 12
+}
+
+func lPseudo() int32 {
+	return 23
 }
 
 func AmCount(ledger *port.Cells) int32 {
@@ -358,9 +405,10 @@ func AmFold(old *port.Cells, olb *port.Bytes, facts *port.Cells, fb *port.Bytes,
 	}
 	for i < nf {
 		var key int32 = factsV[(i*AmFs())+fKey()]
+		var ps int32 = factsV[(i*AmFs())+fPseudo()]
 		var j int32 = i
-		// This element's run of facts is i..j.
-		for (j < nf) && (factsV[(j*AmFs())+fKey()] == key) {
+		// This element's (or pseudo-element's) run of facts is i..j.
+		for (j < nf) && ((factsV[(j*AmFs())+fKey()] == key) && (factsV[(j*AmFs())+fPseudo()] == ps)) {
 			j += 1
 		}
 		port.CellsDrop(matched, 0)
@@ -372,7 +420,7 @@ func AmFold(old *port.Cells, olb *port.Bytes, facts *port.Cells, fb *port.Bytes,
 			var o int32 = no - 1
 			var found int32 = -1
 			for (o >= 0) && (found < 0) {
-				if (port.CellsAt(used, o) == 0) && ((oldV[(o*AmLs())+fKey()] == key) && (sameName(old, olb, o, AmLs(), facts, fb, k, AmFs()) == 1)) {
+				if (port.CellsAt(used, o) == 0) && ((oldV[(o*AmLs())+fKey()] == key) && ((oldV[(o*AmLs())+lPseudo()] == ps) && (sameName(old, olb, o, AmLs(), facts, fb, k, AmFs()) == 1))) {
 					found = o
 				}
 				o -= 1
@@ -400,6 +448,7 @@ func AmFold(old *port.Cells, olb *port.Bytes, facts *port.Cells, fb *port.Bytes,
 			port.CellsSet(ledger, row+fName(), na)
 			port.CellsSet(ledger, row+fNameLen(), factsV[fr+fNameLen()])
 			port.CellsSet(ledger, row+fPaused(), np)
+			port.CellsSet(ledger, row+lPseudo(), ps)
 			if o < 0 {
 				vtime.VtPut(ledger, row+lStart(), tn, td)
 				vtime.VtPut(ledger, row+lHold(), int64(0), int64(1))
@@ -447,6 +496,11 @@ func AmEval(ledger *port.Cells, a int32, tn int64, td int64, out *port.Cells) in
 func AmNode(ledger *port.Cells, a int32) int32 {
 	ledgerV := ledger.V
 	return ledgerV[(a*AmLs())+fNode()]
+}
+
+func AmPseudo(ledger *port.Cells, a int32) int32 {
+	ledgerV := ledger.V
+	return ledgerV[(a*AmLs())+lPseudo()]
 }
 
 func AmPrint(ledger *port.Cells, tn int64, td int64, out *port.Cells) int32 {
@@ -512,6 +566,21 @@ func AmKind(cnames *port.Cells, ctext *port.Cells, prop int32) int32 {
 	return interp.AkValue()
 }
 
+func AmKindAt(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, el int32, pseudo int32, prop int32) int32 {
+	// VT4 (VT-137): `am-kind` on one box: a size is `ak-size-keywords`
+	// where its `interpolate-size` is `allow-keywords`.
+	var k int32 = AmKind(cnames, ctext, prop)
+	if k != interp.AkSizeNumeric() {
+		return k
+	}
+	var v *port.Bytes = port.NewBytes()
+	AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, pseudo, props.PropInterpolateSize(), v)
+	if (port.BytesLen(v) > 0) && (port.BlobU8(port.BytesBlob(v), 0) == 97) {
+		return interp.AkSizeKeywords()
+	}
+	return k
+}
+
 func putUtf8(out *port.Bytes, c int32) int32 {
 	if c < 128 {
 		port.BytesPush(out, c)
@@ -535,7 +604,7 @@ func putUtf8(out *port.Bytes, c int32) int32 {
 	return 0
 }
 
-func putName(out *port.Bytes, cnames *port.Cells, ctext *port.Cells, prop int32) int32 {
+func AmPutName(out *port.Bytes, cnames *port.Cells, ctext *port.Cells, prop int32) int32 {
 	ctextV := ctext.V
 	// A property's name as CSS text.
 	if custom.CpIsCustom(prop) == 1 {
@@ -599,7 +668,7 @@ func hasVar(b []byte, from int32, to int32) int32 {
 	return 0
 }
 
-func frameValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, prop int32, kb *port.Bytes, at int32, vn int32, under *port.Bytes, out *port.Bytes) int32 {
+func frameValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, pseudo int32, prop int32, kb *port.Bytes, at int32, vn int32, under *port.Bytes, out *port.Bytes) int32 {
 	// A keyframe's value for `prop` on `el`: its `var()`s substituted
 	// from the element, a CSS-wide keyword resolved (`unset` and
 	// `revert` as the underlying value). 1, or 0 when it is invalid at
@@ -610,6 +679,10 @@ func frameValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	var w int32 = wide(port.BytesBlob(raw), 0, port.BytesLen(raw))
 	if w == 1 {
 		return substitute.SuInitialInto(cnames, ctext, prop, out)
+	}
+	if (w == 2) && (pseudo >= 0) {
+		substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out)
+		return 1
 	}
 	if w == 2 {
 		var p int32 = dom.FlatParent(nodes, el)
@@ -745,7 +818,7 @@ func atOrBelow(off int32, p int64) int32 {
 	return 0
 }
 
-func endpoint(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, prop int32, kind int32, kf *port.Cells, kd *port.Cells, kb *port.Bytes, list *port.Cells, q int32, comp *port.Bytes, under *port.Bytes, cc *port.Bytes, out *port.Bytes) int32 {
+func endpoint(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, pseudo int32, prop int32, kind int32, kf *port.Cells, kd *port.Cells, kb *port.Bytes, list *port.Cells, q int32, comp *port.Bytes, under *port.Bytes, cc *port.Bytes, out *port.Bytes) int32 {
 	listV := list.V
 	// Property-specific keyframe `q`'s value, composited onto the
 	// underlying value by its composite operation (web-animations-1
@@ -760,7 +833,7 @@ func endpoint(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 	}
 	var v *port.Bytes = port.NewBytes()
 	var op int32 = 0
-	if frameValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kb, keyframes.KdAt(kd, d, 1), keyframes.KdAt(kd, d, 2), under, v) == 0 {
+	if frameValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kb, keyframes.KdAt(kd, d, 1), keyframes.KdAt(kd, d, 2), under, v) == 0 {
 		app(out, port.BytesBlob(v), 0, port.BytesLen(v))
 		return 0
 	}
@@ -777,13 +850,12 @@ func endpoint(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 	return 1
 }
 
-func effect(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, prop int32, kt *port.Cells, kf *port.Cells, kd *port.Cells, kb *port.Bytes, rule int32, p int64, before int32, ease *port.Bytes, comp *port.Bytes, under *port.Bytes, cc *port.Bytes, out *port.Bytes) int32 {
+func effect(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, pseudo int32, prop int32, kind int32, kt *port.Cells, kf *port.Cells, kd *port.Cells, kb *port.Bytes, rule int32, p int64, before int32, ease *port.Bytes, comp *port.Bytes, under *port.Bytes, cc *port.Bytes, out *port.Bytes) int32 {
 	// The keyframe effect's value for `prop` at directed progress `p`
 	// (web-animations-1 5.3.4, "the effect value of a keyframe
 	// effect"), onto `under`, into `out`.
 	var list *port.Cells = port.NewCells()
 	var n int32 = framesOf(kt, kf, kd, kb, rule, prop, list)
-	var kind int32 = AmKind(cnames, ctext, prop)
 	var zeros int32 = 0
 	var ones int32 = 0
 	var q int32 = 0
@@ -825,7 +897,7 @@ func effect(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		}
 	}
 	var a *port.Bytes = port.NewBytes()
-	endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kind, kf, kd, kb, list, s, comp, under, cc, a)
+	endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kind, kf, kd, kb, list, s, comp, under, cc, a)
 	if (single == 1) || ((s + 1) >= n) {
 		port.BytesDrop(out, 0)
 		app(out, port.BytesBlob(a), 0, port.BytesLen(a))
@@ -839,7 +911,7 @@ func effect(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	var f int32 = port.CellsAt(list, (s*3)+1)
 	var dist int64 = int64(0)
 	var eased int64 = int64(0)
-	endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kind, kf, kd, kb, list, e, comp, under, cc, b)
+	endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kind, kf, kd, kb, list, e, comp, under, cc, b)
 	if eo > so {
 		dist = ((p * int64(1000000)) - (so * anum.AnOne())) / (eo - so)
 	}
@@ -857,13 +929,39 @@ func effect(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	return 1
 }
 
-func AmBlocks(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, kt *port.Cells, kf *port.Cells, kd *port.Cells, kb *port.Bytes, ledger *port.Cells, lb *port.Bytes, tn int64, td int64, out *port.Bytes, idx *port.Cells) int32 {
+func tvFind(tv *port.Cells, el int32, pseudo int32, prop int32) int32 {
+	tvV := tv.V
+	// The row of `tv` (the transitions' values at t: node, pseudo,
+	// property, at, length) for one box's property, or -1.
+	var n int32 = int32(len(tvV)) / 5
+	var r int32 = 0
+	for r < n {
+		if (tvV[r*5] == el) && ((tvV[(r*5)+1] == pseudo) && (tvV[(r*5)+2] == prop)) {
+			return r
+		}
+		r += 1
+	}
+	return -1
+}
+
+func AmBlocks(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, kt *port.Cells, kf *port.Cells, kd *port.Cells, kb *port.Bytes, ledger *port.Cells, lb *port.Bytes, tn int64, td int64, tv *port.Cells, tvb *port.Bytes, used *port.Cells, out *port.Bytes, idx *port.Cells, vals *port.Cells) int32 {
 	ledgerV := ledger.V
-	// Each animated element's declaration block at tn/td into `out`,
-	// `idx` three cells a block: the element, where its text starts,
-	// its length. Answers how many blocks.
+	tvV := tv.V
+	// Each animated box's declaration block at tn/td into `out`, `idx`
+	// five cells a block: the element, the pseudo-element (-1 none),
+	// where its text starts, its length, and 0 (the animation origin).
+	// VT4: a transition's value at t (`tv`, `tvb`) is the underlying
+	// value of an animation of the same property (web-animations-1
+	// 5.4.2: CSS transitions sort below CSS animations), and `used`
+	// marks each `tv` row so taken; `vals` gets every animated value as
+	// (node, pseudo, property, at, length) into `out`, which is what the
+	// transitions' after-change style reads. Answers how many blocks.
 	port.BytesDrop(out, 0)
 	port.CellsDrop(idx, 0)
+	port.CellsDrop(vals, 0)
+	for port.CellsLen(used) < (int32(len(tvV)) / 5) {
+		port.CellsPush(used, 0)
+	}
 	var n int32 = AmCount(ledger)
 	var a int32 = 0
 	var r *port.Cells = port.NewCells()
@@ -879,11 +977,12 @@ func AmBlocks(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 	var at *port.Cells = port.NewCells()
 	for a < n {
 		var el int32 = AmNode(ledger, a)
+		var ps int32 = AmPseudo(ledger, a)
 		var z int32 = a
-		for (z < n) && (AmNode(ledger, z) == el) {
+		for (z < n) && ((AmNode(ledger, z) == el) && (AmPseudo(ledger, z) == ps)) {
 			z += 1
 		}
-		// The element's animations a..z with an effect at t, as
+		// The box's animations a..z with an effect at t, as
 		// (animation, rule, progress hi, progress lo, before).
 		port.CellsDrop(live, 0)
 		port.CellsDrop(touched, 0)
@@ -931,13 +1030,21 @@ func AmBlocks(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 		if port.CellsLen(touched) > 0 {
 			var start int32 = port.BytesLen(out)
 			var q int32 = 0
-			cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropColor(), cc)
-			cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationTimingFunction(), eases)
-			cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropAnimationComposition(), comps)
+			AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropColor(), cc)
+			AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationTimingFunction(), eases)
+			AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, props.PropAnimationComposition(), comps)
 			for q < port.CellsLen(touched) {
 				var pr int32 = port.CellsAt(touched, q)
 				var m int32 = 0
-				cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pr, under)
+				var kind int32 = AmKindAt(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, pr)
+				var tr int32 = tvFind(tv, el, ps, pr)
+				if tr >= 0 {
+					port.BytesDrop(under, 0)
+					app(under, port.BytesBlob(tvb), tvV[(tr*5)+3], tvV[(tr*5)+3]+tvV[(tr*5)+4])
+					port.CellsSet(used, tr, 1)
+				} else {
+					AmCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, pr, under)
+				}
 				for m < (port.CellsLen(live) / 5) {
 					var lx int32 = port.CellsAt(live, m*5)
 					var rule int32 = port.CellsAt(live, (m*5)+1)
@@ -951,23 +1058,30 @@ func AmBlocks(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 					port.BytesDrop(comp, 0)
 					itemText(comps, slot, at)
 					app(comp, port.BytesBlob(comps), port.CellsAt(at, 0), port.CellsAt(at, 1))
-					effect(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pr, kt, kf, kd, kb, rule, anum.AnGet64(pv, 0), port.CellsAt(live, (m*5)+4), ease, comp, under, cc, next)
+					effect(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, ps, pr, kind, kt, kf, kd, kb, rule, anum.AnGet64(pv, 0), port.CellsAt(live, (m*5)+4), ease, comp, under, cc, next)
 					port.BytesDrop(under, 0)
 					app(under, port.BytesBlob(next), 0, port.BytesLen(next))
 					m += 1
 				}
-				putName(out, cnames, ctext, pr)
+				AmPutName(out, cnames, ctext, pr)
 				port.BytesPush(out, 58)
 				port.BytesPush(out, 32)
+				port.CellsPush(vals, el)
+				port.CellsPush(vals, ps)
+				port.CellsPush(vals, pr)
+				port.CellsPush(vals, port.BytesLen(out))
+				port.CellsPush(vals, port.BytesLen(under))
 				app(out, port.BytesBlob(under), 0, port.BytesLen(under))
 				port.BytesPush(out, 59)
 				q += 1
 			}
 			port.CellsPush(idx, el)
+			port.CellsPush(idx, ps)
 			port.CellsPush(idx, start)
 			port.CellsPush(idx, port.BytesLen(out)-start)
+			port.CellsPush(idx, 0)
 		}
 		a = z
 	}
-	return port.CellsLen(idx) / 3
+	return port.CellsLen(idx) / 5
 }

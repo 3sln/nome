@@ -1709,18 +1709,19 @@ func (e *Engine) cascade(d *Document) {
 }
 
 func (e *Engine) cascadeOnce(d *Document) {
-	e.cascadePass(d, nil, nil)
+	e.cascadePass(d, nil)
 	// VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
-	// animated element's values at the animation origin, the first pass
-	// being the underlying values the animations read.
+	// animated box's values at the animation origin and each transitioning
+	// one's at the transition origin (VT4), the first pass being the
+	// underlying values they read.
 	if d.anim != nil {
-		if sheets, els := e.animBlocks(d); len(sheets) > 0 {
-			e.cascadePass(d, sheets, els)
+		if blocks := e.animBlocks(d); len(blocks) > 0 {
+			e.cascadePass(d, blocks)
 		}
 	}
 }
 
-func (e *Engine) cascadePass(d *Document, asheets []*Sheet, aels []int32) {
+func (e *Engine) cascadePass(d *Document, blocks []animBlock) {
 	for code := range d.pstyle {
 		delete(d.pstyle, code)
 	}
@@ -1775,7 +1776,7 @@ func (e *Engine) cascadePass(d *Document, asheets []*Sheet, aels []int32) {
 	// EW10 (D1912): a list longer than one batch is cascaded a batch at a
 	// time, so the matches never hold more than a batch's positions.
 	if batch := cascadeloop.CwBatchSize(port.CascadeBatch()); cascadeloop.CwBatched(c[0], d.cwb[6], batch) == 1 {
-		d.cascadeBatched(c, reg, inlineEl, batch, asheets, aels)
+		d.cascadeBatched(c, reg, inlineEl, batch, blocks)
 		return
 	}
 	for _, s := range d.sheets {
@@ -1789,7 +1790,7 @@ func (e *Engine) cascadePass(d *Document, asheets []*Sheet, aels []int32) {
 		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
 			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
 	}
-	d.animated(c, c[1], asheets, aels)
+	d.animated(c, c[1], blocks)
 	cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
 		d.Nodes, d.style, d.styleIndex)
 }
@@ -1799,7 +1800,7 @@ func (e *Engine) cascadePass(d *Document, asheets []*Sheet, aels []int32) {
 // attribute handed in first, in the cascade's order, then for each batch of
 // positions every sheet matched over the batch alone and the batch's rows
 // written. The host only loops; kin decides where a batch ends.
-func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl []int32, batch int32, asheets []*Sheet, aels []int32) {
+func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl []int32, batch int32, blocks []animBlock) {
 	b := d.cwb
 	cascadeloop.CwBatchBegin(b[6], b[0], c[9], d.Nodes, batch)
 	for _, s := range d.sheets {
@@ -1811,7 +1812,7 @@ func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl [
 		cascadeloop.CwInline(c[0], b[0], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
 			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
 	}
-	d.animated(c, b[0], asheets, aels)
+	d.animated(c, b[0], blocks)
 	n := cascadeloop.CwBatchesBegin(c[0], c[5], b[0], b[3], d.style)
 	cqt := d.cqTable()
 	for lo := int32(0); lo < n; {

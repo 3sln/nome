@@ -3997,6 +3997,8 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         if ar_size_contained(model, b) == 1 {
             held = 0;
         }
+        // VT4 (VT-137): `calc-size(auto, E)` is E of the lines' size.
+        held = bm_cs_apply(model, b, 0, held);
         crate::port::cells_set(auto, b, 1);
         bm_set_content_block(model, b);
         crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), held + pending);

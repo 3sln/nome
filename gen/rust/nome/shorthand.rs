@@ -788,16 +788,17 @@ pub(crate) fn copy_tokens(mut toks: &mut crate::port::Cells, from: i32, to: i32)
     }
     return 0;
 }
-pub static SYN_TEXT: [i32; 99] = [
+pub static SYN_TEXT: [i32; 126] = [
     110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
     32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
     101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
     114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
     97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
     112, 97, 103, 101, 32, 45, 119, 101, 98, 107, 105, 116, 45, 108, 101, 103,
-    97, 99, 121
+    97, 99, 121, 32, 97, 108, 108, 32, 48, 115, 32, 101, 97, 115, 101, 32,
+    110, 111, 114, 109, 97, 108, 32, 114, 117, 110, 110, 105, 110, 103
 ];
-pub static SYN_SLOTS: [i32; 45] = [
+pub static SYN_SLOTS: [i32; 60] = [
     0, 0, 4,
     0, 5, 4,
     10, 10, 2,
@@ -812,7 +813,12 @@ pub static SYN_SLOTS: [i32; 45] = [
     0, 68, 4,
     0, 73, 6,
     0, 80, 4,
-    0, 85, 14
+    0, 85, 14,
+    0, 100, 3,
+    11, 104, 2,
+    0, 107, 4,
+    0, 112, 6,
+    0, 119, 7
 ];
 pub fn syn_none() -> i32 {
     return 0;
@@ -859,6 +865,53 @@ pub fn syn_page() -> i32 {
 pub fn syn_webkit_legacy() -> i32 {
     return 14;
 }
+pub fn syn_all() -> i32 {
+    return 15;
+}
+pub fn syn_zero_s() -> i32 {
+    return 16;
+}
+pub fn syn_ease() -> i32 {
+    return 17;
+}
+pub fn syn_normal() -> i32 {
+    return 18;
+}
+pub fn syn_running() -> i32 {
+    return 19;
+}
+pub(crate) fn syn_initial(row: i32) -> i32 {
+    // VT4 (VT-141): the lexicon entry that spells a list longhand's
+    // INITIAL value, for a layer of `transition` or `animation` that
+    // omits it (css-transitions-1 2.5, css-animations-1 3.11: an
+    // omitted component is its longhand's initial value AT THAT
+    // POSITION), or -1.
+    if (row == prop_transition_delay()) || ((row == prop_transition_duration()) || ((row == prop_animation_delay()) || (row == prop_animation_duration()))) {
+        return syn_zero_s();
+    }
+    if row == prop_transition_property() {
+        return syn_all();
+    }
+    if (row == prop_transition_timing_function()) || (row == prop_animation_timing_function()) {
+        return syn_ease();
+    }
+    if (row == prop_transition_behavior()) || (row == prop_animation_direction()) {
+        return syn_normal();
+    }
+    if (row == prop_animation_name()) || (row == prop_animation_fill_mode()) {
+        return syn_none();
+    }
+    if row == prop_animation_iteration_count() {
+        return syn_one();
+    }
+    if row == prop_animation_play_state() {
+        return syn_running();
+    }
+    if row == prop_animation_timeline() {
+        return syn_auto();
+    }
+    return -1;
+}
 pub fn syn_base(b: &[u8]) -> i32 {
     // Where the lexicon starts in this blob, or -1 when the blob does
     // not end with it.
@@ -871,7 +924,7 @@ pub fn syn_base(b: &[u8]) -> i32 {
     // lexicon only to a blob that does not already end with it, so a
     // sheet rebuilt from a bundle -- whose bytes came back WITH the
     // lexicon -- does not grow a second copy each time it is read.
-    let n: i32 = 99;
+    let n: i32 = 126;
     let at: i32 = crate::port::blob_len(b) - n;
     let mut i: i32 = 0;
     if at < 0 {
@@ -1210,7 +1263,8 @@ pub(crate) fn expand_clany(mut rules: &mut crate::port::Cells, mut decls: &mut c
     if comma < 0 {
         return expand_any(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, nk, count);
     }
-    let mut want: i32 = -1;
+    let mut want: i32 = 0;
+    let mut every: i32 = -1;
     let mut i: i32 = 0;
     while i < count {
         let z: i32 = item_end(vals, toks, i, count);
@@ -1221,16 +1275,27 @@ pub(crate) fn expand_clany(mut rules: &mut crate::port::Cells, mut decls: &mut c
         if m < 0 {
             return -1;
         }
-        if want < 0 {
-            want = m;
-        }
-        if m != want {
-            return -1;
-        }
+        want |= m;
+        every &= m;
         i = z + 1;
     }
     if want <= 0 {
         return -1;
+    }
+    if want != every {
+        let base: i32 = syn_base(b);
+        let mut q: i32 = 0;
+        if base < 0 {
+            return -1;
+        }
+        while q < nk {
+            if ((want & bit_of(q)) != 0) && ((every & bit_of(q)) == 0) {
+                if syn_initial(longhand_at(prop, q)) < 0 {
+                    return -1;
+                }
+            }
+            q += 1;
+        }
     }
     let name: i32 = decl_at(decls, d, df_name());
     let imp: i32 = decl_at(decls, d, df_important());
@@ -1253,7 +1318,11 @@ pub(crate) fn expand_clany(mut rules: &mut crate::port::Cells, mut decls: &mut c
                     copy_tokens(toks, value_start(vals, comma), value_end(vals, comma));
                 }
                 lead = 0;
-                copy_tokens(toks, value_start(vals, crate::port::cells_at(got, k * 2)), value_end(vals, crate::port::cells_at(got, (k * 2) + 1) - 1));
+                if crate::port::cells_at(got, k * 2) < 0 {
+                    syn_push(toks, syn_base(b), syn_initial(lh));
+                } else {
+                    copy_tokens(toks, value_start(vals, crate::port::cells_at(got, k * 2)), value_end(vals, crate::port::cells_at(got, (k * 2) + 1) - 1));
+                }
                 j = z + 1;
             }
             let stop: i32 = crate::port::cells_len(toks);

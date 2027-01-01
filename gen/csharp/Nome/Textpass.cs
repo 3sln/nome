@@ -3938,6 +3938,8 @@ internal static class Textpass {
             if (Aspectratio.ArSizeContained(model, b) == 1) {
                 held = 0;
             }
+            // VT4 (VT-137): `calc-size(auto, E)` is E of the lines' size.
+            held = Blocklayout.BmCsApply(model, b, 0, held);
             Port.CellsSet(auto, b, 1);
             Blocklayout.BmSetContentBlock(model, b);
             Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), held + pending);

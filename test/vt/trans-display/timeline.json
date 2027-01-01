@@ -1,0 +1,9 @@
+{
+  "nome-timeline": 1,
+  "size": "240x60",
+  "cues": [
+    {"id": "show", "at": "1s", "op": "class", "target": "#a", "remove": "gone"},
+    {"id": "hide", "at": "1s", "op": "class", "target": "#b", "add": "gone"},
+    {"id": "cut", "at": "1s", "op": "class", "target": "#c", "add": "gone"}
+  ]
+}

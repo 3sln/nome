@@ -1475,27 +1475,56 @@ public sealed class Document {
         }
     }
 
-    // The render time's animations (VT3), null for a print render; and the
-    // animation blocks the second cascade pass hands in, with their elements.
+    // The render time's animations and transitions (VT3, VT4), null for a
+    // print render; and the blocks the second cascade pass hands in.
     internal AnimRun Anim;
-    readonly System.Collections.Generic.List<Nome.StyleSheet> asheets = new();
-    readonly System.Collections.Generic.List<int> aels = new();
+    // One box's declaration block at the animation or transition origin
+    // (`cw-animated`): the element, the pseudo-element (-1 none) and the rank.
+    sealed record AnimBlock(Nome.StyleSheet S, int El, int Want, int Rank);
+    System.Collections.Generic.List<AnimBlock> ablocks = new();
 
     internal void CascadeOnce(Nome.Engine e) {
-        asheets.Clear();
-        aels.Clear();
+        ablocks.Clear();
         CascadePass(e);
         // VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
-        // animated element's values at the animation origin; the Go half has
-        // why.
-        if (Anim != null && AnimBlocks()) CascadePass(e);
+        // animated box's values at the animation origin and each
+        // transitioning one's at the transition origin (VT4); the Go half
+        // has why.
+        if (Anim != null) {
+            var blocks = AnimBlocks(e);
+            if (blocks.Count > 0) {
+                ablocks = blocks;
+                CascadePass(e);
+            }
+        }
     }
 
-    // The animation step between the two cascades: the document's
-    // `@keyframes`, its elements' facts, the ledger its run folds them into,
-    // and each animated element's block at the run's time, parsed as a style
-    // attribute is. False without a `@keyframes` rule.
-    bool AnimBlocks() {
+    // The `::before`, `::after` and `::marker` cascades the animation doors read.
+    Nome.Port.Cells[] PseudoArenas(Nome.Engine e) => new[] {
+        PseudoStyleCode(e, Nome.Selectors.PsBefore()), PseudoStyleCode(e, Nome.Selectors.PsAfter()),
+        PseudoStyleCode(e, Nome.Selectors.PsMarker())};
+
+    // Can the document's parsed sheets animate or transition (VT-139)? The
+    // style attributes are sheets too.
+    bool Animates(Nome.Port.Cells kt) {
+        if (Nome.Keyframes.KfRules(kt) > 0) return true;
+        foreach (Nome.StyleSheet sh in Sheets)
+            if (Nome.Transit.TrSheetAny(sh.Rules, sh.Decls) == 1 || Nome.Conds.CdAnyStarting(sh.Applies) == 1) return true;
+        foreach (Nome.StyleSheet sh in Inline)
+            if (Nome.Transit.TrSheetAny(sh.Rules, sh.Decls) == 1) return true;
+        return false;
+    }
+
+    // Has any sheet a `@starting-style` rule?
+    bool StartingAny() {
+        foreach (Nome.StyleSheet sh in Sheets) if (Nome.Conds.CdAnyStarting(sh.Applies) == 1) return true;
+        return false;
+    }
+
+    // The animation step between the two cascades (VT-127, VT-133); the Go
+    // half's `animBlocks` has why.
+    System.Collections.Generic.List<AnimBlock> AnimBlocks(Nome.Engine e) {
+        var blocks = new System.Collections.Generic.List<AnimBlock>();
         var kt = Nome.Port.NewCells();
         var kf = Nome.Port.NewCells();
         var kd = Nome.Port.NewCells();
@@ -1505,30 +1534,49 @@ public sealed class Document {
             Nome.Keyframes.KfSheet(kt, kf, kd, kb, sh.Rules, sh.Toks, sh.Src, sh.Applies, sh.Owner,
                 Ords[sh.Origin], sh.Origin, Cnames, Ctext, Pcseen);
         }
-        if (Nome.Keyframes.KfRules(kt) == 0) return false;
+        var r = Anim;
+        if (!Animates(kt) && (r.use == null || Nome.Transit.TrCount(r.use.tx) == 0)
+                && (r.prev == null || (Nome.Transit.TrCount(r.prev.tx) == 0 && Nome.Animate.AmCount(r.prev.cells) == 0)) && !r.want)
+            return blocks;
         Nome.Keyframes.KfFinish(kt, kb);
         var keys = Nome.Port.NewCells();
-        var facts = Nome.Port.NewCells();
-        var fb = Nome.Port.NewBytes();
         Nome.Animate.AmKeys(Nodes, Anim.fixedNodes, keys);
-        Nome.Animate.AmFacts(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4], cw[0], keys, facts, fb);
-        var r = Anim;
-        if (r.want) {
-            r.missing = true;
-            return false;
+        var ps = PseudoArenas(e);
+        var l = r.use;
+        if (l == null) {
+            if (r.want) {
+                r.missing = true;
+                return blocks;
+            }
+            var old = r.prev ?? new AnimRun.Ledger();
+            var facts = Nome.Port.NewCells();
+            var fb = Nome.Port.NewBytes();
+            Nome.Animate.AmFacts(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+                ps[0], ps[1], ps[2], cw[0], keys, facts, fb);
+            var f = new AnimRun.Ledger();
+            Nome.Animate.AmFold(old.cells, old.b, facts, fb, r.gn, r.gd, f.cells, f.b);
+            r.cuts = Nome.Transit.TrCuts(old.cells, old.tx, cw[0], keys, r.gn, r.gd);
+            if (!Transitions(e, kt, kf, kd, kb, keys, old, f)) return blocks;
+            r.folded = f;
+            if (r.facts) return blocks;
+            ps = PseudoArenas(e);
+            l = f;
         }
-        var old = r.prev ?? new AnimRun.Ledger();
-        var l = new AnimRun.Ledger();
-        Nome.Animate.AmFold(old.cells, old.b, facts, fb, r.gn, r.gd, l.cells, l.b);
-        r.folded = l;
-        if (r.facts) return false;
-        var outb = Nome.Port.NewBytes();
+        var tv = Nome.Port.NewCells();
+        var used = Nome.Port.NewCells();
         var idx = Nome.Port.NewCells();
-        int n = Nome.Animate.AmBlocks(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
-            kt, kf, kd, kb, l.cells, l.b, r.tn, r.td, outb, idx);
+        var vals = Nome.Port.NewCells();
+        var tvb = Nome.Port.NewBytes();
+        var outb = Nome.Port.NewBytes();
+        Nome.Transit.TrValues(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], l.tx, l.txb, r.tn, r.td, tv, tvb);
+        Nome.Animate.AmBlocks(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], kt, kf, kd, kb, l.cells, l.b, r.tn, r.td, tv, tvb, used, outb, idx, vals);
+        Nome.Transit.TrBlocks(Cnames, Ctext, tv, tvb, used, outb, idx);
         byte[] all = Nome.Port.BytesBlob(outb);
+        int n = Nome.Port.CellsLen(idx) / 5;
         for (int i = 0; i < n; i++) {
-            int at = Nome.Port.CellsAt(idx, i * 3 + 1), size = Nome.Port.CellsAt(idx, i * 3 + 2);
+            int at = Nome.Port.CellsAt(idx, i * 5 + 2), size = Nome.Port.CellsAt(idx, i * 5 + 3);
             var istyle = new Nome.StyleSheet(new byte[0], Nome.Cascade.OrAuthor(), 0, true);
             var src = Nome.Port.NewBytes();
             var block = new byte[size];
@@ -1537,10 +1585,79 @@ public sealed class Document {
                 istyle.Toks, Cnames, Ctext, Pcseen);
             if (istyle.At < 0) continue;
             istyle.Src = Nome.Port.BytesBlob(src);
-            asheets.Add(istyle);
-            aels.Add(Nome.Port.CellsAt(idx, i * 3));
+            int rank = Nome.Port.CellsAt(idx, i * 5 + 4) == 1 ? Nome.Cascade.CcTransitionRank() : Nome.Cascade.CcAnimationRank();
+            blocks.Add(new AnimBlock(istyle, Nome.Port.CellsAt(idx, i * 5), Nome.Port.CellsAt(idx, i * 5 + 1), rank));
         }
-        return asheets.Count > 0;
+        return blocks;
+    }
+
+    // Folds the document's transitions into `f` (VT4, `nome.transit`); the
+    // Go half's `transitions` has why. False when the run must be retried
+    // with a snapshot.
+    bool Transitions(Nome.Engine e, Nome.Port.Cells kt, Nome.Port.Cells kf, Nome.Port.Cells kd, Nome.Port.Bytes kb,
+                     Nome.Port.Cells keys, AnimRun.Ledger old, AnimRun.Ledger f) {
+        var r = Anim;
+        var ps = PseudoArenas(e);
+        var facts = Nome.Port.NewCells();
+        var fb = Nome.Port.NewBytes();
+        Nome.Transit.TrFacts(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], cw[0], keys, old.tx, facts, fb);
+        if (Nome.Transit.TrFactsCount(facts) == 0) return true;
+        var snap = Nome.Port.NewCells();
+        var sb = Nome.Port.NewBytes();
+        if (r.snap != null) {
+            var s = r.snap;
+            var skeys = Nome.Port.NewCells();
+            Nome.Animate.AmKeys(s.Nodes, s.Anim.fixedNodes, skeys);
+            var sp = s.PseudoArenas(e);
+            Nome.Transit.TrSnap(s.Style, s.StyleIndex, s.Nodes, s.Cnames, s.Ctext, s.cdt, s.cw[3], s.cw[4],
+                sp[0], sp[1], sp[2], s.cw[0], skeys, facts, snap, sb);
+        } else if (r.prev != null) {
+            r.needSnap = true;
+            r.missing = true;
+            return false;
+        }
+        // THE AFTER-CHANGE STYLE has the animations the before-change style
+        // had, at the group's time (css-transitions-1 3: the before-change
+        // style's animation-* values), not the ones this group starts.
+        var tv = Nome.Port.NewCells();
+        var used = Nome.Port.NewCells();
+        var aidx = Nome.Port.NewCells();
+        var avals = Nome.Port.NewCells();
+        var tvb = Nome.Port.NewBytes();
+        var aout = Nome.Port.NewBytes();
+        Nome.Animate.AmBlocks(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], kt, kf, kd, kb, old.cells, old.b, r.gn, r.gd, tv, tvb, used, aout, aidx, avals);
+        var after = Nome.Port.NewCells();
+        var ab = Nome.Port.NewBytes();
+        Nome.Transit.TrAfter(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], facts, avals, aout, after, ab);
+        var st = Nome.Port.NewCells();
+        var stb = Nome.Port.NewBytes();
+        if (Nome.Transit.TrWantsStart(facts, snap) == 1 && StartingAny()) {
+            var saved = new System.Collections.Generic.List<Nome.Port.Cells>();
+            foreach (Nome.StyleSheet sh in Sheets) {
+                var keep = Nome.Port.NewCells();
+                var a = Nome.Port.NewCells();
+                Nome.Morph.VtCopy(sh.Applies, keep);
+                Nome.Conds.CdStarting(sh.Applies, a);
+                Nome.Morph.VtCopy(a, sh.Applies);
+                saved.Add(keep);
+            }
+            var held = ablocks;
+            ablocks = new();
+            CascadePass(e);
+            var sp = PseudoArenas(e);
+            Nome.Transit.TrStart(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+                sp[0], sp[1], sp[2], facts, snap, st, stb);
+            for (int i = 0; i < Sheets.Count; i++) Nome.Morph.VtCopy(saved[i], Sheets[i].Applies);
+            CascadePass(e);
+            ablocks = held;
+            ps = PseudoArenas(e);
+        }
+        Nome.Transit.TrFold(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], old.tx, old.txb, facts, fb, snap, sb, after, ab, st, stb, r.gn, r.gd, f.tx, f.txb);
+        return true;
     }
 
     void CascadePass(Nome.Engine e) {
@@ -1605,10 +1722,10 @@ public sealed class Document {
                     istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
                     inlineEl[k]);
             }
-            for (int k = 0; k < asheets.Count; k++) {
-                Nome.StyleSheet a = asheets[k];
+            foreach (var k in ablocks) {
+                Nome.StyleSheet a = k.S;
                 Nome.Cascadeloop.CwAnimated(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
-                    a.Rules, a.Decls, a.Src, a.Toks, a.At, aels[k]);
+                    a.Rules, a.Decls, a.Src, a.Toks, a.At, k.El, k.Want, k.Rank);
             }
             int n2 = Nome.Cascadeloop.CwBatchesBegin(c[0], c[5], b[0], b[3], Style);
             int lo = 0;
@@ -1642,10 +1759,10 @@ public sealed class Document {
                 istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
                 inlineEl[k]);
         }
-        for (int k = 0; k < asheets.Count; k++) {
-            Nome.StyleSheet a = asheets[k];
+        foreach (var k in ablocks) {
+            Nome.StyleSheet a = k.S;
             Nome.Cascadeloop.CwAnimated(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
-                a.Rules, a.Decls, a.Src, a.Toks, a.At, aels[k]);
+                a.Rules, a.Decls, a.Src, a.Toks, a.At, k.El, k.Want, k.Rank);
         }
         Nome.Cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], Nodes, Style, StyleIndex);

@@ -896,7 +896,7 @@ final class Svgstyle {
     public static int ssExpand(Port.Bytes source, Port.Cells rules, Port.Cells decls, Port.Cells toks) {
         if (Shorthand.synBase(Port.bytesBlob(source)) < 0) {
             int i = 0;
-            while (i < 99) {
+            while (i < 126) {
                 Port.bytesPush(source, Shorthand.SYN_TEXT[i]);
                 i += 1;
             }

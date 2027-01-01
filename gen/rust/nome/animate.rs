@@ -12,6 +12,7 @@ use crate::nome::grammar::*;
 use crate::nome::interp::*;
 use crate::nome::keyframes::*;
 use crate::nome::props::*;
+use crate::nome::selectors::*;
 use crate::nome::substitute::*;
 use crate::nome::vtime::*;
 
@@ -19,6 +20,36 @@ pub(crate) fn cv(style: &mut crate::port::Cells, index: &mut crate::port::Cells,
     // Property `prop`'s computed text on `el`, from the normal cascade.
     crate::port::bytes_drop(out, 0);
     return su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out);
+}
+pub fn am_cv(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, el: i32, pseudo: i32, prop: i32, mut out: &mut Vec<u8>) -> i32 {
+    // VT4: property `prop`'s computed text on `el` (pseudo -1) or on
+    // its `::before`, `::after` or `::marker` (`ps-` codes; `pb`, `pa`,
+    // `pm` are their cascade arenas).
+    crate::port::bytes_drop(out, 0);
+    if pseudo < 0 {
+        return su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out);
+    }
+    if pseudo == ps_before() {
+        return su_pseudo_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pseudo, el, prop, out);
+    }
+    if pseudo == ps_after() {
+        return su_pseudo_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pseudo, el, prop, out);
+    }
+    return su_pseudo_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, pseudo, el, prop, out);
+}
+pub fn am_pseudo_of(k: i32) -> i32 {
+    // VT4: the k-th animated box of an element: itself, then its
+    // `::before`, `::after` and `::marker`.
+    if k == 0 {
+        return -1;
+    }
+    if k == 1 {
+        return ps_before();
+    }
+    if k == 2 {
+        return ps_after();
+    }
+    return ps_marker();
 }
 pub(crate) fn app(mut out: &mut Vec<u8>, b: &[u8], from: i32, to: i32) -> i32 {
     let mut i: i32 = from;
@@ -101,7 +132,7 @@ pub fn am_keys(nodes: &mut crate::port::Cells, fixed: i32, mut keys: &mut crate:
     return n;
 }
 pub fn am_fs() -> i32 {
-    return 17;
+    return 18;
 }
 pub(crate) fn f_key() -> i32 {
     return 0;
@@ -123,6 +154,9 @@ pub(crate) fn f_paused() -> i32 {
 }
 pub(crate) fn f_tp() -> i32 {
     return 6;
+}
+pub(crate) fn f_pseudo() -> i32 {
+    return 17;
 }
 pub(crate) fn hidden(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32) -> i32 {
     // 1 when `el` or an ancestor in the flat tree is `display: none`.
@@ -200,10 +234,10 @@ pub fn am_params(mut tp: &mut crate::port::Cells, p: i32, dur: &mut Vec<u8>, del
     crate::port::cells_set(tp, p + tp_direction(), d + (4 * f));
     return 0;
 }
-pub fn am_facts(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, keys: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut fb: &mut Vec<u8>) -> i32 {
+pub fn am_facts(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, cel: &mut crate::port::Cells, keys: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut fb: &mut Vec<u8>) -> i32 {
     // Every element's animations after the normal cascade, in document
-    // order and each element's in `animation-name` order. Answers how
-    // many.
+    // order and each element's in `animation-name` order, then those of
+    // its `::before`, `::after` and `::marker` (VT4). Answers how many.
     crate::port::cells_drop(facts, 0);
     crate::port::bytes_drop(fb, 0);
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -224,58 +258,64 @@ pub fn am_facts(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
     }
     while p < ne {
         let el: i32 = cw_el_at(cel, p);
-        cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_name(), names);
-        if (((names).len() as i32) > 0) && (is_none(&(names)[..], 0, (names).len() as i32) == 0) {
-            if hidden(style, index, nodes, cnames, ctext, cdt, cdx, cdb, memo, el) == 0 {
-                let n: i32 = at_item(&(names)[..], 0, (names).len() as i32, 0, at);
-                let mut k: i32 = 0;
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_duration(), dur);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_delay(), del);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_iteration_count(), its);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_direction(), dir);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_fill_mode(), fill);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_play_state(), play);
-                while k < n {
-                    item_text(names, k, at);
-                    let mut f: i32 = crate::port::cells_at(at, 0);
-                    let mut e: i32 = crate::port::cells_at(at, 1);
-                    let nb: &[u8] = &(names)[..];
-                    if ((e - f) > 1) && ((crate::port::blob_u8(nb, f) == 34) || (crate::port::blob_u8(nb, f) == 39)) {
-                        f += 1;
-                        e -= 1;
-                    }
-                    if (e > f) && (is_none(nb, f, e) == 0) {
-                        let na: i32 = (fb).len() as i32;
-                        app(fb, nb, f, e);
-                        crate::port::cells_push(facts, crate::port::cells_at(keys, el));
-                        crate::port::cells_push(facts, el);
-                        crate::port::cells_push(facts, k);
-                        crate::port::cells_push(facts, na);
-                        crate::port::cells_push(facts, e - f);
-                        item_text(play, k, at);
-                        if at_play_state(&(play)[..], crate::port::cells_at(at, 0), crate::port::cells_at(at, 1)) == 1 {
-                            crate::port::cells_push(facts, 1);
-                        } else {
-                            crate::port::cells_push(facts, 0);
+        let mut r#box: i32 = 0;
+        while r#box < 4 {
+            let ps: i32 = am_pseudo_of(r#box);
+            am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_name(), names);
+            if (((names).len() as i32) > 0) && (is_none(&(names)[..], 0, (names).len() as i32) == 0) {
+                if hidden(style, index, nodes, cnames, ctext, cdt, cdx, cdb, memo, el) == 0 {
+                    let n: i32 = at_item(&(names)[..], 0, (names).len() as i32, 0, at);
+                    let mut k: i32 = 0;
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_duration(), dur);
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_delay(), del);
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_iteration_count(), its);
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_direction(), dir);
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_fill_mode(), fill);
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_play_state(), play);
+                    while k < n {
+                        item_text(names, k, at);
+                        let mut f: i32 = crate::port::cells_at(at, 0);
+                        let mut e: i32 = crate::port::cells_at(at, 1);
+                        let nb: &[u8] = &(names)[..];
+                        if ((e - f) > 1) && ((crate::port::blob_u8(nb, f) == 34) || (crate::port::blob_u8(nb, f) == 39)) {
+                            f += 1;
+                            e -= 1;
                         }
-                        am_params(tp, 0, dur, del, its, dir, fill, k);
-                        let mut c: i32 = 0;
-                        while c < tp_stride() {
-                            crate::port::cells_push(facts, crate::port::cells_at(tp, c));
-                            c += 1;
+                        if (e > f) && (is_none(nb, f, e) == 0) {
+                            let na: i32 = (fb).len() as i32;
+                            app(fb, nb, f, e);
+                            crate::port::cells_push(facts, crate::port::cells_at(keys, el));
+                            crate::port::cells_push(facts, el);
+                            crate::port::cells_push(facts, k);
+                            crate::port::cells_push(facts, na);
+                            crate::port::cells_push(facts, e - f);
+                            item_text(play, k, at);
+                            if at_play_state(&(play)[..], crate::port::cells_at(at, 0), crate::port::cells_at(at, 1)) == 1 {
+                                crate::port::cells_push(facts, 1);
+                            } else {
+                                crate::port::cells_push(facts, 0);
+                            }
+                            am_params(tp, 0, dur, del, its, dir, fill, k);
+                            let mut c: i32 = 0;
+                            while c < tp_stride() {
+                                crate::port::cells_push(facts, crate::port::cells_at(tp, c));
+                                c += 1;
+                            }
+                            crate::port::cells_push(facts, ps);
+                            count += 1;
                         }
-                        count += 1;
+                        k += 1;
                     }
-                    k += 1;
                 }
             }
+            r#box += 1;
         }
         p += 1;
     }
     return count;
 }
 pub fn am_ls() -> i32 {
-    return 23;
+    return 24;
 }
 pub(crate) fn l_start() -> i32 {
     return 6;
@@ -285,6 +325,9 @@ pub(crate) fn l_hold() -> i32 {
 }
 pub(crate) fn l_tp() -> i32 {
     return 12;
+}
+pub(crate) fn l_pseudo() -> i32 {
+    return 23;
 }
 pub fn am_count(ledger: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(ledger) / am_ls();
@@ -322,9 +365,10 @@ pub fn am_fold(old: &mut crate::port::Cells, olb: &mut Vec<u8>, facts: &mut crat
     }
     while i < nf {
         let key: i32 = crate::port::cells_at(facts, (i * am_fs()) + f_key());
+        let ps: i32 = crate::port::cells_at(facts, (i * am_fs()) + f_pseudo());
         let mut j: i32 = i;
-        // This element's run of facts is i..j.
-        while (j < nf) && (crate::port::cells_at(facts, (j * am_fs()) + f_key()) == key) {
+        // This element's (or pseudo-element's) run of facts is i..j.
+        while (j < nf) && ((crate::port::cells_at(facts, (j * am_fs()) + f_key()) == key) && (crate::port::cells_at(facts, (j * am_fs()) + f_pseudo()) == ps)) {
             j += 1;
         }
         crate::port::cells_drop(matched, 0);
@@ -336,7 +380,7 @@ pub fn am_fold(old: &mut crate::port::Cells, olb: &mut Vec<u8>, facts: &mut crat
             let mut o: i32 = no - 1;
             let mut found: i32 = -1;
             while (o >= 0) && (found < 0) {
-                if (crate::port::cells_at(used, o) == 0) && ((crate::port::cells_at(old, (o * am_ls()) + f_key()) == key) && (same_name(old, olb, o, am_ls(), facts, fb, k, am_fs()) == 1)) {
+                if (crate::port::cells_at(used, o) == 0) && ((crate::port::cells_at(old, (o * am_ls()) + f_key()) == key) && ((crate::port::cells_at(old, (o * am_ls()) + l_pseudo()) == ps) && (same_name(old, olb, o, am_ls(), facts, fb, k, am_fs()) == 1))) {
                     found = o;
                 }
                 o -= 1;
@@ -364,6 +408,7 @@ pub fn am_fold(old: &mut crate::port::Cells, olb: &mut Vec<u8>, facts: &mut crat
             crate::port::cells_set(ledger, row + f_name(), na);
             crate::port::cells_set(ledger, row + f_name_len(), crate::port::cells_at(facts, fr + f_name_len()));
             crate::port::cells_set(ledger, row + f_paused(), np);
+            crate::port::cells_set(ledger, row + l_pseudo(), ps);
             if o < 0 {
                 vt_put(ledger, row + l_start(), tn, td);
                 vt_put(ledger, row + l_hold(), 0 as i64, 1 as i64);
@@ -407,6 +452,9 @@ pub fn am_eval(ledger: &mut crate::port::Cells, a: i32, tn: i64, td: i64, mut ou
 }
 pub fn am_node(ledger: &mut crate::port::Cells, a: i32) -> i32 {
     return crate::port::cells_at(ledger, (a * am_ls()) + f_node());
+}
+pub fn am_pseudo(ledger: &mut crate::port::Cells, a: i32) -> i32 {
+    return crate::port::cells_at(ledger, (a * am_ls()) + l_pseudo());
 }
 pub fn am_print(ledger: &mut crate::port::Cells, tn: i64, td: i64, mut out: &mut crate::port::Cells) -> i32 {
     // The fingerprint at tn/td: for each animation, its effect's
@@ -466,6 +514,20 @@ pub fn am_kind(cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, 
     }
     return ak_value();
 }
+pub fn am_kind_at(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, el: i32, pseudo: i32, prop: i32) -> i32 {
+    // VT4 (VT-137): `am-kind` on one box: a size is `ak-size-keywords`
+    // where its `interpolate-size` is `allow-keywords`.
+    let k: i32 = am_kind(cnames, ctext, prop);
+    if k != ak_size_numeric() {
+        return k;
+    }
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, pseudo, prop_interpolate_size(), v);
+    if (((v).len() as i32) > 0) && (crate::port::blob_u8(&(v)[..], 0) == 97) {
+        return ak_size_keywords();
+    }
+    return k;
+}
 pub(crate) fn put_utf8(mut out: &mut Vec<u8>, c: i32) -> i32 {
     if c < 128 {
         crate::port::bytes_push(out, c);
@@ -488,7 +550,7 @@ pub(crate) fn put_utf8(mut out: &mut Vec<u8>, c: i32) -> i32 {
     crate::port::bytes_push(out, 128 + (c % 64));
     return 0;
 }
-pub(crate) fn put_name(mut out: &mut Vec<u8>, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, prop: i32) -> i32 {
+pub fn am_put_name(mut out: &mut Vec<u8>, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, prop: i32) -> i32 {
     // A property's name as CSS text.
     if cp_is_custom(prop) == 1 {
         let i: i32 = cp_index(prop);
@@ -548,7 +610,7 @@ pub(crate) fn has_var(b: &[u8], from: i32, to: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn frame_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, prop: i32, kb: &mut Vec<u8>, at: i32, vn: i32, under: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
+pub(crate) fn frame_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, pseudo: i32, prop: i32, kb: &mut Vec<u8>, at: i32, vn: i32, under: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
     // A keyframe's value for `prop` on `el`: its `var()`s substituted
     // from the element, a CSS-wide keyword resolved (`unset` and
     // `revert` as the underlying value). 1, or 0 when it is invalid at
@@ -559,6 +621,10 @@ pub(crate) fn frame_value(style: &mut crate::port::Cells, index: &mut crate::por
     let w: i32 = wide(&(raw)[..], 0, (raw).len() as i32);
     if w == 1 {
         return su_initial_into(cnames, ctext, prop, out);
+    }
+    if (w == 2) && (pseudo >= 0) {
+        su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out);
+        return 1;
     }
     if w == 2 {
         let p: i32 = flat_parent(nodes, el);
@@ -689,7 +755,7 @@ pub(crate) fn at_or_below(off: i32, p: i64) -> i32 {
     }
     return 0;
 }
-pub(crate) fn endpoint(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, prop: i32, kind: i32, kf: &mut crate::port::Cells, kd: &mut crate::port::Cells, kb: &mut Vec<u8>, list: &mut crate::port::Cells, q: i32, comp: &mut Vec<u8>, under: &mut Vec<u8>, cc: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
+pub(crate) fn endpoint(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, pseudo: i32, prop: i32, kind: i32, kf: &mut crate::port::Cells, kd: &mut crate::port::Cells, kb: &mut Vec<u8>, list: &mut crate::port::Cells, q: i32, comp: &mut Vec<u8>, under: &mut Vec<u8>, cc: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
     // Property-specific keyframe `q`'s value, composited onto the
     // underlying value by its composite operation (web-animations-1
     // 5.4.4): the keyframe's `animation-composition`, else the
@@ -703,7 +769,7 @@ pub(crate) fn endpoint(style: &mut crate::port::Cells, index: &mut crate::port::
     }
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut op: i32 = 0;
-    if frame_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kb, kd_at(kd, d, 1), kd_at(kd, d, 2), under, v) == 0 {
+    if frame_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kb, kd_at(kd, d, 1), kd_at(kd, d, 2), under, v) == 0 {
         app(out, &(v)[..], 0, (v).len() as i32);
         return 0;
     }
@@ -719,13 +785,12 @@ pub(crate) fn endpoint(style: &mut crate::port::Cells, index: &mut crate::port::
     app(out, &(v)[..], 0, (v).len() as i32);
     return 1;
 }
-pub(crate) fn effect(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, prop: i32, kt: &mut crate::port::Cells, kf: &mut crate::port::Cells, kd: &mut crate::port::Cells, kb: &mut Vec<u8>, rule: i32, p: i64, before: i32, ease: &mut Vec<u8>, comp: &mut Vec<u8>, under: &mut Vec<u8>, cc: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
+pub(crate) fn effect(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, pseudo: i32, prop: i32, kind: i32, kt: &mut crate::port::Cells, kf: &mut crate::port::Cells, kd: &mut crate::port::Cells, kb: &mut Vec<u8>, rule: i32, p: i64, before: i32, ease: &mut Vec<u8>, comp: &mut Vec<u8>, under: &mut Vec<u8>, cc: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
     // The keyframe effect's value for `prop` at directed progress `p`
     // (web-animations-1 5.3.4, "the effect value of a keyframe
     // effect"), onto `under`, into `out`.
     let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = frames_of(kt, kf, kd, kb, rule, prop, list);
-    let kind: i32 = am_kind(cnames, ctext, prop);
     let mut zeros: i32 = 0;
     let mut ones: i32 = 0;
     let mut q: i32 = 0;
@@ -767,7 +832,7 @@ pub(crate) fn effect(style: &mut crate::port::Cells, index: &mut crate::port::Ce
         }
     }
     let a: &mut Vec<u8> = &mut Vec::<u8>::new();
-    endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kind, kf, kd, kb, list, s, comp, under, cc, a);
+    endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kind, kf, kd, kb, list, s, comp, under, cc, a);
     if (single == 1) || ((s + 1) >= n) {
         crate::port::bytes_drop(out, 0);
         app(out, &(a)[..], 0, (a).len() as i32);
@@ -781,7 +846,7 @@ pub(crate) fn effect(style: &mut crate::port::Cells, index: &mut crate::port::Ce
     let f: i32 = crate::port::cells_at(list, (s * 3) + 1);
     let mut dist: i64 = 0 as i64;
     let mut eased: i64 = 0 as i64;
-    endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kind, kf, kd, kb, list, e, comp, under, cc, b);
+    endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kind, kf, kd, kb, list, e, comp, under, cc, b);
     if eo > so {
         dist = ((p * (1000000 as i64)) - (so * an_one())) / (eo - so);
     }
@@ -798,12 +863,35 @@ pub(crate) fn effect(style: &mut crate::port::Cells, index: &mut crate::port::Ce
     ip_mix(out, kind, &(a)[..], 0, (a).len() as i32, &(b)[..], 0, (b).len() as i32, eased, &(cc)[..], 0, (cc).len() as i32);
     return 1;
 }
-pub fn am_blocks(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, kt: &mut crate::port::Cells, kf: &mut crate::port::Cells, kd: &mut crate::port::Cells, kb: &mut Vec<u8>, ledger: &mut crate::port::Cells, lb: &mut Vec<u8>, tn: i64, td: i64, mut out: &mut Vec<u8>, mut idx: &mut crate::port::Cells) -> i32 {
-    // Each animated element's declaration block at tn/td into `out`,
-    // `idx` three cells a block: the element, where its text starts,
-    // its length. Answers how many blocks.
+pub(crate) fn tv_find(tv: &mut crate::port::Cells, el: i32, pseudo: i32, prop: i32) -> i32 {
+    // The row of `tv` (the transitions' values at t: node, pseudo,
+    // property, at, length) for one box's property, or -1.
+    let n: i32 = crate::port::cells_len(tv) / 5;
+    let mut r: i32 = 0;
+    while r < n {
+        if (crate::port::cells_at(tv, r * 5) == el) && ((crate::port::cells_at(tv, (r * 5) + 1) == pseudo) && (crate::port::cells_at(tv, (r * 5) + 2) == prop)) {
+            return r;
+        }
+        r += 1;
+    }
+    return -1;
+}
+pub fn am_blocks(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, kt: &mut crate::port::Cells, kf: &mut crate::port::Cells, kd: &mut crate::port::Cells, kb: &mut Vec<u8>, ledger: &mut crate::port::Cells, lb: &mut Vec<u8>, tn: i64, td: i64, tv: &mut crate::port::Cells, tvb: &mut Vec<u8>, mut used: &mut crate::port::Cells, mut out: &mut Vec<u8>, mut idx: &mut crate::port::Cells, mut vals: &mut crate::port::Cells) -> i32 {
+    // Each animated box's declaration block at tn/td into `out`, `idx`
+    // five cells a block: the element, the pseudo-element (-1 none),
+    // where its text starts, its length, and 0 (the animation origin).
+    // VT4: a transition's value at t (`tv`, `tvb`) is the underlying
+    // value of an animation of the same property (web-animations-1
+    // 5.4.2: CSS transitions sort below CSS animations), and `used`
+    // marks each `tv` row so taken; `vals` gets every animated value as
+    // (node, pseudo, property, at, length) into `out`, which is what the
+    // transitions' after-change style reads. Answers how many blocks.
     crate::port::bytes_drop(out, 0);
     crate::port::cells_drop(idx, 0);
+    crate::port::cells_drop(vals, 0);
+    while crate::port::cells_len(used) < (crate::port::cells_len(tv) / 5) {
+        crate::port::cells_push(used, 0);
+    }
     let n: i32 = am_count(ledger);
     let mut a: i32 = 0;
     let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -819,11 +907,12 @@ pub fn am_blocks(style: &mut crate::port::Cells, index: &mut crate::port::Cells,
     let at: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while a < n {
         let el: i32 = am_node(ledger, a);
+        let ps: i32 = am_pseudo(ledger, a);
         let mut z: i32 = a;
-        while (z < n) && (am_node(ledger, z) == el) {
+        while (z < n) && ((am_node(ledger, z) == el) && (am_pseudo(ledger, z) == ps)) {
             z += 1;
         }
-        // The element's animations a..z with an effect at t, as
+        // The box's animations a..z with an effect at t, as
         // (animation, rule, progress hi, progress lo, before).
         crate::port::cells_drop(live, 0);
         crate::port::cells_drop(touched, 0);
@@ -871,13 +960,21 @@ pub fn am_blocks(style: &mut crate::port::Cells, index: &mut crate::port::Cells,
         if crate::port::cells_len(touched) > 0 {
             let start: i32 = (out).len() as i32;
             let mut q: i32 = 0;
-            cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_color(), cc);
-            cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_timing_function(), eases);
-            cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_animation_composition(), comps);
+            am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_color(), cc);
+            am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_timing_function(), eases);
+            am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, prop_animation_composition(), comps);
             while q < crate::port::cells_len(touched) {
                 let pr: i32 = crate::port::cells_at(touched, q);
                 let mut m: i32 = 0;
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pr, under);
+                let kind: i32 = am_kind_at(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, pr);
+                let tr: i32 = tv_find(tv, el, ps, pr);
+                if tr >= 0 {
+                    crate::port::bytes_drop(under, 0);
+                    app(under, &(tvb)[..], crate::port::cells_at(tv, (tr * 5) + 3), crate::port::cells_at(tv, (tr * 5) + 3) + crate::port::cells_at(tv, (tr * 5) + 4));
+                    crate::port::cells_set(used, tr, 1);
+                } else {
+                    am_cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, pr, under);
+                }
                 while m < (crate::port::cells_len(live) / 5) {
                     let lx: i32 = crate::port::cells_at(live, m * 5);
                     let rule: i32 = crate::port::cells_at(live, (m * 5) + 1);
@@ -891,23 +988,30 @@ pub fn am_blocks(style: &mut crate::port::Cells, index: &mut crate::port::Cells,
                     crate::port::bytes_drop(comp, 0);
                     item_text(comps, slot, at);
                     app(comp, &(comps)[..], crate::port::cells_at(at, 0), crate::port::cells_at(at, 1));
-                    effect(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pr, kt, kf, kd, kb, rule, an_get64(pv, 0), crate::port::cells_at(live, (m * 5) + 4), ease, comp, under, cc, next);
+                    effect(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, ps, pr, kind, kt, kf, kd, kb, rule, an_get64(pv, 0), crate::port::cells_at(live, (m * 5) + 4), ease, comp, under, cc, next);
                     crate::port::bytes_drop(under, 0);
                     app(under, &(next)[..], 0, (next).len() as i32);
                     m += 1;
                 }
-                put_name(out, cnames, ctext, pr);
+                am_put_name(out, cnames, ctext, pr);
                 crate::port::bytes_push(out, 58);
                 crate::port::bytes_push(out, 32);
+                crate::port::cells_push(vals, el);
+                crate::port::cells_push(vals, ps);
+                crate::port::cells_push(vals, pr);
+                crate::port::cells_push(vals, (out).len() as i32);
+                crate::port::cells_push(vals, (under).len() as i32);
                 app(out, &(under)[..], 0, (under).len() as i32);
                 crate::port::bytes_push(out, 59);
                 q += 1;
             }
             crate::port::cells_push(idx, el);
+            crate::port::cells_push(idx, ps);
             crate::port::cells_push(idx, start);
             crate::port::cells_push(idx, ((out).len() as i32) - start);
+            crate::port::cells_push(idx, 0);
         }
         a = z;
     }
-    return crate::port::cells_len(idx) / 3;
+    return crate::port::cells_len(idx) / 5;
 }

@@ -896,7 +896,7 @@ internal static class Svgstyle {
     internal static int SsExpand(Port.Bytes source, Port.Cells rules, Port.Cells decls, Port.Cells toks) {
         if (Shorthand.SynBase(Port.BytesBlob(source)) < 0) {
             int i = 0;
-            while (i < 99) {
+            while (i < 126) {
                 Port.BytesPush(source, Shorthand.SynText[i]);
                 i += 1;
             }

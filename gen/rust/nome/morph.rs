@@ -2150,6 +2150,31 @@ pub fn vt_overflow(at: &[u8], mut out: &mut Vec<u8>) -> i32 {
     tl_say(out, tp_m_close());
     return tl_dg_end(out);
 }
+pub fn vt_exit_cut(body: &mut Vec<u8>, t: &mut crate::port::Cells, hd0: &mut crate::port::Cells, cues: &mut crate::port::Cells, order: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut Vec<u8>) -> i32 {
+    // VT4 (VT-142): the `vt-exit-cut` notes of the event group whose
+    // events are `order[from..to)`, one a `remove` cue start in it,
+    // onto `out`: the group removed an element whose animation or
+    // transition was running at its time (`tr-cuts`). Answers how many.
+    let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut n: i32 = 0;
+    let mut i: i32 = from;
+    while crate::port::cells_len(hd) < crate::port::cells_len(hd0) {
+        crate::port::cells_push(hd, crate::port::cells_at(hd0, crate::port::cells_len(hd)));
+    }
+    while i < to {
+        let e: i32 = crate::port::cells_at(order, i);
+        if e >= 0 {
+            if tl_cue_at(cues, e, tc_op()) == to_remove() {
+                event_dg(out, hd, &(body)[..], t, cues, e, tp_s_info(), tp_n_exit_cut());
+                tl_say(out, tp_m_exit_cut());
+                tl_dg_end(out);
+                n += 1;
+            }
+        }
+        i += 1;
+    }
+    return n;
+}
 pub fn vt_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
     // `to` made a copy of `from` -- a scene's checkpoint of an arena.
     crate::port::cells_drop(to, 0);

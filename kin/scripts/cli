@@ -547,6 +547,16 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-vt-') as tmp:
           'check: an error at its line, exit 1', r.stdout + r.stderr)
     r = nome('timeline', 'check', tl, '--html', ROOT / 'test/vt/missing/base.html', '--strict')
     check(r.returncode != 0, 'check --strict: a missing target is an error', r.stdout)
+    # VT4 (VT-142): a `remove` that cuts a running animation or transition
+    # short is noted, at the cue, only with the document; an exit that ran
+    # its course first (`gone`) is not.
+    ex = ROOT / 'test/vt/trans-exit'
+    r = nome('timeline', 'check', ex / 'timeline.json', '--html', ex / 'base.html')
+    cuts = [l for l in r.stdout.splitlines() if 'info: vt-exit-cut' in l]
+    check(r.returncode == 0 and len(cuts) == 2 and 'cue cut at 1s' in r.stdout and 'cue snip at 1.25s' in r.stdout
+          and 'cue gone' not in r.stdout, 'check --html: vt-exit-cut notes each remove that cuts a running effect short', r.stdout + r.stderr)
+    r = nome('timeline', 'check', ex / 'timeline.json')
+    check(r.returncode == 0 and 'vt-exit-cut' not in r.stdout, 'check: no vt-exit-cut without the document', r.stdout)
     r1 = nome('timeline', 'fmt', tl)
     (app / 'c.json').write_text(r1.stdout)
     r2 = nome('timeline', 'fmt', app / 'c.json')

@@ -1,0 +1,8 @@
+canonical 195 415a5f24446463d3
+frame 0s 652 b0e5b57ba0499bc3
+frame 0.5s 667 3bdaf382555d4878
+frame 1s 666 e59cacc155d1c2b7
+frame 2s 666 e59cacc155d1c2b7
+frame 2.5s 680 6ecdfbd253305233
+frame 3s 666 b52d731d4df66edb
+frame 4s 666 b52d731d4df66edb

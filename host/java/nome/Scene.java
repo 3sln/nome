@@ -50,6 +50,8 @@ public final class Scene {
         final Medium m;
         /** The animation ledger after each event count (VT3), folded as frames and facts documents cascade. */
         final Map<Integer, AnimRun.Ledger> ledgers = new java.util.HashMap<>();
+        /** The previous state's document at each count's group time, the transitions' before-change style (VT4, VT-133), until its count's ledger is kept. */
+        final Map<Integer, Document> snaps = new java.util.HashMap<>();
         FrameEngine(Engine e, Medium m) { this.e = e; this.m = m; }
     }
 
@@ -67,6 +69,8 @@ public final class Scene {
     // A frame's content has run past its first page, which diagnostics() then
     // says once (`vt-frame-overflow`, VT-35).
     private boolean overflowed;
+    // The event counts whose `vt-exit-cut` notes are said (VT4).
+    private final java.util.Set<Integer> cutSaid = new java.util.HashSet<>();
     private final Object lock = new Object();
     // checkpoints, by event count, the first the base (count 0); work is the
     // walk's live state, kept across batches (VT-27).
@@ -244,10 +248,11 @@ public final class Scene {
                         tb.anim = r;
                         Document d = se.e.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
                         if (r.missing) {
-                            ledgersTo(se, prevCount(count));
+                            satisfy(se, count, r);
                             continue;
                         }
                         keep(se, count, r);
+                        noteCuts(count, r);
                         d.resolve(se.e);
                         return d;
                     }
@@ -346,16 +351,55 @@ public final class Scene {
         r.gn = Vtime.vtNum(gt, 0);
         r.gd = Vtime.vtDen(gt, 0);
         r.facts = facts;
-        int prev = prevCount(count);
-        if (prev >= 0) {
-            r.prev = se.ledgers.get(prev);
-            r.want = r.prev == null;
+        if (!facts) r.use = se.ledgers.get(count);
+        if (r.use == null) {
+            int prev = prevCount(count);
+            if (prev >= 0) {
+                r.prev = se.ledgers.get(prev);
+                r.want = r.prev == null;
+            }
+            r.snap = se.snaps.get(count);
         }
         return r;
     }
 
     private static void keep(FrameEngine se, int count, AnimRun r) {
-        if (r.folded != null) se.ledgers.put(count, r.folded);
+        if (r.folded != null) {
+            se.ledgers.put(count, r.folded);
+            se.snaps.remove(count);
+        }
+    }
+
+    /** Says, once a count, the group's {@code remove} cues that ended a running animation or transition ({@code vt-exit-cut}, VT-142). */
+    private void noteCuts(int count, AnimRun r) {
+        if (r.cuts == 0 || !cutSaid.add(count)) return;
+        Port.Bytes line = Port.newBytes();
+        Morph.vtExitCut(body, t, hd, cue, order, prevCount(count), count, line);
+        parseDiagnostics(line);
+    }
+
+    /** Makes what a run found missing (VT4): the previous group's ledger, or the previous state's document at the group's time. */
+    private void satisfy(FrameEngine se, int count, AnimRun r) {
+        if (r.want) ledgersTo(se, prevCount(count));
+        if (r.needSnap) snapshot(se, count);
+    }
+
+    /** The previous state's document at {@code count}'s group time, its animations and transitions evaluated there: the before-change style of {@code count}'s transitions (css-transitions-1 3). */
+    private void snapshot(FrameEngine se, int count) {
+        int prev = prevCount(count);
+        ledgersTo(se, prev);
+        Port.Cells gt = Port.newCells();
+        Morph.vtGroupTime(cue, order, count, gt);
+        TreeBuilder tb = stateAt(prev);
+        AnimRun r = new AnimRun();
+        r.tn = Vtime.vtNum(gt, 0);
+        r.td = Vtime.vtDen(gt, 0);
+        r.fixed = Dom.nodeCount(tb.nodes);
+        r.use = se.ledgers.get(prev);
+        tb.anim = r;
+        try (var scope = se.e.scope()) {
+            se.snaps.put(count, se.e.expandBuilt(tb, prepended, false, false, new Engine.GenMemo()));
+        }
     }
 
     /** Folds every group's ledger up to {@code count} that no frame has: each state cascaded for its facts alone, in event order. */
@@ -371,7 +415,15 @@ public final class Scene {
                 se.e.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
             }
             keep(se, c, r);
-            // A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
+            if (r.needSnap) {
+                // THE TRANSITIONS' BEFORE-CHANGE STYLE, then the fold again.
+                snapshot(se, c);
+                k++;
+                continue;
+            }
+            noteCuts(c, r);
+            // A STATE THAT NEITHER ANIMATES NOR TRANSITIONS folds nothing:
+            // its ledger is empty.
             se.ledgers.putIfAbsent(c, new AnimRun.Ledger());
         }
     }
@@ -382,7 +434,7 @@ public final class Scene {
         synchronized (lock) {
             FrameEngine se = engineFor(null, FRAME_NONE);
             int count = due(at);
-            ledgersTo(se, prevCount(count));
+            ledgersTo(se, count);
             return run(se, count, at, 0, false);
         }
     }
@@ -398,9 +450,10 @@ public final class Scene {
                 d = fe.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
                 if (!r.missing) {
                     keep(se, count, r);
+                    noteCuts(count, r);
                     break;
                 }
-                ledgersTo(se, prevCount(count));
+                satisfy(se, count, r);
             }
             d.renderOwned = true;
             d.resolve(fe);

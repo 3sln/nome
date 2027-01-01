@@ -213,7 +213,9 @@
          "no resolver is registered for its scheme"
          "it is not a URL"
          "it is not loaded yet"
-         " has no <template> with the id "]
+         " has no <template> with the id "
+         "vt-exit-cut"
+         ": removes an element whose animation or transition is running at that time, which ends it at once; for an exit, change a class first and remove the element later"]
   :accessors {^I32 tl-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^:pub ^I32 tp-k-version [] (return 0))
@@ -383,6 +385,8 @@
 (defn ^:pub ^I32 tp-m-load-bad-url [] (return 164))
 (defn ^:pub ^I32 tp-m-load-deferred [] (return 165))
 (defn ^:pub ^I32 tp-m-template-in [] (return 166))
+(defn ^:pub ^I32 tp-n-exit-cut [] (return 167))
+(defn ^:pub ^I32 tp-m-exit-cut [] (return 168))
 
 ;; ------------------------------------------------------------ tables
 

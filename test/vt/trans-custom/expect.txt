@@ -1,0 +1,8 @@
+canonical 284 c11071cbc410704b
+frame 0s 509 9d826a97d667d070
+frame 1s 509 9d826a97d667d070
+frame 1.25s 513 b82e9b6bfcc4aca6
+frame 1.49s 512 a8e495e4b1dd4eb4
+frame 1.5s 512 a0c3b9e8fc42c676
+frame 2s 509 a093a5b171d2776f
+frame 3s 509 a093a5b171d2776f

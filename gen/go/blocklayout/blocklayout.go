@@ -253,6 +253,52 @@ func BmFitArg() int32 {
 	return tabledata.TdColdBase() + 61
 }
 
+func BmCsBlock() int32 {
+	return tabledata.TdColdBase() + 62
+}
+
+func BmCsBlockA() int32 {
+	return tabledata.TdColdBase() + 63
+}
+
+func BmCsBlockB() int32 {
+	return tabledata.TdColdBase() + 64
+}
+
+func BmCsInline() int32 {
+	return tabledata.TdColdBase() + 65
+}
+
+func BmCsInlineA() int32 {
+	return tabledata.TdColdBase() + 66
+}
+
+func BmCsInlineB() int32 {
+	return tabledata.TdColdBase() + 67
+}
+
+func BmCsApply(model *port.Cells, box int32, axis int32, size int32) int32 {
+	// `size` through the box's `calc-size()` linear form on `axis` (0
+	// block, 1 inline), or `size` itself when it has none.
+	var row int32 = box * BmStride()
+	var on int32 = BmCsBlock()
+	var fa int32 = BmCsBlockA()
+	var fb int32 = BmCsBlockB()
+	if axis == 1 {
+		on = BmCsInline()
+		fa = BmCsInlineA()
+		fb = BmCsInlineB()
+	}
+	if tabledata.TdColdGet(model, row, on) != 1 {
+		return size
+	}
+	var v int64 = ((int64(size) * int64(tabledata.TdColdGet(model, row, fa))) / int64(65536)) + int64(tabledata.TdColdGet(model, row, fb))
+	if v < int64(0) {
+		return 0
+	}
+	return int32(v)
+}
+
 func BmEdgeAvail() int32 {
 	return tabledata.TdColdBase() + 48
 }
@@ -2236,6 +2282,30 @@ func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
 	// block is `avail` wide: its percentage of `avail` where it has
 	// one, and its computed size -- a length or `auto` -- otherwise.
 	var pct int32 = BmPctOf(model, box)
+	// VT4 (VT-137): `calc-size(auto, E)` in the inline axis of a box
+	// in flow is E of the stretch-fit size (css-sizing-3 5.1): the
+	// room less its margins (an `auto` one nought) and edges.
+	if tabledata.TdColdGet(model, box*BmStride(), BmCsInline()) == 1 {
+		if (sizing.SzIsAuto(pct) == 1) && (sizing.SzIsAuto(avail) == 0) {
+			if sizing.SzIsAuto(BmInlineOf(model, box)) == 1 {
+				var room int32 = avail
+				var ms int32 = BmAt(model, box, BmMarginInlineStart())
+				var me int32 = BmAt(model, box, BmMarginInlineEnd())
+				if sizing.SzIsAuto(ms) == 0 {
+					room = lu.LuSub(room, ms)
+				}
+				if sizing.SzIsAuto(me) == 0 {
+					room = lu.LuSub(room, me)
+				}
+				room = lu.LuSub(room, lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())))
+				room = lu.LuSub(room, lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
+				if room < 0 {
+					room = 0
+				}
+				return BmCsApply(model, box, 1, room)
+			}
+		}
+	}
 	if sizing.SzIsAuto(pct) == 1 {
 		var preferred int32 = BmInlineOf(model, box)
 		return aspectratio.ArWidth(model, box, preferred)
@@ -3224,6 +3294,11 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	var inside int32 = lu.LuSub(lu.LuSub(raw, top), bottomEdge)
 	var hi int32 = BmBlockMaxOf(model, box)
 	var lo int32 = BmAt(model, box, BmMinBlock())
+	// VT4 (VT-137): `calc-size(auto, E)` is E of the auto size,
+	// before the clamps (css-values-5 7).
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
+		inside = BmCsApply(model, box, 0, inside)
+	}
 	if aspectratio.ArContentMin(model, box) == 1 {
 		if inside < BmAt(model, box, BmBlockSize()) {
 			inside = BmAt(model, box, BmBlockSize())

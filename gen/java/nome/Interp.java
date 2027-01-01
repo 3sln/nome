@@ -86,6 +86,18 @@ final class Interp {
     public static int akLength() {
         return 15;
     }
+    public static int akDisplay() {
+        return 17;
+    }
+    public static int akContentVisibility() {
+        return 18;
+    }
+    public static int akSizeNumeric() {
+        return 19;
+    }
+    public static int akSizeKeywords() {
+        return 20;
+    }
     public static int kwFold(int c) {
         if ((c >= 65) && (c <= 90)) {
             return c + 32;
@@ -93,17 +105,19 @@ final class Interp {
         return c;
     }
     public static final int[] IP_WORDS = {
-        84, 169, 12, 181, 11, 192, 3, 195, 4, 199, 3, 202, 4, 206, 3, 209,
-        3, 212, 3, 215, 5, 220, 5, 225, 5, 230, 9, 239, 10, 249, 4, 253,
-        3, 256, 3, 259, 5, 264, 5, 269, 3, 272, 3, 275, 3, 278, 4, 282,
-        3, 285, 4, 289, 5, 294, 7, 301, 9, 310, 10, 320, 10, 330, 10, 340,
-        11, 351, 5, 356, 6, 362, 6, 368, 6, 374, 7, 381, 6, 387, 7, 394,
-        7, 401, 7, 408, 8, 416, 4, 420, 5, 425, 5, 430, 6, 436, 8, 444,
-        11, 455, 4, 459, 10, 469, 8, 477, 11, 488, 9, 497, 10, 507, 6, 513,
-        7, 520, 8, 528, 5, 533, 4, 537, 6, 543, 5, 548, 3, 551, 6, 557,
-        4, 561, 2, 563, 6, 569, 7, 576, 7, 583, 1, 584, 1, 585, 1, 586,
-        4, 590, 6, 596, 5, 601, 6, 607, 12, 619, 13, 632, 5, 637, 4, 641,
-        4, 645, 5, 650, 7, 657, 7, 664, 7, 99, 117, 114, 114, 101, 110, 116,
+        100, 201, 12, 213, 11, 224, 3, 227, 4, 231, 3, 234, 4, 238, 3, 241,
+        3, 244, 3, 247, 5, 252, 5, 257, 5, 262, 9, 271, 10, 281, 4, 285,
+        3, 288, 3, 291, 5, 296, 5, 301, 3, 304, 3, 307, 3, 310, 4, 314,
+        3, 317, 4, 321, 5, 326, 7, 333, 9, 342, 10, 352, 10, 362, 10, 372,
+        11, 383, 5, 388, 6, 394, 6, 400, 6, 406, 7, 413, 6, 419, 7, 426,
+        7, 433, 7, 440, 8, 448, 4, 452, 5, 457, 5, 462, 6, 468, 8, 476,
+        11, 487, 4, 491, 10, 501, 8, 509, 11, 520, 9, 529, 10, 539, 6, 545,
+        7, 552, 8, 560, 5, 565, 4, 569, 6, 575, 5, 580, 3, 583, 6, 589,
+        4, 593, 2, 595, 6, 601, 7, 608, 7, 615, 1, 616, 1, 617, 1, 618,
+        4, 622, 6, 628, 5, 633, 6, 639, 12, 651, 13, 664, 5, 669, 4, 673,
+        4, 677, 5, 682, 7, 689, 7, 696, 7, 703, 6, 709, 11, 720, 11, 731,
+        11, 742, 9, 751, 4, 755, 3, 758, 7, 765, 2, 767, 2, 769, 2, 771,
+        2, 773, 1, 774, 2, 776, 2, 778, 7, 99, 117, 114, 114, 101, 110, 116,
         99, 111, 108, 111, 114, 116, 114, 97, 110, 115, 112, 97, 114, 101, 110, 116,
         114, 103, 98, 114, 103, 98, 97, 104, 115, 108, 104, 115, 108, 97, 104, 119,
         98, 108, 97, 98, 108, 99, 104, 111, 107, 108, 97, 98, 111, 107, 108, 99,
@@ -134,7 +148,13 @@ final class Interp {
         108, 111, 115, 101, 115, 116, 45, 115, 105, 100, 101, 102, 97, 114, 116, 104,
         101, 115, 116, 45, 115, 105, 100, 101, 114, 111, 117, 110, 100, 120, 121, 119,
         104, 114, 101, 99, 116, 99, 111, 118, 101, 114, 99, 111, 110, 116, 97, 105,
-        110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111
+        110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111, 104,
+        105, 100, 100, 101, 110, 109, 105, 110, 45, 99, 111, 110, 116, 101, 110, 116,
+        109, 97, 120, 45, 99, 111, 110, 116, 101, 110, 116, 102, 105, 116, 45, 99,
+        111, 110, 116, 101, 110, 116, 99, 97, 108, 99, 45, 115, 105, 122, 101, 115,
+        105, 122, 101, 97, 110, 121, 99, 111, 110, 116, 101, 110, 116, 112, 120, 105,
+        110, 99, 109, 109, 109, 113, 112, 116, 112, 99, 115, 116, 114, 101, 116, 99,
+        104
     };
     public static int wLen(int k) {
         return IP_WORDS[2 + (k * 2)];
@@ -184,6 +204,21 @@ final class Interp {
     }
     public static int wVisible() {
         return 26;
+    }
+    public static int wAuto() {
+        return 63;
+    }
+    public static int wHidden() {
+        return 84;
+    }
+    public static int wCalcSize() {
+        return 88;
+    }
+    public static int wSize() {
+        return 89;
+    }
+    public static int wAny() {
+        return 90;
     }
     public static int tkStride() {
         return 4;
@@ -1839,6 +1874,39 @@ final class Interp {
         // Answers 1 when the pair interpolated, 0 when it flipped
         // discretely.
         long p = clampP(p0);
+        if ((kind == akDisplay()) || (kind == akContentVisibility())) {
+            Port.Cells da = Port.newCells();
+            Port.Cells db = Port.newCells();
+            int w = ifI(eqi(kind, akDisplay()), wNone(), wHidden());
+            ipLex(a, af, at, da);
+            ipLex(b, bf, bt, db);
+            int va = eqi(tkCount(da), 1) * wordAt(a, da, 0, w);
+            int vb = eqi(tkCount(db), 1) * wordAt(b, db, 0, w);
+            if (va == vb) {
+                ipDiscrete(out, a, af, at, b, bf, bt, p);
+                return 0;
+            }
+            if (p <= ((long) 0)) {
+                copyBlob(out, a, af, at);
+                return 1;
+            }
+            if (p >= Anum.anOne()) {
+                copyBlob(out, b, bf, bt);
+                return 1;
+            }
+            if (va == 1) {
+                copyBlob(out, b, bf, bt);
+            } else {
+                copyBlob(out, a, af, at);
+            }
+            return 1;
+        }
+        if ((kind == akSizeNumeric()) || (kind == akSizeKeywords())) {
+            int sr = sizeMix(out, kind, a, af, at, b, bf, bt, p, cc, ccf, cct);
+            if (sr >= 0) {
+                return sr;
+            }
+        }
         if ((kind == akNone()) || (kind == akDiscrete())) {
             ipDiscrete(out, a, af, at, b, bf, bt, p);
             return 0;
@@ -1876,6 +1944,11 @@ final class Interp {
         Port.Bytes na = Port.newBytes();
         Port.Bytes nb = Port.newBytes();
         if (normalise(na, nb, kind, a, ta, b, tb) == 0) {
+            if (kind == akTransform()) {
+                if (tfDecomposeMix(out, a, ta, b, tb, p, cc, ccf, cct) == 1) {
+                    return 1;
+                }
+            }
             ipDiscrete(out, a, af, at, b, bf, bt, p);
             return 0;
         }
@@ -2133,5 +2206,513 @@ final class Interp {
             copyRange(out, tf, 0, Port.blobLen(tf));
         }
         return any;
+    }
+    public static int mxRound(long v) {
+        // A product at 65536 brought back down, half away from zero.
+        if (v < ((long) 0)) {
+            return 0 - ((int) (((((long) 0) - v) + ((long) 32768)) / ((long) 65536)));
+        }
+        return (int) ((v + ((long) 32768)) / ((long) 65536));
+    }
+    public static int mxSet(Port.Cells m, int a, int b, int c, int d, int e, int f) {
+        Port.cellsDrop(m, 0);
+        Port.cellsPush(m, a);
+        Port.cellsPush(m, b);
+        Port.cellsPush(m, c);
+        Port.cellsPush(m, d);
+        Port.cellsPush(m, e);
+        Port.cellsPush(m, f);
+        return 0;
+    }
+    public static int mxMul(Port.Cells out, Port.Cells x, Port.Cells y) {
+        // Row-form x * y: x applied first, then y.
+        long a11 = (long) Port.cellsAt(x, 0);
+        long a12 = (long) Port.cellsAt(x, 1);
+        long a21 = (long) Port.cellsAt(x, 2);
+        long a22 = (long) Port.cellsAt(x, 3);
+        long a41 = (long) Port.cellsAt(x, 4);
+        long a42 = (long) Port.cellsAt(x, 5);
+        long b11 = (long) Port.cellsAt(y, 0);
+        long b12 = (long) Port.cellsAt(y, 1);
+        long b21 = (long) Port.cellsAt(y, 2);
+        long b22 = (long) Port.cellsAt(y, 3);
+        mxSet(out, mxRound((a11 * b11) + (a12 * b21)), mxRound((a11 * b12) + (a12 * b22)), mxRound((a21 * b11) + (a22 * b21)), mxRound((a21 * b12) + (a22 * b22)), mxRound((a41 * b11) + (a42 * b21)) + Port.cellsAt(y, 4), mxRound((a41 * b12) + (a42 * b22)) + Port.cellsAt(y, 5));
+        return 0;
+    }
+    public static int mxBad() {
+        return -2147483647;
+    }
+    public static int mxUnitIs(byte[] b, Port.Cells t, int i, int k) {
+        return ipWord(b, tkUnit(t, i), tkTo(t, i), k);
+    }
+    public static int mxLength(byte[] b, Port.Cells t, int f, int e) {
+        // An absolute length argument in layout units, or `mx-bad`.
+        if ((e - f) != 1) {
+            return mxBad();
+        }
+        Port.Cells n = Port.newCells();
+        long v = valueOf(b, t, f, n);
+        int k = tkKind(t, f);
+        if ((k == tkNum()) && (v == ((long) 0))) {
+            return 0;
+        }
+        if (k != tkDim()) {
+            return mxBad();
+        }
+        // v is at a millionth of the unit; a layout unit is a 64th px.
+        if (mxUnitIs(b, t, f, 92) == 1) {
+            return (int) ((v * ((long) 64)) / Anum.anMicro());
+        }
+        if (mxUnitIs(b, t, f, 93) == 1) {
+            return (int) ((v * ((long) 6144)) / Anum.anMicro());
+        }
+        if (mxUnitIs(b, t, f, 94) == 1) {
+            return (int) ((v * ((long) 241890)) / (Anum.anMicro() * ((long) 100)));
+        }
+        if (mxUnitIs(b, t, f, 95) == 1) {
+            return (int) ((v * ((long) 241890)) / (Anum.anMicro() * ((long) 1000)));
+        }
+        if (mxUnitIs(b, t, f, 96) == 1) {
+            return (int) ((v * ((long) 241890)) / (Anum.anMicro() * ((long) 4000)));
+        }
+        if (mxUnitIs(b, t, f, 97) == 1) {
+            return (int) ((v * ((long) 256)) / (Anum.anMicro() * ((long) 3)));
+        }
+        if (mxUnitIs(b, t, f, 98) == 1) {
+            return (int) ((v * ((long) 1024)) / Anum.anMicro());
+        }
+        return mxBad();
+    }
+    public static int mxAngle(byte[] b, Port.Cells t, int f, int e) {
+        // An angle argument in a 64th of a degree, or `mx-bad`.
+        if ((e - f) != 1) {
+            return mxBad();
+        }
+        Port.Cells n = Port.newCells();
+        long v = valueOf(b, t, f, n);
+        if ((tkKind(t, f) == tkNum()) && (v == ((long) 0))) {
+            return 0;
+        }
+        if (ipClass(b, t, f) != ucAngle()) {
+            return mxBad();
+        }
+        return (int) ((inCanonical(b, t, f, v) * ((long) 64)) / Anum.anMicro());
+    }
+    public static int mxNumber(byte[] b, Port.Cells t, int f, int e) {
+        // A number (or a percentage, for a scale) at 65536, or `mx-bad`.
+        if ((e - f) != 1) {
+            return mxBad();
+        }
+        Port.Cells n = Port.newCells();
+        long v = valueOf(b, t, f, n);
+        if (tkKind(t, f) == tkNum()) {
+            return (int) ((v * ((long) 65536)) / Anum.anMicro());
+        }
+        if (tkKind(t, f) == tkPct()) {
+            return (int) ((v * ((long) 65536)) / (Anum.anMicro() * ((long) 100)));
+        }
+        return mxBad();
+    }
+    public static int mxFn(Port.Cells m, byte[] b, Port.Cells t, int i, int e) {
+        // Transform function `t[i..e)` as a row-form matrix: 1, or 0 when
+        // it is not one this module can write (see the header).
+        int k = firstWord(b, t, i, 27, 47);
+        Port.Cells cuts = Port.newCells();
+        int n = argsOf(t, i, e, cuts);
+        Port.Cells v = Port.newCells();
+        int q = 0;
+        while (q < n) {
+            int f = ipItemFrom(cuts, q);
+            int g = ipItemTo(cuts, q);
+            int x = mxBad();
+            if ((k >= 27) && (k <= 29)) {
+                x = mxLength(b, t, f, g);
+            } else if (((k >= 32) && (k <= 34)) || (k == 45)) {
+                x = mxNumber(b, t, f, g);
+            } else {
+                x = mxAngle(b, t, f, g);
+            }
+            if (x == mxBad()) {
+                return 0;
+            }
+            Port.cellsPush(v, x);
+            q += 1;
+        }
+        if (n == 0) {
+            return 0;
+        }
+        if (k == 27) {
+            if (n > 2) {
+                return 0;
+            }
+            mxSet(m, 65536, 0, 0, 65536, Port.cellsAt(v, 0), 0);
+            if (n == 2) {
+                Port.cellsSet(m, 5, Port.cellsAt(v, 1));
+            }
+            return 1;
+        }
+        if (k == 28) {
+            mxSet(m, 65536, 0, 0, 65536, Port.cellsAt(v, 0), 0);
+            return eqi(n, 1);
+        }
+        if (k == 29) {
+            mxSet(m, 65536, 0, 0, 65536, 0, Port.cellsAt(v, 0));
+            return eqi(n, 1);
+        }
+        if (k == 32) {
+            if (n > 2) {
+                return 0;
+            }
+            mxSet(m, Port.cellsAt(v, 0), 0, 0, Port.cellsAt(v, n - 1), 0, 0);
+            return 1;
+        }
+        if (k == 33) {
+            mxSet(m, Port.cellsAt(v, 0), 0, 0, 65536, 0, 0);
+            return eqi(n, 1);
+        }
+        if (k == 34) {
+            mxSet(m, 65536, 0, 0, Port.cellsAt(v, 0), 0, 0);
+            return eqi(n, 1);
+        }
+        if ((k == 37) || (k == 40)) {
+            int c = Trig.tgCos(Port.cellsAt(v, 0));
+            int sn = Trig.tgSin(Port.cellsAt(v, 0));
+            mxSet(m, c, sn, 0 - sn, c, 0, 0);
+            return eqi(n, 1);
+        }
+        if (k == 42) {
+            if (n > 2) {
+                return 0;
+            }
+            mxSet(m, 65536, ifI(eqi(n, 2), Trig.tgTan(Port.cellsAt(v, n - 1)), 0), Trig.tgTan(Port.cellsAt(v, 0)), 65536, 0, 0);
+            return 1;
+        }
+        if (k == 43) {
+            mxSet(m, 65536, 0, Trig.tgTan(Port.cellsAt(v, 0)), 65536, 0, 0);
+            return eqi(n, 1);
+        }
+        if (k == 44) {
+            mxSet(m, 65536, Trig.tgTan(Port.cellsAt(v, 0)), 0, 65536, 0, 0);
+            return eqi(n, 1);
+        }
+        if (k == 45) {
+            if (n != 6) {
+                return 0;
+            }
+            // matrix()'s e and f are px numbers: read as numbers at
+            // 65536, they are a 1024th of a layout unit.
+            mxSet(m, Port.cellsAt(v, 0), Port.cellsAt(v, 1), Port.cellsAt(v, 2), Port.cellsAt(v, 3), Port.cellsAt(v, 4) / 1024, Port.cellsAt(v, 5) / 1024);
+            return 1;
+        }
+        return 0;
+    }
+    public static int mxList(Port.Cells m, byte[] b, Port.Cells t, Port.Cells fns, int from, int to) {
+        // Functions from..to of a list (`tf-list`'s spans) multiplied into
+        // one matrix, each applied after those on its right: 1, or 0.
+        Port.Cells f = Port.newCells();
+        Port.Cells r = Port.newCells();
+        int k = from;
+        mxSet(m, 65536, 0, 0, 65536, 0, 0);
+        while (k < to) {
+            if (mxFn(f, b, t, Port.cellsAt(fns, k * 2), Port.cellsAt(fns, (k * 2) + 1)) == 0) {
+                return 0;
+            }
+            mxMul(r, f, m);
+            mxSet(m, Port.cellsAt(r, 0), Port.cellsAt(r, 1), Port.cellsAt(r, 2), Port.cellsAt(r, 3), Port.cellsAt(r, 4), Port.cellsAt(r, 5));
+            k += 1;
+        }
+        return 1;
+    }
+    public static int mxDiv(int x, int s) {
+        return (int) ((((long) x) * ((long) 65536)) / ((long) s));
+    }
+    public static int mxDecompose(Port.Cells d, Port.Cells m) {
+        // css-transforms-1 20.3's 2D decomposition into `d`: translate x,
+        // y, scale x, y, angle, then the remaining m11 m12 m21 m22.
+        int r0x = Port.cellsAt(m, 0);
+        int r0y = Port.cellsAt(m, 1);
+        int r1x = Port.cellsAt(m, 2);
+        int r1y = Port.cellsAt(m, 3);
+        int sx = Lu.luRoot((((long) r0x) * ((long) r0x)) + (((long) r0y) * ((long) r0y)));
+        int sy = Lu.luRoot((((long) r1x) * ((long) r1x)) + (((long) r1y) * ((long) r1y)));
+        long det = (((long) r0x) * ((long) r1y)) - (((long) r0y) * ((long) r1x));
+        int angle = 0;
+        if (det < ((long) 0)) {
+            if (r0x < r1y) {
+                sx = 0 - sx;
+            } else {
+                sy = 0 - sy;
+            }
+        }
+        if (sx != 0) {
+            r0x = mxDiv(r0x, sx);
+            r0y = mxDiv(r0y, sx);
+        }
+        if (sy != 0) {
+            r1x = mxDiv(r1x, sy);
+            r1y = mxDiv(r1y, sy);
+        }
+        if ((r0x != 0) || (r0y != 0)) {
+            angle = Trig.tgAtan2(r0x, r0y) - Trig.tgQuarter();
+            if (angle > (2 * Trig.tgQuarter())) {
+                angle -= Trig.tgTurn();
+            }
+        }
+        if (angle != 0) {
+            int sn = 0 - r0y;
+            int cs = r0x;
+            int m11 = r0x;
+            int m12 = r0y;
+            int m21 = r1x;
+            int m22 = r1y;
+            r0x = mxRound((((long) cs) * ((long) m11)) + (((long) sn) * ((long) m21)));
+            r0y = mxRound((((long) cs) * ((long) m12)) + (((long) sn) * ((long) m22)));
+            r1x = mxRound((((long) cs) * ((long) m21)) - (((long) sn) * ((long) m11)));
+            r1y = mxRound((((long) cs) * ((long) m22)) - (((long) sn) * ((long) m12)));
+        }
+        Port.cellsDrop(d, 0);
+        Port.cellsPush(d, Port.cellsAt(m, 4));
+        Port.cellsPush(d, Port.cellsAt(m, 5));
+        Port.cellsPush(d, sx);
+        Port.cellsPush(d, sy);
+        Port.cellsPush(d, angle);
+        Port.cellsPush(d, r0x);
+        Port.cellsPush(d, r0y);
+        Port.cellsPush(d, r1x);
+        Port.cellsPush(d, r1y);
+        return 0;
+    }
+    public static int mxLerp(int x, int y, long p) {
+        return (int) lerp((long) x, (long) y, p);
+    }
+    public static int mxPut(Port.Bytes out, int v, int scale) {
+        return Anum.anPut(out, (long) v, (long) scale, 6);
+    }
+    public static int ipMxMix(Port.Bytes out, Port.Cells ma, Port.Cells mb, long p) {
+        // Two row-form matrices interpolated by decomposition (css-
+        // transforms-1 20.3/20.4), written as `matrix(...)`.
+        Port.Cells da = Port.newCells();
+        Port.Cells db = Port.newCells();
+        int sxa = 0;
+        int sya = 0;
+        int aa = 0;
+        int ab = 0;
+        Port.Cells t = Port.newCells();
+        Port.Cells r = Port.newCells();
+        Port.Cells k = Port.newCells();
+        Port.Cells w = Port.newCells();
+        mxDecompose(da, ma);
+        mxDecompose(db, mb);
+        sxa = Port.cellsAt(da, 2);
+        sya = Port.cellsAt(da, 3);
+        aa = Port.cellsAt(da, 4);
+        ab = Port.cellsAt(db, 4);
+        if (((sxa < 0) && (Port.cellsAt(db, 3) < 0)) || ((sya < 0) && (Port.cellsAt(db, 2) < 0))) {
+            sxa = 0 - sxa;
+            sya = 0 - sya;
+            if (aa < 0) {
+                aa += 2 * Trig.tgQuarter();
+            } else {
+                aa -= 2 * Trig.tgQuarter();
+            }
+        }
+        if (aa == 0) {
+            aa = Trig.tgTurn();
+        }
+        if (ab == 0) {
+            ab = Trig.tgTurn();
+        }
+        if ((aa - ab) > (2 * Trig.tgQuarter())) {
+            aa -= Trig.tgTurn();
+        }
+        if ((ab - aa) > (2 * Trig.tgQuarter())) {
+            ab -= Trig.tgTurn();
+        }
+        int tx = mxLerp(Port.cellsAt(da, 0), Port.cellsAt(db, 0), p);
+        int ty = mxLerp(Port.cellsAt(da, 1), Port.cellsAt(db, 1), p);
+        int sx = mxLerp(sxa, Port.cellsAt(db, 2), p);
+        int sy = mxLerp(sya, Port.cellsAt(db, 3), p);
+        int an = mxLerp(aa, ab, p);
+        int cs = Trig.tgCos(an);
+        int sn = Trig.tgSin(an);
+        mxSet(t, 65536, 0, 0, 65536, tx, ty);
+        mxSet(r, cs, sn, 0 - sn, cs, 0, 0);
+        mxMul(w, r, t);
+        mxSet(k, mxLerp(Port.cellsAt(da, 5), Port.cellsAt(db, 5), p), mxLerp(Port.cellsAt(da, 6), Port.cellsAt(db, 6), p), mxLerp(Port.cellsAt(da, 7), Port.cellsAt(db, 7), p), mxLerp(Port.cellsAt(da, 8), Port.cellsAt(db, 8), p), 0, 0);
+        mxMul(t, k, w);
+        say(out, 45);
+        Port.bytesPush(out, 40);
+        mxPut(out, mxRound(((long) Port.cellsAt(t, 0)) * ((long) sx)), 65536);
+        putArgsSep(out);
+        mxPut(out, mxRound(((long) Port.cellsAt(t, 1)) * ((long) sx)), 65536);
+        putArgsSep(out);
+        mxPut(out, mxRound(((long) Port.cellsAt(t, 2)) * ((long) sy)), 65536);
+        putArgsSep(out);
+        mxPut(out, mxRound(((long) Port.cellsAt(t, 3)) * ((long) sy)), 65536);
+        putArgsSep(out);
+        mxPut(out, Port.cellsAt(t, 4), 64);
+        putArgsSep(out);
+        mxPut(out, Port.cellsAt(t, 5), 64);
+        Port.bytesPush(out, 41);
+        return 1;
+    }
+    public static int tfDecomposeMix(Port.Bytes out, byte[] a, Port.Cells ta, byte[] b, Port.Cells tb, long p, byte[] cc, int ccf, int cct) {
+        // css-transforms-2 10 for two lists that do not pair: the common
+        // prefix function by function, the rest as matrices. 1, or 0 when
+        // a remainder is not a matrix this module can write.
+        Port.Cells fa = Port.newCells();
+        Port.Cells fb = Port.newCells();
+        int na = tkCount(ta);
+        int nb = tkCount(tb);
+        int n = tfList(a, ta, 0, na, fa);
+        int m = tfList(b, tb, 0, nb, fb);
+        int k = 0;
+        Port.Cells xa = Port.newCells();
+        Port.Cells xb = Port.newCells();
+        if ((n < 0) || (m < 0)) {
+            return 0;
+        }
+        while ((k < n) && ((k < m) && ((ipTfFamily(a, ta, Port.cellsAt(fa, k * 2)) >= 0) && (ipTfFamily(a, ta, Port.cellsAt(fa, k * 2)) == ipTfFamily(b, tb, Port.cellsAt(fb, k * 2)))))) {
+            k += 1;
+        }
+        if (mxList(xa, a, ta, fa, k, n) == 0) {
+            return 0;
+        }
+        if (mxList(xb, b, tb, fb, k, m) == 0) {
+            return 0;
+        }
+        if (k > 0) {
+            int ae = tkFrom(ta, Port.cellsAt(fa, k * 2));
+            int be = tkFrom(tb, Port.cellsAt(fb, k * 2));
+            int as = tkFrom(ta, 0);
+            int bs = tkFrom(tb, 0);
+            if (ipMix(out, akTransform(), a, as, ae, b, bs, be, p, cc, ccf, cct) == 0) {
+                return 0;
+            }
+            Port.bytesPush(out, 32);
+        }
+        return ipMxMix(out, xa, xb, p);
+    }
+    public static int sizeSide(byte[] b, Port.Cells t, int kind, Port.Cells out) {
+        // What one side is: `out` gets basis from, to (tokens; -1 for
+        // `any`) and calc from, to (-1 for `size`). Answers 2 for a
+        // calc-size or an allowed keyword, 1 for a keyword that may not
+        // interpolate, 0 for a length-percentage.
+        Port.cellsDrop(out, 0);
+        int n = tkCount(t);
+        if ((n == 1) && (tkKind(t, 0) == tkIdent())) {
+            int w = firstWord(b, t, 0, 84, 99);
+            if ((wordAt(b, t, 0, wAuto()) == 1) || ((w == 85) || ((w == 86) || ((w == 87) || ((w == 91) || (w == 99)))))) {
+                Port.cellsPush(out, 0);
+                Port.cellsPush(out, 1);
+                Port.cellsPush(out, -1);
+                Port.cellsPush(out, -1);
+                if (kind == akSizeKeywords()) {
+                    return 2;
+                }
+                return 1;
+            }
+            return 1;
+        }
+        if ((n > 0) && ((wordAt(b, t, 0, wCalcSize()) == 1) && (spanEnd(t, 0, n) == n))) {
+            Port.Cells cuts = Port.newCells();
+            int k = argsOf(t, 0, n, cuts);
+            if (k != 2) {
+                return 1;
+            }
+            int bf = ipItemFrom(cuts, 0);
+            int be = ipItemTo(cuts, 0);
+            if (((be - bf) == 1) && (wordAt(b, t, bf, wAny()) == 1)) {
+                Port.cellsPush(out, -1);
+                Port.cellsPush(out, -1);
+            } else {
+                Port.cellsPush(out, bf);
+                Port.cellsPush(out, be);
+            }
+            Port.cellsPush(out, ipItemFrom(cuts, 1));
+            Port.cellsPush(out, ipItemTo(cuts, 1));
+            return 2;
+        }
+        Port.cellsPush(out, -1);
+        Port.cellsPush(out, -1);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, n);
+        return 0;
+    }
+    public static int sizeCalc(Port.Bytes out, byte[] b, Port.Cells t, Port.Cells side, long w) {
+        // `(X) * w`; a unitless 0 side (a <length>, css-values-4 6.1) is
+        // written `0px` for the sum's type.
+        Port.bytesPush(out, 40);
+        if (Port.cellsAt(side, 2) < 0) {
+            say(out, wSize());
+        } else {
+            int at = Port.bytesLen(out);
+            putSpan(out, b, t, Port.cellsAt(side, 2), Port.cellsAt(side, 3));
+            if ((Port.bytesLen(out) == (at + 1)) && (Port.bytesAt(out, at) == 48)) {
+                Port.bytesPush(out, 112);
+                Port.bytesPush(out, 120);
+            }
+        }
+        Port.bytesPush(out, 41);
+        Port.bytesPush(out, 32);
+        Port.bytesPush(out, 42);
+        Port.bytesPush(out, 32);
+        weight(out, w);
+        return 0;
+    }
+    public static int sizeMix(Port.Bytes out, int kind, byte[] a, int af, int at, byte[] b, int bf, int bt, long p, byte[] cc, int ccf, int cct) {
+        // -1 when neither side is a keyword or a calc-size (the value
+        // walk's), else `ip-mix`'s answer.
+        Port.Cells ta = Port.newCells();
+        Port.Cells tb = Port.newCells();
+        Port.Cells sa = Port.newCells();
+        Port.Cells sb = Port.newCells();
+        ipLex(a, af, at, ta);
+        ipLex(b, bf, bt, tb);
+        int ka = sizeSide(a, ta, kind, sa);
+        int kb = sizeSide(b, tb, kind, sb);
+        if ((ka == 0) && (kb == 0)) {
+            return -1;
+        }
+        if ((ka == 1) || (kb == 1)) {
+            ipDiscrete(out, a, af, at, b, bf, bt, p);
+            return 0;
+        }
+        // Both bases given: the same text, else no interpolation.
+        if ((Port.cellsAt(sa, 0) >= 0) && (Port.cellsAt(sb, 0) >= 0)) {
+            Port.Bytes xa = Port.newBytes();
+            Port.Bytes xb = Port.newBytes();
+            putSpan(xa, a, ta, Port.cellsAt(sa, 0), Port.cellsAt(sa, 1));
+            putSpan(xb, b, tb, Port.cellsAt(sb, 0), Port.cellsAt(sb, 1));
+            if (sameWord(Port.bytesBlob(xa), 0, Port.bytesLen(xa), Port.bytesBlob(xb), 0, Port.bytesLen(xb)) == 0) {
+                ipDiscrete(out, a, af, at, b, bf, bt, p);
+                return 0;
+            }
+        }
+        if (p <= ((long) 0)) {
+            copyBlob(out, a, af, at);
+            return 1;
+        }
+        if (p >= Anum.anOne()) {
+            copyBlob(out, b, bf, bt);
+            return 1;
+        }
+        say(out, wCalcSize());
+        Port.bytesPush(out, 40);
+        if (Port.cellsAt(sa, 0) >= 0) {
+            putSpan(out, a, ta, Port.cellsAt(sa, 0), Port.cellsAt(sa, 1));
+        } else if (Port.cellsAt(sb, 0) >= 0) {
+            putSpan(out, b, tb, Port.cellsAt(sb, 0), Port.cellsAt(sb, 1));
+        } else {
+            say(out, wAny());
+        }
+        putArgsSep(out);
+        sizeCalc(out, a, ta, sa, Anum.anOne() - p);
+        Port.bytesPush(out, 32);
+        Port.bytesPush(out, 43);
+        Port.bytesPush(out, 32);
+        sizeCalc(out, b, tb, sb, p);
+        Port.bytesPush(out, 41);
+        return 1;
     }
 }

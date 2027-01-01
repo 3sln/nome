@@ -557,6 +557,14 @@ func CcAnimationRank() int32 {
 	return ((4 * 1024) * 2) * CcLayerSpan()
 }
 
+func CcTransitionRank() int32 {
+	// VT4 (VT-134): a transition's declaration's rank -- the
+	// TRANSITION ORIGIN, precedence 8, above every other declaration,
+	// important UA ones included (css-cascade-5 6.1). One rank for all
+	// of them, as `cc-animation-rank`.
+	return ((8 * 1024) * 2) * CcLayerSpan()
+}
+
 func CcInlineRank(important int32) int32 {
 	// A `style` attribute declaration's rank, `cc-inline`'s: the
 	// author origin, the document's context, the style tier, no layer.

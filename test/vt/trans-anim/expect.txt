@@ -1,0 +1,9 @@
+canonical 413 92ddb9e74a6805ca
+frame 0s 666 b52d731d4df66edb
+frame 1s 676 ab3831b026928e5c
+frame 1.5s 678 b3ee3aa517831541
+frame 1.75s 690 7ae49e001dd54e5f
+frame 2s 680 e849912c3f1022ce
+frame 2.5s 681 0c888550c94b22f1
+frame 3s 673 1dfe6bd61190a3ac
+frame 4s 673 1dfe6bd61190a3ac

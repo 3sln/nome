@@ -4222,6 +4222,8 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		if aspectratio.ArSizeContained(model, b) == 1 {
 			held = 0
 		}
+		// VT4 (VT-137): `calc-size(auto, E)` is E of the lines' size.
+		held = blocklayout.BmCsApply(model, b, 0, held)
 		autoV[b] = 1
 		blocklayout.BmSetContentBlock(model, b)
 		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), held+pending)

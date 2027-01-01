@@ -1329,6 +1329,18 @@ internal static class Layoutfill {
                 Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmSizeKw(), code);
             }
         }
+        // VT4 (VT-137): a `calc-size()` with a keyword basis.
+        Port.Cells csz = Port.NewCells();
+        if (Usedlen.UlCalcSize(lens, el, blockK, csz) == 1) {
+            Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmCsBlock(), 1);
+            Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmCsBlockA(), Port.CellsAt(csz, 0));
+            Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmCsBlockB(), Port.CellsAt(csz, 1));
+        }
+        if (Usedlen.UlCalcSize(lens, el, pctK, csz) == 1) {
+            Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmCsInline(), 1);
+            Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmCsInlineA(), Port.CellsAt(csz, 0));
+            Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmCsInlineB(), Port.CellsAt(csz, 1));
+        }
         if (blockp != Sizing.SzAuto()) {
             Blocklayout.BmSetBlockPct(model, row, blockp);
             Blocklayout.BmSetBlockPctAdd(model, row, Usedlen.UlPctAdd(t, rows, lens, el, blockK));

@@ -1525,28 +1525,59 @@ public final class Document {
         }
     }
 
-    /** The render time's animations (VT3), null for a print render. */
+    /** The render time's animations and transitions (VT3, VT4), null for a print render. */
     AnimRun anim;
-    private java.util.List<StyleSheet> asheets = new java.util.ArrayList<>();
-    private java.util.List<Integer> aels = new java.util.ArrayList<>();
+    /** One box's declaration block at the animation or transition origin ({@code cw-animated}): the element, the pseudo-element (-1 none) and the rank. */
+    private record AnimBlock(StyleSheet s, int el, int want, int rank) {}
+    private java.util.List<AnimBlock> ablocks = new java.util.ArrayList<>();
 
     void cascadeOnce(Engine e) {
-        asheets.clear();
-        aels.clear();
+        ablocks.clear();
         cascadePass(e);
         // VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
-        // animated element's values at the animation origin; the Go half has
-        // why.
-        if (anim != null && animBlocks()) cascadePass(e);
+        // animated box's values at the animation origin and each
+        // transitioning one's at the transition origin (VT4); the Go half
+        // has why.
+        if (anim != null) {
+            java.util.List<AnimBlock> blocks = animBlocks(e);
+            if (!blocks.isEmpty()) {
+                ablocks = blocks;
+                cascadePass(e);
+            }
+        }
+    }
+
+    /** The {@code ::before}, {@code ::after} and {@code ::marker} cascades the animation doors read. */
+    private Port.Cells[] pseudoArenas(Engine e) {
+        return new Port.Cells[] {pseudoStyleCode(e, Selectors.psBefore()), pseudoStyleCode(e, Selectors.psAfter()),
+            pseudoStyleCode(e, Selectors.psMarker())};
+    }
+
+    /** Can the document's parsed sheets animate or transition (VT-139)? The style attributes are sheets too. */
+    private boolean animates(Port.Cells kt) {
+        if (Keyframes.kfRules(kt) > 0) return true;
+        for (StyleSheet sh : sheets)
+            if (Transit.trSheetAny(sh.rules, sh.decls) == 1 || Conds.cdAnyStarting(sh.applies) == 1) return true;
+        for (StyleSheet sh : inline)
+            if (Transit.trSheetAny(sh.rules, sh.decls) == 1) return true;
+        return false;
+    }
+
+    /** Has any sheet a {@code @starting-style} rule? */
+    private boolean startingAny() {
+        for (StyleSheet sh : sheets) if (Conds.cdAnyStarting(sh.applies) == 1) return true;
+        return false;
     }
 
     /**
-     * The animation step between the two cascades: the document's
-     * {@code @keyframes}, its elements' facts, the ledger its run folds them
-     * into, and each animated element's block at the run's time, parsed as a
-     * style attribute is. False without a {@code @keyframes} rule.
+     * The animation step between the two cascades (VT-127, VT-133): the
+     * document's {@code @keyframes}, its boxes' animation and transition
+     * facts, the ledger its run folds them into, and each animated box's
+     * declaration blocks at the run's time, parsed as a style attribute is.
+     * The Go half's {@code animBlocks} has why.
      */
-    private boolean animBlocks() {
+    private java.util.List<AnimBlock> animBlocks(Engine e) {
+        java.util.List<AnimBlock> blocks = new java.util.ArrayList<>();
         Port.Cells kt = Port.newCells(), kf = Port.newCells(), kd = Port.newCells();
         Port.Bytes kb = Port.newBytes();
         for (StyleSheet sh : sheets) {
@@ -1554,39 +1585,121 @@ public final class Document {
             Keyframes.kfSheet(kt, kf, kd, kb, sh.rules, sh.toks, sh.src, sh.applies, sh.owner,
                 ords.get(sh.origin), sh.origin, cnames, ctext, pcseen);
         }
-        if (Keyframes.kfRules(kt) == 0) return false;
-        Keyframes.kfFinish(kt, kb);
-        Port.Cells keys = Port.newCells(), facts = Port.newCells();
-        Port.Bytes fb = Port.newBytes();
-        Animate.amKeys(nodes, anim.fixed, keys);
-        Animate.amFacts(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4], cw[0], keys, facts, fb);
         AnimRun r = anim;
-        if (r.want) {
-            r.missing = true;
-            return false;
+        if (!animates(kt) && (r.use == null || Transit.trCount(r.use.tx) == 0)
+                && (r.prev == null || (Transit.trCount(r.prev.tx) == 0 && Animate.amCount(r.prev.cells) == 0)) && !r.want)
+            return blocks;
+        Keyframes.kfFinish(kt, kb);
+        Port.Cells keys = Port.newCells();
+        Animate.amKeys(nodes, anim.fixed, keys);
+        Port.Cells[] ps = pseudoArenas(e);
+        AnimRun.Ledger l = r.use;
+        if (l == null) {
+            if (r.want) {
+                r.missing = true;
+                return blocks;
+            }
+            AnimRun.Ledger old = r.prev != null ? r.prev : new AnimRun.Ledger();
+            Port.Cells facts = Port.newCells();
+            Port.Bytes fb = Port.newBytes();
+            Animate.amFacts(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+                ps[0], ps[1], ps[2], cw[0], keys, facts, fb);
+            AnimRun.Ledger f = new AnimRun.Ledger();
+            Animate.amFold(old.cells, old.b, facts, fb, r.gn, r.gd, f.cells, f.b);
+            r.cuts = Transit.trCuts(old.cells, old.tx, cw[0], keys, r.gn, r.gd);
+            if (!transitions(e, kt, kf, kd, kb, keys, old, f)) return blocks;
+            r.folded = f;
+            if (r.facts) return blocks;
+            ps = pseudoArenas(e);
+            l = f;
         }
-        AnimRun.Ledger old = r.prev != null ? r.prev : new AnimRun.Ledger();
-        AnimRun.Ledger l = new AnimRun.Ledger();
-        Animate.amFold(old.cells, old.b, facts, fb, r.gn, r.gd, l.cells, l.b);
-        r.folded = l;
-        if (r.facts) return false;
-        Port.Bytes out = Port.newBytes();
-        Port.Cells idx = Port.newCells();
-        int n = Animate.amBlocks(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
-            kt, kf, kd, kb, l.cells, l.b, r.tn, r.td, out, idx);
+        Port.Cells tv = Port.newCells(), used = Port.newCells(), idx = Port.newCells(), vals = Port.newCells();
+        Port.Bytes tvb = Port.newBytes(), out = Port.newBytes();
+        Transit.trValues(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], l.tx, l.txb, r.tn, r.td, tv, tvb);
+        Animate.amBlocks(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], kt, kf, kd, kb, l.cells, l.b, r.tn, r.td, tv, tvb, used, out, idx, vals);
+        Transit.trBlocks(cnames, ctext, tv, tvb, used, out, idx);
         byte[] all = Port.bytesBlob(out);
+        int n = Port.cellsLen(idx) / 5;
         for (int i = 0; i < n; i++) {
-            int at = Port.cellsAt(idx, i * 3 + 1), size = Port.cellsAt(idx, i * 3 + 2);
+            int at = Port.cellsAt(idx, i * 5 + 2), size = Port.cellsAt(idx, i * 5 + 3);
             StyleSheet is = new StyleSheet(new byte[0], Cascade.orAuthor(), 0, true);
             Port.Bytes src = Port.newBytes();
             is.at = Resolvesheet.rbStyleAttr(java.util.Arrays.copyOfRange(all, at, at + size), src,
                 is.rules, is.decls, is.sels, is.toks, cnames, ctext, pcseen);
             if (is.at < 0) continue;
             is.src = Port.bytesBlob(src);
-            asheets.add(is);
-            aels.add(Port.cellsAt(idx, i * 3));
+            int rank = Port.cellsAt(idx, i * 5 + 4) == 1 ? Cascade.ccTransitionRank() : Cascade.ccAnimationRank();
+            blocks.add(new AnimBlock(is, Port.cellsAt(idx, i * 5), Port.cellsAt(idx, i * 5 + 1), rank));
         }
-        return !asheets.isEmpty();
+        return blocks;
+    }
+
+    /**
+     * Folds the document's transitions into {@code f} (VT4,
+     * {@code nome.transit}); the Go half's {@code transitions} has why. False
+     * when the run must be retried with a snapshot.
+     */
+    private boolean transitions(Engine e, Port.Cells kt, Port.Cells kf, Port.Cells kd, Port.Bytes kb,
+                                Port.Cells keys, AnimRun.Ledger old, AnimRun.Ledger f) {
+        AnimRun r = anim;
+        Port.Cells[] ps = pseudoArenas(e);
+        Port.Cells facts = Port.newCells();
+        Port.Bytes fb = Port.newBytes();
+        Transit.trFacts(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], cw[0], keys, old.tx, facts, fb);
+        if (Transit.trFactsCount(facts) == 0) return true;
+        Port.Cells snap = Port.newCells();
+        Port.Bytes sb = Port.newBytes();
+        if (r.snap != null) {
+            Document s = r.snap;
+            Port.Cells skeys = Port.newCells();
+            Animate.amKeys(s.nodes, s.anim.fixed, skeys);
+            Port.Cells[] sp = s.pseudoArenas(e);
+            Transit.trSnap(s.style, s.styleIndex, s.nodes, s.cnames, s.ctext, s.cdt, s.cw[3], s.cw[4],
+                sp[0], sp[1], sp[2], s.cw[0], skeys, facts, snap, sb);
+        } else if (r.prev != null) {
+            r.needSnap = true;
+            r.missing = true;
+            return false;
+        }
+        // THE AFTER-CHANGE STYLE has the animations the before-change style
+        // had, at the group's time (css-transitions-1 3: the before-change
+        // style's animation-* values), not the ones this group starts.
+        Port.Cells tv = Port.newCells(), used = Port.newCells(), aidx = Port.newCells(), avals = Port.newCells();
+        Port.Bytes tvb = Port.newBytes(), aout = Port.newBytes();
+        Animate.amBlocks(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], kt, kf, kd, kb, old.cells, old.b, r.gn, r.gd, tv, tvb, used, aout, aidx, avals);
+        Port.Cells after = Port.newCells();
+        Port.Bytes ab = Port.newBytes();
+        Transit.trAfter(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], facts, avals, aout, after, ab);
+        Port.Cells st = Port.newCells();
+        Port.Bytes stb = Port.newBytes();
+        if (Transit.trWantsStart(facts, snap) == 1 && startingAny()) {
+            java.util.List<Port.Cells> saved = new java.util.ArrayList<>();
+            for (StyleSheet sh : sheets) {
+                Port.Cells keep = Port.newCells(), a = Port.newCells();
+                Morph.vtCopy(sh.applies, keep);
+                Conds.cdStarting(sh.applies, a);
+                Morph.vtCopy(a, sh.applies);
+                saved.add(keep);
+            }
+            java.util.List<AnimBlock> held = ablocks;
+            ablocks = new java.util.ArrayList<>();
+            cascadePass(e);
+            Port.Cells[] sp = pseudoArenas(e);
+            Transit.trStart(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+                sp[0], sp[1], sp[2], facts, snap, st, stb);
+            for (int i = 0; i < sheets.size(); i++) Morph.vtCopy(saved.get(i), sheets.get(i).applies);
+            cascadePass(e);
+            ablocks = held;
+            ps = pseudoArenas(e);
+        }
+        Transit.trFold(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            ps[0], ps[1], ps[2], old.tx, old.txb, facts, fb, snap, sb, after, ab, st, stb, r.gn, r.gd, f.tx, f.txb);
+        return true;
     }
 
     private void cascadePass(Engine e) {
@@ -1650,10 +1763,10 @@ public final class Document {
                 Cascadeloop.cwInline(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
                     is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
             }
-            for (int k = 0; k < asheets.size(); k++) {
-                StyleSheet as = asheets.get(k);
+            for (AnimBlock k : ablocks) {
+                StyleSheet as = k.s();
                 Cascadeloop.cwAnimated(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
-                    as.rules, as.decls, as.src, as.toks, as.at, aels.get(k));
+                    as.rules, as.decls, as.src, as.toks, as.at, k.el(), k.want(), k.rank());
             }
             int n2 = Cascadeloop.cwBatchesBegin(c[0], c[5], b[0], b[3], style);
             int lo = 0;
@@ -1685,10 +1798,10 @@ public final class Document {
             Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
         }
-        for (int k = 0; k < asheets.size(); k++) {
-            StyleSheet as = asheets.get(k);
+        for (AnimBlock k : ablocks) {
+            StyleSheet as = k.s();
             Cascadeloop.cwAnimated(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
-                as.rules, as.decls, as.src, as.toks, as.at, aels.get(k));
+                as.rules, as.decls, as.src, as.toks, as.at, k.el(), k.want(), k.rank());
         }
         Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], nodes, style, styleIndex);

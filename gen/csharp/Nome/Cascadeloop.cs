@@ -1338,7 +1338,7 @@ internal static class Cascadeloop {
         }
         r = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
         while (r >= 0) {
-            if (Conds.CdApplies(applies, r) >= 1) {
+            if ((Conds.CdApplies(applies, r) >= 1) && (Conds.CdApplies(applies, r) <= 2)) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
                     int start = next;
                     int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
@@ -1452,11 +1452,14 @@ internal static class Cascadeloop {
         }
         return which;
     }
-    public static int CwAnimated(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells rules, Port.Cells decls, byte[] b, Port.Cells toks, int at, int el) {
+    public static int CwAnimated(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells rules, Port.Cells decls, byte[] b, Port.Cells toks, int at, int el, int want, int rank) {
         // VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s
         // declaration block for `el` at one time, handed in after its
         // `style` attribute: `cw-inline`'s match with the animation
         // origin's rank. Answers its `which`.
+        // VT4: for the pseudo-element `want` (-1 the element itself), at
+        // `rank` (`cc-animation-rank`, or `cc-transition-rank` for
+        // `nome.transit`'s block).
         int which = CwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks);
         int start = Port.CellsLen(cdr) / CwDeclStride();
         int pos = CwPosOf(cel, el);
@@ -1466,14 +1469,14 @@ internal static class Cascadeloop {
             Port.CellsPush(cdr, Sheet.DeclAt(decls, d, Sheet.DfProp()));
             Port.CellsPush(cdr, which);
             Port.CellsPush(cdr, d);
-            Port.CellsPush(cdr, Cascade.CcAnimationRank());
+            Port.CellsPush(cdr, rank);
             Port.CellsPush(cdr, Cascade.OrAuthor());
             many += 1;
             d = Sheet.DeclAt(decls, d, Sheet.DfNext());
         }
         if ((many > 0) && (pos >= 0)) {
             Port.CellsPush(cmt, pos);
-            Port.CellsPush(cmt, -1);
+            Port.CellsPush(cmt, want);
             Port.CellsPush(cmt, start);
             Port.CellsPush(cmt, many);
             Port.CellsPush(cmt, 0);

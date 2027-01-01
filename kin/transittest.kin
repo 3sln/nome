@@ -1,0 +1,125 @@
+;; VT4's transition laws (`nome.transit`, VT-133): css-transitions-1 3's
+;; steps for one property, ported from WPT css/css-transitions --
+;; before-change style (`before-change-style.html` et al., a transition
+;; runs from the before-change value; none without one, the
+;; `starting-style` tests' premise), the reversing shortening factor
+;; (`transition-reversing-*`: |output x factor + 1 - factor|, the duration
+;; and a negative delay shortened by it), a change mid-run starting anew
+;; from the current value, cancellation (`transitioncancel-*`: the current
+;; value already the new one), zero combined duration, the same end value
+;; carrying on, and `transition-behavior` (`allow-discrete`). The expected
+;; values are worked by hand from the steps, not read back from the code.
+(ns nome.transittest
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes bytes-len bytes-at
+                               bytes-push]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-push cells-set]]
+            [nome.vtime :refer [vt-put]]
+            [nome.interp :refer [ak-value ak-discrete ak-display]]
+            [nome.transit :refer [tr-step tr-value tr-count tr-fs]]
+            [kin.lang :refer [defn comment return let set while if do + - * < == !=]]))
+
+(defn ^I32 same [^Bytes got ^Blob want]
+  (if (!= (bytes-len got) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len got))
+      (do (if (!= (bytes-at got i) (blob-u8 want i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 fact [^:mut ^Cells facts ^:mut ^Bytes fb ^I32 kind ^I32 allow
+                 ^I64 dn ^I64 dd ^I64 ln ^I64 ld]
+  (comment "One facts row: key 0, node 0, no pseudo-element, property 0,")
+  (comment "the kind, duration dn/dd and delay ln/ld seconds, linear.")
+  (let [^I32 o (cells-len facts) ^:mut ^I32 c 0 ^Blob ease (text-blob "linear") ^I32 at (bytes-len fb)]
+    (while (< c (tr-fs)) (do (cells-push facts 0) (set c (+ c 1))))
+    (vt-put facts (+ o 6) dn dd)
+    (vt-put facts (+ o 9) ln ld)
+    (set c 0)
+    (while (< c (blob-len ease)) (do (bytes-push fb (blob-u8 ease c)) (set c (+ c 1))))
+    (cells-set facts (+ o 2) -1)
+    (cells-set facts (+ o 4) kind)
+    (cells-set facts (+ o 5) allow)
+    (cells-set facts (+ o 12) at)
+    (cells-set facts (+ o 13) (blob-len ease))
+    (return 0)))
+
+(defn ^I32 at [^Cells x ^Bytes xb ^I64 tn ^I64 td ^Blob want]
+  (comment "1 when running transition 0's value at tn/td is `want`.")
+  (let [^Bytes out (new-bytes)]
+    (if (== (tr-value x xb 0 tn td out) 0) (return 0))
+    (return (same out want))))
+
+(defn ^I32 starts [^I32 kind ^I32 allow ^I64 dn ^I64 ln ^I64 ld ^Blob bv ^I32 hasb ^Blob av]
+  (comment "Does a transition start at 0 with no running one, duration dn")
+  (comment "seconds and delay ln/ld?")
+  (let [^Cells facts (new-cells) ^Bytes fb (new-bytes) ^Cells old (new-cells) ^Bytes ob (new-bytes)
+        ^Cells x (new-cells) ^Bytes xb (new-bytes)]
+    (fact facts fb kind allow dn (i64 1) ln ld)
+    (return (tr-step x xb old ob facts fb 0 bv hasb av (i64 0) (i64 1)))))
+
+(deftest test-transitions
+  (let [^Cells facts (new-cells) ^Bytes fb (new-bytes) ^Cells none (new-cells) ^Bytes nb (new-bytes)
+        ^Cells x1 (new-cells) ^Bytes x1b (new-bytes)]
+    (fact facts fb (ak-value) 0 (i64 1) (i64 1) (i64 0) (i64 1))
+    (comment "0px to 100px over 1s, started at 0.")
+    (assert-eq (tr-step x1 x1b none nb facts fb 0 (text-blob "0px") 1 (text-blob "100px") (i64 0) (i64 1)) 1
+               "before-change 0px, after-change 100px: a transition starts")
+    (assert-eq (at x1 x1b (i64 1) (i64 2) (text-blob "50px")) 1 "and runs from the before-change value")
+    (assert-eq (tr-value x1 x1b 0 (i64 1) (i64 1) nb) 0 "and is done at its end")
+    (let [^Cells xr (new-cells) ^Bytes xrb (new-bytes)]
+      (comment "REVERSING at 0.25s: factor |0.25 x 1 + 1 - 1| = 0.25, so 0.25s")
+      (comment "from the current 25px back to 0px.")
+      (assert-eq (tr-step xr xrb x1 x1b facts fb 0 (text-blob "25px") 1 (text-blob "0px") (i64 1) (i64 4)) 1
+                 "the old start value again: a reversing transition")
+      (assert-eq (at xr xrb (i64 1) (i64 4) (text-blob "25px")) 1 "from the current value")
+      (assert-eq (at xr xrb (i64 3) (i64 8) (text-blob "12.5px")) 1 "over the duration shortened by the factor")
+      (assert-eq (tr-value xr xrb 0 (i64 1) (i64 2) nb) 0 "and done after it")
+      (let [^Cells y (new-cells) ^Bytes yb (new-bytes)]
+        (comment "AND BACK at 5/16s (18.75px): factor |0.25 x 0.25 + 1 - 0.25|")
+        (comment "= 0.8125, so 0.8125s from 18.75px to 100px, halfway at 23/32s.")
+        (assert-eq (tr-step y yb xr xrb facts fb 0 (text-blob "18.75px") 1 (text-blob "100px") (i64 5) (i64 16)) 1
+                   "reversing the reversal")
+        (assert-eq (at y yb (i64 23) (i64 32) (text-blob "59.375px")) 1 "its factor compounds the old one")))
+    (let [^Cells x2 (new-cells) ^Bytes xb2 (new-bytes)]
+      (assert-eq (tr-step x2 xb2 x1 x1b facts fb 0 (text-blob "50px") 1 (text-blob "200px") (i64 1) (i64 2)) 1
+                 "a new end value mid-run: a new transition")
+      (assert-eq (at x2 xb2 (i64 1) (i64 1) (text-blob "125px")) 1 "from the current value, over the whole duration"))
+    (let [^Cells x3 (new-cells) ^Bytes xb3 (new-bytes)]
+      (assert-eq (tr-step x3 xb3 x1 x1b facts fb 0 (text-blob "50px") 1 (text-blob "100px") (i64 1) (i64 2)) 1
+                 "the same end value: the running transition carries on")
+      (assert-eq (at x3 xb3 (i64 3) (i64 4) (text-blob "75px")) 1 "unrestarted"))
+    (let [^Cells x4 (new-cells) ^Bytes xb4 (new-bytes)]
+      (assert-eq (tr-step x4 xb4 x1 x1b facts fb 0 (text-blob "50px") 1 (text-blob "50px") (i64 1) (i64 2)) 0
+                 "the current value already the new end: cancelled")
+      (assert-eq (tr-count x4) 0 "and nothing runs"))
+    (let [^Cells x5 (new-cells) ^Bytes xb5 (new-bytes)]
+      (assert-eq (tr-step x5 xb5 x1 x1b facts fb 0 (text-blob "0px") 1 (text-blob "100px") (i64 2) (i64 1)) 0
+                 "a completed transition to the after-change value starts none")))
+  (assert-eq (starts (ak-value) 0 (i64 1) (i64 0) (i64 1) (text-blob "0px") 0 (text-blob "100px")) 0
+             "no before-change style (an inserted box, no @starting-style): none")
+  (assert-eq (starts (ak-value) 0 (i64 1) (i64 0) (i64 1) (text-blob "100px") 1 (text-blob "100px")) 0
+             "equal values: none")
+  (assert-eq (starts (ak-value) 0 (i64 0) (i64 0) (i64 1) (text-blob "0px") 1 (text-blob "100px")) 0
+             "zero duration: none")
+  (assert-eq (starts (ak-value) 0 (i64 1) (i64 -1) (i64 1) (text-blob "0px") 1 (text-blob "100px")) 0
+             "a combined duration of zero (1s, delay -1s): none")
+  (let [^Cells nfacts (new-cells) ^Bytes nfb (new-bytes) ^Cells nnone (new-cells) ^Bytes nnb (new-bytes)
+        ^Cells xn (new-cells) ^Bytes xnb (new-bytes)]
+    (fact nfacts nfb (ak-value) 0 (i64 1) (i64 1) (i64 -1) (i64 2))
+    (tr-step xn xnb nnone nnb nfacts nfb 0 (text-blob "0px") 1 (text-blob "100px") (i64 0) (i64 1))
+    (assert-eq (at xn xnb (i64 0) (i64 1) (text-blob "50px")) 1 "a negative delay starts part-way"))
+  (let [^Cells dfacts (new-cells) ^Bytes dfb (new-bytes) ^Cells dnone (new-cells) ^Bytes dnb (new-bytes)
+        ^Cells xd (new-cells) ^Bytes xdb (new-bytes)]
+    (fact dfacts dfb (ak-value) 0 (i64 1) (i64 1) (i64 1) (i64 2))
+    (tr-step xd xdb dnone dnb dfacts dfb 0 (text-blob "0px") 1 (text-blob "100px") (i64 0) (i64 1))
+    (assert-eq (at xd xdb (i64 1) (i64 4) (text-blob "0px")) 1 "a positive delay holds the start value (fills backwards)")
+    (assert-eq (at xd xdb (i64 1) (i64 1) (text-blob "50px")) 1 "and the duration runs after it"))
+  (assert-eq (starts (ak-discrete) 0 (i64 1) (i64 0) (i64 1) (text-blob "a") 1 (text-blob "b")) 0
+             "a discrete pair: none under transition-behavior: normal")
+  (assert-eq (starts (ak-discrete) 1 (i64 1) (i64 0) (i64 1) (text-blob "a") 1 (text-blob "b")) 1
+             "and one under allow-discrete")
+  (assert-eq (starts (ak-display) 0 (i64 1) (i64 0) (i64 1) (text-blob "none") 1 (text-blob "block")) 0
+             "display: none under normal")
+  (assert-eq (starts (ak-display) 1 (i64 1) (i64 0) (i64 1) (text-blob "none") 1 (text-blob "block")) 1
+             "and one under allow-discrete"))

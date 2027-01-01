@@ -3938,6 +3938,8 @@ final class Textpass {
             if (Aspectratio.arSizeContained(model, b) == 1) {
                 held = 0;
             }
+            // VT4 (VT-137): `calc-size(auto, E)` is E of the lines' size.
+            held = Blocklayout.bmCsApply(model, b, 0, held);
             Port.cellsSet(auto, b, 1);
             Blocklayout.bmSetContentBlock(model, b);
             Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), held + pending);

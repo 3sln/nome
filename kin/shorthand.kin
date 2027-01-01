@@ -31,7 +31,13 @@
 (ns nome.shorthand
   (:require [nome.featuretags :refer [ft-keyword]]
             [nome.custom :refer [var-at]]
-            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat prop-mask prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-webkit-line-clamp]]
+            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat prop-mask prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-webkit-line-clamp
+                               prop-transition-delay prop-transition-duration prop-transition-property
+                               prop-transition-timing-function prop-transition-behavior
+                               prop-animation-delay prop-animation-duration prop-animation-timing-function
+                               prop-animation-direction prop-animation-name prop-animation-fill-mode
+                               prop-animation-iteration-count prop-animation-play-state
+                               prop-animation-timeline]]
             [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
                                cells-set blob-u8 blob-len]]
@@ -945,7 +951,8 @@
          108 97 112 115 101 32 112 114 101 115 101 114 118 101 32 112 114 101
          115 101 114 118 101 45 98 114 101 97 107 115 32 119 114 97 112 32
          110 111 119 114 97 112 32 112 97 103 101 32 45 119 101 98 107 105
-         116 45 108 101 103 97 99 121]
+         116 45 108 101 103 97 99 121 32 97 108 108 32 48 115 32 101 97
+         115 101 32 110 111 114 109 97 108 32 114 117 110 110 105 110 103]
   :accessors {^I32 syn-text-len [^I32 ignored]
               ^I32 syn-byte-at [^I32 ignored ^I32 i]})
 
@@ -970,7 +977,12 @@
          0 68 4
          0 73 6
          0 80 4
-         0 85 14]
+         0 85 14
+         0 100 3
+         11 104 2
+         0 107 4
+         0 112 6
+         0 119 7]
   :accessors {^I32 syn-count [^I32 ignored]
               ^I32 syn-slot-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -989,6 +1001,32 @@
 (defn ^:pub ^I32 syn-nowrap [] (return 12))
 (defn ^:pub ^I32 syn-page [] (return 13))
 (defn ^:pub ^I32 syn-webkit-legacy [] (return 14))
+(defn ^:pub ^I32 syn-all [] (return 15))
+(defn ^:pub ^I32 syn-zero-s [] (return 16))
+(defn ^:pub ^I32 syn-ease [] (return 17))
+(defn ^:pub ^I32 syn-normal [] (return 18))
+(defn ^:pub ^I32 syn-running [] (return 19))
+
+(defn ^I32 syn-initial [^I32 row]
+  (comment "VT4 (VT-141): the lexicon entry that spells a list longhand's")
+  (comment "INITIAL value, for a layer of `transition` or `animation` that")
+  (comment "omits it (css-transitions-1 2.5, css-animations-1 3.11: an")
+  (comment "omitted component is its longhand's initial value AT THAT")
+  (comment "POSITION), or -1.")
+  (if (or (== row (prop-transition-delay)) (or (== row (prop-transition-duration))
+          (or (== row (prop-animation-delay)) (== row (prop-animation-duration)))))
+    (return (syn-zero-s)))
+  (if (== row (prop-transition-property)) (return (syn-all)))
+  (if (or (== row (prop-transition-timing-function)) (== row (prop-animation-timing-function)))
+    (return (syn-ease)))
+  (if (or (== row (prop-transition-behavior)) (== row (prop-animation-direction)))
+    (return (syn-normal)))
+  (if (or (== row (prop-animation-name)) (== row (prop-animation-fill-mode)))
+    (return (syn-none)))
+  (if (== row (prop-animation-iteration-count)) (return (syn-one)))
+  (if (== row (prop-animation-play-state)) (return (syn-running)))
+  (if (== row (prop-animation-timeline)) (return (syn-auto)))
+  (return -1))
 
 (defn ^:pub ^I32 syn-base [^Blob b]
   (comment "Where the lexicon starts in this blob, or -1 when the blob does")
@@ -1339,8 +1377,11 @@
     (if (< comma 0)
       (return (expand-any rules decls vals toks b work accs flags mprog mops
                           mstack mctx got d prop nk count)))
-    ;; pass one: every layer reads, and they all read the same way
-    (let [^:mut ^I32 want -1
+    ;; pass one: every layer reads. VT4 (VT-141): layers that fill
+    ;; different longhands are one list when each longhand some layer
+    ;; omits has its initial value in the lexicon (`syn-initial`).
+    (let [^:mut ^I32 want 0
+          ^:mut ^I32 every -1
           ^:mut ^I32 i 0]
       (while (< i count)
         (do (let [^I32 z (item-end vals toks i count)]
@@ -1350,13 +1391,18 @@
                                        mstack mctx got prop nk i z)]
                 (if (< m 0)
                   (return -1))
-                (if (< want 0)
-                  (set want m))
-                (if (!= m want)
-                  (return -1)))
+                (set want (bit-or want m))
+                (set every (bit-and every m)))
               (set i (+ z 1)))))
       (if (<= want 0)
         (return -1))
+      (if (!= want every)
+        (let [^I32 base (syn-base b) ^:mut ^I32 q 0]
+          (if (< base 0) (return -1))
+          (while (< q nk)
+            (do (if (and (!= (bit-and want (bit-of q)) 0) (== (bit-and every (bit-of q)) 0))
+                  (if (< (syn-initial (longhand-at prop q)) 0) (return -1)))
+                (set q (+ q 1))))))
       ;; pass two: one longhand at a time, because each one's list has to
       ;; be a CONTIGUOUS run of the arena and two of them cannot be built
       ;; at once.
@@ -1381,14 +1427,16 @@
                                 (copy-tokens toks (value-start vals comma)
                                              (value-end vals comma)))
                               (set lead 0)
-                              (copy-tokens toks
-                                           (value-start vals
-                                                        (cells-at got (* k 2)))
-                                           (value-end vals
-                                                      (- (cells-at got
-                                                                   (+ (* k 2)
-                                                                      1))
-                                                         1)))
+                              (if (< (cells-at got (* k 2)) 0)
+                                (syn-push toks (syn-base b) (syn-initial lh))
+                                (copy-tokens toks
+                                             (value-start vals
+                                                          (cells-at got (* k 2)))
+                                             (value-end vals
+                                                        (- (cells-at got
+                                                                     (+ (* k 2)
+                                                                        1))
+                                                           1))))
                               (set j (+ z 1))))))
                     (let [^I32 stop (cells-len toks)]
                       (set head (insert-decl rules decls d name start stop

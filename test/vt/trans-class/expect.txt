@@ -1,0 +1,10 @@
+canonical 402 5c361db0f9e2960d
+frame 0s 666 b52d731d4df66edb
+frame 1s 666 b52d731d4df66edb
+frame 1.25s 670 9caf7549fcf2fc73
+frame 1.5s 670 12fb7726d2b76856
+frame 1.75s 681 80f3031f65ca373e
+frame 2s 680 cff9d14c779322e2
+frame 2.5s 680 2d1c63df002d5e33
+frame 3s 677 63a8040da9a0e1d8
+frame 4s 677 63a8040da9a0e1d8

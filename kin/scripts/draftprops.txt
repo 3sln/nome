@@ -44,3 +44,4 @@ max-lines             css-overflow-4     nome.usedtext ut-line-clamp -- the clam
 block-ellipsis        css-overflow-4     nome.usedtext ut-block-ellipsis -- the clamped line's marker (D1435)
 continue              css-overflow-4     nome.usedtext ut-line-clamp -- collapse or -webkit-legacy (D1435)
 text-spacing-trim     css-text-4        nome.cjkspace -- fullwidth punctuation trimming, §8.5 (B14)
+interpolate-size      css-values-5       nome.transit, nome.animate -- keywords interpolate as calc-size() (VT4, VT-137)

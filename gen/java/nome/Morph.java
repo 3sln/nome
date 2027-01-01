@@ -2143,6 +2143,31 @@ final class Morph {
         Timeline.tlSay(out, Timeline.tpMClose());
         return Timeline.tlDgEnd(out);
     }
+    public static int vtExitCut(Port.Bytes body, Port.Cells t, Port.Cells hd0, Port.Cells cues, Port.Cells order, int from, int to, Port.Bytes out) {
+        // VT4 (VT-142): the `vt-exit-cut` notes of the event group whose
+        // events are `order[from..to)`, one a `remove` cue start in it,
+        // onto `out`: the group removed an element whose animation or
+        // transition was running at its time (`tr-cuts`). Answers how many.
+        Port.Cells hd = Port.newCells();
+        int n = 0;
+        int i = from;
+        while (Port.cellsLen(hd) < Port.cellsLen(hd0)) {
+            Port.cellsPush(hd, Port.cellsAt(hd0, Port.cellsLen(hd)));
+        }
+        while (i < to) {
+            int e = Port.cellsAt(order, i);
+            if (e >= 0) {
+                if (Timeline.tlCueAt(cues, e, Timeline.tcOp()) == Timeline.toRemove()) {
+                    eventDg(out, hd, Port.bytesBlob(body), t, cues, e, Timeline.tpSInfo(), Timeline.tpNExitCut());
+                    Timeline.tlSay(out, Timeline.tpMExitCut());
+                    Timeline.tlDgEnd(out);
+                    n += 1;
+                }
+            }
+            i += 1;
+        }
+        return n;
+    }
     public static int vtCopy(Port.Cells from, Port.Cells to) {
         // `to` made a copy of `from` -- a scene's checkpoint of an arena.
         Port.cellsDrop(to, 0);

@@ -81,6 +81,7 @@
                               + - * < > <= >= == != and or quot rem]]))
 
 (declarefn ul-size-get)
+(declarefn ul-cs-parse)
 (declarefn ul-mixed-text)
 (declarefn ul-lh-get)
 (declarefn ul-rlh-for)
@@ -542,7 +543,13 @@
   (comment "`sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the")
   (comment "function, nought for anything else -- a length, `auto`, `none`.")
   (comment "One byte decides most texts: only an `m` or an `f` can start one.")
+  (comment "VT4 (VT-137): a `calc-size()` is its basis's.")
   (if (>= from to) (return 0))
+  (if (== (kw-fold (blob-u8 t from)) 99)
+    (let [^Cells cs (new-cells)]
+      (if (== (ul-cs-parse t from to cs) 1)
+        (return (ul-size-kw-at t (cells-at cs 0) (cells-at cs 1))))
+      (return 0)))
   (let [^I32 c (kw-fold (blob-u8 t from))]
     (if (and (!= c 109) (!= c 102)) (return 0)))
   (let [^I32 w (kw-index t from to (kwt-size-keyword))]
@@ -994,6 +1001,110 @@
         (ul-copy out t cp mto)
         (return 1)))))
 
+(defn ^:pub ^I32 ul-cs-mark [] (return -1370137))
+
+(defn ^I32 ul-cs-ident-byte [^I32 c]
+  (if (and (>= c 97) (<= c 122)) (return 1))
+  (if (and (>= c 65) (<= c 90)) (return 1))
+  (if (and (>= c 48) (<= c 57)) (return 1))
+  (if (or (== c 45) (== c 95)) (return 1))
+  (if (>= c 128) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ul-cs-parse [^Blob t ^I32 from0 ^I32 to0 ^:mut ^Cells out]
+  (comment "VT4: is `t[from0..to0)` (trimmed) `calc-size(B, E)`? 1 and `out`")
+  (comment "B's and E's trimmed ranges, else 0.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 from from0 ^:mut ^I32 to to0]
+    (while (and (< from to) (== (kw-space (blob-u8 t from)) 1)) (set from (+ from 1)))
+    (while (and (> to from) (== (kw-space (blob-u8 t (- to 1))) 1)) (set to (- to 1)))
+    (if (< (- to from) 14) (return 0))
+    (if (!= (blob-u8 t (- to 1)) 41) (return 0))
+    (let [^I32 c0 (kw-fold (blob-u8 t from)) ^I32 c1 (kw-fold (blob-u8 t (+ from 1)))
+          ^I32 c2 (kw-fold (blob-u8 t (+ from 2))) ^I32 c3 (kw-fold (blob-u8 t (+ from 3)))
+          ^I32 c4 (blob-u8 t (+ from 4)) ^I32 c5 (kw-fold (blob-u8 t (+ from 5)))
+          ^I32 c6 (kw-fold (blob-u8 t (+ from 6))) ^I32 c7 (kw-fold (blob-u8 t (+ from 7)))
+          ^I32 c8 (kw-fold (blob-u8 t (+ from 8))) ^I32 c9 (blob-u8 t (+ from 9))]
+      (if (or (!= c0 99) (or (!= c1 97) (or (!= c2 108) (or (!= c3 99) (!= c4 45))))) (return 0))
+      (if (or (!= c5 115) (or (!= c6 105) (or (!= c7 122) (or (!= c8 101) (!= c9 40))))) (return 0)))
+    (let [^:mut ^I32 j (+ from 10) ^:mut ^I32 depth 0 ^:mut ^I32 comma -1]
+      (while (< j (- to 1))
+        (let [^I32 c (blob-u8 t j)]
+          (if (== c 40) (set depth (+ depth 1)))
+          (if (== c 41) (set depth (- depth 1)))
+          (if (and (== c 44) (and (== depth 0) (< comma 0))) (set comma j))
+          (set j (+ j 1))))
+      (if (< comma 0) (return 0))
+      (let [^:mut ^I32 bf (+ from 10) ^:mut ^I32 bt comma ^:mut ^I32 ef (+ comma 1) ^:mut ^I32 et (- to 1)]
+        (while (and (< bf bt) (== (kw-space (blob-u8 t bf)) 1)) (set bf (+ bf 1)))
+        (while (and (> bt bf) (== (kw-space (blob-u8 t (- bt 1))) 1)) (set bt (- bt 1)))
+        (while (and (< ef et) (== (kw-space (blob-u8 t ef)) 1)) (set ef (+ ef 1)))
+        (while (and (> et ef) (== (kw-space (blob-u8 t (- et 1))) 1)) (set et (- et 1)))
+        (if (or (>= bf bt) (>= ef et)) (return 0))
+        (cells-push out bf) (cells-push out bt) (cells-push out ef) (cells-push out et)
+        (return 1)))))
+
+(defn ^I32 ul-cs-word [^Blob t ^I32 from ^I32 to ^I32 w]
+  (comment "1 when `t[from..to)` is word `w`: 0 `auto`, 1 `any`, 2 `stretch`.")
+  (let [^Bytes x (new-bytes) ^:mut ^I32 i 0]
+    (if (== w 0) (do (bytes-push x 97) (bytes-push x 117) (bytes-push x 116) (bytes-push x 111)))
+    (if (== w 1) (do (bytes-push x 97) (bytes-push x 110) (bytes-push x 121)))
+    (if (== w 2) (do (bytes-push x 115) (bytes-push x 116) (bytes-push x 114) (bytes-push x 101)
+                     (bytes-push x 116) (bytes-push x 99) (bytes-push x 104)))
+    (if (!= (- to from) (bytes-len x)) (return 0))
+    (while (< i (bytes-len x))
+      (do (if (!= (kw-fold (blob-u8 t (+ from i))) (bytes-at x i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 ul-cs-copy [^:mut ^Bytes out ^Blob t ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to) (do (bytes-push out (blob-u8 t i)) (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 ul-cs-px [^:mut ^Bytes out ^I32 n]
+  (comment "`n` px, n a non-negative integer.")
+  (bytes-drop out 0)
+  (if (>= n 1000) (bytes-push out (+ 48 (rem (quot n 1000) 10))))
+  (if (>= n 100) (bytes-push out (+ 48 (rem (quot n 100) 10))))
+  (if (>= n 10) (bytes-push out (+ 48 (rem (quot n 10) 10))))
+  (bytes-push out (+ 48 (rem n 10)))
+  (bytes-push out 112)
+  (bytes-push out 120)
+  (return 0))
+
+(defn ^I32 ul-cs-expr [^:mut ^Bytes out ^Blob t ^I32 from ^I32 to ^Blob sub ^I32 sf ^I32 st]
+  (comment "`calc(E)` with every `size` keyword of E written `(sub)`.")
+  (bytes-drop out 0)
+  (bytes-push out 99) (bytes-push out 97) (bytes-push out 108) (bytes-push out 99) (bytes-push out 40)
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (let [^I32 c (blob-u8 t j)]
+        (if (and (<= (+ j 4) to)
+                 (and (== (kw-fold c) 115)
+                      (and (== (kw-fold (blob-u8 t (+ j 1))) 105)
+                           (and (== (kw-fold (blob-u8 t (+ j 2))) 122)
+                                (and (== (kw-fold (blob-u8 t (+ j 3))) 101)
+                                     (and (or (== j from) (== (ul-cs-ident-byte (blob-u8 t (- j 1))) 0))
+                                          (or (== (+ j 4) to) (== (ul-cs-ident-byte (blob-u8 t (+ j 4))) 0))))))))
+          (do (bytes-push out 40) (ul-cs-copy out sub sf st) (bytes-push out 41) (set j (+ j 4)))
+          (do (bytes-push out c) (set j (+ j 1)))))))
+  (bytes-push out 41)
+  (return 0))
+
+(defn ^:pub ^I32 ul-calc-size [^Cells lens ^I32 el ^I32 k ^:mut ^Cells out]
+  (comment "VT4 (VT-137): slot `k`'s `calc-size()` with a keyword basis as")
+  (comment "`out` a (at 65536) and b (LayoutUnits): 1, else 0.")
+  (cells-drop out 0)
+  (let [^I32 i (ul-rec-at lens el k)]
+    (if (< i 0) (return 0))
+    (if (>= (+ i 4) (cells-len lens)) (return 0))
+    (if (!= (cells-at lens i) (ev-invalid)) (return 0))
+    (if (!= (cells-at lens (+ i 4)) (ul-cs-mark)) (return 0))
+    (cells-push out (cells-at lens (+ i 3)))
+    (cells-push out (cells-at lens (+ i 1)))
+    (return 1)))
+
 (defn ^I32 ul-eval-text [^Blob b ^I32 lfrom ^I32 lto ^I32 k ^I32 el ^I32 lw
                          ^I32 em ^Cells sizes ^Cells um ^Cells cqv ^Cells nodes
                          ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
@@ -1062,6 +1173,49 @@
                          ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
                          ^:mut ^Cells ctx ^:mut ^Cells split ^:mut ^Cells lens
                          ^I32 lhv ^I32 rlhv]
+  (comment "VT4 (VT-137): `calc-size(B, E)` (css-values-5 7). With a length or")
+  (comment "percentage basis, or `any`, it is `calc(E)` with `size` that basis")
+  (comment "(nought for `any`); with a keyword basis the slot is the keyword's")
+  (comment "and E is a LINEAR FORM of the size, a x size + b, found by")
+  (comment "evaluating E at two sizes: its cells say invalid, then b, nought,")
+  (comment "a (at 65536) and `ul-cs-mark` (`ul-calc-size`).")
+  (if (and (>= k (ul-width)) (<= k (ul-max-height)))
+    (let [^Cells cs (new-cells)]
+      (if (== (ul-cs-parse b lfrom lto cs) 1)
+        (let [^I32 bf (cells-at cs 0) ^I32 bt (cells-at cs 1)
+              ^I32 ef (cells-at cs 2) ^I32 et (cells-at cs 3)
+              ^Bytes x (new-bytes) ^Bytes sub (new-bytes)]
+          (if (or (!= (ul-size-kw-at b bf bt) 0) (or (== (ul-cs-word b bf bt 0) 1) (== (ul-cs-word b bf bt 2) 1)))
+            (let [^Cells l0 (new-cells) ^Cells l1 (new-cells)]
+              (ul-cs-px sub 0)
+              (ul-cs-expr x b ef et (bytes-blob sub) 0 (bytes-len sub))
+              (ul-eval-text (bytes-blob x) 0 (bytes-len x) k el lw em sizes um cqv nodes root vw vh
+                            toks prog ops stack ctx split l0 lhv rlhv)
+              (bytes-drop x 0)
+              (ul-cs-px sub 1000)
+              (ul-cs-expr x b ef et (bytes-blob sub) 0 (bytes-len sub))
+              (ul-eval-text (bytes-blob x) 0 (bytes-len x) k el lw em sizes um cqv nodes root vw vh
+                            toks prog ops stack ctx split l1 lhv rlhv)
+              (cells-push lens (ev-invalid))
+              (if (and (== (cells-at l0 0) (ev-length)) (== (cells-at l1 0) (ev-length)))
+                (do (cells-push lens (cells-at l0 1))
+                    (cells-push lens 0)
+                    (cells-push lens (i32 (quot (* (i64 (- (cells-at l1 1) (cells-at l0 1))) (i64 65536))
+                                                (i64 64000))))
+                    (cells-push lens (ul-cs-mark)))
+                (do (comment "An E that is no length at both sizes (a percentage")
+                    (comment "of an indefinite basis): the basis alone.")
+                    (cells-push lens 0) (cells-push lens 0) (cells-push lens 65536)
+                    (cells-push lens (ul-cs-mark))))
+              (return 0)))
+          (if (== (ul-cs-word b bf bt 1) 1)
+            (ul-cs-px sub 0)
+            (do (bytes-push sub 40)
+                (ul-cs-copy sub b bf bt)
+                (bytes-push sub 41)))
+          (ul-cs-expr x b ef et (bytes-blob sub) 0 (bytes-len sub))
+          (return (ul-eval-text (bytes-blob x) 0 (bytes-len x) k el lw em sizes um cqv nodes
+                                root vw vh toks prog ops stack ctx split lens lhv rlhv))))))
   (if (and (>= k (ul-width)) (<= k (ul-max-height)))
     (let [^I32 kw (ul-size-kw-at b lfrom lto)]
       (if (!= kw 0)
@@ -1746,6 +1900,9 @@
     (return (sz-auto)))
   (if (!= (ul-size-kw t rows el k) 0)
     (return (sz-auto)))
+  (let [^Cells cs (new-cells)]
+    (if (== (ul-calc-size lens el k cs) 1)
+      (return (sz-auto))))
   (return (ul-length lens el k)))
 
 (defn ^:pub ^I32 ul-min [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]

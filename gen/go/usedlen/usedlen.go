@@ -645,7 +645,15 @@ func UlSizeKwAt(t []byte, from int32, to int32) int32 {
 	// `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
 	// function, nought for anything else -- a length, `auto`, `none`.
 	// One byte decides most texts: only an `m` or an `f` can start one.
+	// VT4 (VT-137): a `calc-size()` is its basis's.
 	if from >= to {
+		return 0
+	}
+	if kwtable.KwFold(port.BlobU8(t, from)) == 99 {
+		var cs *port.Cells = port.NewCells()
+		if UlCsParse(t, from, to, cs) == 1 {
+			return UlSizeKwAt(t, port.CellsAt(cs, 0), port.CellsAt(cs, 1))
+		}
 		return 0
 	}
 	var c int32 = kwtable.KwFold(port.BlobU8(t, from))
@@ -1168,6 +1176,219 @@ func UlMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Ce
 	return 1
 }
 
+func UlCsMark() int32 {
+	return -1370137
+}
+
+func ulCsIdentByte(c int32) int32 {
+	if (c >= 97) && (c <= 122) {
+		return 1
+	}
+	if (c >= 65) && (c <= 90) {
+		return 1
+	}
+	if (c >= 48) && (c <= 57) {
+		return 1
+	}
+	if (c == 45) || (c == 95) {
+		return 1
+	}
+	if c >= 128 {
+		return 1
+	}
+	return 0
+}
+
+func UlCsParse(t []byte, from0 int32, to0 int32, out *port.Cells) int32 {
+	// VT4: is `t[from0..to0)` (trimmed) `calc-size(B, E)`? 1 and `out`
+	// B's and E's trimmed ranges, else 0.
+	port.CellsDrop(out, 0)
+	var from int32 = from0
+	var to int32 = to0
+	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, from)) == 1) {
+		from += 1
+	}
+	for (to > from) && (kwtable.KwSpace(port.BlobU8(t, to-1)) == 1) {
+		to -= 1
+	}
+	if (to - from) < 14 {
+		return 0
+	}
+	if port.BlobU8(t, to-1) != 41 {
+		return 0
+	}
+	var c0 int32 = kwtable.KwFold(port.BlobU8(t, from))
+	var c1 int32 = kwtable.KwFold(port.BlobU8(t, from+1))
+	var c2 int32 = kwtable.KwFold(port.BlobU8(t, from+2))
+	var c3 int32 = kwtable.KwFold(port.BlobU8(t, from+3))
+	var c4 int32 = port.BlobU8(t, from+4)
+	var c5 int32 = kwtable.KwFold(port.BlobU8(t, from+5))
+	var c6 int32 = kwtable.KwFold(port.BlobU8(t, from+6))
+	var c7 int32 = kwtable.KwFold(port.BlobU8(t, from+7))
+	var c8 int32 = kwtable.KwFold(port.BlobU8(t, from+8))
+	var c9 int32 = port.BlobU8(t, from+9)
+	if (c0 != 99) || ((c1 != 97) || ((c2 != 108) || ((c3 != 99) || (c4 != 45)))) {
+		return 0
+	}
+	if (c5 != 115) || ((c6 != 105) || ((c7 != 122) || ((c8 != 101) || (c9 != 40)))) {
+		return 0
+	}
+	var j int32 = from + 10
+	var depth int32 = 0
+	var comma int32 = -1
+	for j < (to - 1) {
+		var c int32 = port.BlobU8(t, j)
+		if c == 40 {
+			depth += 1
+		}
+		if c == 41 {
+			depth -= 1
+		}
+		if (c == 44) && ((depth == 0) && (comma < 0)) {
+			comma = j
+		}
+		j += 1
+	}
+	if comma < 0 {
+		return 0
+	}
+	var bf int32 = from + 10
+	var bt int32 = comma
+	var ef int32 = comma + 1
+	var et int32 = to - 1
+	for (bf < bt) && (kwtable.KwSpace(port.BlobU8(t, bf)) == 1) {
+		bf += 1
+	}
+	for (bt > bf) && (kwtable.KwSpace(port.BlobU8(t, bt-1)) == 1) {
+		bt -= 1
+	}
+	for (ef < et) && (kwtable.KwSpace(port.BlobU8(t, ef)) == 1) {
+		ef += 1
+	}
+	for (et > ef) && (kwtable.KwSpace(port.BlobU8(t, et-1)) == 1) {
+		et -= 1
+	}
+	if (bf >= bt) || (ef >= et) {
+		return 0
+	}
+	port.CellsPush(out, bf)
+	port.CellsPush(out, bt)
+	port.CellsPush(out, ef)
+	port.CellsPush(out, et)
+	return 1
+}
+
+func ulCsWord(t []byte, from int32, to int32, w int32) int32 {
+	// 1 when `t[from..to)` is word `w`: 0 `auto`, 1 `any`, 2 `stretch`.
+	var x *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	if w == 0 {
+		port.BytesPush(x, 97)
+		port.BytesPush(x, 117)
+		port.BytesPush(x, 116)
+		port.BytesPush(x, 111)
+	}
+	if w == 1 {
+		port.BytesPush(x, 97)
+		port.BytesPush(x, 110)
+		port.BytesPush(x, 121)
+	}
+	if w == 2 {
+		port.BytesPush(x, 115)
+		port.BytesPush(x, 116)
+		port.BytesPush(x, 114)
+		port.BytesPush(x, 101)
+		port.BytesPush(x, 116)
+		port.BytesPush(x, 99)
+		port.BytesPush(x, 104)
+	}
+	if (to - from) != port.BytesLen(x) {
+		return 0
+	}
+	for i < port.BytesLen(x) {
+		if kwtable.KwFold(port.BlobU8(t, from+i)) != port.BytesAt(x, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func ulCsCopy(out *port.Bytes, t []byte, from int32, to int32) int32 {
+	var i int32 = from
+	for i < to {
+		port.BytesPush(out, port.BlobU8(t, i))
+		i += 1
+	}
+	return 0
+}
+
+func ulCsPx(out *port.Bytes, n int32) int32 {
+	// `n` px, n a non-negative integer.
+	port.BytesDrop(out, 0)
+	if n >= 1000 {
+		port.BytesPush(out, 48+((n/1000)%10))
+	}
+	if n >= 100 {
+		port.BytesPush(out, 48+((n/100)%10))
+	}
+	if n >= 10 {
+		port.BytesPush(out, 48+((n/10)%10))
+	}
+	port.BytesPush(out, 48+(n%10))
+	port.BytesPush(out, 112)
+	port.BytesPush(out, 120)
+	return 0
+}
+
+func ulCsExpr(out *port.Bytes, t []byte, from int32, to int32, sub []byte, sf int32, st int32) int32 {
+	// `calc(E)` with every `size` keyword of E written `(sub)`.
+	port.BytesDrop(out, 0)
+	port.BytesPush(out, 99)
+	port.BytesPush(out, 97)
+	port.BytesPush(out, 108)
+	port.BytesPush(out, 99)
+	port.BytesPush(out, 40)
+	var j int32 = from
+	for j < to {
+		var c int32 = port.BlobU8(t, j)
+		if ((j + 4) <= to) && ((kwtable.KwFold(c) == 115) && ((kwtable.KwFold(port.BlobU8(t, j+1)) == 105) && ((kwtable.KwFold(port.BlobU8(t, j+2)) == 122) && ((kwtable.KwFold(port.BlobU8(t, j+3)) == 101) && (((j == from) || (ulCsIdentByte(port.BlobU8(t, j-1)) == 0)) && (((j + 4) == to) || (ulCsIdentByte(port.BlobU8(t, j+4)) == 0))))))) {
+			port.BytesPush(out, 40)
+			ulCsCopy(out, sub, sf, st)
+			port.BytesPush(out, 41)
+			j += 4
+		} else {
+			port.BytesPush(out, c)
+			j += 1
+		}
+	}
+	port.BytesPush(out, 41)
+	return 0
+}
+
+func UlCalcSize(lens *port.Cells, el int32, k int32, out *port.Cells) int32 {
+	lensV := lens.V
+	// VT4 (VT-137): slot `k`'s `calc-size()` with a keyword basis as
+	// `out` a (at 65536) and b (LayoutUnits): 1, else 0.
+	port.CellsDrop(out, 0)
+	var i int32 = UlRecAt(lens, el, k)
+	if i < 0 {
+		return 0
+	}
+	if (i + 4) >= int32(len(lensV)) {
+		return 0
+	}
+	if lensV[i] != cssvalues.EvInvalid() {
+		return 0
+	}
+	if lensV[i+4] != UlCsMark() {
+		return 0
+	}
+	port.CellsPush(out, lensV[i+3])
+	port.CellsPush(out, lensV[i+1])
+	return 1
+}
+
 func ulEvalText(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, em int32, sizes *port.Cells, um *port.Cells, cqv *port.Cells, nodes *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, lens *port.Cells, lhv int32, rlhv int32) int32 {
 	// Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
 	// writer `lw`: its five cells pushed onto `lens`. 1 when the slot
@@ -1226,6 +1447,58 @@ func ulEvalText(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, e
 }
 
 func ulEvalSlot(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, em int32, sizes *port.Cells, um *port.Cells, cqv *port.Cells, nodes *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, lens *port.Cells, lhv int32, rlhv int32) int32 {
+	// VT4 (VT-137): `calc-size(B, E)` (css-values-5 7). With a length or
+	// percentage basis, or `any`, it is `calc(E)` with `size` that basis
+	// (nought for `any`); with a keyword basis the slot is the keyword's
+	// and E is a LINEAR FORM of the size, a x size + b, found by
+	// evaluating E at two sizes: its cells say invalid, then b, nought,
+	// a (at 65536) and `ul-cs-mark` (`ul-calc-size`).
+	if (k >= UlWidth()) && (k <= UlMaxHeight()) {
+		var cs *port.Cells = port.NewCells()
+		if UlCsParse(b, lfrom, lto, cs) == 1 {
+			var bf int32 = port.CellsAt(cs, 0)
+			var bt int32 = port.CellsAt(cs, 1)
+			var ef int32 = port.CellsAt(cs, 2)
+			var et int32 = port.CellsAt(cs, 3)
+			var x *port.Bytes = port.NewBytes()
+			var sub *port.Bytes = port.NewBytes()
+			if (UlSizeKwAt(b, bf, bt) != 0) || ((ulCsWord(b, bf, bt, 0) == 1) || (ulCsWord(b, bf, bt, 2) == 1)) {
+				var l0 *port.Cells = port.NewCells()
+				var l1 *port.Cells = port.NewCells()
+				ulCsPx(sub, 0)
+				ulCsExpr(x, b, ef, et, port.BytesBlob(sub), 0, port.BytesLen(sub))
+				ulEvalText(port.BytesBlob(x), 0, port.BytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l0, lhv, rlhv)
+				port.BytesDrop(x, 0)
+				ulCsPx(sub, 1000)
+				ulCsExpr(x, b, ef, et, port.BytesBlob(sub), 0, port.BytesLen(sub))
+				ulEvalText(port.BytesBlob(x), 0, port.BytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l1, lhv, rlhv)
+				port.CellsPush(lens, cssvalues.EvInvalid())
+				if (port.CellsAt(l0, 0) == cssvalues.EvLength()) && (port.CellsAt(l1, 0) == cssvalues.EvLength()) {
+					port.CellsPush(lens, port.CellsAt(l0, 1))
+					port.CellsPush(lens, 0)
+					port.CellsPush(lens, int32((int64(port.CellsAt(l1, 1)-port.CellsAt(l0, 1))*int64(65536))/int64(64000)))
+					port.CellsPush(lens, UlCsMark())
+				} else {
+					// An E that is no length at both sizes (a percentage
+					// of an indefinite basis): the basis alone.
+					port.CellsPush(lens, 0)
+					port.CellsPush(lens, 0)
+					port.CellsPush(lens, 65536)
+					port.CellsPush(lens, UlCsMark())
+				}
+				return 0
+			}
+			if ulCsWord(b, bf, bt, 1) == 1 {
+				ulCsPx(sub, 0)
+			} else {
+				port.BytesPush(sub, 40)
+				ulCsCopy(sub, b, bf, bt)
+				port.BytesPush(sub, 41)
+			}
+			ulCsExpr(x, b, ef, et, port.BytesBlob(sub), 0, port.BytesLen(sub))
+			return ulEvalText(port.BytesBlob(x), 0, port.BytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
+		}
+	}
 	if (k >= UlWidth()) && (k <= UlMaxHeight()) {
 		var kw int32 = UlSizeKwAt(b, lfrom, lto)
 		if kw != 0 {
@@ -2044,6 +2317,10 @@ func UlSize(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int
 		return sizing.SzAuto()
 	}
 	if UlSizeKw(t, rows, el, k) != 0 {
+		return sizing.SzAuto()
+	}
+	var cs *port.Cells = port.NewCells()
+	if UlCalcSize(lens, el, k, cs) == 1 {
 		return sizing.SzAuto()
 	}
 	return UlLength(lens, el, k)

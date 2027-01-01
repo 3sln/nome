@@ -170,6 +170,45 @@ internal static class Blocklayout {
     public static int BmFitArg() {
         return Tabledata.TdColdBase() + 61;
     }
+    public static int BmCsBlock() {
+        return Tabledata.TdColdBase() + 62;
+    }
+    public static int BmCsBlockA() {
+        return Tabledata.TdColdBase() + 63;
+    }
+    public static int BmCsBlockB() {
+        return Tabledata.TdColdBase() + 64;
+    }
+    public static int BmCsInline() {
+        return Tabledata.TdColdBase() + 65;
+    }
+    public static int BmCsInlineA() {
+        return Tabledata.TdColdBase() + 66;
+    }
+    public static int BmCsInlineB() {
+        return Tabledata.TdColdBase() + 67;
+    }
+    public static int BmCsApply(Port.Cells model, int box, int axis, int size) {
+        // `size` through the box's `calc-size()` linear form on `axis` (0
+        // block, 1 inline), or `size` itself when it has none.
+        int row = box * BmStride();
+        int on = BmCsBlock();
+        int fa = BmCsBlockA();
+        int fb = BmCsBlockB();
+        if (axis == 1) {
+            on = BmCsInline();
+            fa = BmCsInlineA();
+            fb = BmCsInlineB();
+        }
+        if (Tabledata.TdColdGet(model, row, on) != 1) {
+            return size;
+        }
+        long v = ((((long) size) * ((long) Tabledata.TdColdGet(model, row, fa))) / ((long) 65536)) + ((long) Tabledata.TdColdGet(model, row, fb));
+        if (v < ((long) 0)) {
+            return 0;
+        }
+        return (int) v;
+    }
     public static int BmEdgeAvail() {
         return Tabledata.TdColdBase() + 48;
     }
@@ -2022,6 +2061,30 @@ internal static class Blocklayout {
         // block is `avail` wide: its percentage of `avail` where it has
         // one, and its computed size -- a length or `auto` -- otherwise.
         int pct = BmPctOf(model, box);
+        // VT4 (VT-137): `calc-size(auto, E)` in the inline axis of a box
+        // in flow is E of the stretch-fit size (css-sizing-3 5.1): the
+        // room less its margins (an `auto` one nought) and edges.
+        if (Tabledata.TdColdGet(model, box * BmStride(), BmCsInline()) == 1) {
+            if ((Sizing.SzIsAuto(pct) == 1) && (Sizing.SzIsAuto(avail) == 0)) {
+                if (Sizing.SzIsAuto(BmInlineOf(model, box)) == 1) {
+                    int room = avail;
+                    int ms = BmAt(model, box, BmMarginInlineStart());
+                    int me = BmAt(model, box, BmMarginInlineEnd());
+                    if (Sizing.SzIsAuto(ms) == 0) {
+                        room = Lu.LuSub(room, ms);
+                    }
+                    if (Sizing.SzIsAuto(me) == 0) {
+                        room = Lu.LuSub(room, me);
+                    }
+                    room = Lu.LuSub(room, Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())));
+                    room = Lu.LuSub(room, Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
+                    if (room < 0) {
+                        room = 0;
+                    }
+                    return BmCsApply(model, box, 1, room);
+                }
+            }
+        }
         if (Sizing.SzIsAuto(pct) == 1) {
             int preferred = BmInlineOf(model, box);
             return Aspectratio.ArWidth(model, box, preferred);
@@ -2939,6 +3002,11 @@ internal static class Blocklayout {
         int inside = Lu.LuSub(Lu.LuSub(raw, top), bottomEdge);
         int hi = BmBlockMaxOf(model, box);
         int lo = BmAt(model, box, BmMinBlock());
+        // VT4 (VT-137): `calc-size(auto, E)` is E of the auto size,
+        // before the clamps (css-values-5 7).
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
+            inside = BmCsApply(model, box, 0, inside);
+        }
         if (Aspectratio.ArContentMin(model, box) == 1) {
             if (inside < BmAt(model, box, BmBlockSize())) {
                 inside = BmAt(model, box, BmBlockSize());

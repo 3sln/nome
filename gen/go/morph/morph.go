@@ -2287,6 +2287,34 @@ func VtOverflow(at []byte, out *port.Bytes) int32 {
 	return timeline.TlDgEnd(out)
 }
 
+func VtExitCut(body *port.Bytes, t *port.Cells, hd0 *port.Cells, cues *port.Cells, order *port.Cells, from int32, to int32, out *port.Bytes) int32 {
+	hd0V := hd0.V
+	orderV := order.V
+	// VT4 (VT-142): the `vt-exit-cut` notes of the event group whose
+	// events are `order[from..to)`, one a `remove` cue start in it,
+	// onto `out`: the group removed an element whose animation or
+	// transition was running at its time (`tr-cuts`). Answers how many.
+	var hd *port.Cells = port.NewCells()
+	var n int32 = 0
+	var i int32 = from
+	for port.CellsLen(hd) < int32(len(hd0V)) {
+		port.CellsPush(hd, hd0V[port.CellsLen(hd)])
+	}
+	for i < to {
+		var e int32 = orderV[i]
+		if e >= 0 {
+			if timeline.TlCueAt(cues, e, timeline.TcOp()) == timeline.ToRemove() {
+				eventDg(out, hd, port.BytesBlob(body), t, cues, e, timeline.TpSInfo(), timeline.TpNExitCut())
+				timeline.TlSay(out, timeline.TpMExitCut())
+				timeline.TlDgEnd(out)
+				n += 1
+			}
+		}
+		i += 1
+	}
+	return n
+}
+
 func VtCopy(from *port.Cells, to *port.Cells) int32 {
 	fromV := from.V
 	// `to` made a copy of `from` -- a scene's checkpoint of an arena.

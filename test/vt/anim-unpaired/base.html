@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff}
+.r{height:20px;width:20px;margin:10px;background:#124}
+@keyframes a { from { transform: translateX(10px) rotate(0deg) } to { transform: rotate(90deg) translateX(100px) } }
+@keyframes b { from { transform: scale(1) } to { transform: skewX(30deg) scale(2, 0.5) } }
+@keyframes c { from { transform: matrix(1, 0, 0, 1, 0, 0) } to { transform: rotate(180deg) } }
+#x{animation:a 1s linear} #y{animation:b 1s linear} #z{animation:c 1s linear}
+</style></head><body><div class=r id=x></div><div class=r id=y></div><div class=r id=z></div></body></html>

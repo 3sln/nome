@@ -2631,7 +2631,7 @@
    "vh": 38400
   },
   {
-   "name": "animation, two layers filling different longhands is left alone",
+   "name": "animation, two layers filling different longhands: an omitted one is its initial value (VT-141)",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
@@ -2642,8 +2642,8 @@
    ],
    "on": "p",
    "want": {
-    "animation-name": "",
-    "animation-duration": "",
+    "animation-name": "slide , fade",
+    "animation-duration": "2s, 0s",
     "animation-timing-function": ""
    },
    "vw": 51200,
@@ -2803,7 +2803,7 @@
    "vh": 38400
   },
   {
-   "name": "transition, two layers filling different longhands is left alone",
+   "name": "transition, two layers filling different longhands: an omitted one is its initial value (VT-141)",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
@@ -2814,8 +2814,8 @@
    ],
    "on": "p",
    "want": {
-    "transition-property": "",
-    "transition-duration": ""
+    "transition-property": "color , width",
+    "transition-duration": "2s, 0s"
    },
    "vw": 51200,
    "vh": 38400

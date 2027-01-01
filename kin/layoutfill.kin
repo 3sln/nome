@@ -59,7 +59,7 @@
                                    us-content-visibility us-caption-side
                                    ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position
                                    us-order us-webkit-box-ordinal-group ut-sparse-any us-string-set]]
-            [nome.usedlen :refer [ul-length ul-pct-of ul-inset-pct-of ul-font-size
+            [nome.usedlen :refer [ul-length ul-calc-size ul-pct-of ul-inset-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
                                   ul-margin ul-border-width ul-padding
@@ -80,7 +80,7 @@
             [nome.cssvalues :refer [number-value ctx-fill ev-invalid]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.gridtemplate :refer [tg-emit tg-areas tg-line]]
-            [nome.blocklayout :refer [bm-set-flex-item bm-set-flex-box
+            [nome.blocklayout :refer [bm-set-flex-item bm-cs-block bm-cs-block-a bm-cs-block-b bm-cs-inline bm-cs-inline-a bm-cs-inline-b bm-set-flex-box
                                       bm-set-flex-wrap bm-set-basis-pct
                                       bm-set-align-content bm-set-multicol
                                       bm-push bm-push-bordered bm-set-pct
@@ -1235,6 +1235,16 @@
                     (set code (+ (- code skw) (sz-kw-fit)))
                     (td-cold-put model (* row (bm-stride)) (bm-fit-arg) (ul-length lens el pct-k))))
                 (td-cold-put model (* row (bm-stride)) (bm-size-kw) code)))))
+        (comment "VT4 (VT-137): a `calc-size()` with a keyword basis.")
+        (let [^Cells csz (new-cells)]
+          (if (== (ul-calc-size lens el block-k csz) 1)
+            (do (td-cold-put model (* row (bm-stride)) (bm-cs-block) 1)
+                (td-cold-put model (* row (bm-stride)) (bm-cs-block-a) (cells-at csz 0))
+                (td-cold-put model (* row (bm-stride)) (bm-cs-block-b) (cells-at csz 1))))
+          (if (== (ul-calc-size lens el pct-k csz) 1)
+            (do (td-cold-put model (* row (bm-stride)) (bm-cs-inline) 1)
+                (td-cold-put model (* row (bm-stride)) (bm-cs-inline-a) (cells-at csz 0))
+                (td-cold-put model (* row (bm-stride)) (bm-cs-inline-b) (cells-at csz 1)))))
         (if (!= blockp (sz-auto))
           (do (bm-set-block-pct model row blockp)
               (bm-set-block-pct-add model row

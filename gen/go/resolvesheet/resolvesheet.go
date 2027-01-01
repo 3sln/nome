@@ -28,7 +28,7 @@ func rbParsePlain(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Ce
 	resolveplan.RpCopy(out, src, 0, port.BlobLen(src))
 	if shorthand.SynBase(src) < 0 {
 		var i int32 = 0
-		for i < 99 {
+		for i < 126 {
 			port.BytesPush(out, shorthand.SynText[i])
 			i += 1
 		}
@@ -88,7 +88,7 @@ func rbStylePlain(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.C
 	resolveplan.RpCopy(out, attr, 0, port.BlobLen(attr))
 	if shorthand.SynBase(attr) < 0 {
 		var i int32 = 0
-		for i < 99 {
+		for i < 126 {
 			port.BytesPush(out, shorthand.SynText[i])
 			i += 1
 		}

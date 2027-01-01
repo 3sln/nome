@@ -567,6 +567,13 @@
   (comment "stacking `nome.animate` has already done.")
   (return (* (* (* 4 1024) 2) (cc-layer-span))))
 
+(defn ^:pub ^I32 cc-transition-rank []
+  (comment "VT4 (VT-134): a transition's declaration's rank -- the")
+  (comment "TRANSITION ORIGIN, precedence 8, above every other declaration,")
+  (comment "important UA ones included (css-cascade-5 6.1). One rank for all")
+  (comment "of them, as `cc-animation-rank`.")
+  (return (* (* (* 8 1024) 2) (cc-layer-span))))
+
 (defn ^:pub ^I32 cc-inline-rank [^I32 important]
   (comment "A `style` attribute declaration's rank, `cc-inline`'s: the")
   (comment "author origin, the document's context, the style tier, no layer.")

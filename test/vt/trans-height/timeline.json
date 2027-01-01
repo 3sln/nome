@@ -1,0 +1,9 @@
+{
+  "nome-timeline": 1,
+  "size": "240x80",
+  "cues": [
+    {"id": "open", "at": "1s", "op": "class", "target": "#o", "add": "on"},
+    {"id": "snap", "at": "1s", "op": "class", "target": "#n", "add": "on"},
+    {"id": "shut", "at": "3s", "op": "class", "target": "#o", "remove": "on"}
+  ]
+}

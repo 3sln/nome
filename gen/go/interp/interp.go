@@ -7,7 +7,9 @@ import (
 	"nome/anum"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/lu"
 	"nome/port"
+	"nome/trig"
 )
 
 func ifI(test int32, a int32, c int32) int32 {
@@ -110,6 +112,22 @@ func AkLength() int32 {
 	return 15
 }
 
+func AkDisplay() int32 {
+	return 17
+}
+
+func AkContentVisibility() int32 {
+	return 18
+}
+
+func AkSizeNumeric() int32 {
+	return 19
+}
+
+func AkSizeKeywords() int32 {
+	return 20
+}
+
 func kwFold(c int32) int32 {
 	if (c >= 65) && (c <= 90) {
 		return c + 32
@@ -117,18 +135,20 @@ func kwFold(c int32) int32 {
 	return c
 }
 
-var ipWords [671]int32 = [671]int32{
-	84, 169, 12, 181, 11, 192, 3, 195, 4, 199, 3, 202, 4, 206, 3, 209,
-	3, 212, 3, 215, 5, 220, 5, 225, 5, 230, 9, 239, 10, 249, 4, 253,
-	3, 256, 3, 259, 5, 264, 5, 269, 3, 272, 3, 275, 3, 278, 4, 282,
-	3, 285, 4, 289, 5, 294, 7, 301, 9, 310, 10, 320, 10, 330, 10, 340,
-	11, 351, 5, 356, 6, 362, 6, 368, 6, 374, 7, 381, 6, 387, 7, 394,
-	7, 401, 7, 408, 8, 416, 4, 420, 5, 425, 5, 430, 6, 436, 8, 444,
-	11, 455, 4, 459, 10, 469, 8, 477, 11, 488, 9, 497, 10, 507, 6, 513,
-	7, 520, 8, 528, 5, 533, 4, 537, 6, 543, 5, 548, 3, 551, 6, 557,
-	4, 561, 2, 563, 6, 569, 7, 576, 7, 583, 1, 584, 1, 585, 1, 586,
-	4, 590, 6, 596, 5, 601, 6, 607, 12, 619, 13, 632, 5, 637, 4, 641,
-	4, 645, 5, 650, 7, 657, 7, 664, 7, 99, 117, 114, 114, 101, 110, 116,
+var ipWords [785]int32 = [785]int32{
+	100, 201, 12, 213, 11, 224, 3, 227, 4, 231, 3, 234, 4, 238, 3, 241,
+	3, 244, 3, 247, 5, 252, 5, 257, 5, 262, 9, 271, 10, 281, 4, 285,
+	3, 288, 3, 291, 5, 296, 5, 301, 3, 304, 3, 307, 3, 310, 4, 314,
+	3, 317, 4, 321, 5, 326, 7, 333, 9, 342, 10, 352, 10, 362, 10, 372,
+	11, 383, 5, 388, 6, 394, 6, 400, 6, 406, 7, 413, 6, 419, 7, 426,
+	7, 433, 7, 440, 8, 448, 4, 452, 5, 457, 5, 462, 6, 468, 8, 476,
+	11, 487, 4, 491, 10, 501, 8, 509, 11, 520, 9, 529, 10, 539, 6, 545,
+	7, 552, 8, 560, 5, 565, 4, 569, 6, 575, 5, 580, 3, 583, 6, 589,
+	4, 593, 2, 595, 6, 601, 7, 608, 7, 615, 1, 616, 1, 617, 1, 618,
+	4, 622, 6, 628, 5, 633, 6, 639, 12, 651, 13, 664, 5, 669, 4, 673,
+	4, 677, 5, 682, 7, 689, 7, 696, 7, 703, 6, 709, 11, 720, 11, 731,
+	11, 742, 9, 751, 4, 755, 3, 758, 7, 765, 2, 767, 2, 769, 2, 771,
+	2, 773, 1, 774, 2, 776, 2, 778, 7, 99, 117, 114, 114, 101, 110, 116,
 	99, 111, 108, 111, 114, 116, 114, 97, 110, 115, 112, 97, 114, 101, 110, 116,
 	114, 103, 98, 114, 103, 98, 97, 104, 115, 108, 104, 115, 108, 97, 104, 119,
 	98, 108, 97, 98, 108, 99, 104, 111, 107, 108, 97, 98, 111, 107, 108, 99,
@@ -159,7 +179,13 @@ var ipWords [671]int32 = [671]int32{
 	108, 111, 115, 101, 115, 116, 45, 115, 105, 100, 101, 102, 97, 114, 116, 104,
 	101, 115, 116, 45, 115, 105, 100, 101, 114, 111, 117, 110, 100, 120, 121, 119,
 	104, 114, 101, 99, 116, 99, 111, 118, 101, 114, 99, 111, 110, 116, 97, 105,
-	110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111,
+	110, 101, 118, 101, 110, 111, 100, 100, 110, 111, 110, 122, 101, 114, 111, 104,
+	105, 100, 100, 101, 110, 109, 105, 110, 45, 99, 111, 110, 116, 101, 110, 116,
+	109, 97, 120, 45, 99, 111, 110, 116, 101, 110, 116, 102, 105, 116, 45, 99,
+	111, 110, 116, 101, 110, 116, 99, 97, 108, 99, 45, 115, 105, 122, 101, 115,
+	105, 122, 101, 97, 110, 121, 99, 111, 110, 116, 101, 110, 116, 112, 120, 105,
+	110, 99, 109, 109, 109, 113, 112, 116, 112, 99, 115, 116, 114, 101, 116, 99,
+	104,
 }
 
 func wLen(k int32) int32 {
@@ -220,6 +246,26 @@ func wInset() int32 {
 
 func wVisible() int32 {
 	return 26
+}
+
+func wAuto() int32 {
+	return 63
+}
+
+func wHidden() int32 {
+	return 84
+}
+
+func wCalcSize() int32 {
+	return 88
+}
+
+func wSize() int32 {
+	return 89
+}
+
+func wAny() int32 {
+	return 90
 }
 
 func TkStride() int32 {
@@ -1973,6 +2019,39 @@ func IpMix(out *port.Bytes, kind int32, a []byte, af int32, at int32, b []byte, 
 	// Answers 1 when the pair interpolated, 0 when it flipped
 	// discretely.
 	var p int64 = clampP(p0)
+	if (kind == AkDisplay()) || (kind == AkContentVisibility()) {
+		var da *port.Cells = port.NewCells()
+		var db *port.Cells = port.NewCells()
+		var w int32 = ifI(eqi(kind, AkDisplay()), wNone(), wHidden())
+		IpLex(a, af, at, da)
+		IpLex(b, bf, bt, db)
+		var va int32 = eqi(TkCount(da), 1) * wordAt(a, da, 0, w)
+		var vb int32 = eqi(TkCount(db), 1) * wordAt(b, db, 0, w)
+		if va == vb {
+			IpDiscrete(out, a, af, at, b, bf, bt, p)
+			return 0
+		}
+		if p <= int64(0) {
+			copyBlob(out, a, af, at)
+			return 1
+		}
+		if p >= anum.AnOne() {
+			copyBlob(out, b, bf, bt)
+			return 1
+		}
+		if va == 1 {
+			copyBlob(out, b, bf, bt)
+		} else {
+			copyBlob(out, a, af, at)
+		}
+		return 1
+	}
+	if (kind == AkSizeNumeric()) || (kind == AkSizeKeywords()) {
+		var sr int32 = sizeMix(out, kind, a, af, at, b, bf, bt, p, cc, ccf, cct)
+		if sr >= 0 {
+			return sr
+		}
+	}
 	if (kind == AkNone()) || (kind == AkDiscrete()) {
 		IpDiscrete(out, a, af, at, b, bf, bt, p)
 		return 0
@@ -2010,6 +2089,11 @@ func IpMix(out *port.Bytes, kind int32, a []byte, af int32, at int32, b []byte, 
 	var na *port.Bytes = port.NewBytes()
 	var nb *port.Bytes = port.NewBytes()
 	if normalise(na, nb, kind, a, ta, b, tb) == 0 {
+		if kind == AkTransform() {
+			if tfDecomposeMix(out, a, ta, b, tb, p, cc, ccf, cct) == 1 {
+				return 1
+			}
+		}
 		IpDiscrete(out, a, af, at, b, bf, bt, p)
 		return 0
 	}
@@ -2277,4 +2361,536 @@ func IpIndividual(out *port.Bytes, tr []byte, ro []byte, sc []byte, tf []byte) i
 		copyRange(out, tf, 0, port.BlobLen(tf))
 	}
 	return any
+}
+
+func mxRound(v int64) int32 {
+	// A product at 65536 brought back down, half away from zero.
+	if v < int64(0) {
+		return 0 - int32(((int64(0)-v)+int64(32768))/int64(65536))
+	}
+	return int32((v + int64(32768)) / int64(65536))
+}
+
+func mxSet(m *port.Cells, a int32, b int32, c int32, d int32, e int32, f int32) int32 {
+	port.CellsDrop(m, 0)
+	port.CellsPush(m, a)
+	port.CellsPush(m, b)
+	port.CellsPush(m, c)
+	port.CellsPush(m, d)
+	port.CellsPush(m, e)
+	port.CellsPush(m, f)
+	return 0
+}
+
+func mxMul(out *port.Cells, x *port.Cells, y *port.Cells) int32 {
+	xV := x.V
+	yV := y.V
+	// Row-form x * y: x applied first, then y.
+	var a11 int64 = int64(xV[0])
+	var a12 int64 = int64(xV[1])
+	var a21 int64 = int64(xV[2])
+	var a22 int64 = int64(xV[3])
+	var a41 int64 = int64(xV[4])
+	var a42 int64 = int64(xV[5])
+	var b11 int64 = int64(yV[0])
+	var b12 int64 = int64(yV[1])
+	var b21 int64 = int64(yV[2])
+	var b22 int64 = int64(yV[3])
+	mxSet(out, mxRound((a11*b11)+(a12*b21)), mxRound((a11*b12)+(a12*b22)), mxRound((a21*b11)+(a22*b21)), mxRound((a21*b12)+(a22*b22)), mxRound((a41*b11)+(a42*b21))+yV[4], mxRound((a41*b12)+(a42*b22))+yV[5])
+	return 0
+}
+
+func mxBad() int32 {
+	return -2147483647
+}
+
+func mxUnitIs(b []byte, t *port.Cells, i int32, k int32) int32 {
+	return IpWord(b, TkUnit(t, i), TkTo(t, i), k)
+}
+
+func mxLength(b []byte, t *port.Cells, f int32, e int32) int32 {
+	// An absolute length argument in layout units, or `mx-bad`.
+	if (e - f) != 1 {
+		return mxBad()
+	}
+	var n *port.Cells = port.NewCells()
+	var v int64 = valueOf(b, t, f, n)
+	var k int32 = TkKind(t, f)
+	if (k == TkNum()) && (v == int64(0)) {
+		return 0
+	}
+	if k != TkDim() {
+		return mxBad()
+	}
+	// v is at a millionth of the unit; a layout unit is a 64th px.
+	if mxUnitIs(b, t, f, 92) == 1 {
+		return int32((v * int64(64)) / anum.AnMicro())
+	}
+	if mxUnitIs(b, t, f, 93) == 1 {
+		return int32((v * int64(6144)) / anum.AnMicro())
+	}
+	if mxUnitIs(b, t, f, 94) == 1 {
+		return int32((v * int64(241890)) / (anum.AnMicro() * int64(100)))
+	}
+	if mxUnitIs(b, t, f, 95) == 1 {
+		return int32((v * int64(241890)) / (anum.AnMicro() * int64(1000)))
+	}
+	if mxUnitIs(b, t, f, 96) == 1 {
+		return int32((v * int64(241890)) / (anum.AnMicro() * int64(4000)))
+	}
+	if mxUnitIs(b, t, f, 97) == 1 {
+		return int32((v * int64(256)) / (anum.AnMicro() * int64(3)))
+	}
+	if mxUnitIs(b, t, f, 98) == 1 {
+		return int32((v * int64(1024)) / anum.AnMicro())
+	}
+	return mxBad()
+}
+
+func mxAngle(b []byte, t *port.Cells, f int32, e int32) int32 {
+	// An angle argument in a 64th of a degree, or `mx-bad`.
+	if (e - f) != 1 {
+		return mxBad()
+	}
+	var n *port.Cells = port.NewCells()
+	var v int64 = valueOf(b, t, f, n)
+	if (TkKind(t, f) == TkNum()) && (v == int64(0)) {
+		return 0
+	}
+	if IpClass(b, t, f) != UcAngle() {
+		return mxBad()
+	}
+	return int32((inCanonical(b, t, f, v) * int64(64)) / anum.AnMicro())
+}
+
+func mxNumber(b []byte, t *port.Cells, f int32, e int32) int32 {
+	// A number (or a percentage, for a scale) at 65536, or `mx-bad`.
+	if (e - f) != 1 {
+		return mxBad()
+	}
+	var n *port.Cells = port.NewCells()
+	var v int64 = valueOf(b, t, f, n)
+	if TkKind(t, f) == TkNum() {
+		return int32((v * int64(65536)) / anum.AnMicro())
+	}
+	if TkKind(t, f) == TkPct() {
+		return int32((v * int64(65536)) / (anum.AnMicro() * int64(100)))
+	}
+	return mxBad()
+}
+
+func mxFn(m *port.Cells, b []byte, t *port.Cells, i int32, e int32) int32 {
+	// Transform function `t[i..e)` as a row-form matrix: 1, or 0 when
+	// it is not one this module can write (see the header).
+	var k int32 = firstWord(b, t, i, 27, 47)
+	var cuts *port.Cells = port.NewCells()
+	var n int32 = argsOf(t, i, e, cuts)
+	var v *port.Cells = port.NewCells()
+	var q int32 = 0
+	for q < n {
+		var f int32 = IpItemFrom(cuts, q)
+		var g int32 = IpItemTo(cuts, q)
+		var x int32 = mxBad()
+		if (k >= 27) && (k <= 29) {
+			x = mxLength(b, t, f, g)
+		} else if ((k >= 32) && (k <= 34)) || (k == 45) {
+			x = mxNumber(b, t, f, g)
+		} else {
+			x = mxAngle(b, t, f, g)
+		}
+		if x == mxBad() {
+			return 0
+		}
+		port.CellsPush(v, x)
+		q += 1
+	}
+	if n == 0 {
+		return 0
+	}
+	if k == 27 {
+		if n > 2 {
+			return 0
+		}
+		mxSet(m, 65536, 0, 0, 65536, port.CellsAt(v, 0), 0)
+		if n == 2 {
+			port.CellsSet(m, 5, port.CellsAt(v, 1))
+		}
+		return 1
+	}
+	if k == 28 {
+		mxSet(m, 65536, 0, 0, 65536, port.CellsAt(v, 0), 0)
+		return eqi(n, 1)
+	}
+	if k == 29 {
+		mxSet(m, 65536, 0, 0, 65536, 0, port.CellsAt(v, 0))
+		return eqi(n, 1)
+	}
+	if k == 32 {
+		if n > 2 {
+			return 0
+		}
+		mxSet(m, port.CellsAt(v, 0), 0, 0, port.CellsAt(v, n-1), 0, 0)
+		return 1
+	}
+	if k == 33 {
+		mxSet(m, port.CellsAt(v, 0), 0, 0, 65536, 0, 0)
+		return eqi(n, 1)
+	}
+	if k == 34 {
+		mxSet(m, 65536, 0, 0, port.CellsAt(v, 0), 0, 0)
+		return eqi(n, 1)
+	}
+	if (k == 37) || (k == 40) {
+		var c int32 = trig.TgCos(port.CellsAt(v, 0))
+		var sn int32 = trig.TgSin(port.CellsAt(v, 0))
+		mxSet(m, c, sn, 0-sn, c, 0, 0)
+		return eqi(n, 1)
+	}
+	if k == 42 {
+		if n > 2 {
+			return 0
+		}
+		mxSet(m, 65536, ifI(eqi(n, 2), trig.TgTan(port.CellsAt(v, n-1)), 0), trig.TgTan(port.CellsAt(v, 0)), 65536, 0, 0)
+		return 1
+	}
+	if k == 43 {
+		mxSet(m, 65536, 0, trig.TgTan(port.CellsAt(v, 0)), 65536, 0, 0)
+		return eqi(n, 1)
+	}
+	if k == 44 {
+		mxSet(m, 65536, trig.TgTan(port.CellsAt(v, 0)), 0, 65536, 0, 0)
+		return eqi(n, 1)
+	}
+	if k == 45 {
+		if n != 6 {
+			return 0
+		}
+		// matrix()'s e and f are px numbers: read as numbers at
+		// 65536, they are a 1024th of a layout unit.
+		mxSet(m, port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), port.CellsAt(v, 3), port.CellsAt(v, 4)/1024, port.CellsAt(v, 5)/1024)
+		return 1
+	}
+	return 0
+}
+
+func mxList(m *port.Cells, b []byte, t *port.Cells, fns *port.Cells, from int32, to int32) int32 {
+	fnsV := fns.V
+	// Functions from..to of a list (`tf-list`'s spans) multiplied into
+	// one matrix, each applied after those on its right: 1, or 0.
+	var f *port.Cells = port.NewCells()
+	var r *port.Cells = port.NewCells()
+	var k int32 = from
+	mxSet(m, 65536, 0, 0, 65536, 0, 0)
+	for k < to {
+		if mxFn(f, b, t, fnsV[k*2], fnsV[(k*2)+1]) == 0 {
+			return 0
+		}
+		mxMul(r, f, m)
+		mxSet(m, port.CellsAt(r, 0), port.CellsAt(r, 1), port.CellsAt(r, 2), port.CellsAt(r, 3), port.CellsAt(r, 4), port.CellsAt(r, 5))
+		k += 1
+	}
+	return 1
+}
+
+func mxDiv(x int32, s int32) int32 {
+	return int32((int64(x) * int64(65536)) / int64(s))
+}
+
+func mxDecompose(d *port.Cells, m *port.Cells) int32 {
+	mV := m.V
+	// css-transforms-1 20.3's 2D decomposition into `d`: translate x,
+	// y, scale x, y, angle, then the remaining m11 m12 m21 m22.
+	var r0x int32 = mV[0]
+	var r0y int32 = mV[1]
+	var r1x int32 = mV[2]
+	var r1y int32 = mV[3]
+	var sx int32 = lu.LuRoot((int64(r0x) * int64(r0x)) + (int64(r0y) * int64(r0y)))
+	var sy int32 = lu.LuRoot((int64(r1x) * int64(r1x)) + (int64(r1y) * int64(r1y)))
+	var det int64 = (int64(r0x) * int64(r1y)) - (int64(r0y) * int64(r1x))
+	var angle int32 = 0
+	if det < int64(0) {
+		if r0x < r1y {
+			sx = 0 - sx
+		} else {
+			sy = 0 - sy
+		}
+	}
+	if sx != 0 {
+		r0x = mxDiv(r0x, sx)
+		r0y = mxDiv(r0y, sx)
+	}
+	if sy != 0 {
+		r1x = mxDiv(r1x, sy)
+		r1y = mxDiv(r1y, sy)
+	}
+	if (r0x != 0) || (r0y != 0) {
+		angle = trig.TgAtan2(r0x, r0y) - trig.TgQuarter()
+		if angle > (2 * trig.TgQuarter()) {
+			angle -= trig.TgTurn()
+		}
+	}
+	if angle != 0 {
+		var sn int32 = 0 - r0y
+		var cs int32 = r0x
+		var m11 int32 = r0x
+		var m12 int32 = r0y
+		var m21 int32 = r1x
+		var m22 int32 = r1y
+		r0x = mxRound((int64(cs) * int64(m11)) + (int64(sn) * int64(m21)))
+		r0y = mxRound((int64(cs) * int64(m12)) + (int64(sn) * int64(m22)))
+		r1x = mxRound((int64(cs) * int64(m21)) - (int64(sn) * int64(m11)))
+		r1y = mxRound((int64(cs) * int64(m22)) - (int64(sn) * int64(m12)))
+	}
+	port.CellsDrop(d, 0)
+	port.CellsPush(d, mV[4])
+	port.CellsPush(d, mV[5])
+	port.CellsPush(d, sx)
+	port.CellsPush(d, sy)
+	port.CellsPush(d, angle)
+	port.CellsPush(d, r0x)
+	port.CellsPush(d, r0y)
+	port.CellsPush(d, r1x)
+	port.CellsPush(d, r1y)
+	return 0
+}
+
+func mxLerp(x int32, y int32, p int64) int32 {
+	return int32(lerp(int64(x), int64(y), p))
+}
+
+func mxPut(out *port.Bytes, v int32, scale int32) int32 {
+	return anum.AnPut(out, int64(v), int64(scale), 6)
+}
+
+func IpMxMix(out *port.Bytes, ma *port.Cells, mb *port.Cells, p int64) int32 {
+	// Two row-form matrices interpolated by decomposition (css-
+	// transforms-1 20.3/20.4), written as `matrix(...)`.
+	var da *port.Cells = port.NewCells()
+	var db *port.Cells = port.NewCells()
+	var sxa int32 = 0
+	var sya int32 = 0
+	var aa int32 = 0
+	var ab int32 = 0
+	var t *port.Cells = port.NewCells()
+	var r *port.Cells = port.NewCells()
+	var k *port.Cells = port.NewCells()
+	var w *port.Cells = port.NewCells()
+	mxDecompose(da, ma)
+	mxDecompose(db, mb)
+	sxa = port.CellsAt(da, 2)
+	sya = port.CellsAt(da, 3)
+	aa = port.CellsAt(da, 4)
+	ab = port.CellsAt(db, 4)
+	if ((sxa < 0) && (port.CellsAt(db, 3) < 0)) || ((sya < 0) && (port.CellsAt(db, 2) < 0)) {
+		sxa = 0 - sxa
+		sya = 0 - sya
+		if aa < 0 {
+			aa += 2 * trig.TgQuarter()
+		} else {
+			aa -= 2 * trig.TgQuarter()
+		}
+	}
+	if aa == 0 {
+		aa = trig.TgTurn()
+	}
+	if ab == 0 {
+		ab = trig.TgTurn()
+	}
+	if (aa - ab) > (2 * trig.TgQuarter()) {
+		aa -= trig.TgTurn()
+	}
+	if (ab - aa) > (2 * trig.TgQuarter()) {
+		ab -= trig.TgTurn()
+	}
+	var tx int32 = mxLerp(port.CellsAt(da, 0), port.CellsAt(db, 0), p)
+	var ty int32 = mxLerp(port.CellsAt(da, 1), port.CellsAt(db, 1), p)
+	var sx int32 = mxLerp(sxa, port.CellsAt(db, 2), p)
+	var sy int32 = mxLerp(sya, port.CellsAt(db, 3), p)
+	var an int32 = mxLerp(aa, ab, p)
+	var cs int32 = trig.TgCos(an)
+	var sn int32 = trig.TgSin(an)
+	mxSet(t, 65536, 0, 0, 65536, tx, ty)
+	mxSet(r, cs, sn, 0-sn, cs, 0, 0)
+	mxMul(w, r, t)
+	mxSet(k, mxLerp(port.CellsAt(da, 5), port.CellsAt(db, 5), p), mxLerp(port.CellsAt(da, 6), port.CellsAt(db, 6), p), mxLerp(port.CellsAt(da, 7), port.CellsAt(db, 7), p), mxLerp(port.CellsAt(da, 8), port.CellsAt(db, 8), p), 0, 0)
+	mxMul(t, k, w)
+	say(out, 45)
+	port.BytesPush(out, 40)
+	mxPut(out, mxRound(int64(port.CellsAt(t, 0))*int64(sx)), 65536)
+	putArgsSep(out)
+	mxPut(out, mxRound(int64(port.CellsAt(t, 1))*int64(sx)), 65536)
+	putArgsSep(out)
+	mxPut(out, mxRound(int64(port.CellsAt(t, 2))*int64(sy)), 65536)
+	putArgsSep(out)
+	mxPut(out, mxRound(int64(port.CellsAt(t, 3))*int64(sy)), 65536)
+	putArgsSep(out)
+	mxPut(out, port.CellsAt(t, 4), 64)
+	putArgsSep(out)
+	mxPut(out, port.CellsAt(t, 5), 64)
+	port.BytesPush(out, 41)
+	return 1
+}
+
+func tfDecomposeMix(out *port.Bytes, a []byte, ta *port.Cells, b []byte, tb *port.Cells, p int64, cc []byte, ccf int32, cct int32) int32 {
+	// css-transforms-2 10 for two lists that do not pair: the common
+	// prefix function by function, the rest as matrices. 1, or 0 when
+	// a remainder is not a matrix this module can write.
+	var fa *port.Cells = port.NewCells()
+	var fb *port.Cells = port.NewCells()
+	var na int32 = TkCount(ta)
+	var nb int32 = TkCount(tb)
+	var n int32 = tfList(a, ta, 0, na, fa)
+	var m int32 = tfList(b, tb, 0, nb, fb)
+	var k int32 = 0
+	var xa *port.Cells = port.NewCells()
+	var xb *port.Cells = port.NewCells()
+	if (n < 0) || (m < 0) {
+		return 0
+	}
+	for (k < n) && ((k < m) && ((IpTfFamily(a, ta, port.CellsAt(fa, k*2)) >= 0) && (IpTfFamily(a, ta, port.CellsAt(fa, k*2)) == IpTfFamily(b, tb, port.CellsAt(fb, k*2))))) {
+		k += 1
+	}
+	if mxList(xa, a, ta, fa, k, n) == 0 {
+		return 0
+	}
+	if mxList(xb, b, tb, fb, k, m) == 0 {
+		return 0
+	}
+	if k > 0 {
+		var ae int32 = TkFrom(ta, port.CellsAt(fa, k*2))
+		var be int32 = TkFrom(tb, port.CellsAt(fb, k*2))
+		var as int32 = TkFrom(ta, 0)
+		var bs int32 = TkFrom(tb, 0)
+		if IpMix(out, AkTransform(), a, as, ae, b, bs, be, p, cc, ccf, cct) == 0 {
+			return 0
+		}
+		port.BytesPush(out, 32)
+	}
+	return IpMxMix(out, xa, xb, p)
+}
+
+func sizeSide(b []byte, t *port.Cells, kind int32, out *port.Cells) int32 {
+	// What one side is: `out` gets basis from, to (tokens; -1 for
+	// `any`) and calc from, to (-1 for `size`). Answers 2 for a
+	// calc-size or an allowed keyword, 1 for a keyword that may not
+	// interpolate, 0 for a length-percentage.
+	port.CellsDrop(out, 0)
+	var n int32 = TkCount(t)
+	if (n == 1) && (TkKind(t, 0) == TkIdent()) {
+		var w int32 = firstWord(b, t, 0, 84, 99)
+		if (wordAt(b, t, 0, wAuto()) == 1) || ((w == 85) || ((w == 86) || ((w == 87) || ((w == 91) || (w == 99))))) {
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 1)
+			port.CellsPush(out, -1)
+			port.CellsPush(out, -1)
+			if kind == AkSizeKeywords() {
+				return 2
+			}
+			return 1
+		}
+		return 1
+	}
+	if (n > 0) && ((wordAt(b, t, 0, wCalcSize()) == 1) && (SpanEnd(t, 0, n) == n)) {
+		var cuts *port.Cells = port.NewCells()
+		var k int32 = argsOf(t, 0, n, cuts)
+		if k != 2 {
+			return 1
+		}
+		var bf int32 = IpItemFrom(cuts, 0)
+		var be int32 = IpItemTo(cuts, 0)
+		if ((be - bf) == 1) && (wordAt(b, t, bf, wAny()) == 1) {
+			port.CellsPush(out, -1)
+			port.CellsPush(out, -1)
+		} else {
+			port.CellsPush(out, bf)
+			port.CellsPush(out, be)
+		}
+		port.CellsPush(out, IpItemFrom(cuts, 1))
+		port.CellsPush(out, IpItemTo(cuts, 1))
+		return 2
+	}
+	port.CellsPush(out, -1)
+	port.CellsPush(out, -1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, n)
+	return 0
+}
+
+func sizeCalc(out *port.Bytes, b []byte, t *port.Cells, side *port.Cells, w int64) int32 {
+	sideV := side.V
+	// `(X) * w`; a unitless 0 side (a <length>, css-values-4 6.1) is
+	// written `0px` for the sum's type.
+	port.BytesPush(out, 40)
+	if sideV[2] < 0 {
+		say(out, wSize())
+	} else {
+		var at int32 = port.BytesLen(out)
+		putSpan(out, b, t, sideV[2], sideV[3])
+		if (port.BytesLen(out) == (at + 1)) && (port.BytesAt(out, at) == 48) {
+			port.BytesPush(out, 112)
+			port.BytesPush(out, 120)
+		}
+	}
+	port.BytesPush(out, 41)
+	port.BytesPush(out, 32)
+	port.BytesPush(out, 42)
+	port.BytesPush(out, 32)
+	weight(out, w)
+	return 0
+}
+
+func sizeMix(out *port.Bytes, kind int32, a []byte, af int32, at int32, b []byte, bf int32, bt int32, p int64, cc []byte, ccf int32, cct int32) int32 {
+	// -1 when neither side is a keyword or a calc-size (the value
+	// walk's), else `ip-mix`'s answer.
+	var ta *port.Cells = port.NewCells()
+	var tb *port.Cells = port.NewCells()
+	var sa *port.Cells = port.NewCells()
+	var sb *port.Cells = port.NewCells()
+	IpLex(a, af, at, ta)
+	IpLex(b, bf, bt, tb)
+	var ka int32 = sizeSide(a, ta, kind, sa)
+	var kb int32 = sizeSide(b, tb, kind, sb)
+	if (ka == 0) && (kb == 0) {
+		return -1
+	}
+	if (ka == 1) || (kb == 1) {
+		IpDiscrete(out, a, af, at, b, bf, bt, p)
+		return 0
+	}
+	// Both bases given: the same text, else no interpolation.
+	if (port.CellsAt(sa, 0) >= 0) && (port.CellsAt(sb, 0) >= 0) {
+		var xa *port.Bytes = port.NewBytes()
+		var xb *port.Bytes = port.NewBytes()
+		putSpan(xa, a, ta, port.CellsAt(sa, 0), port.CellsAt(sa, 1))
+		putSpan(xb, b, tb, port.CellsAt(sb, 0), port.CellsAt(sb, 1))
+		if sameWord(port.BytesBlob(xa), 0, port.BytesLen(xa), port.BytesBlob(xb), 0, port.BytesLen(xb)) == 0 {
+			IpDiscrete(out, a, af, at, b, bf, bt, p)
+			return 0
+		}
+	}
+	if p <= int64(0) {
+		copyBlob(out, a, af, at)
+		return 1
+	}
+	if p >= anum.AnOne() {
+		copyBlob(out, b, bf, bt)
+		return 1
+	}
+	say(out, wCalcSize())
+	port.BytesPush(out, 40)
+	if port.CellsAt(sa, 0) >= 0 {
+		putSpan(out, a, ta, port.CellsAt(sa, 0), port.CellsAt(sa, 1))
+	} else if port.CellsAt(sb, 0) >= 0 {
+		putSpan(out, b, tb, port.CellsAt(sb, 0), port.CellsAt(sb, 1))
+	} else {
+		say(out, wAny())
+	}
+	putArgsSep(out)
+	sizeCalc(out, a, ta, sa, anum.AnOne()-p)
+	port.BytesPush(out, 32)
+	port.BytesPush(out, 43)
+	port.BytesPush(out, 32)
+	sizeCalc(out, b, tb, sb, p)
+	port.BytesPush(out, 41)
+	return 1
 }

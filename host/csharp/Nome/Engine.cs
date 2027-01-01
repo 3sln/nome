@@ -2123,14 +2123,11 @@ public sealed partial class Engine {
         return result;
     }
 
-    // The `time` setting's run (VT3): a document with a timeline and a
-    // `@keyframes` rule in its text or its timeline's has its animations
-    // started as its scene starts them; any other's start at 0.
+    // The `time` setting's run (VT3): the document's animations and
+    // transitions started as its scene starts them (VT-139: no text sniff);
+    // a document with no timeline has its animations start at 0.
     AnimRun TimeRun(TreeBuilder t, bool prepended) {
         string at = cfg.VtTime;
-        if (!AnimRun.MentionsKeyframes(t.src) && (cfg.VtTimeline == null
-                || !AnimRun.MentionsKeyframes(System.Text.Encoding.UTF8.GetBytes(cfg.VtTimeline))))
-            return AnimRun.Base(at);
         var n = Nome.Port.NewCells();
         var a = Nome.Port.NewCells();
         var x = Nome.Port.NewCells();

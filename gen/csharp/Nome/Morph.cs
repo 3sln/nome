@@ -2143,6 +2143,31 @@ internal static class Morph {
         Timeline.TlSay(@out, Timeline.TpMClose());
         return Timeline.TlDgEnd(@out);
     }
+    public static int VtExitCut(Port.Bytes body, Port.Cells t, Port.Cells hd0, Port.Cells cues, Port.Cells order, int from, int to, Port.Bytes @out) {
+        // VT4 (VT-142): the `vt-exit-cut` notes of the event group whose
+        // events are `order[from..to)`, one a `remove` cue start in it,
+        // onto `out`: the group removed an element whose animation or
+        // transition was running at its time (`tr-cuts`). Answers how many.
+        Port.Cells hd = Port.NewCells();
+        int n = 0;
+        int i = from;
+        while (Port.CellsLen(hd) < Port.CellsLen(hd0)) {
+            Port.CellsPush(hd, Port.CellsAt(hd0, Port.CellsLen(hd)));
+        }
+        while (i < to) {
+            int e = Port.CellsAt(order, i);
+            if (e >= 0) {
+                if (Timeline.TlCueAt(cues, e, Timeline.TcOp()) == Timeline.ToRemove()) {
+                    EventDg(@out, hd, Port.BytesBlob(body), t, cues, e, Timeline.TpSInfo(), Timeline.TpNExitCut());
+                    Timeline.TlSay(@out, Timeline.TpMExitCut());
+                    Timeline.TlDgEnd(@out);
+                    n += 1;
+                }
+            }
+            i += 1;
+        }
+        return n;
+    }
     public static int VtCopy(Port.Cells from, Port.Cells to) {
         // `to` made a copy of `from` -- a scene's checkpoint of an arena.
         Port.CellsDrop(to, 0);

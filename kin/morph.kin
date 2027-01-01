@@ -61,6 +61,7 @@
                                    tp-n-span-overlap tp-n-frame-overflow tp-n-timeline-load
                                    tp-m-changes tp-m-which-span tp-m-overlap-end tp-m-w-class
                                    tp-m-w-attr tp-m-w-property tp-m-w-children tp-m-overflow
+                                   tp-n-exit-cut tp-m-exit-cut tp-s-info
                                    tp-m-load-failed tp-m-load-absent tp-m-template-in]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment
                               + - * < > <= >= == != quot rem and or]]))
@@ -1580,6 +1581,26 @@
     (tl-say-run out at 0 (blob-len at))
     (tl-say out (tp-m-close))
     (return (tl-dg-end out))))
+
+(defn ^:pub ^I32 vt-exit-cut [^Bytes body ^Cells t ^Cells hd0 ^Cells cues ^Cells order
+                               ^I32 from ^I32 to ^:mut ^Bytes out]
+  (comment "VT4 (VT-142): the `vt-exit-cut` notes of the event group whose")
+  (comment "events are `order[from..to)`, one a `remove` cue start in it,")
+  (comment "onto `out`: the group removed an element whose animation or")
+  (comment "transition was running at its time (`tr-cuts`). Answers how many.")
+  (let [^Cells hd (new-cells) ^:mut ^I32 n 0 ^:mut ^I32 i from]
+    (while (< (cells-len hd) (cells-len hd0))
+      (cells-push hd (cells-at hd0 (cells-len hd))))
+    (while (< i to)
+      (let [^I32 e (cells-at order i)]
+        (if (>= e 0)
+          (if (== (tl-cue-at cues e (tc-op)) (to-remove))
+            (do (event-dg out hd (bytes-blob body) t cues e (tp-s-info) (tp-n-exit-cut))
+                (tl-say out (tp-m-exit-cut))
+                (tl-dg-end out)
+                (set n (+ n 1)))))
+        (set i (+ i 1))))
+    (return n)))
 
 (defn ^:pub ^I32 vt-copy [^Cells from ^:mut ^Cells to]
   (comment "`to` made a copy of `from` -- a scene's checkpoint of an arena.")

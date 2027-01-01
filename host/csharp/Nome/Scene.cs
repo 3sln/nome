@@ -89,6 +89,10 @@ public sealed class Scene {
         // The animation ledger after each event count (VT3), folded as frames
         // and facts documents cascade.
         internal readonly System.Collections.Generic.Dictionary<int, AnimRun.Ledger> ledgers = new();
+        // The previous state's document at each count's group time, the
+        // transitions' before-change style (VT4, VT-133), until its count's
+        // ledger is kept.
+        internal readonly System.Collections.Generic.Dictionary<int, Nome.Document> snaps = new();
     }
 
     readonly Engine e;
@@ -105,6 +109,8 @@ public sealed class Scene {
     // A frame's content has run past its first page, which Diagnostics then
     // says once (`vt-frame-overflow`, VT-35).
     bool overflowed;
+    // The event counts whose `vt-exit-cut` notes are said (VT4).
+    readonly System.Collections.Generic.HashSet<int> cutSaid = new();
     readonly object mu = new();
     // Checkpoints, by event count, the first the base (count 0); work is the
     // walk's live state, kept across batches (VT-27).
@@ -280,10 +286,11 @@ public sealed class Scene {
                 tb.anim = r;
                 var d = se.e.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
                 if (r.missing) {
-                    LedgersTo(se, PrevCount(count));
+                    Satisfy(se, count, r);
                     continue;
                 }
                 Keep(se, count, r);
+                NoteCuts(count, r);
                 d.Resolve(se.e);
                 return d;
             }
@@ -368,16 +375,57 @@ public sealed class Scene {
         Nome.Morph.VtGroupTime(cue, order, count, gt);
         var r = new AnimRun { tn = tn, td = td, fixedNodes = fixedNodes, gn = Nome.Vtime.VtNum(gt, 0),
             gd = Nome.Vtime.VtDen(gt, 0), facts = facts };
-        int prev = PrevCount(count);
-        if (prev >= 0) {
-            se.ledgers.TryGetValue(prev, out r.prev);
-            r.want = r.prev == null;
+        if (!facts) se.ledgers.TryGetValue(count, out r.use);
+        if (r.use == null) {
+            int prev = PrevCount(count);
+            if (prev >= 0) {
+                se.ledgers.TryGetValue(prev, out r.prev);
+                r.want = r.prev == null;
+            }
+            se.snaps.TryGetValue(count, out r.snap);
         }
         return r;
     }
 
     static void Keep(FrameEngine se, int count, AnimRun r) {
-        if (r.folded != null) se.ledgers[count] = r.folded;
+        if (r.folded != null) {
+            se.ledgers[count] = r.folded;
+            se.snaps.Remove(count);
+        }
+    }
+
+    // Says, once a count, the group's `remove` cues that ended a running
+    // animation or transition (`vt-exit-cut`, VT-142).
+    void NoteCuts(int count, AnimRun r) {
+        if (r.cuts == 0 || !cutSaid.Add(count)) return;
+        var line = Nome.Port.NewBytes();
+        Nome.Morph.VtExitCut(body, t, hd, cue, order, PrevCount(count), count, line);
+        diags.AddRange(ParseDiagnostics(S(line)));
+    }
+
+    // Makes what a run found missing (VT4): the previous group's ledger, or
+    // the previous state's document at the group's time.
+    void Satisfy(FrameEngine se, int count, AnimRun r) {
+        if (r.want) LedgersTo(se, PrevCount(count));
+        if (r.needSnap) Snapshot(se, count);
+    }
+
+    // The previous state's document at `count`'s group time, its animations
+    // and transitions evaluated there: the before-change style of `count`'s
+    // transitions (css-transitions-1 3).
+    void Snapshot(FrameEngine se, int count) {
+        int prev = PrevCount(count);
+        LedgersTo(se, prev);
+        var gt = Nome.Port.NewCells();
+        Nome.Morph.VtGroupTime(cue, order, count, gt);
+        var tb = StateAtCount(prev);
+        var r = new AnimRun { tn = Nome.Vtime.VtNum(gt, 0), td = Nome.Vtime.VtDen(gt, 0),
+            fixedNodes = Nome.Dom.NodeCount(tb.nodes) };
+        se.ledgers.TryGetValue(prev, out r.use);
+        tb.anim = r;
+        using (se.e.Scope()) {
+            se.snaps[count] = se.e.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+        }
     }
 
     // Folds every group's ledger up to `count` that no frame has: each state
@@ -394,7 +442,15 @@ public sealed class Scene {
                 se.e.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
             }
             Keep(se, c, r);
-            // A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
+            if (r.needSnap) {
+                // THE TRANSITIONS' BEFORE-CHANGE STYLE, then the fold again.
+                Snapshot(se, c);
+                k++;
+                continue;
+            }
+            NoteCuts(c, r);
+            // A STATE THAT NEITHER ANIMATES NOR TRANSITIONS folds nothing:
+            // its ledger is empty.
             se.ledgers.TryAdd(c, new AnimRun.Ledger());
         }
     }
@@ -406,7 +462,7 @@ public sealed class Scene {
         lock (mu) {
             var se = EngineFor(null, FrameNone);
             int count = Due(at);
-            LedgersTo(se, PrevCount(count));
+            LedgersTo(se, count);
             return Run(se, count, at, 0, false);
         }
     }
@@ -422,9 +478,10 @@ public sealed class Scene {
             d = fe.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
             if (!r.missing) {
                 Keep(se, count, r);
+                NoteCuts(count, r);
                 break;
             }
-            LedgersTo(se, PrevCount(count));
+            Satisfy(se, count, r);
         }
         d.RenderOwned = true;
         d.Resolve(fe);

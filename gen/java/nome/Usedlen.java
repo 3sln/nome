@@ -559,7 +559,15 @@ final class Usedlen {
         // `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
         // function, nought for anything else -- a length, `auto`, `none`.
         // One byte decides most texts: only an `m` or an `f` can start one.
+        // VT4 (VT-137): a `calc-size()` is its basis's.
         if (from >= to) {
+            return 0;
+        }
+        if (Kwtable.kwFold(Port.blobU8(t, from)) == 99) {
+            Port.Cells cs = Port.newCells();
+            if (ulCsParse(t, from, to, cs) == 1) {
+                return ulSizeKwAt(t, Port.cellsAt(cs, 0), Port.cellsAt(cs, 1));
+            }
             return 0;
         }
         int c = Kwtable.kwFold(Port.blobU8(t, from));
@@ -1060,6 +1068,210 @@ final class Usedlen {
         ulCopy(out, t, cp, mto);
         return 1;
     }
+    public static int ulCsMark() {
+        return -1370137;
+    }
+    public static int ulCsIdentByte(int c) {
+        if ((c >= 97) && (c <= 122)) {
+            return 1;
+        }
+        if ((c >= 65) && (c <= 90)) {
+            return 1;
+        }
+        if ((c >= 48) && (c <= 57)) {
+            return 1;
+        }
+        if ((c == 45) || (c == 95)) {
+            return 1;
+        }
+        if (c >= 128) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ulCsParse(byte[] t, int from0, int to0, Port.Cells out) {
+        // VT4: is `t[from0..to0)` (trimmed) `calc-size(B, E)`? 1 and `out`
+        // B's and E's trimmed ranges, else 0.
+        Port.cellsDrop(out, 0);
+        int from = from0;
+        int to = to0;
+        while ((from < to) && (Kwtable.kwSpace(Port.blobU8(t, from)) == 1)) {
+            from += 1;
+        }
+        while ((to > from) && (Kwtable.kwSpace(Port.blobU8(t, to - 1)) == 1)) {
+            to -= 1;
+        }
+        if ((to - from) < 14) {
+            return 0;
+        }
+        if (Port.blobU8(t, to - 1) != 41) {
+            return 0;
+        }
+        int c0 = Kwtable.kwFold(Port.blobU8(t, from));
+        int c1 = Kwtable.kwFold(Port.blobU8(t, from + 1));
+        int c2 = Kwtable.kwFold(Port.blobU8(t, from + 2));
+        int c3 = Kwtable.kwFold(Port.blobU8(t, from + 3));
+        int c4 = Port.blobU8(t, from + 4);
+        int c5 = Kwtable.kwFold(Port.blobU8(t, from + 5));
+        int c6 = Kwtable.kwFold(Port.blobU8(t, from + 6));
+        int c7 = Kwtable.kwFold(Port.blobU8(t, from + 7));
+        int c8 = Kwtable.kwFold(Port.blobU8(t, from + 8));
+        int c9 = Port.blobU8(t, from + 9);
+        if ((c0 != 99) || ((c1 != 97) || ((c2 != 108) || ((c3 != 99) || (c4 != 45))))) {
+            return 0;
+        }
+        if ((c5 != 115) || ((c6 != 105) || ((c7 != 122) || ((c8 != 101) || (c9 != 40))))) {
+            return 0;
+        }
+        int j = from + 10;
+        int depth = 0;
+        int comma = -1;
+        while (j < (to - 1)) {
+            int c = Port.blobU8(t, j);
+            if (c == 40) {
+                depth += 1;
+            }
+            if (c == 41) {
+                depth -= 1;
+            }
+            if ((c == 44) && ((depth == 0) && (comma < 0))) {
+                comma = j;
+            }
+            j += 1;
+        }
+        if (comma < 0) {
+            return 0;
+        }
+        int bf = from + 10;
+        int bt = comma;
+        int ef = comma + 1;
+        int et = to - 1;
+        while ((bf < bt) && (Kwtable.kwSpace(Port.blobU8(t, bf)) == 1)) {
+            bf += 1;
+        }
+        while ((bt > bf) && (Kwtable.kwSpace(Port.blobU8(t, bt - 1)) == 1)) {
+            bt -= 1;
+        }
+        while ((ef < et) && (Kwtable.kwSpace(Port.blobU8(t, ef)) == 1)) {
+            ef += 1;
+        }
+        while ((et > ef) && (Kwtable.kwSpace(Port.blobU8(t, et - 1)) == 1)) {
+            et -= 1;
+        }
+        if ((bf >= bt) || (ef >= et)) {
+            return 0;
+        }
+        Port.cellsPush(out, bf);
+        Port.cellsPush(out, bt);
+        Port.cellsPush(out, ef);
+        Port.cellsPush(out, et);
+        return 1;
+    }
+    public static int ulCsWord(byte[] t, int from, int to, int w) {
+        // 1 when `t[from..to)` is word `w`: 0 `auto`, 1 `any`, 2 `stretch`.
+        Port.Bytes x = Port.newBytes();
+        int i = 0;
+        if (w == 0) {
+            Port.bytesPush(x, 97);
+            Port.bytesPush(x, 117);
+            Port.bytesPush(x, 116);
+            Port.bytesPush(x, 111);
+        }
+        if (w == 1) {
+            Port.bytesPush(x, 97);
+            Port.bytesPush(x, 110);
+            Port.bytesPush(x, 121);
+        }
+        if (w == 2) {
+            Port.bytesPush(x, 115);
+            Port.bytesPush(x, 116);
+            Port.bytesPush(x, 114);
+            Port.bytesPush(x, 101);
+            Port.bytesPush(x, 116);
+            Port.bytesPush(x, 99);
+            Port.bytesPush(x, 104);
+        }
+        if ((to - from) != Port.bytesLen(x)) {
+            return 0;
+        }
+        while (i < Port.bytesLen(x)) {
+            if (Kwtable.kwFold(Port.blobU8(t, from + i)) != Port.bytesAt(x, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int ulCsCopy(Port.Bytes out, byte[] t, int from, int to) {
+        int i = from;
+        while (i < to) {
+            Port.bytesPush(out, Port.blobU8(t, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ulCsPx(Port.Bytes out, int n) {
+        // `n` px, n a non-negative integer.
+        Port.bytesDrop(out, 0);
+        if (n >= 1000) {
+            Port.bytesPush(out, 48 + ((n / 1000) % 10));
+        }
+        if (n >= 100) {
+            Port.bytesPush(out, 48 + ((n / 100) % 10));
+        }
+        if (n >= 10) {
+            Port.bytesPush(out, 48 + ((n / 10) % 10));
+        }
+        Port.bytesPush(out, 48 + (n % 10));
+        Port.bytesPush(out, 112);
+        Port.bytesPush(out, 120);
+        return 0;
+    }
+    public static int ulCsExpr(Port.Bytes out, byte[] t, int from, int to, byte[] sub, int sf, int st) {
+        // `calc(E)` with every `size` keyword of E written `(sub)`.
+        Port.bytesDrop(out, 0);
+        Port.bytesPush(out, 99);
+        Port.bytesPush(out, 97);
+        Port.bytesPush(out, 108);
+        Port.bytesPush(out, 99);
+        Port.bytesPush(out, 40);
+        int j = from;
+        while (j < to) {
+            int c = Port.blobU8(t, j);
+            if (((j + 4) <= to) && ((Kwtable.kwFold(c) == 115) && ((Kwtable.kwFold(Port.blobU8(t, j + 1)) == 105) && ((Kwtable.kwFold(Port.blobU8(t, j + 2)) == 122) && ((Kwtable.kwFold(Port.blobU8(t, j + 3)) == 101) && (((j == from) || (ulCsIdentByte(Port.blobU8(t, j - 1)) == 0)) && (((j + 4) == to) || (ulCsIdentByte(Port.blobU8(t, j + 4)) == 0)))))))) {
+                Port.bytesPush(out, 40);
+                ulCsCopy(out, sub, sf, st);
+                Port.bytesPush(out, 41);
+                j += 4;
+            } else {
+                Port.bytesPush(out, c);
+                j += 1;
+            }
+        }
+        Port.bytesPush(out, 41);
+        return 0;
+    }
+    public static int ulCalcSize(Port.Cells lens, int el, int k, Port.Cells out) {
+        // VT4 (VT-137): slot `k`'s `calc-size()` with a keyword basis as
+        // `out` a (at 65536) and b (LayoutUnits): 1, else 0.
+        Port.cellsDrop(out, 0);
+        int i = ulRecAt(lens, el, k);
+        if (i < 0) {
+            return 0;
+        }
+        if ((i + 4) >= Port.cellsLen(lens)) {
+            return 0;
+        }
+        if (Port.cellsAt(lens, i) != Cssvalues.evInvalid()) {
+            return 0;
+        }
+        if (Port.cellsAt(lens, i + 4) != ulCsMark()) {
+            return 0;
+        }
+        Port.cellsPush(out, Port.cellsAt(lens, i + 3));
+        Port.cellsPush(out, Port.cellsAt(lens, i + 1));
+        return 1;
+    }
     public static int ulEvalText(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, Port.Cells sizes, Port.Cells um, Port.Cells cqv, Port.Cells nodes, int root, int vw, int vh, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells lens, int lhv, int rlhv) {
         // Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
         // writer `lw`: its five cells pushed onto `lens`. 1 when the slot
@@ -1117,6 +1329,58 @@ final class Usedlen {
         return late;
     }
     public static int ulEvalSlot(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, Port.Cells sizes, Port.Cells um, Port.Cells cqv, Port.Cells nodes, int root, int vw, int vh, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells lens, int lhv, int rlhv) {
+        // VT4 (VT-137): `calc-size(B, E)` (css-values-5 7). With a length or
+        // percentage basis, or `any`, it is `calc(E)` with `size` that basis
+        // (nought for `any`); with a keyword basis the slot is the keyword's
+        // and E is a LINEAR FORM of the size, a x size + b, found by
+        // evaluating E at two sizes: its cells say invalid, then b, nought,
+        // a (at 65536) and `ul-cs-mark` (`ul-calc-size`).
+        if ((k >= ulWidth()) && (k <= ulMaxHeight())) {
+            Port.Cells cs = Port.newCells();
+            if (ulCsParse(b, lfrom, lto, cs) == 1) {
+                int bf = Port.cellsAt(cs, 0);
+                int bt = Port.cellsAt(cs, 1);
+                int ef = Port.cellsAt(cs, 2);
+                int et = Port.cellsAt(cs, 3);
+                Port.Bytes x = Port.newBytes();
+                Port.Bytes sub = Port.newBytes();
+                if ((ulSizeKwAt(b, bf, bt) != 0) || ((ulCsWord(b, bf, bt, 0) == 1) || (ulCsWord(b, bf, bt, 2) == 1))) {
+                    Port.Cells l0 = Port.newCells();
+                    Port.Cells l1 = Port.newCells();
+                    ulCsPx(sub, 0);
+                    ulCsExpr(x, b, ef, et, Port.bytesBlob(sub), 0, Port.bytesLen(sub));
+                    ulEvalText(Port.bytesBlob(x), 0, Port.bytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l0, lhv, rlhv);
+                    Port.bytesDrop(x, 0);
+                    ulCsPx(sub, 1000);
+                    ulCsExpr(x, b, ef, et, Port.bytesBlob(sub), 0, Port.bytesLen(sub));
+                    ulEvalText(Port.bytesBlob(x), 0, Port.bytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, l1, lhv, rlhv);
+                    Port.cellsPush(lens, Cssvalues.evInvalid());
+                    if ((Port.cellsAt(l0, 0) == Cssvalues.evLength()) && (Port.cellsAt(l1, 0) == Cssvalues.evLength())) {
+                        Port.cellsPush(lens, Port.cellsAt(l0, 1));
+                        Port.cellsPush(lens, 0);
+                        Port.cellsPush(lens, (int) ((((long) (Port.cellsAt(l1, 1) - Port.cellsAt(l0, 1))) * ((long) 65536)) / ((long) 64000)));
+                        Port.cellsPush(lens, ulCsMark());
+                    } else {
+                        // An E that is no length at both sizes (a percentage
+                        // of an indefinite basis): the basis alone.
+                        Port.cellsPush(lens, 0);
+                        Port.cellsPush(lens, 0);
+                        Port.cellsPush(lens, 65536);
+                        Port.cellsPush(lens, ulCsMark());
+                    }
+                    return 0;
+                }
+                if (ulCsWord(b, bf, bt, 1) == 1) {
+                    ulCsPx(sub, 0);
+                } else {
+                    Port.bytesPush(sub, 40);
+                    ulCsCopy(sub, b, bf, bt);
+                    Port.bytesPush(sub, 41);
+                }
+                ulCsExpr(x, b, ef, et, Port.bytesBlob(sub), 0, Port.bytesLen(sub));
+                return ulEvalText(Port.bytesBlob(x), 0, Port.bytesLen(x), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+            }
+        }
         if ((k >= ulWidth()) && (k <= ulMaxHeight())) {
             int kw = ulSizeKwAt(b, lfrom, lto);
             if (kw != 0) {
@@ -1895,6 +2159,10 @@ final class Usedlen {
             return Sizing.szAuto();
         }
         if (ulSizeKw(t, rows, el, k) != 0) {
+            return Sizing.szAuto();
+        }
+        Port.Cells cs = Port.newCells();
+        if (ulCalcSize(lens, el, k, cs) == 1) {
             return Sizing.szAuto();
         }
         return ulLength(lens, el, k);

@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff}
+@property --w { syntax: "<length>"; inherits: false; initial-value: 20px }
+.r{height:10px;background:#124;width:var(--w);transition:--w 1s linear}
+.r.on{--w:220px}
+.u{height:10px;background:#e80;--v:20px;width:var(--v);transition:--v 1s linear allow-discrete}
+.u.on{--v:220px}
+</style></head><body><div class=r id=x></div><div class=u id=y></div></body></html>

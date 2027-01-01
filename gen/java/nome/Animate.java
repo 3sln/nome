@@ -10,6 +10,36 @@ final class Animate {
         Port.bytesDrop(out, 0);
         return Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out);
     }
+    public static int amCv(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pb, Port.Cells pa, Port.Cells pm, int el, int pseudo, int prop, Port.Bytes out) {
+        // VT4: property `prop`'s computed text on `el` (pseudo -1) or on
+        // its `::before`, `::after` or `::marker` (`ps-` codes; `pb`, `pa`,
+        // `pm` are their cascade arenas).
+        Port.bytesDrop(out, 0);
+        if (pseudo < 0) {
+            return Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out);
+        }
+        if (pseudo == Selectors.psBefore()) {
+            return Substitute.suPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pseudo, el, prop, out);
+        }
+        if (pseudo == Selectors.psAfter()) {
+            return Substitute.suPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pseudo, el, prop, out);
+        }
+        return Substitute.suPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, pseudo, el, prop, out);
+    }
+    public static int amPseudoOf(int k) {
+        // VT4: the k-th animated box of an element: itself, then its
+        // `::before`, `::after` and `::marker`.
+        if (k == 0) {
+            return -1;
+        }
+        if (k == 1) {
+            return Selectors.psBefore();
+        }
+        if (k == 2) {
+            return Selectors.psAfter();
+        }
+        return Selectors.psMarker();
+    }
     public static int app(Port.Bytes out, byte[] b, int from, int to) {
         int i = from;
         while (i < to) {
@@ -91,7 +121,7 @@ final class Animate {
         return n;
     }
     public static int amFs() {
-        return 17;
+        return 18;
     }
     public static int fKey() {
         return 0;
@@ -113,6 +143,9 @@ final class Animate {
     }
     public static int fTp() {
         return 6;
+    }
+    public static int fPseudo() {
+        return 17;
     }
     public static int hidden(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells memo, int el) {
         // 1 when `el` or an ancestor in the flat tree is `display: none`.
@@ -190,10 +223,10 @@ final class Animate {
         Port.cellsSet(tp, p + Animtime.tpDirection(), d + (4 * f));
         return 0;
     }
-    public static int amFacts(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells keys, Port.Cells facts, Port.Bytes fb) {
+    public static int amFacts(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pb, Port.Cells pa, Port.Cells pm, Port.Cells cel, Port.Cells keys, Port.Cells facts, Port.Bytes fb) {
         // Every element's animations after the normal cascade, in document
-        // order and each element's in `animation-name` order. Answers how
-        // many.
+        // order and each element's in `animation-name` order, then those of
+        // its `::before`, `::after` and `::marker` (VT4). Answers how many.
         Port.cellsDrop(facts, 0);
         Port.bytesDrop(fb, 0);
         Port.Cells memo = Port.newCells();
@@ -214,58 +247,64 @@ final class Animate {
         }
         while (p < ne) {
             int el = Cascadeloop.cwElAt(cel, p);
-            cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationName(), names);
-            if ((Port.bytesLen(names) > 0) && (isNone(Port.bytesBlob(names), 0, Port.bytesLen(names)) == 0)) {
-                if (hidden(style, index, nodes, cnames, ctext, cdt, cdx, cdb, memo, el) == 0) {
-                    int n = Animtime.atItem(Port.bytesBlob(names), 0, Port.bytesLen(names), 0, at);
-                    int k = 0;
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationDuration(), dur);
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationDelay(), del);
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationIterationCount(), its);
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationDirection(), dir);
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationFillMode(), fill);
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationPlayState(), play);
-                    while (k < n) {
-                        itemText(names, k, at);
-                        int f = Port.cellsAt(at, 0);
-                        int e = Port.cellsAt(at, 1);
-                        byte[] nb = Port.bytesBlob(names);
-                        if (((e - f) > 1) && ((Port.blobU8(nb, f) == 34) || (Port.blobU8(nb, f) == 39))) {
-                            f += 1;
-                            e -= 1;
-                        }
-                        if ((e > f) && (isNone(nb, f, e) == 0)) {
-                            int na = Port.bytesLen(fb);
-                            app(fb, nb, f, e);
-                            Port.cellsPush(facts, Port.cellsAt(keys, el));
-                            Port.cellsPush(facts, el);
-                            Port.cellsPush(facts, k);
-                            Port.cellsPush(facts, na);
-                            Port.cellsPush(facts, e - f);
-                            itemText(play, k, at);
-                            if (Animtime.atPlayState(Port.bytesBlob(play), Port.cellsAt(at, 0), Port.cellsAt(at, 1)) == 1) {
-                                Port.cellsPush(facts, 1);
-                            } else {
-                                Port.cellsPush(facts, 0);
+            int box = 0;
+            while (box < 4) {
+                int ps = amPseudoOf(box);
+                amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationName(), names);
+                if ((Port.bytesLen(names) > 0) && (isNone(Port.bytesBlob(names), 0, Port.bytesLen(names)) == 0)) {
+                    if (hidden(style, index, nodes, cnames, ctext, cdt, cdx, cdb, memo, el) == 0) {
+                        int n = Animtime.atItem(Port.bytesBlob(names), 0, Port.bytesLen(names), 0, at);
+                        int k = 0;
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationDuration(), dur);
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationDelay(), del);
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationIterationCount(), its);
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationDirection(), dir);
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationFillMode(), fill);
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationPlayState(), play);
+                        while (k < n) {
+                            itemText(names, k, at);
+                            int f = Port.cellsAt(at, 0);
+                            int e = Port.cellsAt(at, 1);
+                            byte[] nb = Port.bytesBlob(names);
+                            if (((e - f) > 1) && ((Port.blobU8(nb, f) == 34) || (Port.blobU8(nb, f) == 39))) {
+                                f += 1;
+                                e -= 1;
                             }
-                            amParams(tp, 0, dur, del, its, dir, fill, k);
-                            int c = 0;
-                            while (c < Animtime.tpStride()) {
-                                Port.cellsPush(facts, Port.cellsAt(tp, c));
-                                c += 1;
+                            if ((e > f) && (isNone(nb, f, e) == 0)) {
+                                int na = Port.bytesLen(fb);
+                                app(fb, nb, f, e);
+                                Port.cellsPush(facts, Port.cellsAt(keys, el));
+                                Port.cellsPush(facts, el);
+                                Port.cellsPush(facts, k);
+                                Port.cellsPush(facts, na);
+                                Port.cellsPush(facts, e - f);
+                                itemText(play, k, at);
+                                if (Animtime.atPlayState(Port.bytesBlob(play), Port.cellsAt(at, 0), Port.cellsAt(at, 1)) == 1) {
+                                    Port.cellsPush(facts, 1);
+                                } else {
+                                    Port.cellsPush(facts, 0);
+                                }
+                                amParams(tp, 0, dur, del, its, dir, fill, k);
+                                int c = 0;
+                                while (c < Animtime.tpStride()) {
+                                    Port.cellsPush(facts, Port.cellsAt(tp, c));
+                                    c += 1;
+                                }
+                                Port.cellsPush(facts, ps);
+                                count += 1;
                             }
-                            count += 1;
+                            k += 1;
                         }
-                        k += 1;
                     }
                 }
+                box += 1;
             }
             p += 1;
         }
         return count;
     }
     public static int amLs() {
-        return 23;
+        return 24;
     }
     public static int lStart() {
         return 6;
@@ -275,6 +314,9 @@ final class Animate {
     }
     public static int lTp() {
         return 12;
+    }
+    public static int lPseudo() {
+        return 23;
     }
     public static int amCount(Port.Cells ledger) {
         return Port.cellsLen(ledger) / amLs();
@@ -312,9 +354,10 @@ final class Animate {
         }
         while (i < nf) {
             int key = Port.cellsAt(facts, (i * amFs()) + fKey());
+            int ps = Port.cellsAt(facts, (i * amFs()) + fPseudo());
             int j = i;
-            // This element's run of facts is i..j.
-            while ((j < nf) && (Port.cellsAt(facts, (j * amFs()) + fKey()) == key)) {
+            // This element's (or pseudo-element's) run of facts is i..j.
+            while ((j < nf) && ((Port.cellsAt(facts, (j * amFs()) + fKey()) == key) && (Port.cellsAt(facts, (j * amFs()) + fPseudo()) == ps))) {
                 j += 1;
             }
             Port.cellsDrop(matched, 0);
@@ -326,7 +369,7 @@ final class Animate {
                 int o = no - 1;
                 int found = -1;
                 while ((o >= 0) && (found < 0)) {
-                    if ((Port.cellsAt(used, o) == 0) && ((Port.cellsAt(old, (o * amLs()) + fKey()) == key) && (sameName(old, olb, o, amLs(), facts, fb, k, amFs()) == 1))) {
+                    if ((Port.cellsAt(used, o) == 0) && ((Port.cellsAt(old, (o * amLs()) + fKey()) == key) && ((Port.cellsAt(old, (o * amLs()) + lPseudo()) == ps) && (sameName(old, olb, o, amLs(), facts, fb, k, amFs()) == 1)))) {
                         found = o;
                     }
                     o -= 1;
@@ -354,6 +397,7 @@ final class Animate {
                 Port.cellsSet(ledger, row + fName(), na);
                 Port.cellsSet(ledger, row + fNameLen(), Port.cellsAt(facts, fr + fNameLen()));
                 Port.cellsSet(ledger, row + fPaused(), np);
+                Port.cellsSet(ledger, row + lPseudo(), ps);
                 if (o < 0) {
                     Vtime.vtPut(ledger, row + lStart(), tn, td);
                     Vtime.vtPut(ledger, row + lHold(), (long) 0, (long) 1);
@@ -397,6 +441,9 @@ final class Animate {
     }
     public static int amNode(Port.Cells ledger, int a) {
         return Port.cellsAt(ledger, (a * amLs()) + fNode());
+    }
+    public static int amPseudo(Port.Cells ledger, int a) {
+        return Port.cellsAt(ledger, (a * amLs()) + lPseudo());
     }
     public static int amPrint(Port.Cells ledger, long tn, long td, Port.Cells out) {
         // The fingerprint at tn/td: for each animation, its effect's
@@ -456,6 +503,20 @@ final class Animate {
         }
         return Interp.akValue();
     }
+    public static int amKindAt(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pb, Port.Cells pa, Port.Cells pm, int el, int pseudo, int prop) {
+        // VT4 (VT-137): `am-kind` on one box: a size is `ak-size-keywords`
+        // where its `interpolate-size` is `allow-keywords`.
+        int k = amKind(cnames, ctext, prop);
+        if (k != Interp.akSizeNumeric()) {
+            return k;
+        }
+        Port.Bytes v = Port.newBytes();
+        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, pseudo, Props.propInterpolateSize(), v);
+        if ((Port.bytesLen(v) > 0) && (Port.blobU8(Port.bytesBlob(v), 0) == 97)) {
+            return Interp.akSizeKeywords();
+        }
+        return k;
+    }
     public static int putUtf8(Port.Bytes out, int c) {
         if (c < 128) {
             Port.bytesPush(out, c);
@@ -478,7 +539,7 @@ final class Animate {
         Port.bytesPush(out, 128 + (c % 64));
         return 0;
     }
-    public static int putName(Port.Bytes out, Port.Cells cnames, Port.Cells ctext, int prop) {
+    public static int amPutName(Port.Bytes out, Port.Cells cnames, Port.Cells ctext, int prop) {
         // A property's name as CSS text.
         if (Custom.cpIsCustom(prop) == 1) {
             int i = Custom.cpIndex(prop);
@@ -538,7 +599,7 @@ final class Animate {
         }
         return 0;
     }
-    public static int frameValue(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, int el, int prop, Port.Bytes kb, int at, int vn, Port.Bytes under, Port.Bytes out) {
+    public static int frameValue(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, int el, int pseudo, int prop, Port.Bytes kb, int at, int vn, Port.Bytes under, Port.Bytes out) {
         // A keyframe's value for `prop` on `el`: its `var()`s substituted
         // from the element, a CSS-wide keyword resolved (`unset` and
         // `revert` as the underlying value). 1, or 0 when it is invalid at
@@ -549,6 +610,10 @@ final class Animate {
         int w = wide(Port.bytesBlob(raw), 0, Port.bytesLen(raw));
         if (w == 1) {
             return Substitute.suInitialInto(cnames, ctext, prop, out);
+        }
+        if ((w == 2) && (pseudo >= 0)) {
+            Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, out);
+            return 1;
         }
         if (w == 2) {
             int p = Dom.flatParent(nodes, el);
@@ -679,7 +744,7 @@ final class Animate {
         }
         return 0;
     }
-    public static int endpoint(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, int el, int prop, int kind, Port.Cells kf, Port.Cells kd, Port.Bytes kb, Port.Cells list, int q, Port.Bytes comp, Port.Bytes under, Port.Bytes cc, Port.Bytes out) {
+    public static int endpoint(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, int el, int pseudo, int prop, int kind, Port.Cells kf, Port.Cells kd, Port.Bytes kb, Port.Cells list, int q, Port.Bytes comp, Port.Bytes under, Port.Bytes cc, Port.Bytes out) {
         // Property-specific keyframe `q`'s value, composited onto the
         // underlying value by its composite operation (web-animations-1
         // 5.4.4): the keyframe's `animation-composition`, else the
@@ -693,7 +758,7 @@ final class Animate {
         }
         Port.Bytes v = Port.newBytes();
         int op = 0;
-        if (frameValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kb, Keyframes.kdAt(kd, d, 1), Keyframes.kdAt(kd, d, 2), under, v) == 0) {
+        if (frameValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kb, Keyframes.kdAt(kd, d, 1), Keyframes.kdAt(kd, d, 2), under, v) == 0) {
             app(out, Port.bytesBlob(v), 0, Port.bytesLen(v));
             return 0;
         }
@@ -709,13 +774,12 @@ final class Animate {
         app(out, Port.bytesBlob(v), 0, Port.bytesLen(v));
         return 1;
     }
-    public static int effect(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, int el, int prop, Port.Cells kt, Port.Cells kf, Port.Cells kd, Port.Bytes kb, int rule, long p, int before, Port.Bytes ease, Port.Bytes comp, Port.Bytes under, Port.Bytes cc, Port.Bytes out) {
+    public static int effect(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, int el, int pseudo, int prop, int kind, Port.Cells kt, Port.Cells kf, Port.Cells kd, Port.Bytes kb, int rule, long p, int before, Port.Bytes ease, Port.Bytes comp, Port.Bytes under, Port.Bytes cc, Port.Bytes out) {
         // The keyframe effect's value for `prop` at directed progress `p`
         // (web-animations-1 5.3.4, "the effect value of a keyframe
         // effect"), onto `under`, into `out`.
         Port.Cells list = Port.newCells();
         int n = framesOf(kt, kf, kd, kb, rule, prop, list);
-        int kind = amKind(cnames, ctext, prop);
         int zeros = 0;
         int ones = 0;
         int q = 0;
@@ -757,7 +821,7 @@ final class Animate {
             }
         }
         Port.Bytes a = Port.newBytes();
-        endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kind, kf, kd, kb, list, s, comp, under, cc, a);
+        endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kind, kf, kd, kb, list, s, comp, under, cc, a);
         if ((single == 1) || ((s + 1) >= n)) {
             Port.bytesDrop(out, 0);
             app(out, Port.bytesBlob(a), 0, Port.bytesLen(a));
@@ -771,7 +835,7 @@ final class Animate {
         int f = Port.cellsAt(list, (s * 3) + 1);
         long dist = (long) 0;
         long eased = (long) 0;
-        endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, kind, kf, kd, kb, list, e, comp, under, cc, b);
+        endpoint(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pseudo, prop, kind, kf, kd, kb, list, e, comp, under, cc, b);
         if (eo > so) {
             dist = ((p * ((long) 1000000)) - (so * Anum.anOne())) / (eo - so);
         }
@@ -788,12 +852,35 @@ final class Animate {
         Interp.ipMix(out, kind, Port.bytesBlob(a), 0, Port.bytesLen(a), Port.bytesBlob(b), 0, Port.bytesLen(b), eased, Port.bytesBlob(cc), 0, Port.bytesLen(cc));
         return 1;
     }
-    public static int amBlocks(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells kt, Port.Cells kf, Port.Cells kd, Port.Bytes kb, Port.Cells ledger, Port.Bytes lb, long tn, long td, Port.Bytes out, Port.Cells idx) {
-        // Each animated element's declaration block at tn/td into `out`,
-        // `idx` three cells a block: the element, where its text starts,
-        // its length. Answers how many blocks.
+    public static int tvFind(Port.Cells tv, int el, int pseudo, int prop) {
+        // The row of `tv` (the transitions' values at t: node, pseudo,
+        // property, at, length) for one box's property, or -1.
+        int n = Port.cellsLen(tv) / 5;
+        int r = 0;
+        while (r < n) {
+            if ((Port.cellsAt(tv, r * 5) == el) && ((Port.cellsAt(tv, (r * 5) + 1) == pseudo) && (Port.cellsAt(tv, (r * 5) + 2) == prop))) {
+                return r;
+            }
+            r += 1;
+        }
+        return -1;
+    }
+    public static int amBlocks(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pb, Port.Cells pa, Port.Cells pm, Port.Cells kt, Port.Cells kf, Port.Cells kd, Port.Bytes kb, Port.Cells ledger, Port.Bytes lb, long tn, long td, Port.Cells tv, Port.Bytes tvb, Port.Cells used, Port.Bytes out, Port.Cells idx, Port.Cells vals) {
+        // Each animated box's declaration block at tn/td into `out`, `idx`
+        // five cells a block: the element, the pseudo-element (-1 none),
+        // where its text starts, its length, and 0 (the animation origin).
+        // VT4: a transition's value at t (`tv`, `tvb`) is the underlying
+        // value of an animation of the same property (web-animations-1
+        // 5.4.2: CSS transitions sort below CSS animations), and `used`
+        // marks each `tv` row so taken; `vals` gets every animated value as
+        // (node, pseudo, property, at, length) into `out`, which is what the
+        // transitions' after-change style reads. Answers how many blocks.
         Port.bytesDrop(out, 0);
         Port.cellsDrop(idx, 0);
+        Port.cellsDrop(vals, 0);
+        while (Port.cellsLen(used) < (Port.cellsLen(tv) / 5)) {
+            Port.cellsPush(used, 0);
+        }
         int n = amCount(ledger);
         int a = 0;
         Port.Cells r = Port.newCells();
@@ -809,11 +896,12 @@ final class Animate {
         Port.Cells at = Port.newCells();
         while (a < n) {
             int el = amNode(ledger, a);
+            int ps = amPseudo(ledger, a);
             int z = a;
-            while ((z < n) && (amNode(ledger, z) == el)) {
+            while ((z < n) && ((amNode(ledger, z) == el) && (amPseudo(ledger, z) == ps))) {
                 z += 1;
             }
-            // The element's animations a..z with an effect at t, as
+            // The box's animations a..z with an effect at t, as
             // (animation, rule, progress hi, progress lo, before).
             Port.cellsDrop(live, 0);
             Port.cellsDrop(touched, 0);
@@ -861,13 +949,21 @@ final class Animate {
             if (Port.cellsLen(touched) > 0) {
                 int start = Port.bytesLen(out);
                 int q = 0;
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propColor(), cc);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationTimingFunction(), eases);
-                cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propAnimationComposition(), comps);
+                amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propColor(), cc);
+                amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationTimingFunction(), eases);
+                amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, Props.propAnimationComposition(), comps);
                 while (q < Port.cellsLen(touched)) {
                     int pr = Port.cellsAt(touched, q);
                     int m = 0;
-                    cv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pr, under);
+                    int kind = amKindAt(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, pr);
+                    int tr = tvFind(tv, el, ps, pr);
+                    if (tr >= 0) {
+                        Port.bytesDrop(under, 0);
+                        app(under, Port.bytesBlob(tvb), Port.cellsAt(tv, (tr * 5) + 3), Port.cellsAt(tv, (tr * 5) + 3) + Port.cellsAt(tv, (tr * 5) + 4));
+                        Port.cellsSet(used, tr, 1);
+                    } else {
+                        amCv(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, pa, pm, el, ps, pr, under);
+                    }
                     while (m < (Port.cellsLen(live) / 5)) {
                         int lx = Port.cellsAt(live, m * 5);
                         int rule = Port.cellsAt(live, (m * 5) + 1);
@@ -881,24 +977,31 @@ final class Animate {
                         Port.bytesDrop(comp, 0);
                         itemText(comps, slot, at);
                         app(comp, Port.bytesBlob(comps), Port.cellsAt(at, 0), Port.cellsAt(at, 1));
-                        effect(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, pr, kt, kf, kd, kb, rule, Anum.anGet64(pv, 0), Port.cellsAt(live, (m * 5) + 4), ease, comp, under, cc, next);
+                        effect(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, ps, pr, kind, kt, kf, kd, kb, rule, Anum.anGet64(pv, 0), Port.cellsAt(live, (m * 5) + 4), ease, comp, under, cc, next);
                         Port.bytesDrop(under, 0);
                         app(under, Port.bytesBlob(next), 0, Port.bytesLen(next));
                         m += 1;
                     }
-                    putName(out, cnames, ctext, pr);
+                    amPutName(out, cnames, ctext, pr);
                     Port.bytesPush(out, 58);
                     Port.bytesPush(out, 32);
+                    Port.cellsPush(vals, el);
+                    Port.cellsPush(vals, ps);
+                    Port.cellsPush(vals, pr);
+                    Port.cellsPush(vals, Port.bytesLen(out));
+                    Port.cellsPush(vals, Port.bytesLen(under));
                     app(out, Port.bytesBlob(under), 0, Port.bytesLen(under));
                     Port.bytesPush(out, 59);
                     q += 1;
                 }
                 Port.cellsPush(idx, el);
+                Port.cellsPush(idx, ps);
                 Port.cellsPush(idx, start);
                 Port.cellsPush(idx, Port.bytesLen(out) - start);
+                Port.cellsPush(idx, 0);
             }
             a = z;
         }
-        return Port.cellsLen(idx) / 3;
+        return Port.cellsLen(idx) / 5;
     }
 }

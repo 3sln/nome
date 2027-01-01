@@ -47,9 +47,25 @@ func CdMark(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, 
 		if ok >= 1 {
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
 				if sheet.AtIsContainer(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
-					ok = 2
+					if ok != 3 {
+						ok = 2
+					}
 				} else if conditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0 {
 					ok = 0
+				}
+			}
+		}
+		// VT4: `@starting-style` (css-transitions-2 3) and
+		// everything under it is marked 3: a rule only the
+		// starting style's cascade reads (`cd-starting`). The
+		// nested form is a style rule that kept the at-keyword
+		// as its name.
+		if ok >= 1 {
+			if sheet.RuleAt(rules, r, sheet.RfName()) >= 0 {
+				if (sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt()) || (sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle()) {
+					if sheet.AtIsStartingStyle(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
+						ok = 3
+					}
 				}
 			}
 		}
@@ -97,4 +113,38 @@ func CdApplies(applies *port.Cells, r int32) int32 {
 		return 1
 	}
 	return appliesV[r]
+}
+
+func CdStarting(applies *port.Cells, out *port.Cells) int32 {
+	appliesV := applies.V
+	// VT4: the marks the STARTING STYLE's cascade reads (css-
+	// transitions-2 3): a `@starting-style` rule (3) applies as any
+	// other (1). Answers how many rules are under one.
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	var n int32 = 0
+	for i < int32(len(appliesV)) {
+		var m int32 = appliesV[i]
+		if m == 3 {
+			port.CellsPush(out, 1)
+			n += 1
+		} else {
+			port.CellsPush(out, m)
+		}
+		i += 1
+	}
+	return n
+}
+
+func CdAnyStarting(applies *port.Cells) int32 {
+	appliesV := applies.V
+	// VT4: 1 when any rule is a `@starting-style` one.
+	var i int32 = 0
+	for i < int32(len(appliesV)) {
+		if appliesV[i] == 3 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
 }

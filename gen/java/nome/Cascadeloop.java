@@ -1338,7 +1338,7 @@ final class Cascadeloop {
         }
         r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
         while (r >= 0) {
-            if (Conds.cdApplies(applies, r) >= 1) {
+            if ((Conds.cdApplies(applies, r) >= 1) && (Conds.cdApplies(applies, r) <= 2)) {
                 if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle()) {
                     int start = next;
                     int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
@@ -1452,11 +1452,14 @@ final class Cascadeloop {
         }
         return which;
     }
-    public static int cwAnimated(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells rules, Port.Cells decls, byte[] b, Port.Cells toks, int at, int el) {
+    public static int cwAnimated(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells rules, Port.Cells decls, byte[] b, Port.Cells toks, int at, int el, int want, int rank) {
         // VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s
         // declaration block for `el` at one time, handed in after its
         // `style` attribute: `cw-inline`'s match with the animation
         // origin's rank. Answers its `which`.
+        // VT4: for the pseudo-element `want` (-1 the element itself), at
+        // `rank` (`cc-animation-rank`, or `cc-transition-rank` for
+        // `nome.transit`'s block).
         int which = cwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks);
         int start = Port.cellsLen(cdr) / cwDeclStride();
         int pos = cwPosOf(cel, el);
@@ -1466,14 +1469,14 @@ final class Cascadeloop {
             Port.cellsPush(cdr, Sheet.declAt(decls, d, Sheet.dfProp()));
             Port.cellsPush(cdr, which);
             Port.cellsPush(cdr, d);
-            Port.cellsPush(cdr, Cascade.ccAnimationRank());
+            Port.cellsPush(cdr, rank);
             Port.cellsPush(cdr, Cascade.orAuthor());
             many += 1;
             d = Sheet.declAt(decls, d, Sheet.dfNext());
         }
         if ((many > 0) && (pos >= 0)) {
             Port.cellsPush(cmt, pos);
-            Port.cellsPush(cmt, -1);
+            Port.cellsPush(cmt, want);
             Port.cellsPush(cmt, start);
             Port.cellsPush(cmt, many);
             Port.cellsPush(cmt, 0);

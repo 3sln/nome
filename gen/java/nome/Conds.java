@@ -42,9 +42,25 @@ final class Conds {
             if (ok >= 1) {
                 if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) {
                     if (Sheet.atIsContainer(b, toks, Sheet.ruleAt(rules, r, Sheet.rfName())) == 1) {
-                        ok = 2;
+                        if (ok != 3) {
+                            ok = 2;
+                        }
                     } else if (conditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0) {
                         ok = 0;
+                    }
+                }
+            }
+            // VT4: `@starting-style` (css-transitions-2 3) and
+            // everything under it is marked 3: a rule only the
+            // starting style's cascade reads (`cd-starting`). The
+            // nested form is a style rule that kept the at-keyword
+            // as its name.
+            if (ok >= 1) {
+                if (Sheet.ruleAt(rules, r, Sheet.rfName()) >= 0) {
+                    if ((Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) || (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle())) {
+                        if (Sheet.atIsStartingStyle(b, toks, Sheet.ruleAt(rules, r, Sheet.rfName())) == 1) {
+                            ok = 3;
+                        }
                     }
                 }
             }
@@ -89,5 +105,35 @@ final class Conds {
             return 1;
         }
         return Port.cellsAt(applies, r);
+    }
+    public static int cdStarting(Port.Cells applies, Port.Cells out) {
+        // VT4: the marks the STARTING STYLE's cascade reads (css-
+        // transitions-2 3): a `@starting-style` rule (3) applies as any
+        // other (1). Answers how many rules are under one.
+        Port.cellsDrop(out, 0);
+        int i = 0;
+        int n = 0;
+        while (i < Port.cellsLen(applies)) {
+            int m = Port.cellsAt(applies, i);
+            if (m == 3) {
+                Port.cellsPush(out, 1);
+                n += 1;
+            } else {
+                Port.cellsPush(out, m);
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int cdAnyStarting(Port.Cells applies) {
+        // VT4: 1 when any rule is a `@starting-style` one.
+        int i = 0;
+        while (i < Port.cellsLen(applies)) {
+            if (Port.cellsAt(applies, i) == 3) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
     }
 }

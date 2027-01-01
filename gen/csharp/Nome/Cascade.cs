@@ -509,6 +509,13 @@ internal static class Cascade {
         // stacking `nome.animate` has already done.
         return ((4 * 1024) * 2) * CcLayerSpan();
     }
+    public static int CcTransitionRank() {
+        // VT4 (VT-134): a transition's declaration's rank -- the
+        // TRANSITION ORIGIN, precedence 8, above every other declaration,
+        // important UA ones included (css-cascade-5 6.1). One rank for all
+        // of them, as `cc-animation-rank`.
+        return ((8 * 1024) * 2) * CcLayerSpan();
+    }
     public static int CcInlineRank(int important) {
         // A `style` attribute declaration's rank, `cc-inline`'s: the
         // author origin, the document's context, the style tier, no layer.

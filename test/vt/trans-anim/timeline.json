@@ -1,0 +1,9 @@
+{
+  "nome-timeline": 1,
+  "size": "240x60",
+  "cues": [
+    {"id": "dim", "at": "1s", "op": "class", "target": "#x", "add": "dim"},
+    {"id": "blink", "at": "1.5s", "op": "class", "target": "#x", "add": "blink"},
+    {"id": "slide", "at": "1s", "op": "class", "target": "#y", "add": "slide"}
+  ]
+}

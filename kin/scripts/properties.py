@@ -1651,6 +1651,9 @@ WELL_KNOWN += ["animation-name", "animation-timing-function",
                "animation-fill-mode", "animation-play-state",
                "animation-composition", "translate", "rotate",
                "scale"]
+# VT4: the transition longhands `nome.transit` reads, and `interpolate-size`.
+WELL_KNOWN += ["transition-property", "transition-timing-function",
+               "transition-behavior", "interpolate-size", "animation-timeline"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
@@ -1694,7 +1697,15 @@ ANIM_BY_NAME = {"visibility": 4, "transform": 5, "translate": 11, "rotate": 12, 
                 "stroke-dasharray": 2, "background-clip": 1,
                 "background-origin": 1, "opacity": 16, "fill-opacity": 16,
                 "stroke-opacity": 16, "flood-opacity": 16,
-                "stop-opacity": 16}
+                "stop-opacity": 16,
+                # VT4 (VT-135, VT-137): display and content-visibility keep the
+                # non-none (non-hidden) end for the whole interval; the sizes
+                # interpolate calc-size() and, under interpolate-size, keywords.
+                "display": 17, "content-visibility": 18,
+                "width": 19, "height": 19, "min-width": 19, "min-height": 19,
+                "max-width": 19, "max-height": 19, "inline-size": 19,
+                "block-size": 19, "min-inline-size": 19, "min-block-size": 19,
+                "max-inline-size": 19, "max-block-size": 19, "flex-basis": 19}
 anims = []
 for n in order:
     if longhands(n):

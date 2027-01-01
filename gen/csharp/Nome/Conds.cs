@@ -42,9 +42,25 @@ internal static class Conds {
             if (ok >= 1) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkAt()) {
                     if (Sheet.AtIsContainer(b, toks, Sheet.RuleAt(rules, r, Sheet.RfName())) == 1) {
-                        ok = 2;
+                        if (ok != 3) {
+                            ok = 2;
+                        }
                     } else if (ConditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0) {
                         ok = 0;
+                    }
+                }
+            }
+            // VT4: `@starting-style` (css-transitions-2 3) and
+            // everything under it is marked 3: a rule only the
+            // starting style's cascade reads (`cd-starting`). The
+            // nested form is a style rule that kept the at-keyword
+            // as its name.
+            if (ok >= 1) {
+                if (Sheet.RuleAt(rules, r, Sheet.RfName()) >= 0) {
+                    if ((Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkAt()) || (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle())) {
+                        if (Sheet.AtIsStartingStyle(b, toks, Sheet.RuleAt(rules, r, Sheet.RfName())) == 1) {
+                            ok = 3;
+                        }
                     }
                 }
             }
@@ -89,5 +105,35 @@ internal static class Conds {
             return 1;
         }
         return Port.CellsAt(applies, r);
+    }
+    public static int CdStarting(Port.Cells applies, Port.Cells @out) {
+        // VT4: the marks the STARTING STYLE's cascade reads (css-
+        // transitions-2 3): a `@starting-style` rule (3) applies as any
+        // other (1). Answers how many rules are under one.
+        Port.CellsDrop(@out, 0);
+        int i = 0;
+        int n = 0;
+        while (i < Port.CellsLen(applies)) {
+            int m = Port.CellsAt(applies, i);
+            if (m == 3) {
+                Port.CellsPush(@out, 1);
+                n += 1;
+            } else {
+                Port.CellsPush(@out, m);
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int CdAnyStarting(Port.Cells applies) {
+        // VT4: 1 when any rule is a `@starting-style` one.
+        int i = 0;
+        while (i < Port.CellsLen(applies)) {
+            if (Port.CellsAt(applies, i) == 3) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
     }
 }

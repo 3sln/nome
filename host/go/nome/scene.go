@@ -15,6 +15,7 @@ import (
 	"nome/port"
 	"nome/resources"
 	"nome/settings"
+	"nome/transit"
 	"nome/vtime"
 )
 
@@ -152,7 +153,9 @@ type Scene struct {
 	// overflowed: a frame's content has run past its first page, which
 	// Diagnostics then says once (`vt-frame-overflow`, VT-35).
 	overflowed bool
-	mu         sync.Mutex
+	// cutSaid: the event counts whose `vt-exit-cut` notes are said (VT4).
+	cutSaid map[int32]bool
+	mu      sync.Mutex
 	// checkpoints, by event count, the first the base (count 0); work is
 	// the walk's live state, kept across batches (VT-27).
 	checkpoints []*sceneState
@@ -178,6 +181,10 @@ type sceneEngine struct {
 	// ledgers: the animation ledger after each event count (VT3, VT-127),
 	// folded as frames and facts documents cascade.
 	ledgers map[int32]*animLedger
+	// snaps: the previous state's document at each count's group time, the
+	// transitions' before-change style (VT4, VT-133), until its count's
+	// ledger is kept.
+	snaps map[int32]*Document
 }
 
 // Scene reads source and its timeline: timeline, when not nil, or the
@@ -367,7 +374,8 @@ func (s *Scene) engineFor(set map[string]string, format int32) *sceneEngine {
 	c.sheets = append(slices.Clone(c.sheets), cfgSheet{
 		css: fmt.Sprintf("@page{size:%dpx %dpx;margin:0}", s.width, s.height), origin: 0})
 	se := &sceneEngine{e: newEngine(&c), m: Medium{Inline: s.width * 64,
-		FirstRoom: s.height * 64, NextRoom: s.height * 64}, ledgers: map[int32]*animLedger{}}
+		FirstRoom: s.height * 64, NextRoom: s.height * 64}, ledgers: map[int32]*animLedger{},
+		snaps: map[int32]*Document{}}
 	s.engines[key] = se
 	return se
 }
@@ -391,9 +399,10 @@ func (s *Scene) StateAt(t Time) (d *Document, err error) {
 		d.resolve(se.e)
 		if !r.missing {
 			se.keep(count, r)
+			s.noteCuts(count, r)
 			return d, nil
 		}
-		s.ledgersTo(se, s.prevCount(count))
+		s.satisfy(se, count, r)
 	}
 }
 
@@ -455,7 +464,7 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 			if l := se.ledgers[c]; l != nil {
 				print = port.NewCells()
 				tn, td := timeRational(times[i].text)
-				animate.AmPrint(l.cells, tn, td, print)
+				transit.TrPrint(l.cells, l.tx, tn, td, print)
 				for _, f := range done {
 					if animate.AmSame(f.print, print) == 1 {
 						frame = f.frame
@@ -470,7 +479,7 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 				if l := se.ledgers[c]; l != nil && print == nil {
 					print = port.NewCells()
 					tn, td := timeRational(times[i].text)
-					animate.AmPrint(l.cells, tn, td, print)
+					transit.TrPrint(l.cells, l.tx, tn, td, print)
 				}
 				done = append(done, shared{print, frame})
 			}
@@ -507,9 +516,15 @@ func (s *Scene) run(se *sceneEngine, count int32, at Time, fixed int32, facts bo
 	morph.VtGroupTime(s.cue, s.order, count, gt)
 	r := &animRun{tn: tn, td: td, fixed: fixed, gn: vtime.VtNum(gt, 0), gd: vtime.VtDen(gt, 0),
 		facts: facts}
-	if prev := s.prevCount(count); prev >= 0 {
-		r.prev = se.ledgers[prev]
-		r.want = r.prev == nil
+	if !facts {
+		r.use = se.ledgers[count]
+	}
+	if r.use == nil {
+		if prev := s.prevCount(count); prev >= 0 {
+			r.prev = se.ledgers[prev]
+			r.want = r.prev == nil
+		}
+		r.snap = se.snaps[count]
 	}
 	return r
 }
@@ -518,7 +533,52 @@ func (s *Scene) run(se *sceneEngine, count int32, at Time, fixed int32, facts bo
 func (se *sceneEngine) keep(count int32, r *animRun) {
 	if r.folded != nil {
 		se.ledgers[count] = r.folded
+		delete(se.snaps, count)
 	}
+}
+
+// noteCuts says, once a count, the group's `remove` cues that ended a
+// running animation or transition (`vt-exit-cut`, VT-142).
+func (s *Scene) noteCuts(count int32, r *animRun) {
+	if r.cuts == 0 || s.cutSaid[count] {
+		return
+	}
+	if s.cutSaid == nil {
+		s.cutSaid = map[int32]bool{}
+	}
+	s.cutSaid[count] = true
+	line := port.NewBytes()
+	morph.VtExitCut(s.body, s.t, s.hd, s.cue, s.order, s.prevCount(count), count, line)
+	s.diags = append(s.diags, parseDiagnostics(line.V)...)
+}
+
+// satisfy makes what a run found missing (VT4): the previous group's
+// ledger, or the previous state's document at the group's time.
+func (s *Scene) satisfy(se *sceneEngine, count int32, r *animRun) {
+	if r.want {
+		s.ledgersTo(se, s.prevCount(count))
+	}
+	if r.needSnap {
+		s.snapshot(se, count)
+	}
+}
+
+// snapshot is the previous state's document at count's group time, its
+// animations and transitions evaluated there: the before-change style of
+// count's transitions (css-transitions-1 3).
+func (s *Scene) snapshot(se *sceneEngine, count int32) {
+	prev := s.prevCount(count)
+	s.ledgersTo(se, prev)
+	gt := port.NewCells()
+	morph.VtGroupTime(s.cue, s.order, count, gt)
+	tb := s.stateAt(prev)
+	r := &animRun{tn: vtime.VtNum(gt, 0), td: vtime.VtDen(gt, 0), fixed: treeNodes(tb), gd: 1,
+		use: se.ledgers[prev]}
+	tb.anim = r
+	e := se.e
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	se.snaps[count] = e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
 }
 
 // ledgersTo folds every group's ledger up to count that no frame has: each
@@ -533,17 +593,26 @@ func (s *Scene) ledgersTo(se *sceneEngine, count int32) {
 		tb := s.stateAt(c)
 		fixed := treeNodes(tb)
 		e := se.e
-		func() {
+		r := func() *animRun {
 			leave := e.cfg.execution.Enter()
 			defer leave()
 			r := s.run(se, c, Time{"0s"}, fixed, true)
 			tb.anim = r
 			e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
 			se.keep(c, r)
+			return r
 		}()
+		if r.needSnap {
+			// THE TRANSITIONS' BEFORE-CHANGE STYLE, then the fold again.
+			s.snapshot(se, c)
+			k++
+			continue
+		}
+		s.noteCuts(c, r)
 		if se.ledgers[c] == nil {
-			// A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
-			se.ledgers[c] = &animLedger{port.NewCells(), port.NewBytes()}
+			// A STATE THAT NEITHER ANIMATES NOR TRANSITIONS folds nothing:
+			// its ledger is empty.
+			se.ledgers[c] = emptyLedger()
 		}
 	}
 }
@@ -558,10 +627,11 @@ func (s *Scene) frame(se *sceneEngine, count int32, at Time) []byte {
 	tb.anim = r
 	d := e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
 	if r.missing {
-		s.ledgersTo(se, s.prevCount(count))
+		s.satisfy(se, count, r)
 		return s.frame(se, count, at)
 	}
 	se.keep(count, r)
+	s.noteCuts(count, r)
 	d.renderOwned = true
 	d.resolve(e)
 	p := e.project(d, se.m)

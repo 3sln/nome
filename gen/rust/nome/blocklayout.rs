@@ -193,6 +193,45 @@ pub fn bm_size_kw() -> i32 {
 pub fn bm_fit_arg() -> i32 {
     return td_cold_base() + 61;
 }
+pub fn bm_cs_block() -> i32 {
+    return td_cold_base() + 62;
+}
+pub fn bm_cs_block_a() -> i32 {
+    return td_cold_base() + 63;
+}
+pub fn bm_cs_block_b() -> i32 {
+    return td_cold_base() + 64;
+}
+pub fn bm_cs_inline() -> i32 {
+    return td_cold_base() + 65;
+}
+pub fn bm_cs_inline_a() -> i32 {
+    return td_cold_base() + 66;
+}
+pub fn bm_cs_inline_b() -> i32 {
+    return td_cold_base() + 67;
+}
+pub fn bm_cs_apply(model: &mut crate::port::Cells, r#box: i32, axis: i32, size: i32) -> i32 {
+    // `size` through the box's `calc-size()` linear form on `axis` (0
+    // block, 1 inline), or `size` itself when it has none.
+    let row: i32 = r#box * bm_stride();
+    let mut on: i32 = bm_cs_block();
+    let mut fa: i32 = bm_cs_block_a();
+    let mut fb: i32 = bm_cs_block_b();
+    if axis == 1 {
+        on = bm_cs_inline();
+        fa = bm_cs_inline_a();
+        fb = bm_cs_inline_b();
+    }
+    if td_cold_get(model, row, on) != 1 {
+        return size;
+    }
+    let v: i64 = (((size as i64) * (td_cold_get(model, row, fa) as i64)) / (65536 as i64)) + (td_cold_get(model, row, fb) as i64);
+    if v < (0 as i64) {
+        return 0;
+    }
+    return v as i32;
+}
 pub fn bm_edge_avail() -> i32 {
     return td_cold_base() + 48;
 }
@@ -2045,6 +2084,30 @@ pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) ->
     // block is `avail` wide: its percentage of `avail` where it has
     // one, and its computed size -- a length or `auto` -- otherwise.
     let pct: i32 = bm_pct_of(model, r#box);
+    // VT4 (VT-137): `calc-size(auto, E)` in the inline axis of a box
+    // in flow is E of the stretch-fit size (css-sizing-3 5.1): the
+    // room less its margins (an `auto` one nought) and edges.
+    if td_cold_get(model, r#box * bm_stride(), bm_cs_inline()) == 1 {
+        if (sz_is_auto(pct) == 1) && (sz_is_auto(avail) == 0) {
+            if sz_is_auto(bm_inline_of(model, r#box)) == 1 {
+                let mut room: i32 = avail;
+                let ms: i32 = bm_at(model, r#box, bm_margin_inline_start());
+                let me: i32 = bm_at(model, r#box, bm_margin_inline_end());
+                if sz_is_auto(ms) == 0 {
+                    room = lu_sub(room, ms);
+                }
+                if sz_is_auto(me) == 0 {
+                    room = lu_sub(room, me);
+                }
+                room = lu_sub(room, lu_clamp(bm_at(model, r#box, bm_edges_inline_start())));
+                room = lu_sub(room, lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+                if room < 0 {
+                    room = 0;
+                }
+                return bm_cs_apply(model, r#box, 1, room);
+            }
+        }
+    }
     if sz_is_auto(pct) == 1 {
         let preferred: i32 = bm_inline_of(model, r#box);
         return ar_width(model, r#box, preferred);
@@ -2962,6 +3025,11 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
     let mut inside: i32 = lu_sub(lu_sub(raw, top), bottom_edge);
     let hi: i32 = bm_block_max_of(model, r#box);
     let lo: i32 = bm_at(model, r#box, bm_min_block());
+    // VT4 (VT-137): `calc-size(auto, E)` is E of the auto size,
+    // before the clamps (css-values-5 7).
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        inside = bm_cs_apply(model, r#box, 0, inside);
+    }
     if ar_content_min(model, r#box) == 1 {
         if inside < bm_at(model, r#box, bm_block_size()) {
             inside = bm_at(model, r#box, bm_block_size());

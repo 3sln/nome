@@ -1,0 +1,7 @@
+{
+  "nome-timeline": 1,
+  "size": "240x60",
+  "cues": [
+    {"id": "in", "at": "2s", "op": "insert", "target": "#l", "html": "<div class=r id=b></div>"}
+  ]
+}
