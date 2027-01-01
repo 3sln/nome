@@ -238,17 +238,20 @@ fn test_segments_split_at_wraps_and_changes() {
     vm_push(ml, vk_muted(), 9, -1, 0, 0, 5 as i64, 1 as i64, 0 as i64, 1 as i64, 0 as i64, 1 as i64);
     cmd(ml, vk_rate(), 9, 5 as i64, 1 as i64, 2 as i64, 1 as i64);
     cmd(ml, vk_pause(), 9, 13 as i64, 2 as i64, 0 as i64, 1 as i64);
-    // [1,3) in 0 (the wrap at 3), [3,4) in 0, muted to 5 (the media
-    // ran on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and, after
-    // the wrap at 6, [6,6.5) in 0.
-    crate::port::assert_eq(vm_segments(ml, msrc, 9, 10 as i64, 1 as i64, out), 4, "four segments");
+    // [1,3) in 0 (the wrap at 3), [3,4) in 0, [4,5) in 1 muted (the
+    // media runs on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and,
+    // after the wrap at 6, [6,6.5) in 0.
+    crate::port::assert_eq(vm_segments(ml, msrc, 9, 10 as i64, 1 as i64, out), 5, "five segments");
     crate::port::assert_eq(vt_cmp(vt_num(out, 0), vt_den(out, 0), 1 as i64, 1 as i64), 0, "the first starts at 1 s");
     crate::port::assert_eq(vt_cmp(vt_num(out, 3), vt_den(out, 3), 3 as i64, 1 as i64), 0, "and ends at the wrap, 3 s");
-    crate::port::assert_eq(vt_cmp(vt_num(out, 15 + 3), vt_den(out, 15 + 3), 4 as i64, 1 as i64), 0, "the second ends when muted");
-    crate::port::assert_eq(vt_cmp(vt_num(out, 30), vt_den(out, 30), 5 as i64, 1 as i64), 0, "the third starts unmuted at 5 s");
-    crate::port::assert_eq(vt_cmp(vt_num(out, 30 + 3), vt_den(out, 30 + 3), 6 as i64, 1 as i64), 0, "and wraps at 6 s");
-    crate::port::assert_eq(vt_cmp(vt_num(out, 30 + 9), vt_den(out, 30 + 9), 2 as i64, 1 as i64), 0, "at rate 2");
-    crate::port::assert_eq(vt_cmp(vt_num(out, 45 + 3), vt_den(out, 45 + 3), 13 as i64, 2 as i64), 0, "the last ends at the pause");
+    crate::port::assert_eq(vt_cmp(vt_num(out, 17 + 3), vt_den(out, 17 + 3), 4 as i64, 1 as i64), 0, "the second ends when muted");
+    crate::port::assert_eq(crate::port::cells_at(out, 17 + 16), 0, "and is not muted");
+    crate::port::assert_eq(crate::port::cells_at(out, 34 + 16), 1, "the third is the muted stretch");
+    crate::port::assert_eq(vt_cmp(vt_num(out, 34 + 6), vt_den(out, 34 + 6), 1 as i64, 1 as i64), 0, "its media ran on: in 1 s");
+    crate::port::assert_eq(vt_cmp(vt_num(out, 51), vt_den(out, 51), 5 as i64, 1 as i64), 0, "the fourth starts unmuted at 5 s");
+    crate::port::assert_eq(vt_cmp(vt_num(out, 51 + 3), vt_den(out, 51 + 3), 6 as i64, 1 as i64), 0, "and wraps at 6 s");
+    crate::port::assert_eq(vt_cmp(vt_num(out, 51 + 9), vt_den(out, 51 + 9), 2 as i64, 1 as i64), 0, "at rate 2");
+    crate::port::assert_eq(vt_cmp(vt_num(out, 68 + 3), vt_den(out, 68 + 3), 13 as i64, 2 as i64), 0, "the last ends at the pause");
 }
 #[test]
 fn test_segments_merge_what_continues() {

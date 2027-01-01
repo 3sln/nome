@@ -17,24 +17,16 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use nome::{BuiltinEncoder, Encoder, EncoderCapabilities, EncoderSession, Picture, Scene, Sequence, StreamInfo};
+use nome::{BuiltinEncoder, Scene, Sequence};
 
-use crate::exec;
+use crate::encoder::{self, part, ExecEncoder};
 
 /// The sequence options.
 pub struct Options {
     pub fps: Option<String>,
     pub range: Option<String>,
-    pub encoder: Option<Vec<String>>,
+    pub encoder: Option<encoder::Spec>,
     pub settings: HashMap<String, String>,
-}
-
-/// `--encoder exec:[...]`'s argv.
-pub fn parse_encoder(value: &str) -> Result<Vec<String>, String> {
-    let Some(cmd) = value.strip_prefix("exec:") else {
-        return Err(format!("--encoder {value}: say exec:[\"PROGRAM\",\"ARG\",...] (the built-in gif, apng and png encoders are chosen by the -o extension)"));
-    };
-    exec::parse_argv("--encoder", value, cmd)
 }
 
 /// Whether the -o path names a video container nome has no encoder for.
@@ -64,8 +56,9 @@ pub fn run(scene: &Scene, opts: Options, output: &Path) -> Result<(), String> {
 fn write(scene: &Scene, opts: Options, output: &Path) -> Result<(), String> {
     let seq = Sequence { range: opts.range.unwrap_or_default(), fps: opts.fps.unwrap_or_default() };
     let said = |e: nome::Error| e.message().to_string();
-    let written = if let Some(argv) = opts.encoder {
-        let enc = ExecEncoder { argv, output: output.to_path_buf() };
+    let written = if let Some(spec) = opts.encoder {
+        let quality = opts.settings.get("quality").cloned().unwrap_or_default();
+        let enc = ExecEncoder::new(spec, output, &quality);
         let n = scene.encode(&seq, &opts.settings, &enc, &mut std::io::sink()).map_err(said)?;
         if !enc.writes_output() {
             std::fs::rename(part(output), output).map_err(|e| format!("{}: {e}", output.display()))?;
@@ -96,12 +89,6 @@ fn write(scene: &Scene, opts: Options, output: &Path) -> Result<(), String> {
     };
     let _ = written;
     Ok(())
-}
-
-fn part(output: &Path) -> PathBuf {
-    let mut p = output.as_os_str().to_owned();
-    p.push(".part");
-    PathBuf::from(p)
 }
 
 fn open(output: &Path) -> Result<std::io::BufWriter<std::fs::File>, String> {
@@ -182,70 +169,4 @@ impl Write for PngSplit {
         Ok(b.len())
     }
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-}
-
-/// `--encoder exec:[...]`: a program fed raw straight RGBA frames.
-struct ExecEncoder { argv: Vec<String>, output: PathBuf }
-
-impl ExecEncoder {
-    fn writes_output(&self) -> bool { self.argv.iter().any(|a| a.contains("{output}")) }
-}
-
-struct ExecSession {
-    child: exec::Child,
-    stdin: Option<std::process::ChildStdin>,
-    copier: Option<std::thread::JoinHandle<std::io::Result<u64>>>,
-}
-
-impl Encoder for ExecEncoder {
-    fn name(&self) -> String { format!("exec:{}", self.argv[0]) }
-    fn capabilities(&self) -> EncoderCapabilities {
-        EncoderCapabilities { formats: vec!["rgba8-straight".into()], alpha: true }
-    }
-    fn open(&self, info: &StreamInfo, _out: &mut dyn Write) -> Result<Box<dyn EncoderSession>, String> {
-        let argv: Vec<String> = self.argv.iter().map(|a| a
-            .replace("{width}", &info.width.to_string()).replace("{height}", &info.height.to_string())
-            .replace("{fps}", &info.fps).replace("{frames}", &info.frames.to_string())
-            .replace("{output}", &self.output.to_string_lossy())).collect();
-        let mut child = exec::Child::spawn(&argv, true)?;
-        let stdin = child.stdin()?;
-        let mut stdout = child.stdout()?;
-        // ITS STANDARD OUTPUT IS COPIED ON A THREAD, into the file (or
-        // nowhere, when it writes `{output}` itself), so a program that writes
-        // while it reads never blocks on a full pipe.
-        let sink = if self.writes_output() { None } else { Some(part(&self.output)) };
-        let copier = std::thread::spawn(move || match sink {
-            Some(p) => {
-                let mut f = std::io::BufWriter::new(std::fs::File::create(p)?);
-                let n = std::io::copy(&mut stdout, &mut f)?;
-                f.flush()?;
-                Ok(n)
-            }
-            None => std::io::copy(&mut stdout, &mut std::io::sink()),
-        });
-        Ok(Box::new(ExecSession { child, stdin: Some(stdin), copier: Some(copier) }))
-    }
-}
-
-impl EncoderSession for ExecSession {
-    fn frame(&mut self, f: &Picture<'_>, _out: &mut dyn Write) -> Result<(), String> {
-        let stdin = self.stdin.as_mut().ok_or("the program's input is closed")?;
-        for _ in 0..f.span {
-            if let Err(e) = stdin.write_all(f.pixels) {
-                self.stdin = None;
-                let why = self.child.finish(false).err().unwrap_or_else(|| e.to_string());
-                return Err(why);
-            }
-        }
-        Ok(())
-    }
-    fn finish(&mut self, _out: &mut dyn Write) -> Result<u64, String> {
-        drop(self.stdin.take());
-        let n = match self.copier.take() {
-            Some(h) => h.join().map_err(|_| "the output reader failed".to_string())?.map_err(|e| e.to_string())?,
-            None => 0,
-        };
-        self.child.finish(false)?;
-        Ok(n)
-    }
 }

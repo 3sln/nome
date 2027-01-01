@@ -173,6 +173,8 @@ type Scene struct {
 	ends []int32
 	// alphaNoted: `vt-alpha-dropped` has been said (VT5).
 	alphaNoted bool
+	// audioNoted: `vt-audio-dropped` has been said (VT7).
+	audioNoted bool
 	// media: the media log, sources, sessions and pictures (VT6).
 	media *sceneMedia
 }

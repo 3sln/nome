@@ -131,6 +131,24 @@ for (const name of readdirSync(dir).sort()) {
       if (fnv64(one) !== fnv64(frames[i])) throw new Error(`the batch's frame at ${times[i]} is not renderFrame's`);
       out += `frame ${times[i]} ${one.length} ${fnv64(one)}\n`;
     }
+    // VT7: the sequence's audio plan and each source's bytes, as the
+    // drivers' audioStage prints them; an encoder that takes audio must be
+    // opened with the plan `scene.audio` answered.
+    if (opt.audio) {
+      const at = opt.audio.indexOf("@");
+      const seq = at < 0 ? { range: opt.audio, fps: "" } : { range: opt.audio.slice(0, at), fps: opt.audio.slice(at + 1) };
+      try {
+        const plan = await sc.audio(seq);
+        for (const l of plan.json.replace(/\n$/, "").split("\n")) out += `audio ${l}\n`;
+        plan.sources.forEach((s, i) => { out += `audio-source ${i} ${s.blob.length} ${fnv64(s.blob)}\n`; });
+        let rec = null;
+        const recorder = { name: "audio-recorder", capabilities: { formats: ["rgba8"], alpha: true, audio: true },
+          open(info) { rec = info.audio; return { frame() {}, finish() { return 0; } }; } };
+        await sc.encode(seq, opt.frame, recorder, () => {});
+        if (rec === null || rec.json !== plan.json || rec.sources.length !== plan.sources.length || rec.sources.some((s) => !(s.blob instanceof Uint8Array)))
+          throw new Error("the encoder was opened with another audio plan than Scene.audio's");
+      } catch (e) { if (e.fatal || /another audio plan/.test(e.message)) throw e; out += `refused ${e.message}\n`; }
+    }
     // VT5: the sequence's pictures and each built-in encoder's file, as the
     // drivers' sequence stage prints them.
     if (opt.sequence) {
@@ -249,6 +267,44 @@ lines.push(`loads ${asked.join(" ")} ${ds.length} ${f0.length !== f1.length || f
   lines.push(`media ${a} ${b} ${c.join(" ")} ${said.startsWith("media-decoder-failed: the `test` decoder answered https://vt.test/m/clip.tpm at ") && said.includes(" bytes for 65x48 pixels")} ${shut} ${same} ${nome.dead}`);
 }
 
+// VT7: the audio plan at the encoder port, the words of `bb limits`' encoder
+// scenario: an encoder that takes audio is opened with scene.audio's plan and
+// each source's bytes (`audio`); the GIF encoder gets `vt-audio-dropped` once a
+// scene (`dropped-once`); a source that does not load is left out of the plan,
+// says `vt-media-load` and fails nothing (`unloaded`).
+{
+  const adoc = (src) => `<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"16x16","fps":10,"duration":"1s","cues":[
+ {"id":"p","at":"0.5s","op":"pause","target":"#a"}]}</script></head><body><audio id="a" src="${src}" autoplay></audio></body></html>`;
+  const count = (sc, n) => sc.diagnostics().filter((d) => d.name === n).length;
+  const words = [];
+  const sc = await nome.engine().scene(adoc("data:,tone"));
+  const want = await sc.audio({});
+  const p = { name: "audio-probe", capabilities: { formats: ["rgba8"], alpha: true, audio: true }, plan: null,
+    open(info) { p.plan = info.audio; return { frame() {}, finish() { return 0; } }; } };
+  await sc.encode({}, undefined, p, () => {});
+  const g = p.plan;
+  words.push(g.segments.length === 1 && g.sources.length === 1 && new TextDecoder().decode(g.sources[0].blob) === "tone" && g.json === want.json
+    && g.samples === 48000 && g.segments[0].length === 24000 && !g.segments[0].muted && want.sources[0].blob.length === 4 ? "audio" : `not-audio(${g.segments.length} ${g.sources.length} ${g.samples})`);
+  const quiet = await nome.engine().scene(adoc("data:,tone"));
+  await quiet.encode({}, undefined, nome.builtinEncoder("gif"), () => {});
+  await quiet.encode({}, undefined, nome.builtinEncoder("gif"), () => {});
+  words.push(count(quiet, "vt-audio-dropped") === 1 && count(sc, "vt-audio-dropped") === 0 ? "dropped-once" : `not-dropped-once(${count(quiet, "vt-audio-dropped")} ${count(sc, "vt-audio-dropped")})`);
+  const gone = await nome.engine().scene(adoc("https://nowhere.test/a.wav"));
+  const q = { name: "audio-probe", capabilities: { formats: ["rgba8"], alpha: true, audio: true }, plan: null,
+    open(info) { q.plan = info.audio; return { frame() {}, finish() { return 0; } }; } };
+  await gone.encode({}, undefined, q, () => {});
+  words.push(q.plan.segments.length === 0 && q.plan.sources.length === 0 && count(gone, "vt-media-load") === 1 && q.plan.samples === 48000 ? "unloaded"
+    : `not-unloaded(${q.plan.segments.length} ${q.plan.sources.length} ${count(gone, "vt-media-load")})`);
+  // A resolver that fails or answers nothing is the same: the source is left out and `vt-media-load` said once.
+  const res = await nome.config().baseURL("https://a.test/").resolver("https", async () => { throw new Error("offline"); }).build().scene(adoc("https://a.test/x.wav"));
+  const r = { name: "audio-probe", capabilities: { formats: ["rgba8"], alpha: true, audio: true }, plan: null,
+    open(info) { r.plan = info.audio; return { frame() {}, finish() { return 0; } }; } };
+  await res.encode({}, undefined, r, () => {});
+  words.push(r.plan.sources.length === 0 && count(res, "vt-media-load") === 1 ? "failed-fetch" : `not-failed-fetch(${r.plan.sources.length} ${count(res, "vt-media-load")})`);
+  for (const s of [sc, quiet, gone, res]) s.drop();
+  lines.push(`audio ${words.join(" ")}`);
+}
+
 const WANT = `size 320x180
 time 1.5s 0.1001s true
 bad vt-time false false
@@ -260,7 +316,8 @@ svg true
 canonical true
 dropped vt-dropped refused vt-span-op vt-span-op false false
 loads https://x.test/tl.json https://x.test/parts.html 0 true
-media media-decoder-failed:refused media-decoder-failed:refused ok media-decoder-failed:refused ok true 2 2 true false`;
+media media-decoder-failed:refused media-decoder-failed:refused ok media-decoder-failed:refused ok true 2 2 true false
+audio audio dropped-once unloaded failed-fetch`;
 if (lines.join("\n") === WANT) console.log("  ok   the JavaScript Scene -- errors are answers, batches share and cancel, loads go through resolvers");
 else { fails++; console.log("  FAIL the JavaScript Scene answered:\n" + diff(WANT, lines.join("\n"))); }
 process.exit(fails === 0 ? 0 : 1);

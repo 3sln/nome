@@ -56,7 +56,7 @@ public class Main {
         int next, frames, finished; boolean order;
         ProbeEncoder(boolean failOpen, int failAt) { this.failOpen = failOpen; this.failAt = failAt; }
         public String name() { return "probe"; }
-        public Encoder.Capabilities capabilities() { return new Encoder.Capabilities(java.util.List.of("rgba8"), true); }
+        public Encoder.Capabilities capabilities() { return new Encoder.Capabilities(java.util.List.of("rgba8"), true, false); }
         public Encoder.Session open(Encoder.StreamInfo info, java.io.OutputStream out) throws Exception {
             if (failOpen) throw new java.io.IOException("no codec");
             frames = info.frames; order = true; return this;
@@ -109,7 +109,60 @@ public class Main {
         }));
         out.add(rw.equals("no-error") && inner[0].equals(said) && calls[0] > 1 && want.length > 0 ? "reentrant"
                 : "not-reentrant(" + rw + " " + inner[0] + " " + calls[0] + ")");
+        out.addAll(audioArms());
         return String.join(" ", out);
+    }
+
+    // VT7: the audio plan at the encoder port (limits.go's audioArms).
+    static final String AUDIO_DOC = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"16x16\",\"fps\":10,\"duration\":\"1s\",\"cues\":[\n"
+        + " {\"id\":\"p\",\"at\":\"0.5s\",\"op\":\"pause\",\"target\":\"#a\"}]}</script></head><body><audio id=\"a\" src=\"%s\" autoplay></audio></body></html>";
+
+    static final class AudioProbe implements Encoder, Encoder.Session {
+        Encoder.AudioPlan plan;
+        public String name() { return "audio-probe"; }
+        public Encoder.Capabilities capabilities() { return new Encoder.Capabilities(java.util.List.of("rgba8"), true, true); }
+        public Encoder.Session open(Encoder.StreamInfo info, java.io.OutputStream out) { plan = info.audio; return this; }
+        public void frame(Encoder.Picture p) {}
+        public long finish() { return 0; }
+    }
+
+    static java.util.List<String> audioArms() {
+        var out = new java.util.ArrayList<String>();
+        var seq = new Sequence("", "");
+        var sink = java.io.OutputStream.nullOutputStream();
+        Scene sc = new Engine(Engine.newConfig()).scene(String.format(AUDIO_DOC, "data:,tone"));
+        String err = "no-error", err2 = "no-error";
+        Encoder.AudioPlan want = null;
+        try { want = sc.audio(seq); } catch (NomeException x) { err = x.getMessage(); }
+        var p = new AudioProbe();
+        try { sc.encode(seq, null, p, sink); } catch (NomeException x) { err2 = x.getMessage(); }
+        Encoder.AudioPlan g = p.plan;
+        if (err.equals("no-error") && err2.equals("no-error") && g != null && g.segments.size() == 1 && g.sources.size() == 1
+                && g.sources.get(0).blob != null && new String(g.sources.get(0).blob, java.nio.charset.StandardCharsets.UTF_8).equals("tone")
+                && g.json.equals(want.json) && g.samples == 48000 && g.segments.get(0).length == 24000 && !g.segments.get(0).muted)
+            out.add("audio");
+        else out.add("not-audio(" + err + " " + err2 + " " + (g == null ? 0 : g.segments.size()) + " " + (g == null ? 0 : g.sources.size()) + " " + (g == null ? 0 : g.samples) + ")");
+        java.util.function.ToIntFunction<Scene> dropped = s -> {
+            int n = 0;
+            for (Diagnostic d : s.diagnostics()) if (d.name.equals("vt-audio-dropped")) n++;
+            return n;
+        };
+        Encoder gif = Encoder.builtin("gif");
+        Scene quiet = new Engine(Engine.newConfig()).scene(String.format(AUDIO_DOC, "data:,tone"));
+        String e1 = "no-error", e2 = "no-error";
+        try { quiet.encode(seq, null, gif, sink); } catch (NomeException x) { e1 = x.getMessage(); }
+        try { quiet.encode(seq, null, gif, sink); } catch (NomeException x) { e2 = x.getMessage(); }
+        if (e1.equals("no-error") && e2.equals("no-error") && dropped.applyAsInt(quiet) == 1 && dropped.applyAsInt(sc) == 0) out.add("dropped-once");
+        else out.add("not-dropped-once(" + e1 + " " + e2 + " " + dropped.applyAsInt(quiet) + " " + dropped.applyAsInt(sc) + ")");
+        Scene gone = new Engine(Engine.newConfig()).scene(String.format(AUDIO_DOC, "https://nowhere.test/a.wav"));
+        var q = new AudioProbe();
+        String e3 = "no-error";
+        try { gone.encode(seq, null, q, sink); } catch (NomeException x) { e3 = x.getMessage(); }
+        int loads = 0;
+        for (Diagnostic d : gone.diagnostics()) if (d.name.equals("vt-media-load")) loads++;
+        if (e3.equals("no-error") && q.plan != null && q.plan.segments.isEmpty() && q.plan.sources.isEmpty() && loads == 1 && q.plan.samples == 48000) out.add("unloaded");
+        else out.add("not-unloaded(" + e3 + " " + (q.plan == null ? 0 : q.plan.segments.size()) + " " + (q.plan == null ? 0 : q.plan.sources.size()) + " " + loads + ")");
+        return out;
     }
 
     // VT6: the MediaDecoder port's contract (limits.go's decoderScenario).

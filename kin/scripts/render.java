@@ -76,13 +76,14 @@ public class Render {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
-        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "", sequence = "", decoder = "";
+        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "", sequence = "", audio = "", decoder = "";
         java.util.Map<String, String> frameSet = new java.util.LinkedHashMap<>();
         for (String a : argv) {
             if (a.startsWith("--stage=")) stage = a.substring(8);
             else if (a.startsWith("--timeline=")) timelinePath = a.substring(11);
             else if (a.startsWith("--at=")) at = a.substring(5);
             else if (a.startsWith("--sequence=")) sequence = a.substring(11);
+            else if (a.startsWith("--audio=")) audio = a.substring(8);
             else if (a.startsWith("--decoder=")) decoder = a.substring(10);
             else if (a.startsWith("--frame-setting=")) {
                 String rest = a.substring(16);
@@ -191,7 +192,7 @@ public class Render {
         else if (!decoder.isEmpty()) { System.err.println("render: --decoder takes test"); System.exit(2); }
         Engine eng = new Engine(cfg);
         if (stage.equals("scene")) {
-            sceneStage(eng, source(file), timelinePath, at, frameSet, sequence);
+            sceneStage(eng, source(file), timelinePath, at, frameSet, sequence, audio);
             return;
         }
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
@@ -283,7 +284,7 @@ public class Render {
      * `frame <time> <length> <fnv64>` -- rendered as ONE batch and then one by
      * one, and the driver dies if any frame differs between the two.
      */
-    static void sceneStage(Engine eng, String src, String timelinePath, String at, java.util.Map<String, String> set, String sequence) throws Exception {
+    static void sceneStage(Engine eng, String src, String timelinePath, String at, java.util.Map<String, String> set, String sequence, String audio) throws Exception {
         String tl = timelinePath.isEmpty() ? null : new String(Files.readAllBytes(Path.of(timelinePath)), java.nio.charset.StandardCharsets.UTF_8);
         Scene sc = eng.scene(src, tl);
         int[] said = {0};
@@ -317,6 +318,7 @@ public class Render {
                 throw new IllegalStateException("the batch's frame at " + times.get(i) + " is not render_frame's");
             System.out.println("frame " + times.get(i) + " " + one.length + " " + fnv64(one));
         }
+        if (!audio.isEmpty()) audioStage(sc, audio);
         if (!sequence.isEmpty()) sequenceStage(sc, set, sequence);
         // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
         diags.run();
@@ -404,6 +406,41 @@ public class Render {
             return new MediaDecoder.Frame(Time.parse(n * fpsD + "/" + fpsN + "s"), (int) fw, (int) fh, "rgba8", px);
         }
         public void close() {}
+    }
+
+    /** VT7's part of `--stage=scene`: see driver.go's audioStage. */
+    static void audioStage(Scene sc, String spec) {
+        int at = spec.indexOf('@');
+        Sequence seq = new Sequence(at < 0 ? spec : spec.substring(0, at), at < 0 ? "" : spec.substring(at + 1));
+        Encoder.AudioPlan plan;
+        try { plan = sc.audio(seq); }
+        catch (NomeException e) { System.out.println("refused " + e.getMessage()); return; }
+        String json = plan.json.endsWith("\n") ? plan.json.substring(0, plan.json.length() - 1) : plan.json;
+        for (String l : json.split("\n", -1)) System.out.println("audio " + l);
+        for (int i = 0; i < plan.sources.size(); i++) {
+            byte[] blob = plan.sources.get(i).blob;
+            if (blob == null) blob = new byte[0];
+            System.out.println("audio-source " + i + " " + blob.length + " " + fnv64(blob));
+        }
+        String[] got = {null};
+        int[] sources = {0};
+        Encoder rec = new Encoder() {
+            public String name() { return "audio-recorder"; }
+            public Capabilities capabilities() { return new Capabilities(java.util.List.of("rgba8"), true, true); }
+            public Session open(StreamInfo info, java.io.OutputStream out) {
+                got[0] = info.audio.json;
+                sources[0] = 0;
+                for (Encoder.AudioSource s : info.audio.sources) if (s.blob != null) sources[0]++;
+                return new Session() {
+                    public void frame(Picture p) {}
+                    public long finish() { return 0; }
+                };
+            }
+        };
+        try { sc.encode(seq, null, rec, java.io.OutputStream.nullOutputStream()); }
+        catch (NomeException e) { throw new IllegalStateException("the audio recorder's encode failed: " + e.getMessage()); }
+        if (!plan.json.equals(got[0]) || sources[0] != plan.sources.size())
+            throw new IllegalStateException("the encoder was opened with another audio plan than Scene.Audio's");
     }
 
     /** VT5's part of `--stage=scene`: see driver.go's sequenceStage. */

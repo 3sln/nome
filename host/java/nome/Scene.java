@@ -21,6 +21,8 @@ public final class Scene implements AutoCloseable {
     /** What a frame engine emits: the config's output, a PNG, or a sequence's raw frames (VT5). */
     private static final int FRAME_NONE = 0, FRAME_PNG = 1, FRAME_RAW = 2;
     private boolean alphaNoted;
+    /** {@code vt-audio-dropped} has been said (VT7). */
+    private boolean audioNoted;
     /** The media log, sources, sessions and pictures (VT6). */
     private final SceneMedia media = new SceneMedia();
 
@@ -137,12 +139,16 @@ public final class Scene implements AutoCloseable {
         if (width <= 0 || height <= 0) { width = 1920; height = 1080; }
     }
 
-    private void parseDiagnostics(Port.Bytes diag) {
+    private void parseDiagnostics(Port.Bytes diag) { diags.addAll(diagnosticsOf(diag)); }
+
+    private static List<Diagnostic> diagnosticsOf(Port.Bytes diag) {
+        List<Diagnostic> out = new ArrayList<>();
         for (String line : new String(Port.bytesBlob(diag), U).split("\n", -1)) {
             String[] f = line.split("\t", 7);
             if (f.length < 7) continue;
-            diags.add(new Diagnostic(f[1], f[0], f[6], f[2], f[3], atoi(f[4]), atoi(f[5])));
+            out.add(new Diagnostic(f[1], f[0], f[6], f[2], f[3], atoi(f[4]), atoi(f[5])));
         }
+        return out;
     }
 
     private static int atoi(String s) {
@@ -608,7 +614,7 @@ public final class Scene implements AutoCloseable {
      */
     public void frames(Sequence seq, Map<String, String> settings, java.util.function.Consumer<Encoder.Picture> each) {
         NomeException.guard(() -> {
-            sequence(seq, settings, List.of("rgba8"), info -> {}, each);
+            sequence(seq, settings, List.of("rgba8"), AUDIO_NONE, info -> {}, each);
             return null;
         });
     }
@@ -623,7 +629,7 @@ public final class Scene implements AutoCloseable {
             boolean[] straight = {false};
             java.util.function.Function<Exception, RuntimeException> failed = x -> new IllegalStateException(
                 "encoder-failed: the `" + name + "` encoder failed: " + x.getMessage());
-            sequence(seq, settings, caps.formats, info -> {
+            sequence(seq, settings, caps.formats, caps.audio ? AUDIO_TAKEN : AUDIO_DROPPED, info -> {
                 straight[0] = Vtenc.veStraight(info.format.name.getBytes(U)) == 1;
                 try { session[0] = enc.open(info, out); } catch (Exception x) { throw failed.apply(x); }
                 if (session[0] == null) throw failed.apply(new IllegalStateException("open answered no session"));
@@ -642,6 +648,119 @@ public final class Scene implements AutoCloseable {
         });
     }
 
+    /**
+     * Seq's audio plan with every source's bytes: what an encoder that takes
+     * audio is opened with. It renders no frame (VT7).
+     */
+    public Encoder.AudioPlan audio(Sequence seq) {
+        return NomeException.guard(() -> {
+            synchronized (lock) {
+                refused();
+                FrameEngine se = engineFor(null, FRAME_RAW);
+                try (var scope = se.e.scope()) {
+                    mediaSetup();
+                    Port.Cells plan = Port.newCells();
+                    Port.Bytes ref = Port.newBytes();
+                    if (Vtseq.vsPlan(seq.range.getBytes(U), seq.fps.getBytes(U), Port.bytesBlob(body), t, hd, marks, cue, order, plan, ref) < 0)
+                        throw new IllegalArgumentException(new String(Port.bytesBlob(ref), U));
+                    return audioPlan(plan, true, new Port.Cells[1]);
+                }
+            }
+        });
+    }
+
+    /**
+     * The audio plan of a sequence plan; with blobs, each source's bytes loaded
+     * (a source that no longer loads is marked failed, its {@code vt-media-load}
+     * said, and the plan made again without it). {@code kept} gets kin's plan.
+     * Call under the scene's lock and an engine scope.
+     */
+    private Encoder.AudioPlan audioPlan(Port.Cells seq, boolean blobs, Port.Cells[] kept) {
+        SceneMedia m = media;
+        while (true) {
+            Port.Cells plan = Port.newCells(), srcs = Port.newCells();
+            Vtaudio.vaPlan(m.ml, m.msrc, seq, Vtaudio.vaDefaultRate(), plan, srcs);
+            Port.Bytes text = Port.newBytes();
+            Vtaudio.vaSpanText(plan, 0, text);
+            Time start = new Time(new String(Port.bytesBlob(text), U));
+            Vtaudio.vaSpanText(plan, 1, text);
+            Time duration = new Time(new String(Port.bytesBlob(text), U));
+            List<Encoder.AudioSource> sources = new ArrayList<>();
+            Resources res = null;
+            boolean failed = false;
+            for (int i = 0; i < Port.cellsLen(srcs); i++) {
+                Port.Bytes url = Port.newBytes(), file = Port.newBytes();
+                Vtaudio.vaSourceUrl(srcs, m.mn, i, url);
+                Vtaudio.vaSourceFile(srcs, m.mn, i, file);
+                String u = new String(Port.bytesBlob(url), U);
+                byte[] blob = null;
+                if (blobs) {
+                    if (res == null) {
+                        res = new Resources(m.base);
+                        for (int k = 0; k < e.cfg.resolverScheme.size(); k++) res.resolver(e.cfg.resolverScheme.get(k), e.cfg.resolverFn.get(k));
+                    }
+                    Resources.Outcome o = res.get(u);
+                    if (o.kind != Resources.FOUND) {
+                        Vtmedia.vmSourcePut(m.msrc, Port.cellsAt(srcs, i), Vtmedia.vsFailed(), o.kind, new byte[0], 0, 0, 0);
+                        failed = true;
+                        continue;
+                    }
+                    blob = o.bytes;
+                }
+                sources.add(new Encoder.AudioSource(u, new String(Port.bytesBlob(file), U), blob));
+            }
+            if (failed) {
+                mediaNotesAgain();
+                continue;
+            }
+            List<Encoder.AudioSegment> segments = new ArrayList<>();
+            for (int r = 0; r < Vtaudio.vaCount(plan); r++) {
+                String tag = Vtaudio.vaAt(plan, r, Vtaudio.vafKind()) == 1 ? "video" : "audio";
+                Vtaudio.vaIdText(plan, m.mn, r, text);
+                String id = new String(Port.bytesBlob(text), U);
+                Time[] times = new Time[4];
+                for (int k = 0; k < 4; k++) {
+                    Vtaudio.vaTimeText(plan, r, k, text);
+                    times[k] = new Time(new String(Port.bytesBlob(text), U));
+                }
+                Vtaudio.vaValueText(plan, r, 0, text);
+                String rate = new String(Port.bytesBlob(text), U);
+                Vtaudio.vaValueText(plan, r, 1, text);
+                String gain = new String(Port.bytesBlob(text), U);
+                segments.add(new Encoder.AudioSegment(Vtaudio.vaAt(plan, r, Vtaudio.vafElement()), tag, id,
+                    Vtaudio.vaAt(plan, r, Vtaudio.vafSource()), Vtaudio.vaAt(plan, r, Vtaudio.vafMuted()) == 1,
+                    times[0], times[1], times[2], times[3], rate, gain,
+                    Vtaudio.vaSample(plan, r, 0), Vtaudio.vaSample(plan, r, 1), Vtaudio.vaSample(plan, r, 2), Vtaudio.vaSample(plan, r, 3)));
+            }
+            Port.Bytes js = Port.newBytes();
+            Vtaudio.vaJson(plan, srcs, m.mn, js);
+            kept[0] = plan;
+            return new Encoder.AudioPlan(Vtaudio.vaRate(plan), Vtaudio.vaChannels(), "stereo", start, duration,
+                Vtaudio.vaSamples(plan), sources, segments, new String(Port.bytesBlob(js), U));
+        }
+    }
+
+    /** Adds the media warnings not yet said (a source the audio plan could not load after the setup had). */
+    private void mediaNotesAgain() {
+        Port.Bytes notes = Port.newBytes();
+        Vtmedia.vmNotes(media.ml, media.msrc, media.mn, notes);
+        for (Diagnostic d : diagnosticsOf(notes)) {
+            boolean seen = false;
+            for (Diagnostic x : diags) if (x.name.equals(d.name) && x.message.equals(d.message)) { seen = true; break; }
+            if (!seen) diags.add(d);
+        }
+    }
+
+    /** Says, once a scene, that an encoder that takes no audio was given a sequence with sound ({@code vt-audio-dropped}, kin's words). */
+    private void audioDropped(Port.Cells plan) {
+        if (audioNoted || plan == null) return;
+        Port.Bytes line = Port.newBytes();
+        if (Vtaudio.vaDropped(plan, line) == 1) {
+            audioNoted = true;
+            parseDiagnostics(line);
+        }
+    }
+
     private void alphaDropped(byte[] px) {
         if (alphaNoted) return;
         for (int i = 3; i < px.length; i += 4) {
@@ -654,7 +773,12 @@ public final class Scene implements AutoCloseable {
         }
     }
 
-    private void sequence(Sequence seq, Map<String, String> set, List<String> formats,
+    // What a sequence does with its audio plan (VT7): hand it over without bytes
+    // (frames), load every source's bytes (an encoder that takes audio), or say
+    // vt-audio-dropped when it has sound (one that does not).
+    private static final int AUDIO_NONE = 0, AUDIO_TAKEN = 1, AUDIO_DROPPED = 2;
+
+    private void sequence(Sequence seq, Map<String, String> set, List<String> formats, int audio,
                           java.util.function.Consumer<Encoder.StreamInfo> open, java.util.function.Consumer<Encoder.Picture> each) {
         synchronized (lock) {
             refused();
@@ -692,12 +816,18 @@ public final class Scene implements AutoCloseable {
                 pics.add(new Pic(i, 1, c, at, rows));
                 last = print;
             }
+            Encoder.AudioPlan sound;
+            try (var scope = se.e.scope()) {
+                Port.Cells[] cells = new Port.Cells[1];
+                sound = audioPlan(plan, audio == AUDIO_TAKEN, cells);
+                if (audio == AUDIO_DROPPED) audioDropped(cells[0]);
+            }
             Port.Bytes rate = Port.newBytes(), start = Port.newBytes(), length = Port.newBytes();
             Vtseq.vsRateText(plan, rate);
             Vtseq.vsStartText(plan, start);
             Vtseq.vsDurationText(plan, length);
             open.accept(new Encoder.StreamInfo(w, h, new String(Port.bytesBlob(rate), U), new Time(new String(Port.bytesBlob(start), U)),
-                new Time(new String(Port.bytesBlob(length), U)), count, pics.size(), dpi, format));
+                new Time(new String(Port.bytesBlob(length), U)), count, pics.size(), dpi, format, sound));
             Port.FrameHistory history = new Port.FrameHistory(1);
             for (int k = 0; k < pics.size(); k++) {
                 Pic p = pics.get(k);

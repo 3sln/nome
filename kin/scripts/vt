@@ -30,6 +30,11 @@
 # host must print, so a span end that undid less, or the wrong order at a
 # tie, fails here even when the goldens are rewritten.
 #
+# VT7: AN AUDIO FIXTURE (`--audio=<range>@<fps>` in `args`) prints the
+# sequence's audio plan, its canonical JSON a line at a time (`audio ...`),
+# and each source's bytes (`audio-source INDEX LEN FNV`), the same on every
+# host; `mutate` then compares the audio lines as well as the frames.
+#
 # VT5: A SEQUENCE FIXTURE (`--sequence=<range>@<fps>` in `args`) prints its
 # pictures and each built-in encoder's file (`encode gif|apng|png LEN FNV`),
 # the same bytes on every host and in the JavaScript SDK. Go also writes the
@@ -112,10 +117,12 @@ t["cues"] = [c for c in t["cues"] if c.get("id") != sys.argv[2]]
 assert len(t["cues"]) == n - 1, "no cue " + sys.argv[2]
 json.dump(t, open(sys.argv[3], "w"))
 PY
-      scene "$out/driver-go" "$f" "$work/mut.json" | grep '^frame' > "$work/mut.txt" || true
-      grep '^frame' "$f/expect.txt" > "$work/exp.txt" || true
+      # THE FRAMES AND THE AUDIO PLAN (VT7): a cue that only moves sound
+      # is seen by the plan's lines.
+      scene "$out/driver-go" "$f" "$work/mut.json" | grep '^frame\|^audio' > "$work/mut.txt" || true
+      grep '^frame\|^audio' "$f/expect.txt" > "$work/exp.txt" || true
       if cmp -s "$work/mut.txt" "$work/exp.txt"; then
-        echo "  FAIL $name: deleting cue $cue changes no frame -- the fixture cannot see it"
+        echo "  FAIL $name: deleting cue $cue changes no frame and no audio line -- the fixture cannot see it"
         bad=1
       fi
     fi

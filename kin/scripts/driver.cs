@@ -1716,7 +1716,7 @@ static class Driver {
 
     // VT1's `--stage=scene` (`bb vt`): see driver.go's sceneStage.
     static int SceneStage(string file, string baseUrl, string root, string timeline, string at,
-                          System.Collections.Generic.List<string[]> frame, string sequence) {
+                          System.Collections.Generic.List<string[]> frame, string sequence, string audio) {
         var eng = Make(baseUrl, root);
         string tl = null;
         if (timeline != "") {
@@ -1760,10 +1760,45 @@ static class Driver {
                 Die("the batch's frame at " + times[i] + " is not render_frame's");
             Console.Out.Write("frame " + times[i] + " " + one.Length + " " + Fnv64(one) + "\n");
         }
+        if (audio != "") AudioStage(sc, audio);
         if (sequence != "") SequenceStage(sc, set, sequence);
         // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
         Diags();
         return 0;
+    }
+
+    // VT7's part of `--stage=scene`: see driver.go's audioStage.
+    static void AudioStage(Nome.Scene sc, string spec) {
+        int at = spec.IndexOf('@');
+        var seq = new Nome.Sequence(at < 0 ? spec : spec.Substring(0, at), at < 0 ? "" : spec.Substring(at + 1));
+        Nome.AudioPlan plan;
+        try { plan = sc.Audio(seq); }
+        catch (Nome.NomeException ex) { Console.Out.Write("refused " + ex.Message + "\n"); return; }
+        string json = plan.Json.EndsWith("\n") ? plan.Json.Substring(0, plan.Json.Length - 1) : plan.Json;
+        foreach (var l in json.Split('\n')) Console.Out.Write("audio " + l + "\n");
+        for (int i = 0; i < plan.Sources.Count; i++) {
+            var blob = plan.Sources[i].Blob ?? System.Array.Empty<byte>();
+            Console.Out.Write("audio-source " + i + " " + blob.Length + " " + Fnv64(blob) + "\n");
+        }
+        var rec = new AudioRecorder();
+        try { sc.Encode(seq, null, rec, System.IO.Stream.Null); }
+        catch (Nome.NomeException ex) { Die("the audio recorder's encode failed: " + ex.Message); }
+        if (rec.Json != plan.Json || rec.Sources != plan.Sources.Count)
+            Die("the encoder was opened with another audio plan than Scene.Audio's");
+    }
+
+    // An encoder that takes audio and keeps the plan it is opened with.
+    sealed class AudioRecorder : Nome.IEncoder, Nome.IEncoderSession {
+        public string Json = ""; public int Sources;
+        public string Name => "audio-recorder";
+        public Nome.EncoderCapabilities Capabilities => new(new[] { "rgba8" }, true, true);
+        public Nome.IEncoderSession Open(Nome.StreamInfo info, System.IO.Stream output) {
+            Json = info.Audio.Json; Sources = 0;
+            foreach (var s in info.Audio.Sources) if (s.Blob != null) Sources++;
+            return this;
+        }
+        public void Frame(Nome.Picture p) { }
+        public long Finish() => 0;
     }
 
     // VT5's part of `--stage=scene`: see driver.go's sequenceStage.
@@ -1790,12 +1825,13 @@ static class Driver {
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
         System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        string stage = "", kind = "", baseUrl = "", root = "", file = "", timeline = "", atTimes = "", sequence = "";
+        string stage = "", kind = "", baseUrl = "", root = "", file = "", timeline = "", atTimes = "", sequence = "", audio = "";
         var frameSet = new System.Collections.Generic.List<string[]>();
         foreach (var a in argv) {
             if (a.StartsWith("--timeline=")) timeline = a.Substring(11);
             else if (a.StartsWith("--at=")) atTimes = a.Substring(5);
             else if (a.StartsWith("--sequence=")) sequence = a.Substring(11);
+            else if (a.StartsWith("--audio=")) audio = a.Substring(8);
             else if (a.StartsWith("--decoder=")) decoderName = a.Substring(10);
             else if (a.StartsWith("--frame-setting=")) {
                 string rest = a.Substring(16);
@@ -1818,7 +1854,7 @@ static class Driver {
             return 0;
         }
         if (stage == "scene") {
-            return SceneStage(file, baseUrl, root, timeline, atTimes, frameSet, sequence);
+            return SceneStage(file, baseUrl, root, timeline, atTimes, frameSet, sequence, audio);
         }
         if (stage == "render") {
             try { return Render(file, baseUrl, root); }

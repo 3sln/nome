@@ -228,7 +228,9 @@
          "the media `"
          "` could not be loaded: "
          "a media element loops, but its media has no known duration (no decoder, or the decoder gave none), so it never wraps"
-         "the media of "]
+         "the media of "
+         "vt-audio-dropped"
+         "the encoder takes no audio, and the scene has sound; the output is silent"]
   :accessors {^I32 tl-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^:pub ^I32 tp-k-version [] (return 0))
@@ -410,6 +412,8 @@
 (defn ^:pub ^I32 tp-m-media-load [] (return 176))
 (defn ^:pub ^I32 tp-m-media-duration [] (return 177))
 (defn ^:pub ^I32 tp-m-media-of [] (return 178))
+(defn ^:pub ^I32 tp-n-audio-dropped [] (return 179))
+(defn ^:pub ^I32 tp-m-audio-dropped [] (return 180))
 
 ;; ------------------------------------------------------------ tables
 

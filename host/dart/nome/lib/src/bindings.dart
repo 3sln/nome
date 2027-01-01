@@ -369,6 +369,17 @@ final class nome_stream_info extends ffi.Struct {
   external int pictures;
   @ffi.Int32()
   external int dpi;
+  // VT7: the audio plan's canonical JSON, and per plan source its bytes (NULL `bytes`: the encoder takes no audio).
+  external ffi.Pointer<ffi.Uint8> audio;
+  @ffi.Int32()
+  external int audioSources;
+  external ffi.Pointer<nome_audio_blob> audioBlobs;
+}
+
+final class nome_audio_blob extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> bytes;
+  @ffi.Size()
+  external int len;
 }
 
 typedef NomeWrite = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
@@ -389,6 +400,8 @@ final class nome_encoder extends ffi.Struct {
   external ffi.Pointer<ffi.Uint8> formats;
   @ffi.Int32()
   external int alpha;
+  @ffi.Int32()
+  external int audio;
   external ffi.Pointer<ffi.NativeFunction<NomeEncoderOpen>> open;
   external ffi.Pointer<ffi.NativeFunction<NomeEncoderFrame>> frame;
   external ffi.Pointer<ffi.NativeFunction<NomeEncoderFinish>> finish;
@@ -430,6 +443,15 @@ external void nome_encoder_free(ffi.Pointer<nome_encoder> encoder);
 external int nome_scene_encode(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Uint8> range, int rangeLen, ffi.Pointer<ffi.Uint8> fps,
     int fpsLen, ffi.Pointer<ffi.Uint8> settings, int settingsLen, ffi.Pointer<nome_encoder> encoder, nome_write_fn write,
     ffi.Pointer<ffi.Void> user);
+
+@ffi.Native<
+    nome_str Function(ffi.Pointer<nome_scene>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32,
+        ffi.Pointer<ffi.Pointer<nome_str>>, ffi.Pointer<ffi.Int32>)>()
+external nome_str nome_scene_audio(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Uint8> range, int rangeLen, ffi.Pointer<ffi.Uint8> fps,
+    int fpsLen, ffi.Pointer<ffi.Pointer<nome_str>> blobs, ffi.Pointer<ffi.Int32> blobCount);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_str>, ffi.Int32)>()
+external void nome_audio_blobs_free(ffi.Pointer<nome_str> blobs, int count);
 
 // THE MEDIADECODER PORT (VT6): nome.h's media structs and callbacks, field for field.
 

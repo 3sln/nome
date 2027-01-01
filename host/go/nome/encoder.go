@@ -31,27 +31,66 @@ type FrameFormat struct {
 }
 
 // EncoderCapabilities is what an encoder takes: the frame format names it
-// accepts, best first (nome makes the first it can), and whether it keeps
+// accepts, best first (nome makes the first it can), whether it keeps
 // alpha (false: a frame with transparency adds a `vt-alpha-dropped` warning
-// to the scene's diagnostics, once).
+// to the scene's diagnostics, once) and whether it takes audio (false: a
+// scene with sound adds `vt-audio-dropped`, once, and the plan's sources
+// carry no bytes).
 type EncoderCapabilities struct {
 	Formats []string
 	Alpha   bool
+	Audio   bool
 }
 
-// AudioSegment is a stretch of a media element's sound the output should
-// carry (SPEC-VT 4; VT7 fills it, VT5 always hands an empty list).
+// AudioPlan is a sequence's sound (SPEC-VT 4, design §4.5, VT-200..): nome
+// mixes nothing, so this is what the encoder mixes. Segments are maximal
+// stretches of one media element playing one source at one rate, volume
+// and muted state, clipped to the sequence; a volume or rate change is a
+// new segment. Times are exact; At, Length, From and To are sample indices
+// at Rate by one absolute mapping, s(t) = floor(t*Rate + 1/2), so segments
+// tile exactly. Samples is the output's length. JSON is the plan as
+// `nome.vtaudio` writes it, the same bytes on every host (the CLI's
+// `{audio}` file).
+type AudioPlan struct {
+	Rate, Channels  int
+	Layout          string
+	Start, Duration Time
+	Samples         int64
+	Sources         []AudioSource
+	Segments        []AudioSegment
+	JSON            string
+}
+
+// AudioSource is one source the segments play: its URL (no fragment), the
+// file name the plan gives it (`source-0.wav`), and its bytes as the
+// Resource port loaded them -- nil unless the encoder takes audio.
+type AudioSource struct {
+	URL, File string
+	Blob      []byte
+}
+
+// AudioSegment is one stretch of sound: media element Element (the scene's
+// media elements numbered first seen first; Tag `video` or `audio`, ID its
+// id attribute) plays Sources[Source] from media time In to Out while the
+// timeline runs from Start to End, at Rate (exact decimal, `1`, `0.5`) and
+// Gain (the volume, `0` to `1`). A Muted segment is silent: it is in the
+// plan for editors, and a mixer plays none of it. At and Length place it
+// in the output, From and To its media, in samples at the plan's rate.
 type AudioSegment struct {
-	URL, Node      string
-	Start, End, In Time
-	Rate, Gain     string
+	Element              int
+	Tag, ID              string
+	Source               int
+	Muted                bool
+	Start, End, In, Out  Time
+	Rate, Gain           string
+	At, Length, From, To int64
 }
 
 // StreamInfo is what an encoder is opened with: the frame size in pixels,
 // the rate as an exact `N/D`, the sequence's start and length, how many
 // sequence frames it has and how many Frame calls will carry them (a
 // picture spans identical consecutive frames), the raster's dpi, the frame
-// format and the audio (VT7).
+// format and the audio plan.
 type StreamInfo struct {
 	Width, Height   int
 	Fps             string
@@ -60,7 +99,7 @@ type StreamInfo struct {
 	Pictures        int
 	DPI             int
 	Format          FrameFormat
-	Audio           []AudioSegment
+	Audio           AudioPlan
 }
 
 // Picture is one picture of a sequence: it shows sequence frames Index to

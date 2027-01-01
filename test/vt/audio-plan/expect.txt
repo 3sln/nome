@@ -1,0 +1,28 @@
+canonical 1046 a96c8cd847cc5436
+frame 0s 493 f9088e99d8254e5e
+frame 2s 506 80ac456131f87442
+audio {
+audio   "nome-audio": 1,
+audio   "rate": 48000,
+audio   "channels": 2,
+audio   "layout": "stereo",
+audio   "start": "0s",
+audio   "duration": "4s",
+audio   "samples": 192000,
+audio   "sources": [
+audio     {"source": 0, "url": "https://vt.test/m/tone.tpm", "file": "source-0.tpm"},
+audio     {"source": 1, "url": "https://vt.test/m/clip.tpm", "file": "source-1.tpm"}
+audio   ],
+audio   "segments": [
+audio     {"element": 0, "tag": "audio", "id": "music", "source": 0, "muted": false, "start": "0s", "end": "1s", "in": "0s", "out": "1s", "rate": "1", "gain": "1", "at": 0, "length": 48000, "from": 0, "to": 48000},
+audio     {"element": 0, "tag": "audio", "id": "music", "source": 0, "muted": false, "start": "1s", "end": "1.5s", "in": "1s", "out": "1.5s", "rate": "1", "gain": "0.5", "at": 48000, "length": 24000, "from": 48000, "to": 72000},
+audio     {"element": 0, "tag": "audio", "id": "music", "source": 0, "muted": false, "start": "1.5s", "end": "3s", "in": "0s", "out": "1.5s", "rate": "1", "gain": "0.5", "at": 72000, "length": 72000, "from": 0, "to": 72000},
+audio     {"element": 1, "tag": "video", "id": "v", "source": 1, "muted": false, "start": "0.5s", "end": "1.5s", "in": "0s", "out": "1s", "rate": "1", "gain": "1", "at": 24000, "length": 48000, "from": 0, "to": 48000},
+audio     {"element": 1, "tag": "video", "id": "v", "source": 1, "muted": false, "start": "1.5s", "end": "2s", "in": "1s", "out": "2s", "rate": "2", "gain": "1", "at": 72000, "length": 24000, "from": 48000, "to": 96000},
+audio     {"element": 1, "tag": "video", "id": "v", "source": 1, "muted": true, "start": "2s", "end": "2.5s", "in": "2s", "out": "3s", "rate": "2", "gain": "1", "at": 96000, "length": 24000, "from": 96000, "to": 144000},
+audio     {"element": 1, "tag": "video", "id": "v", "source": 1, "muted": false, "start": "2.5s", "end": "4s", "in": "0.2s", "out": "3.2s", "rate": "2", "gain": "1", "at": 120000, "length": 72000, "from": 9600, "to": 153600},
+audio     {"element": 2, "tag": "audio", "id": "vo", "source": 0, "muted": false, "start": "3.2s", "end": "4s", "in": "0s", "out": "0.8s", "rate": "1", "gain": "1", "at": 153600, "length": 38400, "from": 0, "to": 38400}
+audio   ]
+audio }
+audio-source 0 52 a1c818cfedfc672f
+audio-source 1 54 e7a73f1ccb99db93

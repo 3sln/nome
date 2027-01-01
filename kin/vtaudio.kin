@@ -1,0 +1,369 @@
+;; VT7: `nome.vtaudio`, a sequence's AUDIO PLAN (SPEC-VT 4 and 5, design
+;; §4.5, VT-200..).
+;;
+;; NOME MIXES NOTHING (VT-16): the encoder gets a list of SEGMENTS and the
+;; bytes of each source, and makes the sound itself. A segment is a maximal
+;; stretch in which one media element plays one source at one rate, volume
+;; and muted state (`vm-segments`, the media clock's own fold), so a change
+;; of volume or rate is a new segment and there are no ramps or keyframes
+;; (VT-201). Which elements sound: every `<audio>` whose source loaded, and
+;; every `<video>` whose decoder said its source has sound. A muted stretch
+;; is kept, marked, so an editor sees it and a mixer may keep its place; a
+;; mixer plays none of it.
+;;
+;; The plan covers the sequence's frames exactly: from its start `A` to `A +
+;; count * D/N`, each segment clipped to that. Every time is an exact
+;; rational; each segment also carries SAMPLE INDICES at the plan's output
+;; rate by one absolute mapping, `s(t) = floor(t * rate + 1/2)` (VT-81), so
+;; adjacent segments tile with no gap or overlap and 29.97 fps never drifts:
+;;
+;;     at     = s(start) - s(A)        where it begins in the output
+;;     length = s(end) - s(start)      how many output samples it lasts
+;;     from   = s(in),  to = s(out)    the media stretch, at the output rate
+;;
+;; `va-json` is the plan as canonical JSON, the same bytes on every host: the
+;; CLI's `{audio}` file, `nome timeline check --json`'s `audio`, and what `bb
+;; vt` golden-checks.
+;;
+;; THE CELLS: `plan` is a header of `va-head` cells (rate, channels, the
+;; start and the end, three cells each) and then `va-stride` cells a segment;
+;; `srcs` the source lines (`nome.vtmedia`'s names) the segments use, first
+;; use first -- a segment's `source` is its index there.
+(ns nome.vtaudio
+  (:require [nome.lang :refer [I32 I64 Bytes Cells new-cells new-bytes bytes-len bytes-at bytes-push
+                               bytes-drop i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop]]
+            [nome.vtime :refer [vt-num vt-den vt-put vt-format]]
+            [nome.vtmedia :refer [vm-elements vm-segments vg-stride vm-line vm-source-status
+                                  vm-source-audio vs-open vs-failed rq-put rq-mul rq-add rq-sub
+                                  rq-cmp-at rq-copy]]
+            [nome.vtseq :refer [vs-start vs-count vs-fps-n vs-fps-d]]
+            [nome.timeline :refer [tl-dg-at tl-dg-end tl-say th-size tp-s-warning
+                                   tp-n-audio-dropped tp-m-audio-dropped]]
+            [kin.lang :refer [defn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+;; ------------------------------------------------------------ the plan's cells
+
+(defn ^:pub ^I32 va-default-rate [] (return 48000))
+(defn ^:pub ^I32 va-channels [] (return 2))
+
+(defn ^:pub ^I32 va-head [] (return 8))
+;; rate, channels, start (three cells), end (three cells)
+
+(defn ^:pub ^I32 va-stride [] (return 23))
+(defn ^:pub ^I32 vaf-element [] (return 0))
+(defn ^:pub ^I32 vaf-kind [] (return 1))
+(defn ^:pub ^I32 vaf-id [] (return 2))
+(defn ^:pub ^I32 vaf-source [] (return 3))
+(defn ^:pub ^I32 vaf-muted [] (return 4))
+;; then start, end, in, out, rate, gain: three cells each, from 5
+(defn ^I32 vaf-time [^I32 k] (return (+ 5 (* k 3))))
+
+(defn ^:pub ^I32 va-count [^Cells plan]
+  (if (< (cells-len plan) (va-head)) (return 0))
+  (return (quot (- (cells-len plan) (va-head)) (va-stride))))
+
+(defn ^:pub ^I32 va-rate [^Cells plan] (return (cells-at plan 0)))
+
+(defn ^:pub ^I32 va-at [^Cells plan ^I32 r ^I32 f]
+  (comment "Segment `r`'s cell `f` (`vaf-element` .. `vaf-muted`).")
+  (return (cells-at plan (+ (+ (va-head) (* r (va-stride))) f))))
+
+(defn ^I32 row [^I32 r] (return (+ (va-head) (* r (va-stride)))))
+
+;; ------------------------------------------------------------ building it
+
+(defn ^I32 source-index [^:mut ^Cells srcs ^I32 line]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len srcs))
+      (do (if (== (cells-at srcs i) line) (return i)) (set i (+ i 1)))))
+  (cells-push srcs line)
+  (return (- (cells-len srcs) 1)))
+
+(defn ^I32 sounds [^Cells msrc ^I32 kind ^I32 line]
+  (comment "1 when source `line` of an element of `kind` is heard: an")
+  (comment "`<audio>`'s unless it failed to load, a `<video>`'s when its")
+  (comment "decoder said it has sound.")
+  (if (< line 0) (return 0))
+  (if (== kind 2)
+    (if (!= (vm-source-status msrc line) (vs-failed)) (return 1) (return 0)))
+  (if (and (== (vm-source-status msrc line) (vs-open)) (== (vm-source-audio msrc line) 1)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 va-plan [^Cells ml ^Cells msrc ^Cells seq ^I32 rate ^:mut ^Cells plan ^:mut ^Cells srcs]
+  (comment "The audio plan of sequence `seq` (`nome.vtseq`'s plan) at output")
+  (comment "`rate` samples a second, into `plan` and `srcs` (see the top).")
+  (comment "Answers the segment count.")
+  (cells-drop plan 0) (cells-drop srcs 0)
+  (let [^:mut ^I32 i 0 ^Cells els (new-cells) ^Cells segs (new-cells) ^Cells span (new-cells)]
+    (while (< i (va-head)) (do (cells-push plan 0) (set i (+ i 1))))
+    (cells-set plan 0 rate) (cells-set plan 1 (va-channels))
+    (rq-copy seq (vs-start) plan 2)
+    (rq-put span 0 (* (i64 (vs-count seq)) (i64 (cells-at seq (vs-fps-d)))) (i64 (cells-at seq (vs-fps-n))))
+    (rq-add (vt-num plan 2) (vt-den plan 2) (vt-num span 0) (vt-den span 0) plan 5)
+    (let [^I32 n (vm-elements ml els) ^:mut ^I32 e 0]
+      (while (< e n)
+        (let [^I32 el (cells-at els (* e 3)) ^I32 kind (cells-at els (+ (* e 3) 1))
+              ^I32 id (cells-at els (+ (* e 3) 2))
+              ^I32 k (vm-segments ml msrc el (vt-num plan 5) (vt-den plan 5) segs) ^:mut ^I32 j 0]
+          (while (< j k)
+            (let [^I32 g (* j (vg-stride)) ^I32 line (cells-at segs (+ g 15))]
+              (if (and (== (sounds msrc kind line) 1)
+                       (and (> (rq-cmp-at segs (+ g 3) plan 2) 0) (< (rq-cmp-at segs g plan 5) 0)))
+                (let [^Cells s (new-cells) ^Cells w (new-cells) ^I32 at (cells-len plan) ^:mut ^I32 z 0]
+                  (comment "Clipped to [A, B): a start before A moves the media")
+                  (comment "in by (A - start) * rate; out = in + (end - start) * rate.")
+                  (rq-copy segs g s 0) (rq-copy segs (+ g 3) s 3) (rq-copy segs (+ g 6) s 6)
+                  (if (< (rq-cmp-at s 0 plan 2) 0)
+                    (do (rq-sub (vt-num plan 2) (vt-den plan 2) (vt-num s 0) (vt-den s 0) w 0)
+                        (rq-mul (vt-num w 0) (vt-den w 0) (vt-num segs (+ g 9)) (vt-den segs (+ g 9)) w 0)
+                        (rq-add (vt-num s 6) (vt-den s 6) (vt-num w 0) (vt-den w 0) s 6)
+                        (rq-copy plan 2 s 0)))
+                  (if (> (rq-cmp-at s 3 plan 5) 0) (rq-copy plan 5 s 3))
+                  (rq-sub (vt-num s 3) (vt-den s 3) (vt-num s 0) (vt-den s 0) w 0)
+                  (rq-mul (vt-num w 0) (vt-den w 0) (vt-num segs (+ g 9)) (vt-den segs (+ g 9)) w 0)
+                  (rq-add (vt-num s 6) (vt-den s 6) (vt-num w 0) (vt-den w 0) s 9)
+                  (while (< z (va-stride)) (do (cells-push plan 0) (set z (+ z 1))))
+                  (cells-set plan (+ at (vaf-element)) e)
+                  (cells-set plan (+ at (vaf-kind)) kind)
+                  (cells-set plan (+ at (vaf-id)) id)
+                  (cells-set plan (+ at (vaf-source)) (source-index srcs line))
+                  (cells-set plan (+ at (vaf-muted)) (cells-at segs (+ g 16)))
+                  (rq-copy s 0 plan (+ at (vaf-time 0))) (rq-copy s 3 plan (+ at (vaf-time 1)))
+                  (rq-copy s 6 plan (+ at (vaf-time 2))) (rq-copy s 9 plan (+ at (vaf-time 3)))
+                  (rq-copy segs (+ g 9) plan (+ at (vaf-time 4)))
+                  (rq-copy segs (+ g 12) plan (+ at (vaf-time 5)))))
+              (set j (+ j 1))))
+          (set e (+ e 1)))))
+    (return (va-count plan))))
+
+;; ------------------------------------------------------------ samples
+
+(defn ^:pub ^I64 va-sample-of [^I64 n ^I64 d ^I32 rate]
+  (comment "s(t) = floor(t * rate + 1/2) for t = n/d >= 0, without overflow:")
+  (comment "the whole seconds and the remainder apart.")
+  (if (<= d (i64 0)) (return (i64 0)))
+  (if (< n (i64 0)) (return (i64 0)))
+  (let [^I64 q (quot n d) ^I64 r (rem n d) ^I64 rt (i64 rate)]
+    (return (+ (* q rt) (quot (+ (* (* (i64 2) r) rt) d) (* (i64 2) d))))))
+
+(defn ^I64 sample-at [^Cells c ^I32 at ^I32 rate]
+  (return (va-sample-of (vt-num c at) (vt-den c at) rate)))
+
+(defn ^:pub ^I64 va-samples [^Cells plan]
+  (comment "The output's length in samples: s(end) - s(start).")
+  (if (< (cells-len plan) (va-head)) (return (i64 0)))
+  (let [^I32 rate (va-rate plan)]
+    (return (- (sample-at plan 5 rate) (sample-at plan 2 rate)))))
+
+(defn ^:pub ^I64 va-sample [^Cells plan ^I32 r ^I32 k]
+  (comment "Segment `r`'s sample index `k`: 0 at (in the output), 1 length, 2")
+  (comment "from and 3 to (the media stretch at the output rate).")
+  (let [^I32 b (row r) ^I32 rate (va-rate plan)]
+    (if (== k 0) (return (- (sample-at plan (+ b (vaf-time 0)) rate) (sample-at plan 2 rate))))
+    (if (== k 1) (return (- (sample-at plan (+ b (vaf-time 1)) rate) (sample-at plan (+ b (vaf-time 0)) rate))))
+    (if (== k 2) (return (sample-at plan (+ b (vaf-time 2)) rate)))
+    (return (sample-at plan (+ b (vaf-time 3)) rate))))
+
+;; ------------------------------------------------------------ text
+
+(defn ^I32 put-digits [^:mut ^Bytes out ^I64 v]
+  (if (< v (i64 0)) (do (bytes-push out 45) (return (put-digits out (- (i64 0) v)))))
+  (if (>= v (i64 10)) (put-digits out (quot v (i64 10))))
+  (bytes-push out (+ 48 (i32 (rem v (i64 10)))))
+  (return 0))
+
+(defn ^:pub ^I32 va-time-text [^Cells plan ^I32 r ^I32 k ^:mut ^Bytes out]
+  (comment "Segment `r`'s time `k` in canonical text (0 start, 1 end, 2 in, 3 out).")
+  (bytes-drop out 0)
+  (let [^I32 at (+ (row r) (vaf-time k))]
+    (vt-format (vt-num plan at) (vt-den plan at) out)
+    (return 0)))
+
+(defn ^:pub ^I32 va-span-text [^Cells plan ^I32 k ^:mut ^Bytes out]
+  (comment "The plan's start (`k` 0) or duration (1) in canonical text.")
+  (bytes-drop out 0)
+  (if (== k 0) (do (vt-format (vt-num plan 2) (vt-den plan 2) out) (return 0)))
+  (let [^Cells w (new-cells)]
+    (rq-sub (vt-num plan 5) (vt-den plan 5) (vt-num plan 2) (vt-den plan 2) w 0)
+    (vt-format (vt-num w 0) (vt-den w 0) out)
+    (return 0)))
+
+(defn ^:pub ^I32 va-value-text [^Cells plan ^I32 r ^I32 k ^:mut ^Bytes out]
+  (comment "Segment `r`'s rate (`k` 0) or gain (1) as a decimal (`1`, `0.25`,")
+  (comment "`1.5`): they are exact thousandths (VT-182); `N/D` otherwise.")
+  (bytes-drop out 0)
+  (let [^I32 at (+ (row r) (vaf-time (+ 4 k))) ^I64 n (vt-num plan at) ^I64 d (vt-den plan at)]
+    (if (or (<= d (i64 0)) (!= (rem (i64 1000) d) (i64 0)))
+      (do (put-digits out n) (bytes-push out 47) (put-digits out d) (return 0)))
+    (let [^I64 v (* n (quot (i64 1000) d)) ^:mut ^I64 f (rem v (i64 1000)) ^:mut ^I32 places 3]
+      (put-digits out (quot v (i64 1000)))
+      (if (> f (i64 0))
+        (do (while (== (rem f (i64 10)) (i64 0)) (do (set f (quot f (i64 10))) (set places (- places 1))))
+            (bytes-push out 46)
+            (if (and (== places 3) (< f (i64 100))) (bytes-push out 48))
+            (if (and (>= places 2) (< f (i64 10))) (bytes-push out 48))
+            (put-digits out f)))
+      (return 0))))
+
+(defn ^:pub ^I32 va-id-text [^Cells plan ^Bytes mn ^I32 r ^:mut ^Bytes out]
+  (comment "Segment `r`'s element `id` (empty when it has none).")
+  (bytes-drop out 0)
+  (let [^I32 id (va-at plan r (vaf-id))]
+    (if (> id 0) (vm-line mn id out))
+    (return 0)))
+
+(defn ^:pub ^I32 va-source-url [^Cells srcs ^Bytes mn ^I32 i ^:mut ^Bytes out]
+  (comment "Source `i`'s URL (no fragment).")
+  (bytes-drop out 0)
+  (return (vm-line mn (cells-at srcs i) out)))
+
+(defn ^I32 is-alnum [^I32 c]
+  (if (or (and (>= c 48) (<= c 57)) (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122)))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 va-source-file [^Cells srcs ^Bytes mn ^I32 i ^:mut ^Bytes out]
+  (comment "Source `i`'s file name beside the plan: `source-I` and the URL")
+  (comment "path's extension when it is 1 to 8 letters and digits (some")
+  (comment "demuxers probe by it): `source-0.wav`.")
+  (bytes-drop out 0)
+  (let [^Bytes url (new-bytes) ^:mut ^I32 end 0 ^:mut ^I32 slash -1 ^:mut ^I32 dot -1]
+    (vm-line mn (cells-at srcs i) url)
+    (while (and (< end (bytes-len url)) (and (!= (bytes-at url end) 63) (!= (bytes-at url end) 35)))
+      (do (if (== (bytes-at url end) 47) (do (set slash end) (set dot -1)))
+          (if (== (bytes-at url end) 46) (set dot end))
+          (set end (+ end 1))))
+    (bytes-push out 115) (bytes-push out 111) (bytes-push out 117) (bytes-push out 114)
+    (bytes-push out 99) (bytes-push out 101) (bytes-push out 45)
+    (put-digits out (i64 i))
+    (if (and (> dot slash) (and (> (- end dot) 1) (<= (- end dot) 9)))
+      (let [^:mut ^I32 ok 1 ^:mut ^I32 j (+ dot 1)]
+        (while (< j end) (do (if (== (is-alnum (bytes-at url j)) 0) (set ok 0)) (set j (+ j 1))))
+        (if (== ok 1)
+          (do (set j dot)
+              (while (< j end) (do (bytes-push out (bytes-at url j)) (set j (+ j 1))))))))
+    (return 0)))
+
+;; ------------------------------------------------------------ JSON
+
+(defn ^I32 hex [^I32 v] (if (< v 10) (return (+ 48 v))) (return (+ 87 v)))
+
+(defn ^I32 put-string [^:mut ^Bytes out ^Bytes s]
+  (comment "`s` as a JSON string: `\"` and `\\` escaped, controls as backslash-u and four hex digits.")
+  (bytes-push out 34)
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len s))
+      (let [^I32 c (bytes-at s i)]
+        (if (or (== c 34) (== c 92))
+          (do (bytes-push out 92) (bytes-push out c))
+          (if (< c 32)
+            (do (bytes-push out 92) (bytes-push out 117) (bytes-push out 48) (bytes-push out 48)
+                (bytes-push out (hex (quot c 16))) (bytes-push out (hex (rem c 16))))
+            (bytes-push out c)))
+        (set i (+ i 1)))))
+  (bytes-push out 34)
+  (return 0))
+
+(defdata va-words
+  :emitter nome.lang/phrases
+  :data ["nome-audio" "rate" "channels" "layout" "stereo" "start" "duration" "samples" "sources" "source" "url" "file" "segments" "element" "tag" "video" "audio" "id" "muted" "true" "false" "end" "in" "out" "gain" "at" "length" "from" "to"]
+  :accessors {^I32 va-word-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 say [^:mut ^Bytes out ^I32 k]
+  (comment "Word `k` of `va-words` onto `out`.")
+  (let [^I32 start (va-word-at 0 (+ 1 (* k 2))) ^I32 n (va-word-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (va-word-at 0 (+ start i))) (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 key [^:mut ^Bytes out ^I32 k]
+  (comment "`\"WORD\": `")
+  (bytes-push out 34) (say out k) (bytes-push out 34) (bytes-push out 58) (bytes-push out 32)
+  (return 0))
+
+(defn ^I32 quoted [^:mut ^Bytes out ^I32 k]
+  (bytes-push out 34) (say out k) (bytes-push out 34)
+  (return 0))
+
+(defn ^I32 next-line [^:mut ^Bytes out ^I32 indent]
+  (comment "`,` and a new line indented by `indent` spaces.")
+  (bytes-push out 44) (bytes-push out 10)
+  (let [^:mut ^I32 i 0] (while (< i indent) (do (bytes-push out 32) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sep [^:mut ^Bytes out]
+  (bytes-push out 44) (bytes-push out 32)
+  (return 0))
+
+(defn ^:pub ^I32 va-json [^Cells plan ^Cells srcs ^Bytes mn ^:mut ^Bytes out]
+  (comment "The plan as canonical JSON onto `out` (emptied first): keys in a")
+  (comment "fixed order, one source or segment a line, LF, a trailing newline.")
+  (bytes-drop out 0)
+  (let [^Bytes v (new-bytes) ^:mut ^I32 i 0 ^I32 n (va-count plan)]
+    (bytes-push out 123) (bytes-push out 10) (bytes-push out 32) (bytes-push out 32)
+    (key out 0) (bytes-push out 49) (next-line out 2)
+    (key out 1) (put-digits out (i64 (va-rate plan))) (next-line out 2)
+    (key out 2) (put-digits out (i64 (cells-at plan 1))) (next-line out 2)
+    (key out 3) (quoted out 4) (next-line out 2)
+    (key out 5) (va-span-text plan 0 v) (put-string out v) (next-line out 2)
+    (key out 6) (va-span-text plan 1 v) (put-string out v) (next-line out 2)
+    (key out 7) (put-digits out (va-samples plan)) (next-line out 2)
+    (key out 8) (bytes-push out 91)
+    (while (< i (cells-len srcs))
+      (do (if (> i 0) (bytes-push out 44))
+          (bytes-push out 10) (bytes-push out 32) (bytes-push out 32) (bytes-push out 32) (bytes-push out 32)
+          (bytes-push out 123)
+          (key out 9) (put-digits out (i64 i)) (sep out)
+          (key out 10) (va-source-url srcs mn i v) (put-string out v) (sep out)
+          (key out 11) (va-source-file srcs mn i v) (put-string out v)
+          (bytes-push out 125)
+          (set i (+ i 1))))
+    (if (> (cells-len srcs) 0) (do (bytes-push out 10) (bytes-push out 32) (bytes-push out 32)))
+    (bytes-push out 93) (next-line out 2)
+    (key out 12) (bytes-push out 91)
+    (set i 0)
+    (while (< i n)
+      (do (if (> i 0) (bytes-push out 44))
+          (bytes-push out 10) (bytes-push out 32) (bytes-push out 32) (bytes-push out 32) (bytes-push out 32)
+          (bytes-push out 123)
+          (key out 13) (put-digits out (i64 (va-at plan i (vaf-element)))) (sep out)
+          (key out 14) (if (== (va-at plan i (vaf-kind)) 1) (quoted out 15) (quoted out 16)) (sep out)
+          (key out 17) (va-id-text plan mn i v) (put-string out v) (sep out)
+          (key out 9) (put-digits out (i64 (va-at plan i (vaf-source)))) (sep out)
+          (key out 18) (if (== (va-at plan i (vaf-muted)) 1) (say out 19) (say out 20)) (sep out)
+          (key out 5) (va-time-text plan i 0 v) (put-string out v) (sep out)
+          (key out 21) (va-time-text plan i 1 v) (put-string out v) (sep out)
+          (key out 22) (va-time-text plan i 2 v) (put-string out v) (sep out)
+          (key out 23) (va-time-text plan i 3 v) (put-string out v) (sep out)
+          (key out 1) (va-value-text plan i 0 v) (put-string out v) (sep out)
+          (key out 24) (va-value-text plan i 1 v) (put-string out v) (sep out)
+          (key out 25) (put-digits out (va-sample plan i 0)) (sep out)
+          (key out 26) (put-digits out (va-sample plan i 1)) (sep out)
+          (key out 27) (put-digits out (va-sample plan i 2)) (sep out)
+          (key out 28) (put-digits out (va-sample plan i 3))
+          (bytes-push out 125)
+          (set i (+ i 1))))
+    (if (> n 0) (do (bytes-push out 10) (bytes-push out 32) (bytes-push out 32)))
+    (bytes-push out 93) (bytes-push out 10) (bytes-push out 125) (bytes-push out 10)
+    (return (bytes-len out))))
+
+;; ------------------------------------------------------------ an encoder without audio
+
+(defn ^:pub ^I32 va-audible [^Cells plan]
+  (comment "1 when some segment is not muted: the scene has sound.")
+  (let [^I32 n (va-count plan) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (va-at plan i (vaf-muted)) 0) (return 1)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 va-dropped [^Cells plan ^:mut ^Bytes out]
+  (comment "`vt-audio-dropped`'s diagnostic line onto `out` when the plan has")
+  (comment "sound (an encoder that takes no audio was given it); answers 1")
+  (comment "when it wrote one. The host says it once a scene.")
+  (if (== (va-audible plan) 0) (return 0))
+  (let [^Cells hd (new-cells) ^Bytes none (new-bytes) ^Bytes nowhere (new-bytes) ^:mut ^I32 i 0]
+    (while (< i (th-size)) (do (cells-push hd 0) (set i (+ i 1))))
+    (tl-dg-at out hd (tp-s-warning) (tp-n-audio-dropped) none nowhere 0 0)
+    (tl-say out (tp-m-audio-dropped))
+    (tl-dg-end out)
+    (return 1)))

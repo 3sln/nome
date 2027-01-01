@@ -8155,7 +8155,7 @@ impl Engine {
 /// An exact time (VT-4): a rational number of seconds, held as its canonical
 /// text (`2.5s`, `1001/24000s`), so an editor never round-trips through
 /// floats.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Time { text: String }
 
 impl Time {
@@ -8632,6 +8632,8 @@ struct SceneInner {
     engines: HashMap<String, Rc<SceneEngine>>,
     /// `vt-alpha-dropped` has been said (VT5).
     alpha_noted: bool,
+    /// `vt-audio-dropped` has been said (VT7).
+    audio_noted: bool,
     /// The media log, sources, sessions and pictures (VT6).
     media: SceneMedia,
 }
@@ -8689,7 +8691,7 @@ impl Engine {
         let mut inner = SceneInner { walk: SceneWalk { body: Vec::new(), t: port::Cells::new(), hd: port::Cells::new(),
             cue: port::Cells::new(), order: port::Cells::new(), marks: port::Cells::new() }, diags: Vec::new(),
             overflowed: false, cut_said: Vec::new(), checkpoints: Vec::new(), work: None, engines: HashMap::new(),
-            alpha_noted: false, media: SceneMedia::default() };
+            alpha_noted: false, audio_noted: false, media: SceneMedia::default() };
         let w = &mut inner.walk;
         let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, doc, source,
             explicit, has, &mut pool, &mut loads, &mut diag, &mut refusal, &mut facts, &mut w.body, &mut w.t,
@@ -9243,16 +9245,65 @@ pub struct FrameFormat {
     pub peak: i32,
 }
 
-/// What an encoder takes: frame format names, best first, and whether it
-/// keeps alpha (false: a frame with transparency adds `vt-alpha-dropped`).
+/// What an encoder takes: frame format names, best first, whether it keeps
+/// alpha (false: a frame with transparency adds `vt-alpha-dropped`) and
+/// whether it takes audio (false: a scene with sound adds
+/// `vt-audio-dropped`, once, and the plan's sources carry no bytes).
 #[derive(Clone, Debug)]
-pub struct EncoderCapabilities { pub formats: Vec<String>, pub alpha: bool }
+pub struct EncoderCapabilities { pub formats: Vec<String>, pub alpha: bool, pub audio: bool }
 
-/// A stretch of a media element's sound (SPEC-VT 4); VT7 fills it, VT5
-/// always hands an empty list.
-#[derive(Clone, Debug)]
-pub struct AudioSegment { pub url: String, pub node: String, pub start: Time, pub end: Time, pub offset: Time,
-                          pub rate: String, pub gain: String }
+/// A sequence's sound (SPEC-VT 4, design §4.5, VT-200..): nome mixes
+/// nothing, so this is what the encoder mixes. Segments are maximal stretches
+/// of one media element playing one source at one rate, volume and muted
+/// state, clipped to the sequence; a volume or rate change is a new segment.
+/// Times are exact; `at`, `length`, `from` and `to` are sample indices at
+/// `rate` by one absolute mapping, s(t) = floor(t*rate + 1/2). `samples` is
+/// the output's length. `json` is the plan as `nome.vtaudio` writes it, the
+/// same bytes on every host (the CLI's `{audio}` file).
+#[derive(Clone, Debug, Default)]
+pub struct AudioPlan {
+    pub rate: u32,
+    pub channels: u32,
+    pub layout: String,
+    pub start: Time,
+    pub duration: Time,
+    pub samples: i64,
+    pub sources: Vec<AudioSource>,
+    pub segments: Vec<AudioSegment>,
+    pub json: String,
+}
+
+/// One source the segments play: its URL (no fragment), the file name the
+/// plan gives it (`source-0.wav`) and its bytes as the Resource port loaded
+/// them -- `None` unless the encoder takes audio.
+#[derive(Clone, Debug, Default)]
+pub struct AudioSource { pub url: String, pub file: String, pub blob: Option<Vec<u8>> }
+
+/// One stretch of sound: media element `element` (the scene's media elements
+/// numbered first seen first; `tag` `video` or `audio`, `id` its id
+/// attribute) plays `sources[source]` from media time `in_` to `out` while
+/// the timeline runs from `start` to `end`, at `rate` (an exact decimal) and
+/// `gain` (the volume). A `muted` segment is silent: it is in the plan for
+/// editors, and a mixer plays none of it. `at` and `length` place it in the
+/// output, `from` and `to` its media, in samples at the plan's rate.
+#[derive(Clone, Debug, Default)]
+pub struct AudioSegment {
+    pub element: usize,
+    pub tag: String,
+    pub id: String,
+    pub source: usize,
+    pub muted: bool,
+    pub start: Time,
+    pub end: Time,
+    pub in_: Time,
+    pub out: Time,
+    pub rate: String,
+    pub gain: String,
+    pub at: i64,
+    pub length: i64,
+    pub from: i64,
+    pub to: i64,
+}
 
 /// What an encoder is opened with.
 #[derive(Clone, Debug)]
@@ -9268,7 +9319,7 @@ pub struct StreamInfo {
     pub pictures: usize,
     pub dpi: i32,
     pub format: FrameFormat,
-    pub audio: Vec<AudioSegment>,
+    pub audio: AudioPlan,
 }
 
 /// One picture: it shows sequence frames `index` to `index + span - 1`, the
@@ -9352,7 +9403,7 @@ fn damage_cells(d: Option<&[RasterRect]>) -> port::Cells {
 impl Encoder for BuiltinEncoder {
     fn name(&self) -> String { self.name.clone() }
     fn capabilities(&self) -> EncoderCapabilities {
-        EncoderCapabilities { formats: vec!["rgba8".into()], alpha: self.kind != crate::nome::vtenc::ve_gif() }
+        EncoderCapabilities { formats: vec!["rgba8".into()], alpha: self.kind != crate::nome::vtenc::ve_gif(), audio: false }
     }
     fn open(&self, info: &StreamInfo, out: &mut dyn std::io::Write)
         -> std::result::Result<Box<dyn EncoderSession>, String> {
@@ -9456,8 +9507,11 @@ impl Drop for SequencePlan {
 }
 
 impl Scene {
-    /// Plans `seq` under `settings` for an encoder taking `formats`.
-    pub fn sequence(&self, seq: &Sequence, settings: &HashMap<String, String>, formats: &[String])
+    /// Plans `seq` under `settings` for an encoder taking `formats`; `audio`
+    /// is whether it takes audio (the plan's sources loaded; `Some(false)`
+    /// says `vt-audio-dropped` when the scene has sound), `None` for no
+    /// encoder at all (`frames`).
+    pub fn sequence(&self, seq: &Sequence, settings: &HashMap<String, String>, formats: &[String], audio: Option<bool>)
         -> std::result::Result<SequencePlan, Error> {
         self.refused()?;
         guarded(|| {
@@ -9511,6 +9565,8 @@ impl Scene {
                 pictures.push((i as usize, 1, c, t, rows));
                 last = print;
             }
+            let (sound, mut cells) = g.audio_plan(&self.cfg, &mut plan, audio == Some(true));
+            if audio == Some(false) { g.audio_dropped(&mut cells); }
             let (mut rate, mut start, mut length) = (Vec::new(), Vec::new(), Vec::new());
             crate::nome::vtseq::vs_rate_text(&mut plan, &mut rate);
             crate::nome::vtseq::vs_start_text(&mut plan, &mut start);
@@ -9518,7 +9574,7 @@ impl Scene {
             let text = |b: Vec<u8>| Time { text: String::from_utf8_lossy(&b).into_owned() };
             let info = StreamInfo { width: w as u32, height: h as u32, fps: String::from_utf8_lossy(&rate).into_owned(),
                 start: text(start), duration: text(length), frames: count as usize, pictures: pictures.len(), dpi,
-                format, audio: Vec::new() };
+                format, audio: sound };
             // THE CHAINS: one when the config is serial, else a window's
             // worth (`vs-window`: `frame-window-bytes` over the frame's
             // size, at most 16) up to the machine's parallelism.
@@ -9636,7 +9692,7 @@ impl Scene {
     pub fn frames<F>(&self, seq: &Sequence, settings: &HashMap<String, String>, mut each: F)
         -> std::result::Result<(), Error>
     where F: FnMut(&Picture<'_>) -> std::result::Result<(), Error> {
-        let mut plan = self.sequence(seq, settings, &["rgba8".to_string()])?;
+        let mut plan = self.sequence(seq, settings, &["rgba8".to_string()], None)?;
         let (w, h) = (plan.info.width, plan.info.height);
         while let Some((index, span, time, pixels, damage)) = self.next_picture(&mut plan)? {
             each(&Picture { index, span, time, width: w, height: h, pixels: &pixels, damage: damage.as_deref() })?;
@@ -9651,7 +9707,7 @@ impl Scene {
         let name = enc.name();
         let caps = enc.capabilities();
         let failed = |e: String| Error::diagnosed(&format!("encoder-failed: the `{name}` encoder failed: {e}"));
-        let mut plan = self.sequence(seq, settings, &caps.formats)?;
+        let mut plan = self.sequence(seq, settings, &caps.formats, Some(caps.audio))?;
         let straight = crate::nome::vtenc::ve_straight(plan.info.format.name.as_bytes()) == 1;
         let mut session = enc.open(&plan.info, out).map_err(&failed)?;
         let i = &plan.info;
@@ -9668,6 +9724,27 @@ impl Scene {
                 .map_err(&failed)?;
         }
         session.finish(out).map_err(&failed)
+    }
+
+    /// `seq`'s audio plan with every source's bytes: what an encoder that
+    /// takes audio is opened with. It renders no frame.
+    pub fn audio(&self, seq: &Sequence) -> std::result::Result<AudioPlan, Error> {
+        self.refused()?;
+        guarded(|| {
+            let mut g = self.lock();
+            let se = match self.engine_for(&mut g, &HashMap::new(), FRAME_RAW) { Ok(se) => se, Err(e) => std::panic::panic_any(e) };
+            let _scope = se.e.scope();
+            let g = &mut *g;
+            g.media.setup(&self.cfg, &mut g.diags);
+            let (mut plan, mut refusal) = (port::Cells::new(), Vec::new());
+            let count = {
+                let w = &mut g.walk;
+                crate::nome::vtseq::vs_plan(seq.range.as_bytes(), seq.fps.as_bytes(), &w.body, &mut w.t, &mut w.hd,
+                    &mut w.marks, &mut w.cue, &mut w.order, &mut plan, &mut refusal)
+            };
+            if count < 0 { panic!("{}", String::from_utf8_lossy(&refusal)); }
+            g.audio_plan(&self.cfg, &mut plan, true).0
+        })
     }
 
     pub(crate) fn alpha_dropped(&self, px: &[u8]) {
@@ -9800,6 +9877,103 @@ struct SceneMedia {
     asked: HashMap<String, String>,
     bytes: i64,
     clock: i64,
+}
+
+impl SceneInner {
+    /// VT7: the audio plan of a sequence plan (`nome.vtaudio`) and its cells;
+    /// with `blobs`, each source's bytes loaded through the Resource port (a
+    /// source that no longer loads is marked failed, its `vt-media-load`
+    /// said, and the plan made again without it).
+    fn audio_plan(&mut self, cfg: &Config, seq: &mut port::Cells, blobs: bool) -> (AudioPlan, port::Cells) {
+        use crate::nome::vtaudio as va;
+        let txt = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        loop {
+            let m = &mut self.media;
+            let (mut plan, mut srcs) = (port::Cells::new(), port::Cells::new());
+            va::va_plan(&mut m.ml, &mut m.msrc, seq, va::va_default_rate(), &mut plan, &mut srcs);
+            let mut text = Vec::new();
+            let mut out = AudioPlan { rate: va::va_rate(&mut plan) as u32, channels: va::va_channels() as u32,
+                layout: "stereo".into(), samples: va::va_samples(&mut plan), ..Default::default() };
+            va::va_span_text(&mut plan, 0, &mut text);
+            out.start = Time { text: txt(&text) };
+            va::va_span_text(&mut plan, 1, &mut text);
+            out.duration = Time { text: txt(&text) };
+            let mut res: Option<resources::Resources> = None;
+            let mut failed = false;
+            for i in 0..port::cells_len(&srcs) {
+                let (mut url, mut file) = (Vec::new(), Vec::new());
+                va::va_source_url(&mut srcs, &mut m.mn, i, &mut url);
+                va::va_source_file(&mut srcs, &mut m.mn, i, &mut file);
+                let mut src = AudioSource { url: txt(&url), file: txt(&file), blob: None };
+                if blobs {
+                    let r = res.get_or_insert_with(|| {
+                        let mut r = resources::Resources::new(&m.base);
+                        for (scheme, f) in cfg.resolvers.iter() {
+                            let f = f.clone();
+                            r.resolver(scheme, Box::new(move |u: &str| f(u)));
+                        }
+                        r
+                    });
+                    match r.get(&src.url) {
+                        resources::Outcome::Found(b) => src.blob = Some(b),
+                        o => {
+                            crate::nome::vtmedia::vm_source_put(&mut m.msrc, port::cells_at(&srcs, i),
+                                crate::nome::vtmedia::vs_failed(), o.kind(), &[], 0, 0, 0);
+                            failed = true;
+                            continue;
+                        }
+                    }
+                }
+                out.sources.push(src);
+            }
+            if failed { self.media_notes_again(); continue; }
+            for r in 0..va::va_count(&mut plan) {
+                let mut g = AudioSegment { element: va::va_at(&mut plan, r, va::vaf_element()) as usize,
+                    tag: if va::va_at(&mut plan, r, va::vaf_kind()) == 1 { "video" } else { "audio" }.into(),
+                    source: va::va_at(&mut plan, r, va::vaf_source()) as usize,
+                    muted: va::va_at(&mut plan, r, va::vaf_muted()) == 1,
+                    at: va::va_sample(&mut plan, r, 0), length: va::va_sample(&mut plan, r, 1),
+                    from: va::va_sample(&mut plan, r, 2), to: va::va_sample(&mut plan, r, 3), ..Default::default() };
+                va::va_id_text(&mut plan, &mut m.mn, r, &mut text);
+                g.id = txt(&text);
+                for k in 0..4 {
+                    va::va_time_text(&mut plan, r, k, &mut text);
+                    let t = Time { text: txt(&text) };
+                    match k { 0 => g.start = t, 1 => g.end = t, 2 => g.in_ = t, _ => g.out = t }
+                }
+                va::va_value_text(&mut plan, r, 0, &mut text);
+                g.rate = txt(&text);
+                va::va_value_text(&mut plan, r, 1, &mut text);
+                g.gain = txt(&text);
+                out.segments.push(g);
+            }
+            let mut js = Vec::new();
+            va::va_json(&mut plan, &mut srcs, &mut m.mn, &mut js);
+            out.json = txt(&js);
+            return (out, plan);
+        }
+    }
+
+    /// The media warnings not yet said (a source the audio plan could not
+    /// load after the setup had).
+    fn media_notes_again(&mut self) {
+        let mut notes = Vec::new();
+        crate::nome::vtmedia::vm_notes(&mut self.media.ml, &mut self.media.msrc, &mut self.media.mn, &mut notes);
+        for d in parse_diagnostics(&notes) {
+            if !self.diags.iter().any(|e| e.name == d.name && e.message == d.message) { self.diags.push(d); }
+        }
+    }
+
+    /// Says, once a scene, that an encoder that takes no audio was given a
+    /// sequence with sound (`vt-audio-dropped`, kin's words).
+    fn audio_dropped(&mut self, plan: &mut port::Cells) {
+        if self.audio_noted { return; }
+        let mut line = Vec::new();
+        if crate::nome::vtaudio::va_dropped(plan, &mut line) == 1 {
+            self.audio_noted = true;
+            self.diags.extend(parse_diagnostics(&line));
+        }
+    }
 }
 
 impl SceneMedia {

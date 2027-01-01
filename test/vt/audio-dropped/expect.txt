@@ -1,0 +1,24 @@
+canonical 168 15d9cef09dc55265
+frame 0s 183 943cbff54d593568
+audio {
+audio   "nome-audio": 1,
+audio   "rate": 48000,
+audio   "channels": 2,
+audio   "layout": "stereo",
+audio   "start": "0s",
+audio   "duration": "0.5s",
+audio   "samples": 24000,
+audio   "sources": [
+audio     {"source": 0, "url": "https://vt.test/m/tone.tpm", "file": "source-0.tpm"}
+audio   ],
+audio   "segments": [
+audio     {"element": 0, "tag": "audio", "id": "a", "source": 0, "muted": false, "start": "0s", "end": "0.2s", "in": "0s", "out": "0.2s", "rate": "1", "gain": "1", "at": 0, "length": 9600, "from": 0, "to": 9600}
+audio   ]
+audio }
+audio-source 0 52 a1c818cfedfc672f
+picture 0 2 0s 9d598ac686659925
+picture 2 3 0.2s 9d598ac686659925
+encode gif 74 4f352ab74586a475
+encode apng 308 7991898dcf0a0a5b
+encode png 915 cd8862404c4b28a4
+diag warning vt-audio-dropped   0 0 the encoder takes no audio, and the scene has sound; the output is silent

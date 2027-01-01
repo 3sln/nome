@@ -6,9 +6,9 @@ namespace Nome;
 
 internal static class Vtmedia {
     internal static readonly int[] VmPhrases = new int[] {
-        7, 15, 3, 18, 8, 26, 4, 30, 5, 35, 1, 36, 4, 40, 3, 115,
-        114, 99, 97, 117, 116, 111, 112, 108, 97, 121, 108, 111, 111, 112, 109, 117,
-        116, 101, 100, 116, 110, 112, 116, 58, 112, 110, 103
+        8, 17, 3, 20, 8, 28, 4, 32, 5, 37, 1, 38, 4, 42, 3, 45,
+        2, 115, 114, 99, 97, 117, 116, 111, 112, 108, 97, 121, 108, 111, 111, 112,
+        109, 117, 116, 101, 100, 116, 110, 112, 116, 58, 112, 110, 103, 105, 100
     };
     internal static int VpSrc() {
         return 0;
@@ -24,6 +24,9 @@ internal static class Vtmedia {
     }
     internal static int VpPng() {
         return 6;
+    }
+    internal static int VpId() {
+        return 7;
     }
     internal static int VpSay(Port.Bytes @out, int k) {
         int start = VmPhrases[1 + (k * 2)];
@@ -642,7 +645,16 @@ internal static class Vtmedia {
                     int auto = HasAttr(nodes, attrs, text, el, VpAutoplay());
                     int lp = HasAttr(nodes, attrs, text, el, VpLoop());
                     int mu = HasAttr(nodes, attrs, text, el, VpMuted());
-                    VmPush(ml, VkElement(), el, -1, kind, 0, tn, td, z, one, z, one);
+                    int ida = AttrOf(nodes, attrs, text, el, VpId());
+                    int idl = 0;
+                    if (ida >= 0) {
+                        Port.Bytes idt = Port.NewBytes();
+                        AttrText(attrs, text, ida, idt);
+                        if (Port.BytesLen(idt) > 0) {
+                            idl = Intern(mn, idt);
+                        }
+                    }
+                    VmPush(ml, VkElement(), el, -1, kind, idl, tn, td, z, one, z, one);
                     if (lp == 1) {
                         VmPush(ml, VkLoop(), el, -1, 1, 0, tn, td, z, one, z, one);
                     }
@@ -826,13 +838,38 @@ internal static class Vtmedia {
         Vtime.VtPut(@out, at, Vtime.VtNum(msrc, b), Vtime.VtDen(msrc, b));
         return 1;
     }
+    public static int VmElements(Port.Cells ml, Port.Cells @out) {
+        // Every media element the log saw, first seen first: its node, kind
+        // (1 video, 2 audio) and the names line of its `id` (0: none), three
+        // cells each. Answers how many.
+        Port.CellsDrop(@out, 0);
+        int n = RowCount(ml);
+        int r = 0;
+        while (r < n) {
+            if (RowAt(ml, r, VlKind()) == VkElement()) {
+                Port.CellsPush(@out, RowAt(ml, r, VlEl()));
+                Port.CellsPush(@out, RowAt(ml, r, VlAux()));
+                Port.CellsPush(@out, RowAt(ml, r, VlAux2()));
+            }
+            r += 1;
+        }
+        return Port.CellsLen(@out) / 3;
+    }
+    public static int VmSourceStatus(Port.Cells msrc, int s) {
+        // Source line `s`'s status: `vs-none`, `vs-open` or `vs-failed`.
+        return SrcStatus(msrc, s);
+    }
+    public static int VmSourceAudio(Port.Cells msrc, int s) {
+        // 1 when the decoder that opened source `s` said it has sound.
+        return SrcCell(msrc, s, 4);
+    }
     internal static long Abs64(long v) {
         if (v < ((long) 0)) {
             return ((long) 0) - v;
         }
         return v;
     }
-    internal static int RqPut(Port.Cells @out, int at, long n0, long d0) {
+    public static int RqPut(Port.Cells @out, int at, long n0, long d0) {
         // n/d into `out`, reduced, clamped into the exact range (never
         // reached by a sane scene: 2^30 s).
         long g = Vtime.VtGcd(n0, d0);
@@ -853,7 +890,7 @@ internal static class Vtmedia {
         Vtime.VtPut(@out, at, n, d);
         return 0;
     }
-    internal static int RqMul(long an, long ad, long bn, long bd, Port.Cells @out, int at) {
+    public static int RqMul(long an, long ad, long bn, long bd, Port.Cells @out, int at) {
         // an/ad * bn/bd into `out` at `at`, cross-reduced first.
         long g1 = Vtime.VtGcd(an, bd);
         long g2 = Vtime.VtGcd(bn, ad);
@@ -876,19 +913,19 @@ internal static class Vtmedia {
         }
         return RqPut(@out, at, a * b, d1 * d2);
     }
-    internal static int RqAdd(long an, long ad, long bn, long bd, Port.Cells @out, int at) {
+    public static int RqAdd(long an, long ad, long bn, long bd, Port.Cells @out, int at) {
         if (Vtime.VtAdd(an, ad, bn, bd, @out, at) != Vtime.VrOk()) {
             return RqPut(@out, at, (long) 1, (long) 0);
         }
         return 0;
     }
-    internal static int RqSub(long an, long ad, long bn, long bd, Port.Cells @out, int at) {
+    public static int RqSub(long an, long ad, long bn, long bd, Port.Cells @out, int at) {
         return RqAdd(an, ad, ((long) 0) - bn, bd, @out, at);
     }
-    internal static int RqCmpAt(Port.Cells a, int ai, Port.Cells b, int bi) {
+    public static int RqCmpAt(Port.Cells a, int ai, Port.Cells b, int bi) {
         return Vtime.VtCmp(Vtime.VtNum(a, ai), Vtime.VtDen(a, ai), Vtime.VtNum(b, bi), Vtime.VtDen(b, bi));
     }
-    internal static int RqCopy(Port.Cells from, int fa, Port.Cells to, int ta) {
+    public static int RqCopy(Port.Cells from, int fa, Port.Cells to, int ta) {
         Vtime.VtPut(to, ta, Vtime.VtNum(from, fa), Vtime.VtDen(from, fa));
         return 0;
     }
@@ -1384,17 +1421,19 @@ internal static class Vtmedia {
         return 1;
     }
     public static int VgStride() {
-        return 15;
+        return 17;
     }
-    internal static int Audible(Port.Cells st) {
-        if ((Port.CellsAt(st, VcConnected()) == 1) && ((Port.CellsAt(st, VcPlaying()) == 1) && ((Port.CellsAt(st, VcMuted()) == 0) && (Port.CellsAt(st, VcSrc()) >= 0)))) {
+    internal static int Sounding(Port.Cells st) {
+        // Connected, playing and with a source: the media runs, muted or not.
+        if ((Port.CellsAt(st, VcConnected()) == 1) && ((Port.CellsAt(st, VcPlaying()) == 1) && (Port.CellsAt(st, VcSrc()) >= 0))) {
             return 1;
         }
         return 0;
     }
     internal static int SegEmit(Port.Cells @out, Port.Cells st, Port.Cells a, int aa, Port.Cells b, int ba, Port.Cells @in, int ia) {
         // Segment [a, b) at media `in`, merged into the last one when it
-        // continues it exactly (same rate and gain, no gap in either clock).
+        // continues it exactly: the same source, rate, gain and muted state,
+        // and no gap in either clock.
         if (RqCmpAt(a, aa, b, ba) >= 0) {
             return 0;
         }
@@ -1402,7 +1441,7 @@ internal static class Vtmedia {
         if (n > 0) {
             int p = (n - 1) * VgStride();
             Port.Cells w = Port.NewCells();
-            if ((RqCmpAt(@out, p + 3, a, aa) == 0) && ((RqCmpAt(@out, p + 9, st, VcRate()) == 0) && (RqCmpAt(@out, p + 12, st, VcVolume()) == 0))) {
+            if ((RqCmpAt(@out, p + 3, a, aa) == 0) && ((RqCmpAt(@out, p + 9, st, VcRate()) == 0) && ((RqCmpAt(@out, p + 12, st, VcVolume()) == 0) && ((Port.CellsAt(@out, p + 15) == Port.CellsAt(st, VcSrc())) && (Port.CellsAt(@out, p + 16) == Port.CellsAt(st, VcMuted())))))) {
                 RqSub(Vtime.VtNum(@out, p + 3), Vtime.VtDen(@out, p + 3), Vtime.VtNum(@out, p), Vtime.VtDen(@out, p), w, 0);
                 RqMul(Vtime.VtNum(w, 0), Vtime.VtDen(w, 0), Vtime.VtNum(@out, p + 9), Vtime.VtDen(@out, p + 9), w, 0);
                 RqAdd(Vtime.VtNum(w, 0), Vtime.VtDen(w, 0), Vtime.VtNum(@out, p + 6), Vtime.VtDen(@out, p + 6), w, 0);
@@ -1423,11 +1462,13 @@ internal static class Vtmedia {
         RqCopy(@in, ia, @out, at + 6);
         RqCopy(st, VcRate(), @out, at + 9);
         RqCopy(st, VcVolume(), @out, at + 12);
+        Port.CellsSet(@out, at + 15, Port.CellsAt(st, VcSrc()));
+        Port.CellsSet(@out, at + 16, Port.CellsAt(st, VcMuted()));
         return 1;
     }
     internal static int SegRun(Port.Cells st, Port.Cells msrc, Port.Cells cur, Port.Cells upto, int ua, Port.Cells @out) {
-        // The clock run from `cur` to `upto`: audible stretches emitted,
-        // split where the media wraps, and the clock's own stops taken.
+        // The clock run from `cur` to `upto`: stretches where it sounds
+        // emitted, split where the media wraps, and the clock's own stops taken.
         int guard = 0;
         while ((RqCmpAt(cur, 0, upto, ua) < 0) && (guard < 100000)) {
             Port.Cells stop = Port.NewCells();
@@ -1458,7 +1499,7 @@ internal static class Vtmedia {
                     took = 0;
                 }
             }
-            if (Audible(st) == 1) {
+            if (Sounding(st) == 1) {
                 SegEmit(@out, st, cur, 0, next, 0, pos, 0);
             }
             if (took == 1) {
@@ -1469,11 +1510,12 @@ internal static class Vtmedia {
         return 0;
     }
     public static int VmSegments(Port.Cells ml, Port.Cells msrc, int el, long en, long ed, Port.Cells @out) {
-        // Element `el`'s audible segments up to timeline time `en/ed`: the
-        // maximal stretches in which it is connected, playing, unmuted and
-        // has a source, at one rate and volume, split where a looping
-        // medium wraps (SPEC-VT 4, design 4.5). VT7 turns them into the
-        // encoder's audio list. Answers how many (`vg-stride` cells each).
+        // Element `el`'s segments up to timeline time `en/ed`: the maximal
+        // stretches in which it is connected, playing and has a source, at
+        // one source, rate, volume and muted state, split where a looping
+        // medium wraps (SPEC-VT 4, design 4.5, VT-200). A muted stretch is a
+        // segment marked muted. `nome.vtaudio` turns them into the encoder's
+        // audio plan. Answers how many (`vg-stride` cells each).
         Port.CellsDrop(@out, 0);
         Port.Cells st = Port.NewCells();
         Port.Cells cur = Port.NewCells();

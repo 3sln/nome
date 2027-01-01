@@ -111,7 +111,51 @@ static string EncoderScenario() {
         }
     }));
     output.Add(rw == "no-error" && inner == said && calls > 1 && want.Length > 0 ? "reentrant" : $"not-reentrant({rw} {inner} {calls})");
+    output.AddRange(AudioArms());
     return string.Join(" ", output);
+}
+
+// VT7: the audio plan at the encoder port (limits.go's audioArms).
+const string AudioDoc = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"16x16\",\"fps\":10,\"duration\":\"1s\",\"cues\":[\n"
+    + " {\"id\":\"p\",\"at\":\"0.5s\",\"op\":\"pause\",\"target\":\"#a\"}]}</script></head><body><audio id=\"a\" src=\"{0}\" autoplay></audio></body></html>";
+
+static System.Collections.Generic.List<string> AudioArms() {
+    var output = new System.Collections.Generic.List<string>();
+    string audioDoc(string src) => AudioDoc.Replace("{0}", src);
+    string run(System.Action a) {
+        try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Message; }
+    }
+    var seq = new Nome.Sequence();
+    var sc = new Nome.Engine(Nome.Engine.NewConfig()).Scene(audioDoc("data:,tone"));
+    Nome.AudioPlan want = null;
+    var err = run(() => want = sc.Audio(seq));
+    var p = new AudioProbe();
+    var err2 = run(() => sc.Encode(seq, null, p, System.IO.Stream.Null));
+    var g = p.Plan;
+    if (err == "no-error" && err2 == "no-error" && g != null && g.Segments.Count == 1 && g.Sources.Count == 1 && g.Sources[0].Blob != null
+            && System.Text.Encoding.UTF8.GetString(g.Sources[0].Blob) == "tone" && g.Json == want.Json && g.Samples == 48000
+            && g.Segments[0].Length == 24000 && !g.Segments[0].Muted)
+        output.Add("audio");
+    else output.Add($"not-audio({err} {err2} {g?.Segments.Count ?? 0} {g?.Sources.Count ?? 0} {g?.Samples ?? 0})");
+    int dropped(Nome.Scene s) {
+        int n = 0;
+        foreach (var d in s.Diagnostics()) if (d.Name == "vt-audio-dropped") n++;
+        return n;
+    }
+    var gif = Nome.Encoders.Builtin("gif");
+    var quiet = new Nome.Engine(Nome.Engine.NewConfig()).Scene(audioDoc("data:,tone"));
+    var e1 = run(() => quiet.Encode(seq, null, gif, System.IO.Stream.Null));
+    var e2 = run(() => quiet.Encode(seq, null, gif, System.IO.Stream.Null));
+    if (e1 == "no-error" && e2 == "no-error" && dropped(quiet) == 1 && dropped(sc) == 0) output.Add("dropped-once");
+    else output.Add($"not-dropped-once({e1} {e2} {dropped(quiet)} {dropped(sc)})");
+    var gone = new Nome.Engine(Nome.Engine.NewConfig()).Scene(audioDoc("https://nowhere.test/a.wav"));
+    var q = new AudioProbe();
+    var e3 = run(() => gone.Encode(seq, null, q, System.IO.Stream.Null));
+    int loads = 0;
+    foreach (var d in gone.Diagnostics()) if (d.Name == "vt-media-load") loads++;
+    if (e3 == "no-error" && q.Plan != null && q.Plan.Segments.Count == 0 && q.Plan.Sources.Count == 0 && loads == 1 && q.Plan.Samples == 48000) output.Add("unloaded");
+    else output.Add($"not-unloaded({e3} {q.Plan?.Segments.Count ?? 0} {q.Plan?.Sources.Count ?? 0} {loads})");
+    return output;
 }
 
 // VT6: the MediaDecoder port's contract (limits.go's decoderScenario).
@@ -708,7 +752,7 @@ sealed class ProbeEncoder : Nome.IEncoder, Nome.IEncoderSession {
     public int Next, Frames, Finished; public bool Order;
     public ProbeEncoder(bool failOpen, int failAt) { this.failOpen = failOpen; this.failAt = failAt; }
     public string Name => "probe";
-    public Nome.EncoderCapabilities Capabilities => new(new[] { "rgba8" }, true);
+    public Nome.EncoderCapabilities Capabilities => new(new[] { "rgba8" }, true, false);
     public Nome.IEncoderSession Open(Nome.StreamInfo info, System.IO.Stream output) {
         if (failOpen) throw new System.IO.IOException("no codec");
         Frames = info.Frames; Order = true; return this;
@@ -719,6 +763,15 @@ sealed class ProbeEncoder : Nome.IEncoder, Nome.IEncoderSession {
         if (failAt >= 0 && p.Index >= failAt) throw new System.IO.IOException("disk full");
     }
     public long Finish() { Finished++; return 0; }
+}
+
+sealed class AudioProbe : Nome.IEncoder, Nome.IEncoderSession {
+    public Nome.AudioPlan Plan;
+    public string Name => "audio-probe";
+    public Nome.EncoderCapabilities Capabilities => new(new[] { "rgba8" }, true, true);
+    public Nome.IEncoderSession Open(Nome.StreamInfo info, System.IO.Stream output) { Plan = info.Audio; return this; }
+    public void Frame(Nome.Picture p) { }
+    public long Finish() => 0;
 }
 
 sealed class CountingStream : System.IO.MemoryStream {

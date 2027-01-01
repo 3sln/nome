@@ -27,11 +27,73 @@ public interface Encoder {
         default void notice(String sentence) {}
     }
 
-    /** The frame format names an encoder takes, best first, and whether it keeps alpha. */
+    /**
+     * The frame format names an encoder takes, best first, whether it keeps alpha
+     * (false: a frame with transparency adds {@code vt-alpha-dropped}, once) and
+     * whether it takes audio (false: a scene with sound adds
+     * {@code vt-audio-dropped}, once, and the plan's sources carry no bytes).
+     */
     final class Capabilities {
         public final List<String> formats;
-        public final boolean alpha;
-        public Capabilities(List<String> formats, boolean alpha) { this.formats = List.copyOf(formats); this.alpha = alpha; }
+        public final boolean alpha, audio;
+        public Capabilities(List<String> formats, boolean alpha, boolean audio) { this.formats = List.copyOf(formats); this.alpha = alpha; this.audio = audio; }
+    }
+
+    /**
+     * A sequence's sound (SPEC-VT 4, design 4.5, VT-200..): nome mixes nothing, so
+     * this is what the encoder mixes. Segments are maximal stretches of one media
+     * element playing one source at one rate, volume and muted state, clipped to
+     * the sequence. Times are exact; {@code at}, {@code length}, {@code from} and
+     * {@code to} are sample indices at {@code rate} by one absolute mapping,
+     * s(t) = floor(t*rate + 1/2), so segments tile exactly. {@code samples} is the
+     * output's length. {@code json} is the plan as {@code nome.vtaudio} writes it,
+     * the same bytes on every host.
+     */
+    final class AudioPlan {
+        public final int rate, channels;
+        public final String layout;
+        public final Time start, duration;
+        public final long samples;
+        public final List<AudioSource> sources;
+        public final List<AudioSegment> segments;
+        public final String json;
+        AudioPlan(int rate, int channels, String layout, Time start, Time duration, long samples,
+                  List<AudioSource> sources, List<AudioSegment> segments, String json) {
+            this.rate = rate; this.channels = channels; this.layout = layout; this.start = start; this.duration = duration;
+            this.samples = samples; this.sources = List.copyOf(sources); this.segments = List.copyOf(segments); this.json = json;
+        }
+    }
+
+    /** One source the segments play: its URL (no fragment), the file name the plan gives it ({@code source-0.wav}), and its bytes as the Resource port loaded them (null unless the encoder takes audio). */
+    final class AudioSource {
+        public final String url, file;
+        public final byte[] blob;
+        AudioSource(String url, String file, byte[] blob) { this.url = url; this.file = file; this.blob = blob; }
+    }
+
+    /**
+     * One stretch of sound: media element {@code element} (the scene's media
+     * elements numbered first seen first; {@code tag} {@code video} or
+     * {@code audio}, {@code id} its id attribute) plays {@code sources[source]}
+     * from media time {@code in} to {@code out} while the timeline runs from
+     * {@code start} to {@code end}, at {@code rate} (exact decimal) and
+     * {@code gain} (the volume, 0 to 1). A {@code muted} segment is silent: it is
+     * in the plan for editors, and a mixer plays none of it. {@code at} and
+     * {@code length} place it in the output, {@code from} and {@code to} its
+     * media, in samples at the plan's rate.
+     */
+    final class AudioSegment {
+        public final int element, source;
+        public final String tag, id, rate, gain;
+        public final boolean muted;
+        public final Time start, end, in, out;
+        public final long at, length, from, to;
+        AudioSegment(int element, String tag, String id, int source, boolean muted, Time start, Time end, Time in, Time out,
+                     String rate, String gain, long at, long length, long from, long to) {
+            this.element = element; this.tag = tag; this.id = id; this.source = source; this.muted = muted;
+            this.start = start; this.end = end; this.in = in; this.out = out; this.rate = rate; this.gain = gain;
+            this.at = at; this.length = length; this.from = from; this.to = to;
+        }
     }
 
     /** A frame format record (VT-55): {@code rgba8} (premultiplied) or {@code rgba8-straight}. */
@@ -49,16 +111,16 @@ public interface Encoder {
         }
     }
 
-    /** What an encoder is opened with (audio: VT7; always empty in VT5). */
+    /** What an encoder is opened with. */
     final class StreamInfo {
         public final int width, height, frames, pictures, dpi;
         public final String fps;
         public final Time start, duration;
         public final FrameFormat format;
-        public final List<Object> audio = List.of();
-        StreamInfo(int width, int height, String fps, Time start, Time duration, int frames, int pictures, int dpi, FrameFormat format) {
+        public final AudioPlan audio;
+        StreamInfo(int width, int height, String fps, Time start, Time duration, int frames, int pictures, int dpi, FrameFormat format, AudioPlan audio) {
             this.width = width; this.height = height; this.fps = fps; this.start = start; this.duration = duration;
-            this.frames = frames; this.pictures = pictures; this.dpi = dpi; this.format = format;
+            this.frames = frames; this.pictures = pictures; this.dpi = dpi; this.format = format; this.audio = audio;
         }
     }
 
@@ -84,7 +146,7 @@ public interface Encoder {
         if (kind < 0) throw NomeException.of(new IllegalArgumentException("`" + name + "` is not a built-in encoder nome knows. Say one of: gif, apng, png."));
         return new Encoder() {
             public String name() { return name; }
-            public Capabilities capabilities() { return new Capabilities(List.of("rgba8"), kind != Vtenc.veGif()); }
+            public Capabilities capabilities() { return new Capabilities(List.of("rgba8"), kind != Vtenc.veGif(), false); }
             public Session open(StreamInfo info, OutputStream os) throws Exception {
                 Port.Cells st = Port.newCells(), out = Port.newCells();
                 String[] r = info.fps.split("/");

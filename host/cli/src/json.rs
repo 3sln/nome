@@ -25,6 +25,9 @@ impl Json {
         }
     }
 
+    /// `s` as a JSON string.
+    pub fn quote(s: &str) -> String { let mut o = String::new(); Json::Str(s.to_string()).write(&mut o); o }
+
     pub fn write(&self, o: &mut String) {
         match self {
             Json::Null => o.push_str("null"),

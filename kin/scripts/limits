@@ -237,10 +237,13 @@ fi
 # covering every frame, at four threads too; the scene encodes the same
 # GIF after the failures and at four threads; and a Frames callback may call
 # its own scene (VT-175: Go's lock was held across the callback, a deadlock).
+# VT7: an encoder that takes audio gets Scene.audio's plan and the source's
+# bytes; a GIF encoder gets `vt-audio-dropped` once a scene; a source that
+# does not load is left out with `vt-media-load`, and nothing fails.
 if [ -z "$selection" ] || [ "$selection" = encoder ]; then
   run_all encoder
-  agree "a failing encoder is encoder-failed, frames is a limit, pictures arrive serially in order, the scene is reusable, and a callback may call its scene" \
-    "refused:encoder-failed refused:encoder-failed limit:frames serial reused reentrant"
+  agree "a failing encoder is encoder-failed, frames is a limit, pictures arrive serially in order, the scene is reusable, a callback may call its scene, and the audio plan reaches an encoder that takes it, is said dropped once otherwise, and loses a source that does not load" \
+    "refused:encoder-failed refused:encoder-failed limit:frames serial reused reentrant audio dropped-once unloaded"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # VT6: THE MEDIADECODER PORT'S CONTRACT. A decoder whose open or frame fails,

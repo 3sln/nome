@@ -11,10 +11,10 @@ use crate::nome::timeline::*;
 use crate::nome::url::*;
 use crate::nome::vtime::*;
 
-pub(crate) static VM_PHRASES: [i32; 43] = [
-    7, 15, 3, 18, 8, 26, 4, 30, 5, 35, 1, 36, 4, 40, 3, 115,
-    114, 99, 97, 117, 116, 111, 112, 108, 97, 121, 108, 111, 111, 112, 109, 117,
-    116, 101, 100, 116, 110, 112, 116, 58, 112, 110, 103
+pub(crate) static VM_PHRASES: [i32; 47] = [
+    8, 17, 3, 20, 8, 28, 4, 32, 5, 37, 1, 38, 4, 42, 3, 45,
+    2, 115, 114, 99, 97, 117, 116, 111, 112, 108, 97, 121, 108, 111, 111, 112,
+    109, 117, 116, 101, 100, 116, 110, 112, 116, 58, 112, 110, 103, 105, 100
 ];
 pub(crate) fn vp_src() -> i32 {
     return 0;
@@ -30,6 +30,9 @@ pub(crate) fn vp_muted() -> i32 {
 }
 pub(crate) fn vp_png() -> i32 {
     return 6;
+}
+pub(crate) fn vp_id() -> i32 {
+    return 7;
 }
 pub(crate) fn vp_say(mut out: &mut Vec<u8>, k: i32) -> i32 {
     let start: i32 = VM_PHRASES[(1 + (k * 2)) as usize];
@@ -648,7 +651,16 @@ pub fn vm_sync(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
                 let auto: i32 = has_attr(nodes, attrs, text, el, vp_autoplay());
                 let lp: i32 = has_attr(nodes, attrs, text, el, vp_loop());
                 let mu: i32 = has_attr(nodes, attrs, text, el, vp_muted());
-                vm_push(ml, vk_element(), el, -1, kind, 0, tn, td, z, one, z, one);
+                let ida: i32 = attr_of(nodes, attrs, text, el, vp_id());
+                let mut idl: i32 = 0;
+                if ida >= 0 {
+                    let idt: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    attr_text(attrs, text, ida, idt);
+                    if ((idt).len() as i32) > 0 {
+                        idl = intern(mn, idt);
+                    }
+                }
+                vm_push(ml, vk_element(), el, -1, kind, idl, tn, td, z, one, z, one);
                 if lp == 1 {
                     vm_push(ml, vk_loop(), el, -1, 1, 0, tn, td, z, one, z, one);
                 }
@@ -832,13 +844,38 @@ pub(crate) fn dur_of(msrc: &mut crate::port::Cells, s: i32, mut out: &mut crate:
     vt_put(out, at, vt_num(msrc, b), vt_den(msrc, b));
     return 1;
 }
+pub fn vm_elements(ml: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every media element the log saw, first seen first: its node, kind
+    // (1 video, 2 audio) and the names line of its `id` (0: none), three
+    // cells each. Answers how many.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = row_count(ml);
+    let mut r: i32 = 0;
+    while r < n {
+        if row_at(ml, r, vl_kind()) == vk_element() {
+            crate::port::cells_push(out, row_at(ml, r, vl_el()));
+            crate::port::cells_push(out, row_at(ml, r, vl_aux()));
+            crate::port::cells_push(out, row_at(ml, r, vl_aux2()));
+        }
+        r += 1;
+    }
+    return crate::port::cells_len(out) / 3;
+}
+pub fn vm_source_status(msrc: &mut crate::port::Cells, s: i32) -> i32 {
+    // Source line `s`'s status: `vs-none`, `vs-open` or `vs-failed`.
+    return src_status(msrc, s);
+}
+pub fn vm_source_audio(msrc: &mut crate::port::Cells, s: i32) -> i32 {
+    // 1 when the decoder that opened source `s` said it has sound.
+    return src_cell(msrc, s, 4);
+}
 pub(crate) fn abs64(v: i64) -> i64 {
     if v < (0 as i64) {
         return (0 as i64) - v;
     }
     return v;
 }
-pub(crate) fn rq_put(mut out: &mut crate::port::Cells, at: i32, n0: i64, d0: i64) -> i32 {
+pub fn rq_put(mut out: &mut crate::port::Cells, at: i32, n0: i64, d0: i64) -> i32 {
     // n/d into `out`, reduced, clamped into the exact range (never
     // reached by a sane scene: 2^30 s).
     let mut g: i64 = vt_gcd(n0, d0);
@@ -859,7 +896,7 @@ pub(crate) fn rq_put(mut out: &mut crate::port::Cells, at: i32, n0: i64, d0: i64
     vt_put(out, at, n, d);
     return 0;
 }
-pub(crate) fn rq_mul(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+pub fn rq_mul(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::port::Cells, at: i32) -> i32 {
     // an/ad * bn/bd into `out` at `at`, cross-reduced first.
     let mut g1: i64 = vt_gcd(an, bd);
     let mut g2: i64 = vt_gcd(bn, ad);
@@ -882,19 +919,19 @@ pub(crate) fn rq_mul(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::po
     }
     return rq_put(out, at, a * b, d1 * d2);
 }
-pub(crate) fn rq_add(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+pub fn rq_add(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::port::Cells, at: i32) -> i32 {
     if vt_add(an, ad, bn, bd, out, at) != vr_ok() {
         return rq_put(out, at, 1 as i64, 0 as i64);
     }
     return 0;
 }
-pub(crate) fn rq_sub(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+pub fn rq_sub(an: i64, ad: i64, bn: i64, bd: i64, mut out: &mut crate::port::Cells, at: i32) -> i32 {
     return rq_add(an, ad, (0 as i64) - bn, bd, out, at);
 }
-pub(crate) fn rq_cmp_at(a: &mut crate::port::Cells, ai: i32, b: &mut crate::port::Cells, bi: i32) -> i32 {
+pub fn rq_cmp_at(a: &mut crate::port::Cells, ai: i32, b: &mut crate::port::Cells, bi: i32) -> i32 {
     return vt_cmp(vt_num(a, ai), vt_den(a, ai), vt_num(b, bi), vt_den(b, bi));
 }
-pub(crate) fn rq_copy(from: &mut crate::port::Cells, fa: i32, mut to: &mut crate::port::Cells, ta: i32) -> i32 {
+pub fn rq_copy(from: &mut crate::port::Cells, fa: i32, mut to: &mut crate::port::Cells, ta: i32) -> i32 {
     vt_put(to, ta, vt_num(from, fa), vt_den(from, fa));
     return 0;
 }
@@ -1390,17 +1427,19 @@ pub fn vm_frame_image(px: &[u8], straight: i32, w: i32, h: i32, nw: i32, nh: i32
     return 1;
 }
 pub fn vg_stride() -> i32 {
-    return 15;
+    return 17;
 }
-pub(crate) fn audible(st: &mut crate::port::Cells) -> i32 {
-    if (crate::port::cells_at(st, vc_connected()) == 1) && ((crate::port::cells_at(st, vc_playing()) == 1) && ((crate::port::cells_at(st, vc_muted()) == 0) && (crate::port::cells_at(st, vc_src()) >= 0))) {
+pub(crate) fn sounding(st: &mut crate::port::Cells) -> i32 {
+    // Connected, playing and with a source: the media runs, muted or not.
+    if (crate::port::cells_at(st, vc_connected()) == 1) && ((crate::port::cells_at(st, vc_playing()) == 1) && (crate::port::cells_at(st, vc_src()) >= 0)) {
         return 1;
     }
     return 0;
 }
 pub(crate) fn seg_emit(mut out: &mut crate::port::Cells, st: &mut crate::port::Cells, a: &mut crate::port::Cells, aa: i32, b: &mut crate::port::Cells, ba: i32, r#in: &mut crate::port::Cells, ia: i32) -> i32 {
     // Segment [a, b) at media `in`, merged into the last one when it
-    // continues it exactly (same rate and gain, no gap in either clock).
+    // continues it exactly: the same source, rate, gain and muted state,
+    // and no gap in either clock.
     if rq_cmp_at(a, aa, b, ba) >= 0 {
         return 0;
     }
@@ -1408,7 +1447,7 @@ pub(crate) fn seg_emit(mut out: &mut crate::port::Cells, st: &mut crate::port::C
     if n > 0 {
         let p: i32 = (n - 1) * vg_stride();
         let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if (rq_cmp_at(out, p + 3, a, aa) == 0) && ((rq_cmp_at(out, p + 9, st, vc_rate()) == 0) && (rq_cmp_at(out, p + 12, st, vc_volume()) == 0)) {
+        if (rq_cmp_at(out, p + 3, a, aa) == 0) && ((rq_cmp_at(out, p + 9, st, vc_rate()) == 0) && ((rq_cmp_at(out, p + 12, st, vc_volume()) == 0) && ((crate::port::cells_at(out, p + 15) == crate::port::cells_at(st, vc_src())) && (crate::port::cells_at(out, p + 16) == crate::port::cells_at(st, vc_muted()))))) {
             rq_sub(vt_num(out, p + 3), vt_den(out, p + 3), vt_num(out, p), vt_den(out, p), w, 0);
             rq_mul(vt_num(w, 0), vt_den(w, 0), vt_num(out, p + 9), vt_den(out, p + 9), w, 0);
             rq_add(vt_num(w, 0), vt_den(w, 0), vt_num(out, p + 6), vt_den(out, p + 6), w, 0);
@@ -1429,11 +1468,13 @@ pub(crate) fn seg_emit(mut out: &mut crate::port::Cells, st: &mut crate::port::C
     rq_copy(r#in, ia, out, at + 6);
     rq_copy(st, vc_rate(), out, at + 9);
     rq_copy(st, vc_volume(), out, at + 12);
+    crate::port::cells_set(out, at + 15, crate::port::cells_at(st, vc_src()));
+    crate::port::cells_set(out, at + 16, crate::port::cells_at(st, vc_muted()));
     return 1;
 }
 pub(crate) fn seg_run(mut st: &mut crate::port::Cells, msrc: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, upto: &mut crate::port::Cells, ua: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // The clock run from `cur` to `upto`: audible stretches emitted,
-    // split where the media wraps, and the clock's own stops taken.
+    // The clock run from `cur` to `upto`: stretches where it sounds
+    // emitted, split where the media wraps, and the clock's own stops taken.
     let mut guard: i32 = 0;
     while (rq_cmp_at(cur, 0, upto, ua) < 0) && (guard < 100000) {
         let stop: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1464,7 +1505,7 @@ pub(crate) fn seg_run(mut st: &mut crate::port::Cells, msrc: &mut crate::port::C
                 took = 0;
             }
         }
-        if audible(st) == 1 {
+        if sounding(st) == 1 {
             seg_emit(out, st, cur, 0, next, 0, pos, 0);
         }
         if took == 1 {
@@ -1475,11 +1516,12 @@ pub(crate) fn seg_run(mut st: &mut crate::port::Cells, msrc: &mut crate::port::C
     return 0;
 }
 pub fn vm_segments(ml: &mut crate::port::Cells, msrc: &mut crate::port::Cells, el: i32, en: i64, ed: i64, mut out: &mut crate::port::Cells) -> i32 {
-    // Element `el`'s audible segments up to timeline time `en/ed`: the
-    // maximal stretches in which it is connected, playing, unmuted and
-    // has a source, at one rate and volume, split where a looping
-    // medium wraps (SPEC-VT 4, design 4.5). VT7 turns them into the
-    // encoder's audio list. Answers how many (`vg-stride` cells each).
+    // Element `el`'s segments up to timeline time `en/ed`: the maximal
+    // stretches in which it is connected, playing and has a source, at
+    // one source, rate, volume and muted state, split where a looping
+    // medium wraps (SPEC-VT 4, design 4.5, VT-200). A muted stretch is a
+    // segment marked muted. `nome.vtaudio` turns them into the encoder's
+    // audio plan. Answers how many (`vg-stride` cells each).
     crate::port::cells_drop(out, 0);
     let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cur: &mut crate::port::Cells = &mut crate::port::Cells::new();

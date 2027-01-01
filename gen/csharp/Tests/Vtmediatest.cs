@@ -239,17 +239,20 @@ public static class Vtmediatest {
         Vtmedia.VmPush(ml, Vtmedia.VkMuted(), 9, -1, 0, 0, (long) 5, (long) 1, (long) 0, (long) 1, (long) 0, (long) 1);
         Cmd(ml, Vtmedia.VkRate(), 9, (long) 5, (long) 1, (long) 2, (long) 1);
         Cmd(ml, Vtmedia.VkPause(), 9, (long) 13, (long) 2, (long) 0, (long) 1);
-        // [1,3) in 0 (the wrap at 3), [3,4) in 0, muted to 5 (the media
-        // ran on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and, after
-        // the wrap at 6, [6,6.5) in 0.
-        Port.AssertEq(Vtmedia.VmSegments(ml, msrc, 9, (long) 10, (long) 1, @out), 4, "four segments");
+        // [1,3) in 0 (the wrap at 3), [3,4) in 0, [4,5) in 1 muted (the
+        // media runs on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and,
+        // after the wrap at 6, [6,6.5) in 0.
+        Port.AssertEq(Vtmedia.VmSegments(ml, msrc, 9, (long) 10, (long) 1, @out), 5, "five segments");
         Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 0), Vtime.VtDen(@out, 0), (long) 1, (long) 1), 0, "the first starts at 1 s");
         Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 3), Vtime.VtDen(@out, 3), (long) 3, (long) 1), 0, "and ends at the wrap, 3 s");
-        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 15 + 3), Vtime.VtDen(@out, 15 + 3), (long) 4, (long) 1), 0, "the second ends when muted");
-        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 30), Vtime.VtDen(@out, 30), (long) 5, (long) 1), 0, "the third starts unmuted at 5 s");
-        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 30 + 3), Vtime.VtDen(@out, 30 + 3), (long) 6, (long) 1), 0, "and wraps at 6 s");
-        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 30 + 9), Vtime.VtDen(@out, 30 + 9), (long) 2, (long) 1), 0, "at rate 2");
-        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 45 + 3), Vtime.VtDen(@out, 45 + 3), (long) 13, (long) 2), 0, "the last ends at the pause");
+        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 17 + 3), Vtime.VtDen(@out, 17 + 3), (long) 4, (long) 1), 0, "the second ends when muted");
+        Port.AssertEq(Port.CellsAt(@out, 17 + 16), 0, "and is not muted");
+        Port.AssertEq(Port.CellsAt(@out, 34 + 16), 1, "the third is the muted stretch");
+        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 34 + 6), Vtime.VtDen(@out, 34 + 6), (long) 1, (long) 1), 0, "its media ran on: in 1 s");
+        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 51), Vtime.VtDen(@out, 51), (long) 5, (long) 1), 0, "the fourth starts unmuted at 5 s");
+        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 51 + 3), Vtime.VtDen(@out, 51 + 3), (long) 6, (long) 1), 0, "and wraps at 6 s");
+        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 51 + 9), Vtime.VtDen(@out, 51 + 9), (long) 2, (long) 1), 0, "at rate 2");
+        Port.AssertEq(Vtime.VtCmp(Vtime.VtNum(@out, 68 + 3), Vtime.VtDen(@out, 68 + 3), (long) 13, (long) 2), 0, "the last ends at the pause");
     }
     [Xunit.Fact]
     public static void TestSegmentsMergeWhatContinues() {

@@ -248,17 +248,20 @@ func TestSegmentsSplitAtWrapsAndChanges(t *testing.T) {
 	vtmedia.VmPush(ml, vtmedia.VkMuted(), 9, -1, 0, 0, int64(5), int64(1), int64(0), int64(1), int64(0), int64(1))
 	cmd(ml, vtmedia.VkRate(), 9, int64(5), int64(1), int64(2), int64(1))
 	cmd(ml, vtmedia.VkPause(), 9, int64(13), int64(2), int64(0), int64(1))
-	// [1,3) in 0 (the wrap at 3), [3,4) in 0, muted to 5 (the media
-	// ran on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and, after
-	// the wrap at 6, [6,6.5) in 0.
-	port.AssertEq(t, vtmedia.VmSegments(ml, msrc, 9, int64(10), int64(1), out), 4, "four segments")
+	// [1,3) in 0 (the wrap at 3), [3,4) in 0, [4,5) in 1 muted (the
+	// media runs on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and,
+	// after the wrap at 6, [6,6.5) in 0.
+	port.AssertEq(t, vtmedia.VmSegments(ml, msrc, 9, int64(10), int64(1), out), 5, "five segments")
 	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 0), vtime.VtDen(out, 0), int64(1), int64(1)), 0, "the first starts at 1 s")
 	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 3), vtime.VtDen(out, 3), int64(3), int64(1)), 0, "and ends at the wrap, 3 s")
-	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 15+3), vtime.VtDen(out, 15+3), int64(4), int64(1)), 0, "the second ends when muted")
-	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 30), vtime.VtDen(out, 30), int64(5), int64(1)), 0, "the third starts unmuted at 5 s")
-	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 30+3), vtime.VtDen(out, 30+3), int64(6), int64(1)), 0, "and wraps at 6 s")
-	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 30+9), vtime.VtDen(out, 30+9), int64(2), int64(1)), 0, "at rate 2")
-	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 45+3), vtime.VtDen(out, 45+3), int64(13), int64(2)), 0, "the last ends at the pause")
+	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 17+3), vtime.VtDen(out, 17+3), int64(4), int64(1)), 0, "the second ends when muted")
+	port.AssertEq(t, port.CellsAt(out, 17+16), 0, "and is not muted")
+	port.AssertEq(t, port.CellsAt(out, 34+16), 1, "the third is the muted stretch")
+	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 34+6), vtime.VtDen(out, 34+6), int64(1), int64(1)), 0, "its media ran on: in 1 s")
+	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 51), vtime.VtDen(out, 51), int64(5), int64(1)), 0, "the fourth starts unmuted at 5 s")
+	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 51+3), vtime.VtDen(out, 51+3), int64(6), int64(1)), 0, "and wraps at 6 s")
+	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 51+9), vtime.VtDen(out, 51+9), int64(2), int64(1)), 0, "at rate 2")
+	port.AssertEq(t, vtime.VtCmp(vtime.VtNum(out, 68+3), vtime.VtDen(out, 68+3), int64(13), int64(2)), 0, "the last ends at the pause")
 }
 
 func TestSegmentsMergeWhatContinues(t *testing.T) {

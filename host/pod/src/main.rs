@@ -674,7 +674,11 @@ fn picture_json(p: &nome_api::Picture<'_>) -> Json {
     ])
 }
 
-struct PodEncoder { name: String, formats: Vec<String>, alpha: bool }
+fn audio_blobs_json(a: &nome_api::AudioPlan) -> Json {
+    Json::Arr(a.sources.iter().map(|s| match &s.blob { Some(b) => Json::Str(hex(b)), None => Json::Null }).collect())
+}
+
+struct PodEncoder { name: String, formats: Vec<String>, alpha: bool, audio: bool }
 struct PodEncoderSession { written: u64 }
 
 fn encoder_request(kind: &str, value: Json, out: &mut dyn std::io::Write) -> Result<u64, String> {
@@ -686,7 +690,7 @@ fn encoder_request(kind: &str, value: Json, out: &mut dyn std::io::Write) -> Res
 impl nome_api::Encoder for PodEncoder {
     fn name(&self) -> String { self.name.clone() }
     fn capabilities(&self) -> nome_api::EncoderCapabilities {
-        nome_api::EncoderCapabilities { formats: self.formats.clone(), alpha: self.alpha }
+        nome_api::EncoderCapabilities { formats: self.formats.clone(), alpha: self.alpha, audio: self.audio }
     }
     fn open(&self, info: &nome_api::StreamInfo, out: &mut dyn std::io::Write)
         -> Result<Box<dyn nome_api::EncoderSession>, String> {
@@ -701,6 +705,10 @@ impl nome_api::Encoder for PodEncoder {
             ("pictures".into(), num(info.pictures as f64)),
             ("dpi".into(), num(info.dpi)),
             ("format".into(), text_json(&info.format.name)),
+            // VT7: the plan's canonical JSON as text, and per plan source its
+            // bytes as hex (null when the encoder takes no audio).
+            ("audio".into(), text_json(&info.audio.json)),
+            ("audio-blobs".into(), audio_blobs_json(&info.audio)),
         ]);
         let written = encoder_request("encoder-open", value, out)?;
         Ok(Box::new(PodEncoderSession { written }))
@@ -892,7 +900,7 @@ const VARS: &[&str] = &[
     "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "config-raster-backend", "raster-start", "raster-answer",
-    "scene", "scene-diagnostics", "scene-size", "scene-drop", "scene-encode",
+    "scene", "scene-diagnostics", "scene-size", "scene-drop", "scene-encode", "scene-audio",
     "encode-start", "frames-start", "encoder-answer",
     "config-media-decoder", "scene-frames", "scene-close", "decoder-answer",
     "generator-window-open", "generator-window-feed", "generator-window-take",
@@ -1019,7 +1027,16 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 Json::Str(hex(&b))
             })
         }
-        // (encode-start scene seq settings {name formats alpha}): the client's
+        // VT7: (scene-audio scene seq): {json blobs}, the plan's canonical JSON
+        // text and each source's bytes as hex.
+        "scene-audio" => {
+            let seq = sequence_of(arg(1));
+            with_scene(arg(0).i32(), |sc| {
+                let plan = ok(sc.audio(&seq));
+                Json::Obj(vec![("json".into(), text_json(&plan.json)), ("blobs".into(), audio_blobs_json(&plan))])
+            })
+        }
+        // (encode-start scene seq settings {name formats alpha audio}): the client's
         // encoder, through `encoder-open`/`-frame`/`-finish` requests.
         "encode-start" => {
             let (seq, set, e) = (sequence_of(arg(1)), settings_of(arg(2)), arg(3));
@@ -1028,8 +1045,9 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 _ => vec!["rgba8".to_string()],
             };
             let alpha = !matches!(field(e, "alpha"), Json::Bool(false));
+            let audio = matches!(field(e, "audio"), Json::Bool(true));
             let name = match field(e, "name") { Json::Str(n) => n.clone(), _ => "client".to_string() };
-            let enc = PodEncoder { name, formats, alpha };
+            let enc = PodEncoder { name, formats, alpha, audio };
             with_scene(arg(0).i32(), |sc| {
                 let mut b = Vec::new();
                 ok(sc.encode(&seq, &set, &enc, &mut b));

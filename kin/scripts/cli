@@ -733,6 +733,149 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-media-') as tmp:
                       r.stderr + f' got {px[:2] if px else None}')
         check(not any(spare.iterdir()), 'the ffmpeg recipe removes its temporary files', ' '.join(p.name for p in spare.iterdir()))
 
+# --- VT7: the audio plan, `{audio}` and the stock `--encoder ffmpeg` -------
+# (a) THE CONTRACT WITH NO CODEC: `timeline check --json` is the plan an
+# encode hands the program, `{audio}` is its plan.json beside every source's
+# bytes (under the plan's `file` names), removed afterwards; an argv with no
+# `{audio}` drops the sound, said once. (b) THE STOCK RECIPE, when ffmpeg is
+# here: a tone scene encoded to .mp4 and .mov is what ffprobe and the
+# decoded pictures and samples say it must be -- codec, pixel format, exact
+# rate, frame count, BT.709 tv tags, audio length, each stretch's level
+# (mono at full level in both channels, half after a volume cue, silence
+# when muted) and an onset at the sample the plan gives, sped by `rate`.
+with tempfile.TemporaryDirectory(prefix='nome-cli-audio-') as tmp:
+    app = Path(tmp); spare = app / 'tmp'; spare.mkdir()
+    import json as _json, wave, struct, math
+    def nome(*a): return subprocess.run([str(binary), *map(str, a)], capture_output=True, text=True, env=dict(os.environ, TMPDIR=str(spare)))
+    ap = ROOT / 'test/vt/audio-plan'
+    tpm = 'exec:' + _json.dumps(['python3', str(ROOT / 'kin/scripts/tpm-decoder.py'), '{input}'])
+    plain = [ap / 'base.html', '--timeline', ap / 'timeline.json', '--root', ap, '--raster-backend', 'builtin', '--decoder', tpm]
+    r = nome('timeline', 'check', ap / 'timeline.json', '--html', ap / 'base.html', '--root', ap, '--decoder', tpm, '--json', '--range', '0s..4s')
+    try: said = _json.loads(r.stdout)
+    except ValueError: said = {}
+    plan = said.get('audio') or {}
+    segs = plan.get('segments', [])
+    check(r.returncode == 0 and plan.get('samples') == 192000 and len(segs) >= 6 and {g['tag'] for g in segs} == {'audio', 'video'}
+          and any(g['muted'] for g in segs) and any(g['gain'] == '0.5' for g in segs) and any(g['rate'] == '2' for g in segs),
+          'timeline check --json lists audio-plan\'s plan: 4 s of samples, the music and the video, a muted stretch, a volume and a rate', r.stderr + r.stdout[:400])
+    probe = app / 'probe.py'
+    probe.write_text('import json, os, sys\nplan = sys.argv[1]\nd = os.path.dirname(plan)\nsys.stdin.buffer.read()\n'
+                     'p = json.load(open(plan))\nsizes = [os.path.getsize(os.path.join(d, s["file"])) for s in p["sources"]]\n'
+                     'open(sys.argv[2], "w").write(json.dumps({"plan": p, "sizes": sizes, "dir": d}))\n')
+    r = nome(*plain, '--range', '0s..4s', '-o', app / 'a.mkv', '--encoder', 'exec:' + _json.dumps(['python3', str(probe), '{audio}', '{output}']))
+    got = _json.loads((app / 'a.mkv').read_text()) if (app / 'a.mkv').exists() else {}
+    want = [len((ap / Path(s['url']).name).read_bytes()) for s in plan.get('sources', [])]
+    check(r.returncode == 0 and got.get('plan') == plan and got.get('sizes') == want and want and 'vt-audio-dropped' not in r.stderr,
+          '{audio} is the plan timeline check --json prints, beside each source\'s bytes under its `file` name', r.stderr + f' {got.get("sizes")} want {want}')
+    check(not any(spare.iterdir()), '{audio}\'s directory is removed when the encoder exits', ' '.join(p.name for p in spare.iterdir()))
+    r = nome(*plain, '--range', '0s..4s', '-o', app / 'b.mkv', '--encoder', 'exec:["sh","-c","cat > /dev/null"]')
+    check(r.returncode == 0 and r.stderr.count('vt-audio-dropped') == 1, 'an argv without {audio} drops the sound, said once', r.stderr)
+    # An ffmpeg without the codec the extension needs: refused by name, and
+    # no file, no .part.
+    fake = app / 'bin' / 'ffmpeg'; fake.parent.mkdir()
+    fake.write_text('#!/bin/sh\necho " V....D libx265    HEVC"\n'); fake.chmod(0o755)
+    r = nome(*plain, '--range', '0s..1s', '-o', app / 'none.mp4', '--encoder', f'exec:{fake}')
+    check(r.returncode != 0 and 'no `libx264` encoder' in r.stderr and not (app / 'none.mp4').exists() and not (app / 'none.mp4.part').exists(),
+          'an ffmpeg without libx264 is refused by name for .mp4, no file', r.stderr)
+
+    ff, fp = shutil.which('ffmpeg'), shutil.which('ffprobe')
+    if not ff or not fp:
+        print('  SKIP --encoder ffmpeg: no ffmpeg/ffprobe on PATH')
+    else:
+        have = subprocess.run([ff, '-hide_banner', '-encoders'], capture_output=True, text=True).stdout
+        def tone(path, hz, secs, rate, ch, level):
+            with wave.open(str(path), 'wb') as w:
+                w.setnchannels(ch); w.setsampwidth(2); w.setframerate(rate)
+                w.writeframes(b''.join(struct.pack('<h', int(8192 * level(i / rate) * math.sin(2 * math.pi * hz * i / rate))) * ch for i in range(int(secs * rate))))
+        # THE SOURCES CHANGE OVER MEDIA TIME, so a recipe that plays the wrong
+        # stretch of one is heard: a is at full level for its first second
+        # and half after; b sounds for its first half second only. (997 Hz: a
+        # 1000 Hz tone's first bytes at 48 kHz probe as another format.)
+        tone(app / 'a.wav', 440, 3, 44100, 1, lambda t: 1 if t < 1 else 0.5)   # mono, resampled
+        tone(app / 'b.wav', 997, 1, 48000, 2, lambda t: 1 if t < 0.5 else 0)   # stereo, played at rate 2
+        tl = {'nome-timeline': 1, 'size': '64x48', 'fps': '30000/1001', 'duration': '3s',
+              'cues': [{'id': 'soft', 'at': '1s', 'op': 'volume', 'target': '#a', 'volume': 0.5},
+                       {'id': 'hush', 'at': '1.5s', 'op': 'attr', 'target': '#a', 'set': {'muted': ''}},
+                       {'id': 'fast', 'at': '2s', 'op': 'rate', 'target': '#b', 'rate': 2},
+                       {'id': 'go', 'at': '2.2s', 'op': 'play', 'target': '#b'}]}
+        (app / 'tl.json').write_text(_json.dumps(tl))
+        (app / 'scene.html').write_text('<!DOCTYPE html><html><head><style>body{margin:0;background:#204080}'
+                                        'div{width:32px;height:48px;background:#f0c020;animation:m 3s linear both}'
+                                        '@keyframes m{from{margin-left:0}to{margin-left:32px}}</style></head>'
+                                        '<body><div></div><audio id="a" src="a.wav" autoplay></audio><audio id="b" src="b.wav"></audio></body></html>')
+        scene = [app / 'scene.html', '--timeline', app / 'tl.json', '--root', app, '--raster-backend', 'builtin', '--decoder', 'ffmpeg']
+        r = nome('timeline', 'check', app / 'tl.json', '--html', app / 'scene.html', '--root', app, '--decoder', 'ffmpeg', '--json')
+        segs = (_json.loads(r.stdout).get('audio') or {}).get('segments', []) if r.returncode == 0 else []
+        heard = [(g['id'], g['at'], g['length'], g['gain'], g['rate']) for g in segs if not g['muted']]
+        check(heard == [('a', 0, 48000, '1', '1'), ('a', 48000, 24000, '0.5', '1'), ('b', 105600, 24000, '1', '2')],
+              'the tone scene\'s plan: a at full then half volume, muted at 1.5 s; b at 2.2 s (sample 105600), 1 s of media in 0.5 s', r.stderr + f' {heard}')
+        def probe(path):
+            out = subprocess.run([fp, '-v', 'error', '-count_frames', '-show_entries',
+                                  'stream=codec_type,codec_name,profile,pix_fmt,r_frame_rate,nb_read_frames,color_space,color_primaries,color_transfer,color_range,sample_rate,channels,duration',
+                                  '-of', 'json', str(path)], capture_output=True, text=True).stdout
+            return {s['codec_type']: s for s in _json.loads(out or '{}').get('streams', [])}
+        def frame(path, i):
+            return subprocess.run([ff, '-v', 'error', '-i', str(path), '-map', '0:v:0', '-vf', f'select=eq(n\\,{i})', '-frames:v', '1',
+                                   '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], capture_output=True).stdout
+        def samples(path):
+            raw = subprocess.run([ff, '-v', 'error', '-i', str(path), '-map', '0:a:0', '-f', 's16le', '-ac', '2', '-ar', '48000', '-'], capture_output=True).stdout
+            return struct.unpack(f'<{len(raw) // 2}h', raw)
+        def rms(s, a, b, c=0):
+            x = s[int(a * 48000) * 2 + c:int(b * 48000) * 2:2]
+            return math.sqrt(sum(v * v for v in x) / len(x)) if x else -1
+        full = 8192 / math.sqrt(2)
+        for ext, quality, vcodec, pix, acodec, lossy in (('mp4', 'preview', 'h264', 'yuv420p', 'aac', True),
+                                                          ('mov', 'review', 'prores', 'yuva444p12le', 'pcm_s24le', False)):
+            need = {'mp4': ['libx264', 'aac'], 'mov': ['prores_ks', 'pcm_s24le']}[ext]
+            missing = [e for e in need if not re.search(rf'^ \S{{6}} {re.escape(e)}\s', have, re.M)]
+            if missing:
+                print(f'  SKIP --encoder ffmpeg .{ext}: this ffmpeg has no {", ".join(missing)}'); continue
+            out = app / f'tone.{ext}'
+            r = nome(*scene, '--quality', quality, '-o', out, '--encoder', 'ffmpeg')
+            st = probe(out) if out.exists() else {}
+            v, a = st.get('video', {}), st.get('audio', {})
+            check(r.returncode == 0 and v.get('codec_name') == vcodec and v.get('pix_fmt') == pix and v.get('r_frame_rate') == '30000/1001'
+                  and v.get('nb_read_frames') == '90' and (v.get('color_primaries'), v.get('color_transfer'), v.get('color_space'), v.get('color_range')) == ('bt709',) * 3 + ('tv',)
+                  and a.get('codec_name') == acodec and a.get('sample_rate') == '48000' and a.get('channels') == 2
+                  and abs(float(a.get('duration', 0)) - 3.003) < 0.0005 and not (app / f'tone.{ext}.part').exists(),
+                  f'--encoder ffmpeg .{ext} ({quality}): {vcodec} {pix}, 90 frames at exactly 30000/1001, BT.709 tv, {acodec} 48 kHz stereo for 3.003 s', r.stderr + f' {v} {a}')
+            if vcodec == 'prores':
+                check(v.get('profile') == '4444', '.mov at review is ProRes 4444', str(v.get('profile')))
+            # THE PICTURES: each decoded frame against nome's own at its time.
+            # 4:2:0 costs a hard yellow/blue edge more than the codec does, so
+            # H.264's bar is the same picture's lossless 4:2:0 round trip
+            # (rawvideo, BT.709 tv), less 2 dB; ProRes 4444 is within 3 a
+            # channel.
+            def psnr(a, b):
+                mse = sum((x - y) ** 2 for k, (x, y) in enumerate(zip(a, b)) if k % 4 != 3) / (len(a) * 3 / 4)
+                return 99.0 if mse == 0 else 10 * math.log10(255 * 255 / mse)
+            short = []
+            for i in (0, 45, 89):
+                at = app / f'at-{ext}-{i}.png'
+                one = nome(*scene, '--at', f'{i * 1001}/30000s', '-o', at)
+                px = png_pixels(at.read_bytes()) if one.returncode == 0 and at.exists() else None
+                got = frame(out, i)
+                if not px or len(got) != len(px[2]): short.append(f'{i}: no picture'); continue
+                if lossy:
+                    trip = app / f'trip-{i}.nut'
+                    subprocess.run([ff, '-v', 'error', '-y', '-i', str(at), '-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,'
+                                    'format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv', '-c:v', 'rawvideo', str(trip)], check=True)
+                    bar = psnr(px[2], frame(trip, 0)) - 2
+                    if psnr(px[2], got) < bar: short.append(f'{i}: {psnr(px[2], got):.1f} dB < {bar:.1f}')
+                elif max(abs(x - y) for x, y in zip(px[2], got)) > 3:
+                    short.append(f'{i}: off by {max(abs(x - y) for x, y in zip(px[2], got))}')
+            check(not short, f'.{ext}: frames 0, 45, 89 decode to nome\'s pictures at their times ({"within 2 dB of lossless 4:2:0" if lossy else "every channel within 3"})',
+                  ' '.join(short))
+            s = samples(out)
+            lv = [rms(s, 0.05, 0.95, 0), rms(s, 0.05, 0.95, 1), rms(s, 1.05, 1.45), rms(s, 1.55, 2.15), rms(s, 2.205, 2.445), rms(s, 2.46, 2.98)]
+            tol = 0.03 if lossy else 0.002
+            onset = next((k for k in range(int(2.1 * 48000), int(2.3 * 48000)) if abs(s[2 * k]) > 256), -1)
+            check(len(s) == 2 * 144144 and abs(lv[0] / full - 1) < tol and abs(lv[1] / full - 1) < tol and abs(lv[2] / full - 0.25) < tol
+                  and lv[3] < 4 and abs(lv[4] / full - 1) < tol and lv[5] < 4 and (lossy or abs(onset - 105600) <= 2),
+                  f'.{ext}: 144144 samples; mono a at full level in both channels, a quarter after `soft` (its media at half), silent once muted; '
+                  'b\'s half second of sound from 2.2 s for 0.25 s (rate 2)' + ('' if lossy else ', its first sample at 105600'), f'{len(s)} {[round(x) for x in lv]} onset {onset}')
+        check(not any(spare.iterdir()), 'the ffmpeg recipe removes its temporary files', ' '.join(p.name for p in spare.iterdir()))
+
 # --- B26 (D1418): nome migrate --from prince, and --prince-compat -------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:
     app = Path(tmp)

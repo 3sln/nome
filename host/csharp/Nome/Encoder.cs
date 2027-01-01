@@ -13,8 +13,35 @@ namespace Nome;
 /// <c>24000/1001</c>, <c>29.97</c>; empty is the timeline's, else 30).</summary>
 public sealed record Sequence(string Range = "", string Fps = "");
 
-/// <summary>The frame format names an encoder takes, best first, and whether it keeps alpha.</summary>
-public sealed record EncoderCapabilities(System.Collections.Generic.IReadOnlyList<string> Formats, bool Alpha);
+/// <summary>The frame format names an encoder takes, best first, whether it keeps alpha (false: a
+/// frame with transparency adds <c>vt-alpha-dropped</c>, once) and whether it takes audio (false:
+/// a scene with sound adds <c>vt-audio-dropped</c>, once, and the plan's sources carry no bytes).</summary>
+public sealed record EncoderCapabilities(System.Collections.Generic.IReadOnlyList<string> Formats, bool Alpha, bool Audio);
+
+/// <summary>A sequence's sound (SPEC-VT 4, design 4.5, VT-200..): nome mixes nothing, so this is what
+/// the encoder mixes. Segments are maximal stretches of one media element playing one source at one
+/// rate, volume and muted state, clipped to the sequence. Times are exact; <c>At</c>, <c>Length</c>,
+/// <c>From</c> and <c>To</c> are sample indices at <c>Rate</c> by one absolute mapping,
+/// s(t) = floor(t*Rate + 1/2), so segments tile exactly. <c>Samples</c> is the output's length.
+/// <c>Json</c> is the plan as <c>nome.vtaudio</c> writes it, the same bytes on every host.</summary>
+public sealed record AudioPlan(int Rate, int Channels, string Layout, Time Start, Time Duration, long Samples,
+    System.Collections.Generic.IReadOnlyList<AudioSource> Sources,
+    System.Collections.Generic.IReadOnlyList<AudioSegment> Segments, string Json);
+
+/// <summary>One source the segments play: its URL (no fragment), the file name the plan gives it
+/// (<c>source-0.wav</c>), and its bytes as the Resource port loaded them (null unless the encoder
+/// takes audio).</summary>
+public sealed record AudioSource(string Url, string File, byte[] Blob);
+
+/// <summary>One stretch of sound: media element <c>Element</c> (the scene's media elements numbered
+/// first seen first; <c>Tag</c> <c>video</c> or <c>audio</c>, <c>Id</c> its id attribute) plays
+/// <c>Sources[Source]</c> from media time <c>In</c> to <c>Out</c> while the timeline runs from
+/// <c>Start</c> to <c>End</c>, at <c>Rate</c> (exact decimal) and <c>Gain</c> (the volume, 0 to 1). A
+/// <c>Muted</c> segment is silent: it is in the plan for editors, and a mixer plays none of it.
+/// <c>At</c> and <c>Length</c> place it in the output, <c>From</c> and <c>To</c> its media, in
+/// samples at the plan's rate.</summary>
+public sealed record AudioSegment(int Element, string Tag, string Id, int Source, bool Muted,
+    Time Start, Time End, Time In, Time Out, string Rate, string Gain, long At, long Length, long From, long To);
 
 /// <summary>A frame format record (VT-55): <c>rgba8</c> (premultiplied) or <c>rgba8-straight</c>.</summary>
 public sealed record FrameFormat(string Name, string Layout, string Sample, int Depth, string Alpha,
@@ -27,11 +54,9 @@ public sealed record FrameFormat(string Name, string Layout, string Sample, int 
     }
 }
 
-/// <summary>What an encoder is opened with (Audio: VT7; always empty in VT5).</summary>
+/// <summary>What an encoder is opened with.</summary>
 public sealed record StreamInfo(int Width, int Height, string Fps, Time Start, Time Duration, int Frames,
-    int Pictures, int Dpi, FrameFormat Format) {
-    public System.Collections.Generic.IReadOnlyList<object> Audio { get; } = System.Array.Empty<object>();
-}
+    int Pictures, int Dpi, FrameFormat Format, AudioPlan Audio);
 
 /// <summary>One picture: sequence frames <c>Index</c> to <c>Index + Span - 1</c>, the first
 /// at <c>Time</c>; <c>Damage</c>, when not null, the regions outside which the pixels are the
@@ -66,7 +91,7 @@ public static class Encoders {
         readonly int kind;
         public string Name { get; }
         internal BuiltinEncoder(string name, int kind) { Name = name; this.kind = kind; }
-        public EncoderCapabilities Capabilities => new(new[] { "rgba8" }, kind != Nome.Vtenc.VeGif());
+        public EncoderCapabilities Capabilities => new(new[] { "rgba8" }, kind != Nome.Vtenc.VeGif(), false);
         public IEncoderSession Open(StreamInfo info, System.IO.Stream output) {
             var s = new Session(kind, output);
             var r = info.Fps.Split('/');

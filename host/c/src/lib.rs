@@ -1519,7 +1519,15 @@ pub struct NomeStreamInfo {
     width: u32, height: u32,
     fps: *const c_char, start: *const c_char, duration: *const c_char, format: *const c_char,
     frames: i32, pictures: i32, dpi: i32,
+    /// VT7: the audio plan's canonical JSON (`""` for a silent sequence) and,
+    /// per plan source, its bytes (`bytes` NULL when the encoder takes no audio).
+    audio: *const c_char, audio_sources: i32, audio_blobs: *const NomeAudioBlob,
 }
+
+/// One audio source's bytes, borrowed for the call.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NomeAudioBlob { bytes: *const u8, len: usize }
 
 #[repr(C)]
 pub struct NomePicture {
@@ -1536,7 +1544,7 @@ type EClose = unsafe extern "C" fn(*mut c_void);
 
 #[repr(C)]
 pub struct NomeEncoder {
-    pub user: *mut c_void, pub name: *const c_char, pub formats: *const c_char, pub alpha: i32,
+    pub user: *mut c_void, pub name: *const c_char, pub formats: *const c_char, pub alpha: i32, pub audio: i32,
     pub open: Option<EOpen>, pub frame: Option<EFrame>, pub finish: Option<EFinish>,
     pub notice: Option<ENotice>, pub close: Option<EClose>,
 }
@@ -1551,22 +1559,27 @@ unsafe extern "C" fn encoder_write(user: *mut c_void, bytes: *const u8, len: i32
     match catch_unwind(AssertUnwindSafe(|| w.write_all(b))) { Ok(Ok(())) => 0, _ => 1 }
 }
 
-struct CEncoder { name: String, formats: Vec<String>, alpha: bool, user: *mut c_void,
+struct CEncoder { name: String, formats: Vec<String>, alpha: bool, audio: bool, user: *mut c_void,
                   open: EOpen, frame: EFrame, finish: EFinish, notice: Option<ENotice>, close: Option<EClose> }
 struct CEncoderSession { handle: *mut c_void, frame: EFrame, finish: EFinish, notice: Option<ENotice>, close: Option<EClose> }
 
 impl nome_api::Encoder for CEncoder {
     fn name(&self) -> String { self.name.clone() }
     fn capabilities(&self) -> nome_api::EncoderCapabilities {
-        nome_api::EncoderCapabilities { formats: self.formats.clone(), alpha: self.alpha }
+        nome_api::EncoderCapabilities { formats: self.formats.clone(), alpha: self.alpha, audio: self.audio }
     }
     fn open(&self, info: &nome_api::StreamInfo, out: &mut dyn std::io::Write)
         -> Result<Box<dyn nome_api::EncoderSession>, String> {
         let (fps, start, duration, format) = (cstr(&info.fps), cstr(info.start.as_str()), cstr(info.duration.as_str()),
                                               cstr(&info.format.name));
+        let audio = cstr(&info.audio.json);
+        let blobs: Vec<NomeAudioBlob> = info.audio.sources.iter().map(|s| match &s.blob {
+            Some(b) => NomeAudioBlob { bytes: b.as_ptr(), len: b.len() },
+            None => NomeAudioBlob { bytes: std::ptr::null(), len: 0 } }).collect();
         let ni = NomeStreamInfo { width: info.width, height: info.height, fps: fps.as_ptr(), start: start.as_ptr(),
             duration: duration.as_ptr(), format: format.as_ptr(), frames: info.frames as i32,
-            pictures: info.pictures as i32, dpi: info.dpi };
+            pictures: info.pictures as i32, dpi: info.dpi, audio: audio.as_ptr(),
+            audio_sources: blobs.len() as i32, audio_blobs: blobs.as_ptr() };
         let mut why = vec![0u8; 512];
         let mut handle: *mut c_void = std::ptr::null_mut();
         let mut w: &mut dyn std::io::Write = out;
@@ -1651,7 +1664,7 @@ unsafe extern "C" fn builtin_open(user: *mut c_void, info: *const NomeStreamInfo
         let si = nome_api::StreamInfo { width: i.width, height: i.height, fps: c_text(i.fps),
             start: builtin_time(&c_text(i.start)), duration: builtin_time(&c_text(i.duration)),
             frames: i.frames.max(0) as usize, pictures: i.pictures.max(0) as usize, dpi: i.dpi,
-            format: nome_api::FrameFormat { name: c_text(i.format), ..Default::default() }, audio: Vec::new() };
+            format: nome_api::FrameFormat { name: c_text(i.format), ..Default::default() }, audio: Default::default() };
         let mut w = CallbackWriter { write, user: wuser };
         let s = nome_api::Encoder::open(&t.enc, &si, &mut w)?;
         *session = Box::into_raw(Box::new(s)) as *mut c_void;
@@ -1705,7 +1718,7 @@ pub unsafe extern "C" fn nome_encoder_builtin(name: *const u8, len: i32) -> *mut
         let caps = nome_api::Encoder::capabilities(&enc);
         let mut t = Box::new(BuiltinTable {
             table: NomeEncoder { user: std::ptr::null_mut(), name: std::ptr::null(), formats: std::ptr::null(),
-                alpha: caps.alpha as i32, open: Some(builtin_open), frame: Some(builtin_frame), finish: Some(builtin_finish),
+                alpha: caps.alpha as i32, audio: caps.audio as i32, open: Some(builtin_open), frame: Some(builtin_frame), finish: Some(builtin_finish),
                 notice: None, close: Some(builtin_close) },
             enc, name: cstr(&n), formats: cstr(&caps.formats.join(" ")) });
         t.table.name = t.name.as_ptr();
@@ -1856,11 +1869,51 @@ pub unsafe extern "C" fn nome_scene_encode(scene: *const nome_api::Scene, range:
         let set = match setting_lines(&set) { Ok(s) => s, Err(e) => { failed(&e); return -1 } };
         let formats: Vec<String> = c_text(enc.formats).split(|c: char| c == ',' || c.is_whitespace())
             .filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
-        let ce = CEncoder { name: c_text(enc.name), formats, alpha: enc.alpha != 0, user: enc.user,
+        let ce = CEncoder { name: c_text(enc.name), formats, alpha: enc.alpha != 0, audio: enc.audio != 0, user: enc.user,
                             open, frame, finish, notice: enc.notice, close: enc.close };
         let mut w = CallbackWriter { write, user };
         answered(-1, sc.encode(&seq, &set, &ce, &mut w).map(|n| n as i64))
     })
+}
+
+/// The sequence's audio plan (VT7): its canonical JSON, the same bytes on
+/// every host; `*blobs` (when not NULL) gets an array of `*blob_count` strings,
+/// one per plan source in `sources` order, each source's bytes as the resource
+/// port loaded them. Free the array with `nome_audio_blobs_free`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_audio(scene: *const nome_api::Scene, range: *const u8, range_len: i32,
+                                          fps: *const u8, fps_len: i32, blobs: *mut *mut NomeStr,
+                                          blob_count: *mut i32) -> NomeStr {
+    if !blobs.is_null() { *blobs = std::ptr::null_mut(); }
+    if !blob_count.is_null() { *blob_count = 0; }
+    let Some(sc) = scene.as_ref() else { return NomeStr::empty() };
+    let seq = nome_api::Sequence { range: text(range, range_len), fps: text(fps, fps_len) };
+    guard(NomeStr::empty(), || {
+        let Some(plan) = answered(None, sc.audio(&seq).map(Some)) else { return NomeStr::empty() };
+        if !blobs.is_null() && !plan.sources.is_empty() {
+            let v: Vec<NomeStr> = plan.sources.iter().map(|s| {
+                let b = s.blob.clone().unwrap_or_default();
+                let len = b.len() as i32;
+                let mut b = b;
+                b.push(0);
+                let mut b = b.into_boxed_slice();
+                let ptr = b.as_mut_ptr();
+                std::mem::forget(b);
+                NomeStr { ptr, len }
+            }).collect();
+            if !blob_count.is_null() { *blob_count = v.len() as i32; }
+            *blobs = Box::into_raw(v.into_boxed_slice()) as *mut NomeStr;
+        }
+        NomeStr::new(plan.json)
+    })
+}
+
+/// Frees what `nome_scene_audio` stored in `*blobs`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_audio_blobs_free(blobs: *mut NomeStr, count: i32) {
+    if blobs.is_null() || count <= 0 { return; }
+    let v = Box::from_raw(std::ptr::slice_from_raw_parts_mut(blobs, count as usize));
+    for s in v.into_vec() { nome_str_free(s); }
 }
 
 // --- the MediaDecoder port (VT6; SPEC-VT 4) -----------------------------------

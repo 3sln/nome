@@ -1,0 +1,245 @@
+;; VT7's audio plan laws (`nome.vtaudio`; SPEC-VT 4, design 4.5). Each plan
+;; is built from a hand-written media log and checked against the exact
+;; answer: where each segment starts and ends on the timeline, where its media
+;; starts and ends, its rate, gain and muted state, and its sample indices
+;; (`s(t) = floor(t * 48000 + 1/2)`, VT-81). A plan that misses a play, a
+;; pause, a seek, a rate or volume change, a loop's wrap, a fragment's end, a
+;; mute or a removal -- or merges what does not continue -- fails here.
+(ns nome.vtaudiotest
+  (:require [nome.lang :refer [I32 I64 Cells Bytes i64 i32 new-bytes bytes-push bytes-len bytes-at bytes-blob bytes-drop]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.vtime :refer [vt-put]]
+            [nome.vtmedia :refer [vm-push vm-source-put vk-element vk-connect vk-disconnect vk-src
+                                  vk-loop vk-muted vk-play vk-pause vk-seek vk-rate vk-volume
+                                  vs-open vs-failed vs-none]]
+            [nome.vtaudio :refer [va-plan va-count va-at va-sample va-samples va-time-text va-value-text
+                                  va-json va-audible va-dropped va-sample-of va-source-file va-default-rate
+                                  vaf-muted vaf-source vaf-element vaf-kind]]
+            [kin.lang :refer [defn comment return let set while if do and or + - * < <= > >= == != quot]]))
+
+(defn ^I32 text [^:mut ^Bytes b ^I32 c1 ^I32 c2 ^I32 c3 ^I32 c4 ^I32 c5 ^I32 c6]
+  (comment "Up to six ASCII bytes (0: none) into `b`.")
+  (if (> c1 0) (bytes-push b c1)) (if (> c2 0) (bytes-push b c2)) (if (> c3 0) (bytes-push b c3))
+  (if (> c4 0) (bytes-push b c4)) (if (> c5 0) (bytes-push b c5)) (if (> c6 0) (bytes-push b c6))
+  (return 0))
+
+(defn ^I32 opened [^:mut ^Cells msrc ^I32 line ^I32 secs ^I32 audio]
+  (comment "Source `line` opened with a duration of `secs` s (0: unknown) and")
+  (comment "`audio` 1 when it has sound.")
+  (let [^Bytes d (new-bytes)]
+    (if (> secs 9) (bytes-push d (+ 48 (quot secs 10))))
+    (if (> secs 0) (do (bytes-push d (+ 48 (- secs (* 10 (quot secs 10))))) (bytes-push d 115)))
+    (return (vm-source-put msrc line (vs-open) 0 (bytes-blob d) 64 48 audio))))
+
+(defn ^I32 element [^:mut ^Cells ml ^I32 el ^I32 kind ^I32 line ^I32 auto]
+  (comment "An element of `kind` (1 video, 2 audio) seen at 0 with source")
+  (comment "`line`, connected.")
+  (vm-push ml (vk-element) el -1 kind 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+  (vm-push ml (vk-src) el line auto 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+  (return (vm-push ml (vk-connect) el -1 auto 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))))
+
+(defn ^I32 cmd [^:mut ^Cells ml ^I32 kind ^I32 el ^I64 tn ^I64 td ^I64 vn ^I64 vd]
+  (return (vm-push ml kind el -1 0 0 tn td vn vd (i64 0) (i64 1))))
+
+(defn ^I32 flag [^:mut ^Cells ml ^I32 kind ^I32 el ^I64 tn ^I64 td ^I32 on]
+  (return (vm-push ml kind el -1 on 0 tn td (i64 0) (i64 1) (i64 0) (i64 1))))
+
+(defn ^I32 sequence [^:mut ^Cells seq ^I32 rn ^I32 rd ^I64 sn ^I64 sd ^I32 count]
+  (comment "A `nome.vtseq` plan: rate rn/rd, start sn/sd, `count` frames.")
+  (let [^:mut ^I32 i 0] (while (< i 9) (do (cells-push seq 0) (set i (+ i 1)))))
+  (cells-set seq 0 rn) (cells-set seq 1 rd)
+  (vt-put seq 2 sn sd)
+  (vt-put seq 5 (i64 0) (i64 1))
+  (cells-set seq 8 count)
+  (return 0))
+
+(defn ^I32 same [^Bytes a ^Bytes b]
+  (if (!= (bytes-len a) (bytes-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len a)) (do (if (!= (bytes-at a i) (bytes-at b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 has [^Bytes hay ^Bytes needle]
+  (comment "1 when `needle` occurs in `hay`.")
+  (let [^:mut ^I32 i 0 ^I32 n (bytes-len needle)]
+    (while (<= (+ i n) (bytes-len hay))
+      (let [^:mut ^I32 j 0 ^:mut ^I32 ok 1]
+        (while (and (== ok 1) (< j n)) (do (if (!= (bytes-at hay (+ i j)) (bytes-at needle j)) (set ok 0)) (set j (+ j 1))))
+        (if (== ok 1) (return 1))
+        (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-play-volume-rate-pause-seek
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells) ^Bytes tx (new-bytes) ^Bytes js (new-bytes)]
+    (opened msrc 1 10 1)
+    (element ml 3 2 1 0)
+    (cmd ml (vk-play) 3 (i64 1) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-volume) 3 (i64 2) (i64 1) (i64 1) (i64 2))
+    (cmd ml (vk-rate) 3 (i64 3) (i64 1) (i64 2) (i64 1))
+    (cmd ml (vk-pause) 3 (i64 4) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-seek) 3 (i64 4) (i64 1) (i64 1) (i64 2))
+    (cmd ml (vk-play) 3 (i64 5) (i64 1) (i64 0) (i64 1))
+    (sequence seq 10 1 (i64 0) (i64 1) 60)
+    (comment "[1,2) in 0; [2,3) in 1 at gain 0.5; [3,4) in 2 to 4 at rate 2;")
+    (comment "paused, sought to 0.5; [5,6) in 0.5 to 2.5, still at rate 2.")
+    (assert-eq (va-plan ml msrc seq (va-default-rate) plan srcs) 4 "four segments")
+    (assert-eq (i32 (va-sample plan 0 0)) 48000 "the first starts 1 s in")
+    (assert-eq (i32 (va-sample plan 0 1)) 48000 "and lasts 1 s")
+    (assert-eq (i32 (va-sample plan 1 0)) 96000 "the volume change starts the second")
+    (va-value-text plan 1 1 tx)
+    (text js 48 46 53 0 0 0)
+    (assert-eq (same tx js) 1 "at gain 0.5")
+    (assert-eq (i32 (va-sample plan 2 2)) 96000 "the rate change's media starts at 2 s")
+    (assert-eq (i32 (va-sample plan 2 3)) 192000 "and runs to 4 s at rate 2")
+    (va-value-text plan 2 0 tx)
+    (bytes-drop js 0) (text js 50 0 0 0 0 0)
+    (assert-eq (same tx js) 1 "rate 2")
+    (assert-eq (i32 (va-sample plan 3 0)) 240000 "the pause leaves a gap: the last starts at 5 s")
+    (assert-eq (i32 (va-sample plan 3 2)) 24000 "at the sought 0.5 s")
+    (assert-eq (i32 (va-sample plan 3 3)) 120000 "to 2.5 s: the rate outlives a pause")
+    (assert-eq (i32 (va-samples plan)) 288000 "the plan is the sequence's 6 s")))
+
+(deftest test-fragment-end-and-loop-wraps
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells)]
+    (opened msrc 1 10 1)
+    (opened msrc 2 2 1)
+    (comment "#t=1,3 with autoplay: [0,2) in 1 to 3, then the fragment's end pauses.")
+    (vm-push ml (vk-element) 4 -1 2 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-src) 4 1 1 1 (i64 0) (i64 1) (i64 1) (i64 1) (i64 3) (i64 1))
+    (vm-push ml (vk-connect) 4 -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (comment "a 2 s loop from 0: [0,2) [2,4) [4,5), each in 0.")
+    (element ml 6 2 2 1)
+    (flag ml (vk-loop) 6 (i64 0) (i64 1) 1)
+    (sequence seq 10 1 (i64 0) (i64 1) 50)
+    (assert-eq (va-plan ml msrc seq (va-default-rate) plan srcs) 4 "one fragment, three loop segments")
+    (assert-eq (i32 (va-sample plan 0 2)) 48000 "the fragment's start is the media's in")
+    (assert-eq (i32 (va-sample plan 0 3)) 144000 "its end the media's out")
+    (assert-eq (i32 (va-sample plan 0 1)) 96000 "2 s of output")
+    (assert-eq (i32 (va-sample plan 1 0)) 0 "the loop starts at 0")
+    (assert-eq (i32 (va-sample plan 2 0)) 96000 "wraps at 2 s")
+    (assert-eq (i32 (va-sample plan 2 2)) 0 "back to media 0")
+    (assert-eq (i32 (va-sample plan 3 1)) 48000 "and is cut at the plan's end, 5 s")
+    (assert-eq (va-at plan 1 (vaf-source)) 1 "the second source is index 1")
+    (assert-eq (cells-len srcs) 2 "two sources")))
+
+(defn ^I32 dropped-name [^:mut ^Bytes b]
+  (comment "`vt-audio-dropped` into `b`.")
+  (text b 118 116 45 97 117 100) (text b 105 111 45 100 114 111) (text b 112 112 101 100 0 0)
+  (return 0))
+
+(deftest test-muted-and-removal
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells) ^Bytes note (new-bytes)]
+    (opened msrc 1 10 1)
+    (element ml 2 2 1 1)
+    (flag ml (vk-muted) 2 (i64 1) (i64 1) 1)
+    (vm-push ml (vk-disconnect) 2 -1 0 0 (i64 2) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (sequence seq 10 1 (i64 0) (i64 1) 40)
+    (assert-eq (va-plan ml msrc seq (va-default-rate) plan srcs) 2 "heard, then muted, then removed")
+    (assert-eq (va-at plan 0 (vaf-muted)) 0 "the first is heard")
+    (assert-eq (va-at plan 1 (vaf-muted)) 1 "the second is muted, kept for the editor")
+    (assert-eq (i32 (va-sample plan 1 2)) 48000 "the media runs on under a mute")
+    (assert-eq (i32 (va-sample plan 1 1)) 48000 "and the removal at 2 s ends it")
+    (assert-eq (va-audible plan) 1 "the scene has sound")
+    (assert-eq (va-dropped plan note) 1 "so an encoder without audio is told")
+    (let [^Bytes name (new-bytes)]
+      (dropped-name name)
+      (assert-eq (has note name) 1 "as vt-audio-dropped"))
+    (comment "muted from the start: nothing is heard, nothing is dropped.")
+    (let [^Cells m2 (new-cells) ^Bytes n2 (new-bytes)]
+      (element m2 2 2 1 1)
+      (flag m2 (vk-muted) 2 (i64 0) (i64 1) 1)
+      (assert-eq (va-plan m2 msrc seq (va-default-rate) plan srcs) 1 "one muted segment")
+      (assert-eq (va-audible plan) 0 "silent")
+      (assert-eq (va-dropped plan n2) 0 "nothing to drop")
+      (assert-eq (bytes-len n2) 0 "no line"))))
+
+(deftest test-merging-only-what-continues
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells)]
+    (opened msrc 1 10 1)
+    (opened msrc 2 10 1)
+    (element ml 5 2 1 1)
+    (comment "the same volume and the same rate again: nothing changes.")
+    (cmd ml (vk-volume) 5 (i64 1) (i64 1) (i64 1) (i64 1))
+    (cmd ml (vk-rate) 5 (i64 2) (i64 1) (i64 1) (i64 1))
+    (comment "at 3 s another source starts where this one's media is (3 s):")
+    (comment "the clocks continue, but it is another sound.")
+    (vm-push ml (vk-src) 5 2 1 0 (i64 3) (i64 1) (i64 3) (i64 1) (i64 0) (i64 1))
+    (sequence seq 10 1 (i64 0) (i64 1) 50)
+    (assert-eq (va-plan ml msrc seq (va-default-rate) plan srcs) 2 "one segment a source")
+    (assert-eq (i32 (va-sample plan 0 1)) 144000 "the first is 3 s, merged over the no-op cues")
+    (assert-eq (va-at plan 1 (vaf-source)) 1 "the second is the other source")
+    (assert-eq (i32 (va-sample plan 1 2)) 144000 "from its media 3 s")))
+
+(deftest test-clipping-and-which-elements-sound
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells) ^Bytes mn (new-bytes)]
+    (opened msrc 1 10 0)
+    (opened msrc 2 10 1)
+    (vm-source-put msrc 3 (vs-failed) 3 (bytes-blob mn) 0 0 0)
+    (element ml 1 1 1 1)
+    (element ml 2 1 2 1)
+    (element ml 3 2 3 1)
+    (comment "a silent video, a video with sound, an audio that failed to load;")
+    (comment "the range 1.5 s .. 2.5 s")
+    (sequence seq 10 1 (i64 3) (i64 2) 10)
+    (assert-eq (va-plan ml msrc seq (va-default-rate) plan srcs) 1 "only the video with sound")
+    (assert-eq (va-at plan 0 (vaf-element)) 1 "the second element the log saw")
+    (assert-eq (va-at plan 0 (vaf-kind)) 1 "a video")
+    (assert-eq (i32 (va-sample plan 0 0)) 0 "clipped to the range's start")
+    (assert-eq (i32 (va-sample plan 0 2)) 72000 "its media moved in by as much: 1.5 s")
+    (assert-eq (i32 (va-sample plan 0 1)) 48000 "1 s long")
+    (comment "no decoder: an <audio> still sounds, with no duration.")
+    (let [^Cells m2 (new-cells) ^Cells s2 (new-cells)]
+      (vm-source-put s2 1 (vs-none) 0 (bytes-blob mn) 0 0 0)
+      (element m2 1 1 1 1)
+      (element m2 2 2 1 1)
+      (assert-eq (va-plan m2 s2 seq (va-default-rate) plan srcs) 1 "the audio, not the video"))))
+
+(deftest test-samples-tile-at-ntsc-rates
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells) ^:mut ^I32 r 0]
+    (opened msrc 1 10 1)
+    (element ml 1 2 1 1)
+    (comment "a volume change on each of frames 1..4 at 30000/1001")
+    (cmd ml (vk-volume) 1 (i64 1001) (i64 30000) (i64 1) (i64 2))
+    (cmd ml (vk-volume) 1 (i64 2002) (i64 30000) (i64 1) (i64 4))
+    (cmd ml (vk-volume) 1 (i64 3003) (i64 30000) (i64 1) (i64 2))
+    (cmd ml (vk-volume) 1 (i64 4004) (i64 30000) (i64 1) (i64 4))
+    (sequence seq 30000 1001 (i64 0) (i64 1) 5)
+    (assert-eq (va-plan ml msrc seq (va-default-rate) plan srcs) 5 "a segment a frame")
+    (while (< r 4)
+      (do (assert-eq (i32 (+ (va-sample plan r 0) (va-sample plan r 1))) (i32 (va-sample plan (+ r 1) 0)) "no gap, no overlap")
+          (set r (+ r 1))))
+    (assert-eq (i32 (va-sample plan 0 1)) 1602 "1601.6 samples round up here")
+    (assert-eq (i32 (va-sample plan 1 1)) 1601 "and down here")
+    (assert-eq (i32 (+ (va-sample plan 4 0) (va-sample plan 4 1))) (i32 (va-samples plan)) "the last ends at the plan's end")
+    (assert-eq (i32 (va-samples plan)) 8008 "5 frames = 5005/30000 s = 8008 samples")
+    (assert-eq (i32 (va-sample-of (i64 1) (i64 96000) 48000)) 1 "half a sample rounds up")))
+
+(deftest test-json-names-every-field
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells seq (new-cells) ^Cells plan (new-cells)
+        ^Cells srcs (new-cells) ^Bytes mn (new-bytes) ^Bytes js (new-bytes) ^Bytes want (new-bytes)
+        ^Bytes f (new-bytes)]
+    (comment "names: line 0 the base, line 1 `a/b.wav?x`, line 2 `m\"x`")
+    (text mn 10 97 47 98 46 119) (text mn 97 118 63 120 10 0)
+    (text mn 109 34 120 10 0 0)
+    (opened msrc 1 10 1)
+    (vm-push ml (vk-element) 7 -1 2 2 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-src) 7 1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-connect) 7 -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (sequence seq 10 1 (i64 0) (i64 1) 10)
+    (va-plan ml msrc seq (va-default-rate) plan srcs)
+    (va-json plan srcs mn js)
+    (va-source-file srcs mn 0 f)
+    (text want 115 111 117 114 99 101) (text want 45 48 46 119 97 118)
+    (assert-eq (same f want) 1 "source-0.wav: the path's extension, not the query")
+    (bytes-drop want 0) (text want 34 109 92 34 120 34)
+    (assert-eq (has js want) 1 "the id, its quote escaped")
+    (bytes-drop want 0) (text want 34 116 111 34 58 32) (text want 52 56 48 48 48 125)
+    (assert-eq (has js want) 1 "\"to\": 48000}")
+    (assert-eq (bytes-at js (- (bytes-len js) 1)) 10 "a trailing newline")))

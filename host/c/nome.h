@@ -674,7 +674,8 @@ int32_t nome_scene_frames(const nome_scene *scene, const char *range, int32_t ra
 /* THE ENCODER PORT (VT-160): what makes a file of a sequence. `formats` are
  * frame format names, best first, separated by spaces or commas ("rgba8"
  * premultiplied, "rgba8-straight"); `alpha` 0 says the encoder keeps no alpha
- * (a frame with transparency then adds the warning vt-alpha-dropped). open
+ * (a frame with transparency then adds the warning vt-alpha-dropped); `audio` 0
+ * says it takes no audio (VT7). open
  * gets the stream and stores its session handle (any pointer) in *session;
  * frame gets each picture in index order; finish flushes and stores the bytes
  * it wrote in *written; notice (may be NULL) hears one sentence about the
@@ -684,12 +685,24 @@ int32_t nome_scene_frames(const nome_scene *scene, const char *range, int32_t ra
  * open, frame and finish answer 0, or nonzero with a NUL-terminated reason in
  * `error` (error_cap bytes): the encode then fails with `encoder-failed: the
  * `NAME` encoder failed: REASON`, kind refused, and no retry. */
+typedef struct nome_audio_blob {
+    const uint8_t *bytes;
+    size_t len;
+} nome_audio_blob;
 typedef struct nome_stream_info {
     uint32_t width, height;
     const char *fps;        /* the rate, an exact "N/D" */
     const char *start, *duration;
     const char *format;     /* the frame format chosen from `formats` */
     int32_t frames, pictures, dpi;
+    /* VT7: the sequence's audio plan. `audio` is its canonical JSON ("" for a
+     * silent sequence; rate, channels, layout, start, duration, samples,
+     * sources [{source,url,file}], segments [...]), the same bytes on every
+     * host. audio_blobs[i] is plan source i's bytes (borrowed for the call);
+     * `bytes` is NULL when the encoder's `audio` is 0. */
+    const char *audio;
+    int32_t audio_sources;
+    const nome_audio_blob *audio_blobs;
 } nome_stream_info;
 typedef int32_t (*nome_encoder_open_fn)(void *user, const nome_stream_info *info, nome_write_fn write,
                                         void *write_user, void **session, char *error, int32_t error_cap);
@@ -704,6 +717,7 @@ typedef struct nome_encoder {
     const char *name;
     const char *formats;
     int32_t alpha;
+    int32_t audio;                 /* 0: takes no audio (a scene with sound adds vt-audio-dropped, once) */
     nome_encoder_open_fn open;
     nome_encoder_frame_fn frame;
     nome_encoder_finish_fn finish;
@@ -722,6 +736,15 @@ void nome_encoder_free(nome_encoder *encoder);
 int64_t nome_scene_encode(const nome_scene *scene, const char *range, int32_t range_len,
                           const char *fps, int32_t fps_len, const char *settings, int32_t settings_len,
                           const nome_encoder *encoder, nome_write_fn write, void *user);
+
+/* The sequence's audio plan (VT7): its canonical JSON, and, when `blobs` is not
+ * NULL, *blob_count strings in *blobs, one per plan source in `sources` order,
+ * each the bytes the resource port loaded for it. Free *blobs with
+ * nome_audio_blobs_free. Renders no frame. An empty string is an error (the
+ * plan is always a JSON object): see nome_last_error. */
+nome_str nome_scene_audio(const nome_scene *scene, const char *range, int32_t range_len,
+                          const char *fps, int32_t fps_len, nome_str **blobs, int32_t *blob_count);
+void nome_audio_blobs_free(nome_str *blobs, int32_t count);
 
 /* THE MEDIADECODER PORT (VT6, SPEC-VT 4): what a `<video>` or `<audio>` shows.
  * nome decodes no media. A decoder is a table of callbacks called inline,

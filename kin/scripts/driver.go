@@ -107,6 +107,10 @@ type opts struct {
 	// VT6: `--decoder=test` installs the test-pattern MediaDecoder
 	// (testDecoder), the same in every driver and the JavaScript SDK's.
 	decoder string
+	// VT7: `--audio=<range>@<fps>` prints the sequence's audio plan (`audio
+	// <line>` a line of its JSON) and each source's bytes (`audio-source
+	// INDEX LEN FNV`), as Scene.Audio answers them.
+	audio string
 }
 
 func die(msg string) {
@@ -158,6 +162,8 @@ func parseArgs(argv []string) opts {
 			o.encodeOut = a[13:]
 		case strings.HasPrefix(a, "--decoder="):
 			o.decoder = a[10:]
+		case strings.HasPrefix(a, "--audio="):
+			o.audio = a[8:]
 		case strings.HasPrefix(a, "--frame-setting="):
 			rest := a[16:]
 			i := strings.Index(rest, "=")
@@ -3449,10 +3455,63 @@ func sceneStage(eng *nomeapi.Engine, src string, o opts) {
 		}
 		fmt.Printf("frame %s %d %s\n", t.String(), len(one), fnv64(one))
 	}
+	if o.audio != "" {
+		audioStage(sc, o.audio)
+	}
 	if o.sequence != "" {
 		sequenceStage(sc, set, o)
 	}
 }
+
+// audioStage is VT7's part of `--stage=scene`: the audio plan of the
+// sequence `<range>@<fps>`, its JSON a line at a time, then each source's
+// bytes; and it dies when an encoder that takes audio is opened with
+// another plan than Scene.Audio's.
+func audioStage(sc *nomeapi.Scene, spec string) {
+	rng, fps, _ := strings.Cut(spec, "@")
+	seq := nomeapi.Sequence{Range: rng, Fps: fps}
+	plan, err := sc.Audio(seq)
+	if err != nil {
+		fmt.Printf("refused %s\n", err.Error())
+		return
+	}
+	for _, l := range strings.Split(strings.TrimSuffix(plan.JSON, "\n"), "\n") {
+		fmt.Printf("audio %s\n", l)
+	}
+	for i, src := range plan.Sources {
+		fmt.Printf("audio-source %d %d %s\n", i, len(src.Blob), fnv64(src.Blob))
+	}
+	rec := &audioRecorder{}
+	if _, err := sc.Encode(seq, nil, rec, io.Discard); err != nil {
+		die("the audio recorder's encode failed: " + err.Error())
+	}
+	if rec.json != plan.JSON || rec.sources != len(plan.Sources) {
+		die("the encoder was opened with another audio plan than Scene.Audio's")
+	}
+}
+
+// audioRecorder is an Encoder that takes audio and keeps the plan it is
+// opened with.
+type audioRecorder struct {
+	json    string
+	sources int
+}
+
+func (r *audioRecorder) Name() string { return "audio-recorder" }
+func (r *audioRecorder) Capabilities() nomeapi.EncoderCapabilities {
+	return nomeapi.EncoderCapabilities{Formats: []string{"rgba8"}, Alpha: true, Audio: true}
+}
+func (r *audioRecorder) Open(info nomeapi.StreamInfo, w io.Writer) (nomeapi.EncoderSession, error) {
+	r.json, r.sources = info.Audio.JSON, 0
+	for _, s := range info.Audio.Sources {
+		if s.Blob != nil {
+			r.sources++
+		}
+	}
+	return r, nil
+}
+func (r *audioRecorder) Frame(nomeapi.Picture) error { return nil }
+func (r *audioRecorder) Finish() (int64, error)      { return 0, nil }
 
 // sequenceStage is VT5's part of `--stage=scene`: the sequence's pictures
 // (`picture INDEX SPAN TIME FNV` of the premultiplied pixels) and each

@@ -2213,7 +2213,7 @@ export class Scene {
    */
   sequence(seq = {}, settings = {}, options = {}) { return this._sequence(seq, settings, options); }
 
-  async *_sequence(seq, settings, { signal, formats = ["rgba8"], withInfo = false } = {}) {
+  async *_sequence(seq, settings, { signal, formats = ["rgba8"], withInfo = false, audio = 0 } = {}) {
     const h = this._handle();
     if (this._busy) throw kinded("vt-busy: a scene renders one batch at a time; finish or leave the other loop first", "refused", "vt-busy");
     const nome = this._nome, x = this._x;
@@ -2221,12 +2221,37 @@ export class Scene {
     let plan = -1;
     this._busy = true;
     try {
+      let info;
       try {
-        plan = await this._plan(() => x.nome_scene_sequence(h, ...parts.flat()));
+        // VT7: `audio` 0 is no encoder, 1 an encoder that takes audio (its
+        // plan's sources fetched below), 2 one that does not (`vt-audio-dropped`).
+        const planIt = async () => {
+          plan = await this._plan(() => x.nome_scene_sequence(h, ...parts.flat(), audio));
+          const got = JSON.parse(nome._said(x.nome_scene_sequence_info(plan)));
+          // The plan arrives as its canonical text: parsed, it keeps the text
+          // as `json` (not enumerable), the bytes every host agrees on.
+          const text = got.audio;
+          got.audio = text ? JSON.parse(text) : null;
+          if (got.audio) Object.defineProperty(got.audio, "json", { value: text, enumerable: false });
+          return got;
+        };
+        info = await planIt();
+        if (audio === 1 && info.audio) {
+          // THE SOURCES' BYTES come through the engine's resolvers, as a media
+          // source's do. One that does not load is told to the module, which
+          // plans again without it and says `vt-media-load`.
+          const got = new Map(), told = new Set();
+          for (;;) {
+            const lost = await loadAudioSources(this._engine, h, info.audio, got, told);
+            if (lost === 0) break;
+            x.nome_scene_sequence_drop(plan);
+            plan = -1;
+            info = await planIt();
+          }
+        }
       } finally {
         for (const [p, n] of parts) nome._free(p, n);
       }
-      const info = JSON.parse(nome._said(x.nome_scene_sequence_info(plan)));
       info.start = new Time(info.start);
       info.duration = new Time(info.duration);
       if (withInfo) yield info;
@@ -2249,6 +2274,20 @@ export class Scene {
   }
 
   /**
+   * VT7: the audio plan of `seq` with every source's bytes -- what an
+   * encoder that takes audio is opened with; nome mixes nothing. `{ rate,
+   * channels, layout, start, duration, samples, sources: [{ source, url,
+   * file, blob }], segments: [...] }`: the plan's canonical JSON, parsed, each
+   * `blob` a Uint8Array fetched through the engine's resolvers. A source that
+   * does not load is left out of the plan, and `vt-media-load` says so. It
+   * renders no frame.
+   */
+  async audio(seq = {}, settings = {}) {
+    for await (const v of this._sequence(seq, settings, { withInfo: true, audio: 1 })) return v.audio;
+    throw kinded("nome: the sequence answered no plan", "internal");
+  }
+
+  /**
    * VT5: renders `seq` through `encoder` (`nome.builtinEncoder("gif")`, or
    * your own) and hands its bytes to `write`; resolves to the bytes the
    * encoder says it wrote. An encoder's error is `encoder-failed`.
@@ -2256,10 +2295,10 @@ export class Scene {
   async encode(seq, settings, encoder, write, options = {}) {
     if (!encoder) throw kinded("vt-encoder-required: a sequence needs an encoder; a library never picks one (nome.builtinEncoder names nome's)", "refused", "vt-encoder-required");
     const nome = this._nome, x = this._x;
-    const caps = encoder.capabilities ?? { formats: ["rgba8"], alpha: true };
+    const caps = encoder.capabilities ?? { formats: ["rgba8"], alpha: true, audio: false };
     const failed = (e) => kinded(`encoder-failed: the \`${encoder.name}\` encoder failed: ${e?.message ?? e}`, "refused", "encoder-failed");
     let session = null, straight = false;
-    for await (const v of this.sequence(seq, settings, { ...options, formats: caps.formats, withInfo: true })) {
+    for await (const v of this.sequence(seq, settings, { ...options, formats: caps.formats, withInfo: true, audio: caps.audio ? 1 : 2 })) {
       if (session === null) {
         straight = v.format.name === "rgba8-straight";
         try { session = await encoder.open(v, write); } catch (e) { throw failed(e); }
@@ -2400,9 +2439,44 @@ async function supplyMedia(scene) {
   return wants.length;
 }
 
+// VT7: fetches each source of an audio plan (`plan.sources`, `{ source, url,
+// file }`) through the engine's resolvers and sets its `blob`. One that does
+// not load is told to the module (`nome_media_failed`) and counted: the plan
+// is made again without it. `got` keeps what was fetched between plans.
+async function loadAudioSources(engine, h, plan, got, told) {
+  const nome = engine._nome, x = engine._x;
+  let lost = 0;
+  await Promise.all(plan.sources.map(async (src) => {
+    if (!got.has(src.url) && /^data:/i.test(src.url)) {
+      // A `data:` source is decoded by the module, as it decodes one itself.
+      const [up, un] = nome._send(src.url);
+      try {
+        const n = x.nome_data_url(up, un);
+        got.set(src.url, n < 0 ? { kind: 3, message: "not a readable data: URL" } : new Uint8Array(x.memory.buffer, x.nome_result_ptr(), n).slice());
+      } finally { nome._free(up, un); }
+    }
+    if (!got.has(src.url)) {
+      const b = await fetchThrough(engine, src.url);
+      const blob = b instanceof Uint8Array ? b : b?.bytes instanceof Uint8Array ? b.bytes : null;
+      got.set(src.url, blob ?? { kind: b && (b.kind === 2 || b.kind === 3) ? b.kind : 1, message: String(b?.message ?? "") });
+    }
+    const g = got.get(src.url);
+    if (g instanceof Uint8Array) { src.blob = g; return; }
+    // A source already told and still planned is one the module cannot drop
+    // (it decodes it itself): it goes on without bytes.
+    if (told.has(src.url)) return;
+    told.add(src.url);
+    const [up, un] = nome._send(src.url), [mp, mn] = nome._send(g.kind === 1 ? "" : g.message);
+    try { nome._guardCall(() => x.nome_media_failed(h, up, un, g.kind, mp, mn)); }
+    finally { nome._free(up, un); nome._free(mp, mn); }
+    lost++;
+  }));
+  return lost;
+}
+
 // --- SEQUENCES AND ENCODERS (VT5; SPEC-VT 5) ----------------------------------
 //
-// An Encoder is a JavaScript object: `{ name, capabilities: { formats, alpha },
+// An Encoder is a JavaScript object: `{ name, capabilities: { formats, alpha, audio },
 // open(info, write) -> { frame(picture), finish(), notice?(sentence) } }`, any
 // of whose methods may be async; `write(bytes)` is the caller's sink. A
 // sequence is stepped through the module (`nome_scene_sequence*`), so the
@@ -2421,7 +2495,7 @@ function builtinEncoder(nome, x, name) {
   };
   return {
     name,
-    capabilities: { formats: ["rgba8"], alpha: name !== "gif" },
+    capabilities: { formats: ["rgba8"], alpha: name !== "gif", audio: false },
     async open(info, write) {
       const [fn, fd] = String(info.fps).split("/").map(Number);
       const [p, n] = nome._send(name);

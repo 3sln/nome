@@ -1,0 +1,9 @@
+{"nome-timeline": 1, "size": "80x64", "fps": 10,
+ "cues": [{"id": "play", "at": "0.5s", "op": "play", "target": "#v"},
+          {"id": "soft", "at": "1s", "op": "volume", "target": "#music", "volume": 0.5},
+          {"id": "fast", "at": "1.5s", "op": "rate", "target": "#v", "rate": 2},
+          {"id": "hush", "at": "2s", "op": "attr", "target": "#v", "set": {"muted": ""}},
+          {"id": "back", "at": "2.5s", "op": "seek", "target": "#v", "to": "0.2s"},
+          {"id": "loud", "at": "2.5s", "op": "attr", "target": "#v", "set": {"muted": null}},
+          {"id": "out", "at": "3s", "op": "remove", "target": "#music"},
+          {"id": "voice", "at": "3.2s", "op": "insert", "target": "#stage", "html": "<audio id=vo src=tone.tpm autoplay></audio>"}]}

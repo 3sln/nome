@@ -188,10 +188,12 @@ jobs:
 
       # `webp` is libwebp's tools: `bb webp` reads its reference pixels from
       # `dwebp` and has no fallback (it failed "exec: dwebp not found" here).
-      - name: Install PDF tools, WebP tools, Python and determinism locales
+      # `ffmpeg` (with ffprobe): `bb cli`'s `--decoder ffmpeg` and `--encoder
+      # ffmpeg` checks (VT6, VT7), which skip without it.
+      - name: Install PDF tools, WebP tools, ffmpeg, Python and determinism locales
         run: |
           sudo apt-get update
-          sudo apt-get install -y locales poppler-utils qpdf python3 webp
+          sudo apt-get install -y locales poppler-utils qpdf python3 webp ffmpeg
           sudo sed -i -e 's/^# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' \
             -e 's/^# tr_TR ISO-8859-9/tr_TR ISO-8859-9/' /etc/locale.gen
           sudo locale-gen

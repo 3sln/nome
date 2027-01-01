@@ -16,10 +16,10 @@ import (
 	"nome/vtime"
 )
 
-var vmPhrases [43]int32 = [43]int32{
-	7, 15, 3, 18, 8, 26, 4, 30, 5, 35, 1, 36, 4, 40, 3, 115,
-	114, 99, 97, 117, 116, 111, 112, 108, 97, 121, 108, 111, 111, 112, 109, 117,
-	116, 101, 100, 116, 110, 112, 116, 58, 112, 110, 103,
+var vmPhrases [47]int32 = [47]int32{
+	8, 17, 3, 20, 8, 28, 4, 32, 5, 37, 1, 38, 4, 42, 3, 45,
+	2, 115, 114, 99, 97, 117, 116, 111, 112, 108, 97, 121, 108, 111, 111, 112,
+	109, 117, 116, 101, 100, 116, 110, 112, 116, 58, 112, 110, 103, 105, 100,
 }
 
 func vpSrc() int32 {
@@ -40,6 +40,10 @@ func vpMuted() int32 {
 
 func vpPng() int32 {
 	return 6
+}
+
+func vpId() int32 {
+	return 7
 }
 
 func vpSay(out *port.Bytes, k int32) int32 {
@@ -712,7 +716,16 @@ func VmSync(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, t
 				var auto int32 = hasAttr(nodes, attrs, text, el, vpAutoplay())
 				var lp int32 = hasAttr(nodes, attrs, text, el, vpLoop())
 				var mu int32 = hasAttr(nodes, attrs, text, el, vpMuted())
-				VmPush(ml, VkElement(), el, -1, kind, 0, tn, td, z, one, z, one)
+				var ida int32 = attrOf(nodes, attrs, text, el, vpId())
+				var idl int32 = 0
+				if ida >= 0 {
+					var idt *port.Bytes = port.NewBytes()
+					attrText(attrs, text, ida, idt)
+					if port.BytesLen(idt) > 0 {
+						idl = intern(mn, idt)
+					}
+				}
+				VmPush(ml, VkElement(), el, -1, kind, idl, tn, td, z, one, z, one)
 				if lp == 1 {
 					VmPush(ml, VkLoop(), el, -1, 1, 0, tn, td, z, one, z, one)
 				}
@@ -911,6 +924,34 @@ func durOf(msrc *port.Cells, s int32, out *port.Cells, at int32) int32 {
 	return 1
 }
 
+func VmElements(ml *port.Cells, out *port.Cells) int32 {
+	// Every media element the log saw, first seen first: its node, kind
+	// (1 video, 2 audio) and the names line of its `id` (0: none), three
+	// cells each. Answers how many.
+	port.CellsDrop(out, 0)
+	var n int32 = rowCount(ml)
+	var r int32 = 0
+	for r < n {
+		if rowAt(ml, r, VlKind()) == VkElement() {
+			port.CellsPush(out, rowAt(ml, r, VlEl()))
+			port.CellsPush(out, rowAt(ml, r, VlAux()))
+			port.CellsPush(out, rowAt(ml, r, VlAux2()))
+		}
+		r += 1
+	}
+	return port.CellsLen(out) / 3
+}
+
+func VmSourceStatus(msrc *port.Cells, s int32) int32 {
+	// Source line `s`'s status: `vs-none`, `vs-open` or `vs-failed`.
+	return srcStatus(msrc, s)
+}
+
+func VmSourceAudio(msrc *port.Cells, s int32) int32 {
+	// 1 when the decoder that opened source `s` said it has sound.
+	return srcCell(msrc, s, 4)
+}
+
 func abs64(v int64) int64 {
 	if v < int64(0) {
 		return int64(0) - v
@@ -918,7 +959,7 @@ func abs64(v int64) int64 {
 	return v
 }
 
-func rqPut(out *port.Cells, at int32, n0 int64, d0 int64) int32 {
+func RqPut(out *port.Cells, at int32, n0 int64, d0 int64) int32 {
 	// n/d into `out`, reduced, clamped into the exact range (never
 	// reached by a sane scene: 2^30 s).
 	var g int64 = vtime.VtGcd(n0, d0)
@@ -940,7 +981,7 @@ func rqPut(out *port.Cells, at int32, n0 int64, d0 int64) int32 {
 	return 0
 }
 
-func rqMul(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) int32 {
+func RqMul(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) int32 {
 	// an/ad * bn/bd into `out` at `at`, cross-reduced first.
 	var g1 int64 = vtime.VtGcd(an, bd)
 	var g2 int64 = vtime.VtGcd(bn, ad)
@@ -956,30 +997,30 @@ func rqMul(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) in
 	var d1 int64 = ad / g2
 	var lim int64 = int64(2305843009213693951)
 	if (a != int64(0)) && (abs64(b) > (lim / abs64(a))) {
-		return rqPut(out, at, int64(1), int64(0))
+		return RqPut(out, at, int64(1), int64(0))
 	}
 	if (d1 != int64(0)) && (abs64(d2) > (lim / abs64(d1))) {
-		return rqPut(out, at, int64(1), int64(0))
+		return RqPut(out, at, int64(1), int64(0))
 	}
-	return rqPut(out, at, a*b, d1*d2)
+	return RqPut(out, at, a*b, d1*d2)
 }
 
-func rqAdd(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) int32 {
+func RqAdd(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) int32 {
 	if vtime.VtAdd(an, ad, bn, bd, out, at) != vtime.VrOk() {
-		return rqPut(out, at, int64(1), int64(0))
+		return RqPut(out, at, int64(1), int64(0))
 	}
 	return 0
 }
 
-func rqSub(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) int32 {
-	return rqAdd(an, ad, int64(0)-bn, bd, out, at)
+func RqSub(an int64, ad int64, bn int64, bd int64, out *port.Cells, at int32) int32 {
+	return RqAdd(an, ad, int64(0)-bn, bd, out, at)
 }
 
-func rqCmpAt(a *port.Cells, ai int32, b *port.Cells, bi int32) int32 {
+func RqCmpAt(a *port.Cells, ai int32, b *port.Cells, bi int32) int32 {
 	return vtime.VtCmp(vtime.VtNum(a, ai), vtime.VtDen(a, ai), vtime.VtNum(b, bi), vtime.VtDen(b, bi))
 }
 
-func rqCopy(from *port.Cells, fa int32, to *port.Cells, ta int32) int32 {
+func RqCopy(from *port.Cells, fa int32, to *port.Cells, ta int32) int32 {
 	vtime.VtPut(to, ta, vtime.VtNum(from, fa), vtime.VtDen(from, fa))
 	return 0
 }
@@ -992,10 +1033,10 @@ func rqMod(x *port.Cells, xa int32, d *port.Cells, da int32) int32 {
 	var dd int64 = vtime.VtDen(d, da)
 	var q *port.Cells = port.NewCells()
 	var k *port.Cells = port.NewCells()
-	rqMul(xn, xd, dd, dn, q, 0)
+	RqMul(xn, xd, dd, dn, q, 0)
 	var f int64 = vtime.VtFloor(vtime.VtNum(q, 0), vtime.VtDen(q, 0))
-	rqMul(dn, dd, f, int64(1), k, 0)
-	return rqSub(xn, xd, vtime.VtNum(k, 0), vtime.VtDen(k, 0), x, xa)
+	RqMul(dn, dd, f, int64(1), k, 0)
+	return RqSub(xn, xd, vtime.VtNum(k, 0), vtime.VtDen(k, 0), x, xa)
 }
 
 func VcSize() int32 {
@@ -1080,18 +1121,18 @@ func posAt(st *port.Cells, msrc *port.Cells, tn int64, td int64, out *port.Cells
 	// m(T) of the state: M0 paused; M0 + rate (T - T0) playing, modulo
 	// the duration under `loop`, at most the duration otherwise.
 	if stV[VcPlaying()] == 0 {
-		return rqCopy(st, VcM0(), out, at)
+		return RqCopy(st, VcM0(), out, at)
 	}
 	var w *port.Cells = port.NewCells()
 	var d *port.Cells = port.NewCells()
-	rqSub(tn, td, vtime.VtNum(st, VcT0()), vtime.VtDen(st, VcT0()), w, 0)
-	rqMul(vtime.VtNum(st, VcRate()), vtime.VtDen(st, VcRate()), vtime.VtNum(w, 0), vtime.VtDen(w, 0), w, 0)
-	rqAdd(vtime.VtNum(st, VcM0()), vtime.VtDen(st, VcM0()), vtime.VtNum(w, 0), vtime.VtDen(w, 0), out, at)
+	RqSub(tn, td, vtime.VtNum(st, VcT0()), vtime.VtDen(st, VcT0()), w, 0)
+	RqMul(vtime.VtNum(st, VcRate()), vtime.VtDen(st, VcRate()), vtime.VtNum(w, 0), vtime.VtDen(w, 0), w, 0)
+	RqAdd(vtime.VtNum(st, VcM0()), vtime.VtDen(st, VcM0()), vtime.VtNum(w, 0), vtime.VtDen(w, 0), out, at)
 	if durOf(msrc, stV[VcSrc()], d, 0) == 1 {
 		if stV[VcLoop()] == 1 {
 			rqMod(out, at, d, 0)
-		} else if rqCmpAt(out, at, d, 0) > 0 {
-			rqCopy(d, 0, out, at)
+		} else if RqCmpAt(out, at, d, 0) > 0 {
+			RqCopy(d, 0, out, at)
 		}
 	}
 	if vtime.VtNum(out, at) < int64(0) {
@@ -1104,9 +1145,9 @@ func reachTime(st *port.Cells, target *port.Cells, ta int32, out *port.Cells, at
 	// The time the playing clock reaches media time `target`: T0 +
 	// (target - M0) / rate.
 	var w *port.Cells = port.NewCells()
-	rqSub(vtime.VtNum(target, ta), vtime.VtDen(target, ta), vtime.VtNum(st, VcM0()), vtime.VtDen(st, VcM0()), w, 0)
-	rqMul(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtDen(st, VcRate()), vtime.VtNum(st, VcRate()), w, 0)
-	return rqAdd(vtime.VtNum(st, VcT0()), vtime.VtDen(st, VcT0()), vtime.VtNum(w, 0), vtime.VtDen(w, 0), out, at)
+	RqSub(vtime.VtNum(target, ta), vtime.VtDen(target, ta), vtime.VtNum(st, VcM0()), vtime.VtDen(st, VcM0()), w, 0)
+	RqMul(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtDen(st, VcRate()), vtime.VtNum(st, VcRate()), w, 0)
+	return RqAdd(vtime.VtNum(st, VcT0()), vtime.VtDen(st, VcT0()), vtime.VtNum(w, 0), vtime.VtDen(w, 0), out, at)
 }
 
 func stopOf(st *port.Cells, msrc *port.Cells, out *port.Cells) int32 {
@@ -1127,19 +1168,19 @@ func stopOf(st *port.Cells, msrc *port.Cells, out *port.Cells) int32 {
 	var d *port.Cells = port.NewCells()
 	var known int32 = durOf(msrc, stV[VcSrc()], d, 0)
 	var fe *port.Cells = port.NewCells()
-	rqCopy(st, vcEnd(), fe, 0)
-	if (stV[vcHasEnd()] == 1) && (rqCmpAt(st, VcM0(), fe, 0) < 0) {
+	RqCopy(st, vcEnd(), fe, 0)
+	if (stV[vcHasEnd()] == 1) && (RqCmpAt(st, VcM0(), fe, 0) < 0) {
 		port.CellsSet(out, 0, 1)
 		reachTime(st, fe, 0, out, 1)
-		rqCopy(fe, 0, out, 4)
+		RqCopy(fe, 0, out, 4)
 	}
-	if (known == 1) && ((stV[VcLoop()] == 0) && (rqCmpAt(st, VcM0(), d, 0) <= 0)) {
+	if (known == 1) && ((stV[VcLoop()] == 0) && (RqCmpAt(st, VcM0(), d, 0) <= 0)) {
 		var te *port.Cells = port.NewCells()
 		reachTime(st, d, 0, te, 0)
-		if (port.CellsAt(out, 0) == 0) || (rqCmpAt(te, 0, out, 1) < 0) {
+		if (port.CellsAt(out, 0) == 0) || (RqCmpAt(te, 0, out, 1) < 0) {
 			port.CellsSet(out, 0, 2)
-			rqCopy(te, 0, out, 1)
-			rqCopy(d, 0, out, 4)
+			RqCopy(te, 0, out, 1)
+			RqCopy(d, 0, out, 4)
 		}
 	}
 	return port.CellsAt(out, 0)
@@ -1156,8 +1197,8 @@ func advance(st *port.Cells, msrc *port.Cells, tn int64, td int64) int32 {
 	if vtime.VtCmp(vtime.VtNum(s, 1), vtime.VtDen(s, 1), tn, td) > 0 {
 		return 0
 	}
-	rqCopy(s, 1, st, VcT0())
-	rqCopy(s, 4, st, VcM0())
+	RqCopy(s, 1, st, VcT0())
+	RqCopy(s, 4, st, VcM0())
 	port.CellsSet(st, VcPlaying(), 0)
 	if k == 1 {
 		port.CellsSet(st, vcHasEnd(), 0)
@@ -1169,7 +1210,7 @@ func anchor(st *port.Cells, msrc *port.Cells, tn int64, td int64) int32 {
 	// T0 = T, M0 = m(T).
 	var p *port.Cells = port.NewCells()
 	posAt(st, msrc, tn, td, p, 0)
-	rqCopy(p, 0, st, VcM0())
+	RqCopy(p, 0, st, VcM0())
 	vtime.VtPut(st, VcT0(), tn, td)
 	return 0
 }
@@ -1178,7 +1219,7 @@ func start(st *port.Cells, msrc *port.Cells, tn int64, td int64) int32 {
 	// HTML's play(): from the start when playback has ended.
 	anchor(st, msrc, tn, td)
 	var d *port.Cells = port.NewCells()
-	if (durOf(msrc, port.CellsAt(st, VcSrc()), d, 0) == 1) && ((port.CellsAt(st, VcLoop()) == 0) && (rqCmpAt(st, VcM0(), d, 0) >= 0)) {
+	if (durOf(msrc, port.CellsAt(st, VcSrc()), d, 0) == 1) && ((port.CellsAt(st, VcLoop()) == 0) && (RqCmpAt(st, VcM0(), d, 0) >= 0)) {
 		vtime.VtPut(st, VcM0(), int64(0), int64(1))
 	}
 	port.CellsSet(st, VcPlaying(), 1)
@@ -1213,17 +1254,17 @@ func applyRow(st *port.Cells, msrc *port.Cells, ml *port.Cells, r int32) int32 {
 	if kind == VkSrc() {
 		var d *port.Cells = port.NewCells()
 		port.CellsSet(st, VcSrc(), rowAt(ml, r, VlSrc()))
-		rqCopy(ml, b+VlValue(), st, VcM0())
+		RqCopy(ml, b+VlValue(), st, VcM0())
 		if durOf(msrc, port.CellsAt(st, VcSrc()), d, 0) == 1 {
-			if rqCmpAt(st, VcM0(), d, 0) > 0 {
-				rqCopy(d, 0, st, VcM0())
+			if RqCmpAt(st, VcM0(), d, 0) > 0 {
+				RqCopy(d, 0, st, VcM0())
 			}
 		}
 		vtime.VtPut(st, VcT0(), tn, td)
 		port.CellsSet(st, VcPlaying(), 0)
 		port.CellsSet(st, VcPoster(), 1)
 		port.CellsSet(st, vcHasEnd(), rowAt(ml, r, VlAux2()))
-		rqCopy(ml, b+VlValue2(), st, vcEnd())
+		RqCopy(ml, b+VlValue2(), st, vcEnd())
 		vtime.VtPut(st, VcRate(), int64(1), int64(1))
 		port.CellsSet(st, vcAuto(), 1)
 		if (port.CellsAt(st, VcConnected()) == 1) && ((rowAt(ml, r, VlAux()) == 1) && (port.CellsAt(st, VcSrc()) >= 0)) {
@@ -1249,10 +1290,10 @@ func applyRow(st *port.Cells, msrc *port.Cells, ml *port.Cells, r int32) int32 {
 	}
 	if kind == VkSeek() {
 		var d *port.Cells = port.NewCells()
-		rqCopy(ml, b+VlValue(), st, VcM0())
+		RqCopy(ml, b+VlValue(), st, VcM0())
 		if durOf(msrc, port.CellsAt(st, VcSrc()), d, 0) == 1 {
-			if rqCmpAt(st, VcM0(), d, 0) > 0 {
-				rqCopy(d, 0, st, VcM0())
+			if RqCmpAt(st, VcM0(), d, 0) > 0 {
+				RqCopy(d, 0, st, VcM0())
 			}
 		}
 		vtime.VtPut(st, VcT0(), tn, td)
@@ -1260,10 +1301,10 @@ func applyRow(st *port.Cells, msrc *port.Cells, ml *port.Cells, r int32) int32 {
 	}
 	if kind == VkRate() {
 		anchor(st, msrc, tn, td)
-		rqCopy(ml, b+VlValue(), st, VcRate())
+		RqCopy(ml, b+VlValue(), st, VcRate())
 	}
 	if kind == VkVolume() {
-		rqCopy(ml, b+VlValue(), st, VcVolume())
+		RqCopy(ml, b+VlValue(), st, VcVolume())
 	}
 	return 0
 }
@@ -1354,7 +1395,7 @@ func VmFrames(ml *port.Cells, msrc *port.Cells, tn int64, td int64, dpi int32, o
 				port.CellsPush(out, 0)
 				port.CellsPush(out, 0)
 				port.CellsPush(out, 0)
-				rqCopy(pos, 0, out, at+8)
+				RqCopy(pos, 0, out, at+8)
 			}
 		}
 		r += 1
@@ -1511,33 +1552,36 @@ func VmFrameImage(px []byte, straight int32, w int32, h int32, nw int32, nh int3
 }
 
 func VgStride() int32 {
-	return 15
+	return 17
 }
 
-func audible(st *port.Cells) int32 {
+func sounding(st *port.Cells) int32 {
 	stV := st.V
-	if (stV[VcConnected()] == 1) && ((stV[VcPlaying()] == 1) && ((stV[VcMuted()] == 0) && (stV[VcSrc()] >= 0))) {
+	// Connected, playing and with a source: the media runs, muted or not.
+	if (stV[VcConnected()] == 1) && ((stV[VcPlaying()] == 1) && (stV[VcSrc()] >= 0)) {
 		return 1
 	}
 	return 0
 }
 
 func segEmit(out *port.Cells, st *port.Cells, a *port.Cells, aa int32, b *port.Cells, ba int32, in *port.Cells, ia int32) int32 {
+	stV := st.V
 	// Segment [a, b) at media `in`, merged into the last one when it
-	// continues it exactly (same rate and gain, no gap in either clock).
-	if rqCmpAt(a, aa, b, ba) >= 0 {
+	// continues it exactly: the same source, rate, gain and muted state,
+	// and no gap in either clock.
+	if RqCmpAt(a, aa, b, ba) >= 0 {
 		return 0
 	}
 	var n int32 = port.CellsLen(out) / VgStride()
 	if n > 0 {
 		var p int32 = (n - 1) * VgStride()
 		var w *port.Cells = port.NewCells()
-		if (rqCmpAt(out, p+3, a, aa) == 0) && ((rqCmpAt(out, p+9, st, VcRate()) == 0) && (rqCmpAt(out, p+12, st, VcVolume()) == 0)) {
-			rqSub(vtime.VtNum(out, p+3), vtime.VtDen(out, p+3), vtime.VtNum(out, p), vtime.VtDen(out, p), w, 0)
-			rqMul(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtNum(out, p+9), vtime.VtDen(out, p+9), w, 0)
-			rqAdd(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtNum(out, p+6), vtime.VtDen(out, p+6), w, 0)
-			if rqCmpAt(w, 0, in, ia) == 0 {
-				rqCopy(b, ba, out, p+3)
+		if (RqCmpAt(out, p+3, a, aa) == 0) && ((RqCmpAt(out, p+9, st, VcRate()) == 0) && ((RqCmpAt(out, p+12, st, VcVolume()) == 0) && ((port.CellsAt(out, p+15) == stV[VcSrc()]) && (port.CellsAt(out, p+16) == stV[VcMuted()])))) {
+			RqSub(vtime.VtNum(out, p+3), vtime.VtDen(out, p+3), vtime.VtNum(out, p), vtime.VtDen(out, p), w, 0)
+			RqMul(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtNum(out, p+9), vtime.VtDen(out, p+9), w, 0)
+			RqAdd(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtNum(out, p+6), vtime.VtDen(out, p+6), w, 0)
+			if RqCmpAt(w, 0, in, ia) == 0 {
+				RqCopy(b, ba, out, p+3)
 				return 0
 			}
 		}
@@ -1548,19 +1592,21 @@ func segEmit(out *port.Cells, st *port.Cells, a *port.Cells, aa int32, b *port.C
 		port.CellsPush(out, 0)
 		i += 1
 	}
-	rqCopy(a, aa, out, at)
-	rqCopy(b, ba, out, at+3)
-	rqCopy(in, ia, out, at+6)
-	rqCopy(st, VcRate(), out, at+9)
-	rqCopy(st, VcVolume(), out, at+12)
+	RqCopy(a, aa, out, at)
+	RqCopy(b, ba, out, at+3)
+	RqCopy(in, ia, out, at+6)
+	RqCopy(st, VcRate(), out, at+9)
+	RqCopy(st, VcVolume(), out, at+12)
+	port.CellsSet(out, at+15, stV[VcSrc()])
+	port.CellsSet(out, at+16, stV[VcMuted()])
 	return 1
 }
 
 func segRun(st *port.Cells, msrc *port.Cells, cur *port.Cells, upto *port.Cells, ua int32, out *port.Cells) int32 {
-	// The clock run from `cur` to `upto`: audible stretches emitted,
-	// split where the media wraps, and the clock's own stops taken.
+	// The clock run from `cur` to `upto`: stretches where it sounds
+	// emitted, split where the media wraps, and the clock's own stops taken.
 	var guard int32 = 0
-	for (rqCmpAt(cur, 0, upto, ua) < 0) && (guard < 100000) {
+	for (RqCmpAt(cur, 0, upto, ua) < 0) && (guard < 100000) {
 		var stop *port.Cells = port.NewCells()
 		var k int32 = stopOf(st, msrc, stop)
 		var next *port.Cells = port.NewCells()
@@ -1568,12 +1614,12 @@ func segRun(st *port.Cells, msrc *port.Cells, cur *port.Cells, upto *port.Cells,
 		var d *port.Cells = port.NewCells()
 		var took int32 = 0
 		guard += 1
-		rqCopy(upto, ua, next, 0)
-		if (k > 0) && (rqCmpAt(stop, 1, next, 0) < 0) {
-			rqCopy(stop, 1, next, 0)
+		RqCopy(upto, ua, next, 0)
+		if (k > 0) && (RqCmpAt(stop, 1, next, 0) < 0) {
+			RqCopy(stop, 1, next, 0)
 			took = 1
 		}
-		if (took == 0) && ((rqCmpAt(stop, 1, next, 0) == 0) && (k > 0)) {
+		if (took == 0) && ((RqCmpAt(stop, 1, next, 0) == 0) && (k > 0)) {
 			took = 1
 		}
 		posAt(st, msrc, vtime.VtNum(cur, 0), vtime.VtDen(cur, 0), pos, 0)
@@ -1581,31 +1627,32 @@ func segRun(st *port.Cells, msrc *port.Cells, cur *port.Cells, upto *port.Cells,
 			var wrap *port.Cells = port.NewCells()
 			var w *port.Cells = port.NewCells()
 			// The next wrap: cur + (D - m(cur)) / rate.
-			rqSub(vtime.VtNum(d, 0), vtime.VtDen(d, 0), vtime.VtNum(pos, 0), vtime.VtDen(pos, 0), w, 0)
-			rqMul(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtDen(st, VcRate()), vtime.VtNum(st, VcRate()), w, 0)
-			rqAdd(vtime.VtNum(cur, 0), vtime.VtDen(cur, 0), vtime.VtNum(w, 0), vtime.VtDen(w, 0), wrap, 0)
-			if rqCmpAt(wrap, 0, next, 0) < 0 {
-				rqCopy(wrap, 0, next, 0)
+			RqSub(vtime.VtNum(d, 0), vtime.VtDen(d, 0), vtime.VtNum(pos, 0), vtime.VtDen(pos, 0), w, 0)
+			RqMul(vtime.VtNum(w, 0), vtime.VtDen(w, 0), vtime.VtDen(st, VcRate()), vtime.VtNum(st, VcRate()), w, 0)
+			RqAdd(vtime.VtNum(cur, 0), vtime.VtDen(cur, 0), vtime.VtNum(w, 0), vtime.VtDen(w, 0), wrap, 0)
+			if RqCmpAt(wrap, 0, next, 0) < 0 {
+				RqCopy(wrap, 0, next, 0)
 				took = 0
 			}
 		}
-		if audible(st) == 1 {
+		if sounding(st) == 1 {
 			segEmit(out, st, cur, 0, next, 0, pos, 0)
 		}
 		if took == 1 {
 			advance(st, msrc, vtime.VtNum(next, 0), vtime.VtDen(next, 0))
 		}
-		rqCopy(next, 0, cur, 0)
+		RqCopy(next, 0, cur, 0)
 	}
 	return 0
 }
 
 func VmSegments(ml *port.Cells, msrc *port.Cells, el int32, en int64, ed int64, out *port.Cells) int32 {
-	// Element `el`'s audible segments up to timeline time `en/ed`: the
-	// maximal stretches in which it is connected, playing, unmuted and
-	// has a source, at one rate and volume, split where a looping
-	// medium wraps (SPEC-VT 4, design 4.5). VT7 turns them into the
-	// encoder's audio list. Answers how many (`vg-stride` cells each).
+	// Element `el`'s segments up to timeline time `en/ed`: the maximal
+	// stretches in which it is connected, playing and has a source, at
+	// one source, rate, volume and muted state, split where a looping
+	// medium wraps (SPEC-VT 4, design 4.5, VT-200). A muted stretch is a
+	// segment marked muted. `nome.vtaudio` turns them into the encoder's
+	// audio plan. Answers how many (`vg-stride` cells each).
 	port.CellsDrop(out, 0)
 	var st *port.Cells = port.NewCells()
 	var cur *port.Cells = port.NewCells()
@@ -1614,17 +1661,17 @@ func VmSegments(ml *port.Cells, msrc *port.Cells, el int32, en int64, ed int64, 
 	var r int32 = 0
 	stInit(st)
 	vtime.VtPut(cur, 0, int64(0), int64(1))
-	rqPut(end, 0, en, ed)
+	RqPut(end, 0, en, ed)
 	for r < n {
 		if rowAt(ml, r, VlEl()) == el {
 			var b int32 = (r * VmStride()) + VlTime()
 			var rt *port.Cells = port.NewCells()
-			rqCopy(ml, b, rt, 0)
-			if rqCmpAt(rt, 0, end, 0) > 0 {
-				rqCopy(end, 0, rt, 0)
+			RqCopy(ml, b, rt, 0)
+			if RqCmpAt(rt, 0, end, 0) > 0 {
+				RqCopy(end, 0, rt, 0)
 			}
 			segRun(st, msrc, cur, rt, 0, out)
-			if rqCmpAt(ml, b, end, 0) <= 0 {
+			if RqCmpAt(ml, b, end, 0) <= 0 {
 				applyRow(st, msrc, ml, r)
 			}
 		}

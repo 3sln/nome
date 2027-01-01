@@ -2410,7 +2410,7 @@ static int32_t p_finish(void *session, nome_write_fn w, void *wu, int64_t *writt
 }
 static void p_close(void *session) { ((probe *)session)->closed++; }
 static nome_encoder probe_table(probe *p) {
-    nome_encoder e = {p, "probe", "rgba8", 1, p_open, p_frame, p_finish, NULL, p_close};
+    nome_encoder e = {p, "probe", "rgba8", 1, 0, p_open, p_frame, p_finish, NULL, p_close};
     return e;
 }
 static const char *ENCODER_DOC = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":["
@@ -2452,6 +2452,81 @@ static int32_t re_each(void *user, const nome_picture *p) {
     free(got.b);
     return 0;
 }
+/* VT7: an encoder that takes audio records the plan and the source bytes it is opened with. */
+typedef struct { char json[8192]; int sources; int blobs; char blob[64]; int opened; } aprobe;
+static int32_t a_open(void *user, const nome_stream_info *info, nome_write_fn w, void *wu, void **session, char *error, int32_t cap) {
+    aprobe *p = user; (void)w; (void)wu; (void)error; (void)cap;
+    p->opened++;
+    snprintf(p->json, sizeof p->json, "%s", info->audio ? info->audio : "");
+    p->sources = info->audio_sources;
+    for (int i = 0; i < info->audio_sources; i++) if (info->audio_blobs[i].bytes) {
+        p->blobs++;
+        snprintf(p->blob, sizeof p->blob, "%.*s", (int)info->audio_blobs[i].len, (const char *)info->audio_blobs[i].bytes);
+    }
+    *session = p;
+    return 0;
+}
+static int32_t a_frame(void *session, const nome_picture *f, nome_write_fn w, void *wu, char *error, int32_t cap) {
+    (void)session; (void)f; (void)w; (void)wu; (void)error; (void)cap;
+    return 0;
+}
+static int32_t a_finish(void *session, nome_write_fn w, void *wu, int64_t *written, char *error, int32_t cap) {
+    (void)session; (void)w; (void)wu; (void)error; (void)cap;
+    *written = 0;
+    return 0;
+}
+static nome_encoder audio_table(aprobe *p) {
+    nome_encoder e = {p, "audio-probe", "rgba8", 1, 1, a_open, a_frame, a_finish, NULL, NULL};
+    return e;
+}
+static const char *AUDIO_DOC_FMT = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"16x16\",\"fps\":10,\"duration\":\"1s\",\"cues\":["
+    "{\"id\":\"p\",\"at\":\"0.5s\",\"op\":\"pause\",\"target\":\"#a\"}]}</script></head><body><audio id=\"a\" src=\"%s\" autoplay></audio></body></html>";
+static int count_of(const char *hay, const char *needle) {
+    int n = 0;
+    for (const char *at = hay; (at = strstr(at, needle)); at += strlen(needle)) n++;
+    return n;
+}
+static int diag_count(nome_scene *sc, const char *name) {
+    int32_t n = 0, k = 0;
+    nome_diagnostic *d = nome_scene_diagnostics(sc, &n);
+    for (int32_t i = 0; i < n; i++) if (!strcmp(d[i].name.ptr, name)) k++;
+    nome_diagnostics_free(d, n);
+    return k;
+}
+static nome_scene *audio_scene(const char *src) {
+    char doc[2048];
+    snprintf(doc, sizeof doc, AUDIO_DOC_FMT, src);
+    return scene_of(0, 0, doc);
+}
+/* VT7's audio arms of the `encoder` scenario: `audio`, `dropped-once`, `unloaded`. */
+static void audio_arms(void) {
+    nome_scene *sc = audio_scene("data:,tone");
+    nome_str *blobs = NULL; int32_t bn = 0;
+    nome_str want = nome_scene_audio(sc, "", 0, "", 0, &blobs, &bn);
+    aprobe p; memset(&p, 0, sizeof p);
+    nome_encoder t = audio_table(&p);
+    int64_t rc = nome_scene_encode(sc, "", 0, "", 0, "", 0, &t, put, &(buf){0, 0, 0});
+    if (rc >= 0 && want.len > 0 && bn == 1 && blobs[0].len == 4 && !strcmp(blobs[0].ptr, "tone") && p.opened == 1
+        && !strcmp(p.json, want.ptr) && p.sources == 1 && p.blobs == 1 && !strcmp(p.blob, "tone")
+        && count_of(p.json, "\"element\":") == 1 && strstr(p.json, "\"samples\": 48000") && strstr(p.json, "\"length\": 24000")
+        && strstr(p.json, "\"muted\": false")) printf(" audio");
+    else printf(" not-audio(%lld %d %d %d %d)", (long long)rc, (int)want.len, bn, p.sources, count_of(p.json, "\"element\":"));
+    nome_str_free(want); nome_audio_blobs_free(blobs, bn);
+    nome_scene *quiet = audio_scene("data:,tone");
+    buf b1 = gif(quiet), b2 = gif(quiet);
+    int dq = diag_count(quiet, "vt-audio-dropped"), ds = diag_count(sc, "vt-audio-dropped");
+    if (b1.n > 0 && b2.n > 0 && dq == 1 && ds == 0) printf(" dropped-once");
+    else printf(" not-dropped-once(%zu %zu %d %d)", b1.n, b2.n, dq, ds);
+    free(b1.b); free(b2.b);
+    nome_scene *gone = audio_scene("https://nowhere.test/a.wav");
+    aprobe q; memset(&q, 0, sizeof q);
+    t = audio_table(&q);
+    int64_t rg = nome_scene_encode(gone, "", 0, "", 0, "", 0, &t, put, &(buf){0, 0, 0});
+    int loads = diag_count(gone, "vt-media-load");
+    if (rg >= 0 && q.sources == 0 && count_of(q.json, "\"element\":") == 0 && loads == 1 && strstr(q.json, "\"samples\": 48000")) printf(" unloaded");
+    else printf(" not-unloaded(%lld %d %d %d)", (long long)rg, q.sources, count_of(q.json, "\"element\":"), loads);
+    nome_scene_free(quiet); nome_scene_free(gone); nome_scene_free(sc);
+}
 /* The `encoder` scenario of kin/scripts/limits, word for word. */
 static void encoder_scenario(void) {
     char w[256];
@@ -2490,8 +2565,10 @@ static void encoder_scenario(void) {
     char ok[32];
     snprintf(ok, sizeof ok, "ok %d", dn);
     int32_t rrc = nome_scene_frames(sc, "", 0, "", 0, "", 0, re_each, NULL);
-    if (wrc == 0 && rrc == 0 && re_want.n > 0 && re_calls > 1 && !strcmp(re_inner, ok)) printf(" reentrant\n");
-    else printf(" not-reentrant(%d %d %s %d)\n", wrc, rrc, re_inner, re_calls);
+    if (wrc == 0 && rrc == 0 && re_want.n > 0 && re_calls > 1 && !strcmp(re_inner, ok)) printf(" reentrant");
+    else printf(" not-reentrant(%d %d %s %d)", wrc, rrc, re_inner, re_calls);
+    audio_arms();
+    printf("\n");
     nome_scene_free(sc); nome_scene_free(limited); nome_scene_free(wide);
 }
 int main(int argc, char **argv) {
@@ -2643,6 +2720,61 @@ static std::string gif(const nome::Scene &sc) {
     try { sc.encode({}, {}, g, out); } catch (const nome::Error &) { return ""; }
     return out.str();
 }
+/* VT7: an encoder that takes audio records the plan it is opened with. */
+struct AudioProbe : nome::Encoder {
+    nome::AudioPlan plan;
+    bool opened = false;
+    std::string name() const override { return "audio-probe"; }
+    nome::EncoderCapabilities capabilities() const override { nome::EncoderCapabilities c; c.audio = true; return c; }
+    std::unique_ptr<nome::EncoderSession> open(const nome::StreamInfo &info, nome::Writer &) override {
+        plan = info.audio; opened = true;
+        struct S : nome::EncoderSession {
+            void frame(const nome::Picture &, nome::Writer &) override {}
+            int64_t finish(nome::Writer &) override { return 0; }
+        };
+        return std::unique_ptr<nome::EncoderSession>(new S());
+    }
+};
+static int count_of(const std::string &hay, const std::string &needle) {
+    int n = 0;
+    for (size_t at = hay.find(needle); at != std::string::npos; at = hay.find(needle, at + needle.size())) n++;
+    return n;
+}
+static int diag_count(const nome::Scene &sc, const std::string &name) {
+    int k = 0;
+    for (const auto &d : sc.diagnostics()) if (d.name == name) k++;
+    return k;
+}
+static nome::Scene audio_scene(nome::Engine &e, const std::string &src) {
+    return e.scene("<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"16x16\",\"fps\":10,\"duration\":\"1s\",\"cues\":["
+        "{\"id\":\"p\",\"at\":\"0.5s\",\"op\":\"pause\",\"target\":\"#a\"}]}</script></head><body><audio id=\"a\" src=\"" + src + "\" autoplay></audio></body></html>");
+}
+static std::string audio_arms(nome::Engine &e) {
+    std::string out;
+    nome::Scene sc = audio_scene(e, "data:,tone");
+    std::ostringstream sink;
+    try {
+        nome::AudioPlan want = sc.audio({});
+        AudioProbe p;
+        sc.encode({}, {}, p, sink);
+        if (p.opened && p.plan.blobs.size() == 1 && p.plan.blobs[0] && *p.plan.blobs[0] == "tone" && p.plan.json == want.json
+            && want.blobs.size() == 1 && want.blobs[0] && *want.blobs[0] == "tone" && count_of(p.plan.json, "\"element\":") == 1
+            && p.plan.json.find("\"samples\": 48000") != std::string::npos && p.plan.json.find("\"length\": 24000") != std::string::npos
+            && p.plan.json.find("\"muted\": false") != std::string::npos) out += " audio";
+        else out += " not-audio(" + std::to_string(p.plan.blobs.size()) + ")";
+    } catch (const nome::Error &x) { out += " not-audio(" + word(x) + ")"; }
+    nome::Scene quiet = audio_scene(e, "data:,tone");
+    bool a = !gif(quiet).empty(), b = !gif(quiet).empty();
+    out += a && b && diag_count(quiet, "vt-audio-dropped") == 1 && diag_count(sc, "vt-audio-dropped") == 0 ? " dropped-once" : " not-dropped-once";
+    nome::Scene gone = audio_scene(e, "https://nowhere.test/a.wav");
+    try {
+        AudioProbe q;
+        gone.encode({}, {}, q, sink);
+        out += q.plan.blobs.empty() && count_of(q.plan.json, "\"element\":") == 0 && diag_count(gone, "vt-media-load") == 1
+            && q.plan.json.find("\"samples\": 48000") != std::string::npos ? " unloaded" : " not-unloaded";
+    } catch (const nome::Error &x) { out += " not-unloaded(" + word(x) + ")"; }
+    return out;
+}
 static void encoder_scenario() {
     nome::Config cfg;
     nome::Engine e(cfg);
@@ -2689,6 +2821,7 @@ static void encoder_scenario() {
         });
         out += !want.empty() && calls > 1 && inner == ok ? " reentrant" : " not-reentrant(" + inner + " " + std::to_string(calls) + ")";
     } catch (const nome::Error &x) { out += " not-reentrant(" + word(x) + ")"; }
+    out += audio_arms(e);
     std::printf("%s\n", out.c_str());
 }
 int main(int argc, char **argv) {

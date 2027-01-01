@@ -922,8 +922,10 @@ enc_want=$(sed -n 's/^ *"\(refused:encoder-failed[^"]*\)"$/\1/p' "$repo/kin/scri
 # cannot re-enter: while an encoder or picture request is pending, the pod
 # answers any other invoke with "answer the pending raster request before
 # invoking another var", and the one worker thread is inside the sequence. So
-# the word is not claimed here; the rest are checked as `bb limits` says them.
-enc_want=${enc_want% reentrant}
+# the word is not claimed here; the rest are checked as `bb limits` says them
+# (VT7's `audio dropped-once unloaded` too: the plan's JSON and each source's hex
+# arrive in `encoder-open`, and `scene-audio` answers the same plan).
+enc_want=$(printf '%s' "$enc_want" | sed 's/ reentrant//')
 cat > "$work/vt.clj" <<CLJ
 (require '[babashka.pods :as pods])
 (pods/load-pod "$work/pod/nome-pod")
@@ -1002,6 +1004,39 @@ cat >> "$work/vt.clj" <<'CLJ'
                "{\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>"
                "<style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>"))
 (defn gif [sc] (try (nome/scene-encode sc {} nil "gif") (catch Exception x (ex-message x))))
+(defn audio-doc [src]
+  (str "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"16x16\",\"fps\":10,\"duration\":\"1s\",\"cues\":["
+       "{\"id\":\"p\",\"at\":\"0.5s\",\"op\":\"pause\",\"target\":\"#a\"}]}</script></head><body><audio id=\"a\" src=\"" src "\" autoplay></audio></body></html>"))
+(defn run-audio [sc]
+  (loop [r (nome/encode-start sc {} nil {:name "audio-probe" :formats ["rgba8"] :alpha true :audio true}) open nil]
+    (case (:kind r)
+      "encoder-open" (recur (nome/encoder-answer nil) (:encoder-open r))
+      "encoder-frame" (recur (nome/encoder-answer nil) open)
+      "encoder-finish" (recur (nome/encoder-answer nil) open)
+      "done" open)))
+(defn count-of [s sub] (count (re-seq (re-pattern (java.util.regex.Pattern/quote sub)) s)))
+(defn diag-count [sc n] (count (filter #(= n (:name %)) (nome/scene-diagnostics sc))))
+(defn audio-words []
+  (let [sc (nome/scene e (audio-doc "data:,tone") nil)
+        want (try (nome/scene-audio sc {}) (catch Exception x x))
+        o (try (run-audio sc) (catch Exception x x))
+        audio (if (map? o) (:audio o) "")
+        blobs (if (map? o) (:audio-blobs o) [])
+        w1 (if (and (map? want) (= (:json want) audio) (= ["746f6e65"] blobs) (= ["746f6e65"] (:blobs want))
+                    (= 1 (count-of audio "\"element\":")) (str/includes? audio "\"samples\": 48000")
+                    (str/includes? audio "\"length\": 24000") (str/includes? audio "\"muted\": false"))
+             "audio" (str "not-audio" (pr-str [(when (instance? Exception want) (ex-message want)) (when (instance? Exception o) (ex-message o)) blobs])))
+        quiet (nome/scene e (audio-doc "data:,tone") nil)
+        g1 (gif quiet) g2 (gif quiet)
+        w2 (if (and (re-matches #"[0-9a-f]+" g1) (re-matches #"[0-9a-f]+" g2) (= 1 (diag-count quiet "vt-audio-dropped")) (zero? (diag-count sc "vt-audio-dropped")))
+             "dropped-once" (str "not-dropped-once" (pr-str [(diag-count quiet "vt-audio-dropped") (diag-count sc "vt-audio-dropped")])))
+        gone (nome/scene e (audio-doc "https://nowhere.test/a.wav") nil)
+        o2 (try (run-audio gone) (catch Exception x x))
+        a2 (if (map? o2) (:audio o2) "")
+        w3 (if (and (map? o2) (empty? (:audio-blobs o2)) (zero? (count-of a2 "\"element\":")) (= 1 (diag-count gone "vt-media-load"))
+                    (str/includes? a2 "\"samples\": 48000"))
+             "unloaded" (str "not-unloaded" (pr-str [(when (instance? Exception o2) (ex-message o2)) (diag-count gone "vt-media-load")])))]
+    [w1 w2 w3]))
 (let [sc (nome/scene e edoc nil)
       first-gif (gif sc)
       a (run-encoder sc {:fail-open true :st (atom {})})
@@ -1016,7 +1051,7 @@ cat >> "$work/vt.clj" <<'CLJ'
              (if (zero? (:next @lst 0)) l (str "framed-past-the-limit(" (:next @lst) ")"))
              (if (and (= w "no-error") (:order q) (= (:next q) (:frames q) 20) (= 1 (:finished q))) "serial" (str "not-serial" (pr-str [w q])))
              (if (and (> (count first-gif) 200) (= first-gif (gif sc) (gif wide))) "reused" "not-reused")]
-      got (str/join " " words)]
+      got (str/join " " (concat words (audio-words)))]
   (check (= got enc-want) (str "the encoder scenario -- " got) enc-want))
 ;; a stop answered to a picture request is the frames-start's error, and the pod lives
 (let [r (try (loop [r (nome/frames-start hold {} nil)]

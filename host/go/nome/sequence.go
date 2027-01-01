@@ -55,7 +55,7 @@ func (s *Scene) Frames(seq Sequence, settings map[string]string, each func(f Pic
 			panic(r)
 		}
 	}()
-	s.sequence(seq, settings, []string{"rgba8"}, func(StreamInfo) error { return nil }, func(f Picture) error {
+	s.sequence(seq, settings, []string{"rgba8"}, audioNone, func(StreamInfo) error { return nil }, func(f Picture) error {
 		if e := each(f); e != nil {
 			panic(stopSequence{e})
 		}
@@ -83,7 +83,11 @@ func (s *Scene) Encode(seq Sequence, settings map[string]string, enc Encoder, w 
 		}
 	}
 	straight := false
-	s.sequence(seq, settings, caps.Formats, func(info StreamInfo) error {
+	audio := audioDropped
+	if caps.Audio {
+		audio = audioTaken
+	}
+	s.sequence(seq, settings, caps.Formats, audio, func(info StreamInfo) error {
 		straight = vtenc.VeStraight([]byte(info.Format.Name)) == 1
 		var e error
 		session, e = enc.Open(info, w)
@@ -139,8 +143,17 @@ type seqPicture struct {
 	media *port.Cells
 }
 
+// What a sequence does with its audio plan (VT7): nothing but hand it over
+// without bytes (Frames), load every source's bytes (an encoder that takes
+// audio), or say `vt-audio-dropped` when it has sound (one that does not).
+const (
+	audioNone = iota
+	audioTaken
+	audioDropped
+)
+
 // sequence plans seq, opens the stream and renders it.
-func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
+func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string, audio int,
 	open func(StreamInfo) error, each func(Picture) error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,6 +224,16 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 		pics = append(pics, seqPicture{index: i, span: 1, count: c, time: t, media: rows})
 		last = print
 	}
+	var sound AudioPlan
+	func() {
+		leave := se.e.cfg.execution.Enter()
+		defer leave()
+		var cells *port.Cells
+		sound, cells = s.audioPlan(plan, audio == audioTaken)
+		if audio == audioDropped {
+			s.audioDropped(cells)
+		}
+	}()
 	rate, start, length := port.NewBytes(), port.NewBytes(), port.NewBytes()
 	vtseq.VsRateText(plan, rate)
 	vtseq.VsStartText(plan, start)
@@ -219,7 +242,7 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 	s.unlocked(func() {
 		err = open(StreamInfo{Width: int(w), Height: int(h), Fps: string(rate.V), Start: Time{string(start.V)},
 			Duration: Time{string(length.V)}, Frames: int(count), Pictures: len(pics), DPI: int(dpi),
-			Format: format, Audio: []AudioSegment{}})
+			Format: format, Audio: sound})
 	})
 	if err != nil {
 		panic(err)

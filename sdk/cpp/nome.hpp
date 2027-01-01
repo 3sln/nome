@@ -1124,10 +1124,20 @@ using Settings = std::map<std::string, std::string>;
 /// What an encoder is opened with: the raster size, the exact rate "N/D",
 /// the first frame's time and the duration, frame and picture counts, the
 /// raster dpi, and the frame format chosen from the encoder's.
+struct StreamInfo;
+/// A sequence's sound (VT7), which nome mixes none of: `json` is the plan's
+/// canonical JSON (rate, channels, layout, start, duration, samples, sources
+/// [{source,url,file}], segments [...]), the same bytes on every host;
+/// `blobs[i]` is plan source i's bytes, empty when the encoder takes no audio.
+struct AudioPlan {
+    std::string json;
+    std::vector<std::optional<std::string>> blobs;
+};
 struct StreamInfo {
     uint32_t width = 0, height = 0;
     std::string fps, start, duration, format;
     int32_t frames = 0, pictures = 0, dpi = 0;
+    AudioPlan audio;
 };
 /// One picture: sequence frames `index` .. `index + span - 1`, the first at
 /// `time`; `size` bytes of RGBA8 at `pixels`, valid for the call; `damage`,
@@ -1144,6 +1154,9 @@ struct Picture {
 struct EncoderCapabilities {
     std::vector<std::string> formats{"rgba8"};
     bool alpha = true;
+    /// Whether it takes audio: false, and a scene with sound adds `vt-audio-dropped`
+    /// (once) and the plan's `blobs` are empty.
+    bool audio = false;
 };
 /// Where an encoder's bytes go: the caller's writer. `write` throws when the
 /// writer refused them.
@@ -1193,13 +1206,25 @@ inline StreamInfo stream_info(const nome_stream_info *i) {
     s.fps = i->fps ? i->fps : ""; s.start = i->start ? i->start : ""; s.duration = i->duration ? i->duration : "";
     s.format = i->format ? i->format : "";
     s.frames = i->frames; s.pictures = i->pictures; s.dpi = i->dpi;
+    s.audio.json = i->audio ? i->audio : "";
+    for (int32_t k = 0; k < i->audio_sources; k++) {
+        const nome_audio_blob &b = i->audio_blobs[k];
+        if (b.bytes) s.audio.blobs.emplace_back(std::string(reinterpret_cast<const char *>(b.bytes), b.len));
+        else s.audio.blobs.emplace_back(std::nullopt);
+    }
     return s;
 }
-inline nome_stream_info stream_info(const StreamInfo &s) {
+inline nome_stream_info stream_info(const StreamInfo &s, std::vector<nome_audio_blob> &store) {
     nome_stream_info i{};
     i.width = s.width; i.height = s.height;
     i.fps = s.fps.c_str(); i.start = s.start.c_str(); i.duration = s.duration.c_str(); i.format = s.format.c_str();
     i.frames = s.frames; i.pictures = s.pictures; i.dpi = s.dpi;
+    i.audio = s.audio.json.c_str();
+    store.clear();
+    for (const auto &b : s.audio.blobs)
+        store.push_back(b ? nome_audio_blob{reinterpret_cast<const uint8_t *>(b->data()), b->size()} : nome_audio_blob{nullptr, 0});
+    i.audio_sources = static_cast<int32_t>(store.size());
+    i.audio_blobs = store.data();
     return i;
 }
 inline Picture picture(const nome_picture *p) {
@@ -1244,10 +1269,12 @@ public:
             at = end + 1;
         }
         c.alpha = raw_->alpha != 0;
+        c.audio = raw_->audio != 0;
         return c;
     }
     std::unique_ptr<EncoderSession> open(const StreamInfo &info, Writer &out) override {
-        nome_stream_info i = detail::stream_info(info);
+        std::vector<nome_audio_blob> store;
+        nome_stream_info i = detail::stream_info(info, store);
         void *session = nullptr;
         char why[512] = {0};
         if (raw_->open(raw_->user, &i, out.fn(), out.user(), &session, why, sizeof why) != 0) throw std::runtime_error(why);
@@ -1349,6 +1376,7 @@ public:
         t.name = e.name.c_str();
         t.formats = e.formats.c_str();
         t.alpha = caps.alpha ? 1 : 0;
+        t.audio = caps.audio ? 1 : 0;
         t.open = [](void *user, const nome_stream_info *info, nome_write_fn fn, void *wu, void **session, char *error, int32_t cap) -> int32_t {
             return detail::raster_guard(error, cap, [&] {
                 Writer out(fn, wu);
@@ -1385,6 +1413,23 @@ public:
             out.write(reinterpret_cast<const char *>(bytes), static_cast<std::streamsize>(len));
             return static_cast<bool>(out);
         });
+    }
+    /// The sequence's audio plan (VT7) with every source's bytes: what an
+    /// encoder that takes audio is opened with. Renders no frame.
+    AudioPlan audio(const Sequence &seq) const {
+        nome_str *blobs = nullptr;
+        int32_t n = 0;
+        nome_str j = nome_scene_audio(raw_, seq.range.data(), detail::len(seq.range), seq.fps.data(), detail::len(seq.fps), &blobs, &n);
+        if (!j.ptr || j.len <= 0) {  // a plan is never empty text; empty is the error
+            nome_str_free(j);
+            throw detail::last_failure();
+        }
+        AudioPlan out;
+        out.json.assign(j.ptr, static_cast<size_t>(j.len));
+        for (int32_t k = 0; k < n; k++) out.blobs.emplace_back(std::string(blobs[k].ptr, static_cast<size_t>(blobs[k].len)));
+        nome_str_free(j);
+        nome_audio_blobs_free(blobs, n);
+        return out;
     }
     /// Closes the scene's media sessions (a scene made with a MediaDecoder holds
     /// one a source); it renders again after, reopening them. Throws

@@ -275,3 +275,28 @@ next_picture     the iterator's step (see `sequence`)
 #   invoke's reply and resumed with `decoder-answer` (the raster-start pattern).
 # - JavaScript: `Config.mediaDecoder` (async decoders), `Scene.close()`; the
 #   module asks for media with the resources' -4 retry (`nome_media_wanted`).
+
+# VT7: THE AUDIO PLAN at the encoder port. nome mixes no audio: a sequence's
+# plan (segments and each source's bytes) is computed in kin (`nome.vtaudio`)
+# and handed to the encoder at open (`StreamInfo.audio`); `Scene.audio` answers
+# the same plan with no encoder, and an `Encoder` says whether it takes it
+# (`EncoderCapabilities.audio`; without it a scene with sound adds
+# `vt-audio-dropped`, once, and the sources carry no bytes). The plan's
+# canonical JSON is the same bytes on every host. The wrappers:
+# - C: `nome_stream_info` gains `audio` (the JSON), `audio_sources` and
+#   `audio_blobs` (`nome_audio_blob` {bytes, len}; NULL bytes when the
+#   encoder's new `audio` flag is 0); `nome_scene_audio` answers the JSON and,
+#   through `blobs`/`blob_count`, a `nome_str` a source, freed with
+#   `nome_audio_blobs_free`.
+# - C++: `StreamInfo::audio`/`AudioPlan` {json, blobs}, `EncoderCapabilities::audio`,
+#   `Scene::audio`.
+# - Dart: `StreamInfo.audio` (`AudioPlan` {json, blobs}), `EncoderCapabilities.audio`,
+#   `Scene.audio`.
+# - The pod: `encoder-open` carries `audio` (the JSON text) and `audio-blobs`
+#   (hex or null a source); `encode-start`'s encoder map takes `audio`;
+#   `scene-audio` answers `{json, blobs}`.
+# - JavaScript: the module loads no bytes (it cannot block): `info.audio` is the
+#   plan parsed (`plan.json` keeps the canonical text), each source's `blob` a
+#   Uint8Array the SDK fetched through the engine's resolvers (a source that
+#   does not load is told to the module, which plans again without it);
+#   `Scene.audio(seq)`, `capabilities.audio`.

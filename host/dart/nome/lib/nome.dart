@@ -12,4 +12,4 @@
 library;
 
 export 'src/api.dart'
-    show Diagnostic, Encoder, EncoderCapabilities, EncoderOutput, EncoderSession, ExpandContext, Expander, ExpanderAnswer, Generator, GeneratorFrame, GeneratorRows, MediaDecoder, MediaFrame, MediaInfo, MediaRequest, MediaSession, Medium, Nome, NomeConfig, NomeException, PackDecision, PackHandler, PackRequest, PackSource, PackStatus, PacksMode, Picture, RasterBackend, RasterDamage, RasterFrameFormat, RasterRect, RasterResource, RasterSession, RasterUnit, Scene, Sequence, SheetOrigin, StreamInfo, Stylesheet, renderPdf;
+    show AudioPlan, Diagnostic, Encoder, EncoderCapabilities, EncoderOutput, EncoderSession, ExpandContext, Expander, ExpanderAnswer, Generator, GeneratorFrame, GeneratorRows, MediaDecoder, MediaFrame, MediaInfo, MediaRequest, MediaSession, Medium, Nome, NomeConfig, NomeException, PackDecision, PackHandler, PackRequest, PackSource, PackStatus, PacksMode, Picture, RasterBackend, RasterDamage, RasterFrameFormat, RasterRect, RasterResource, RasterSession, RasterUnit, Scene, Sequence, SheetOrigin, StreamInfo, Stylesheet, renderPdf;

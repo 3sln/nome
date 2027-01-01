@@ -1,0 +1,1 @@
+--base=https://vt.test/m/ --root=test/vt/audio-dropped --decoder=test --at=0s --audio=0s..0.5s@ --sequence=0s..0.5s@

@@ -9,6 +9,7 @@ mod expander;
 mod json;
 mod sequence;
 mod decoder;
+mod encoder;
 use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
 
 /// An engine error as the CLI prints it: its sentence (D1484; `main` adds `nome: `).
@@ -16,7 +17,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome input.html --timeline T.json -o out.gif|out.apng|frames/%05d.png|out.mp4 [--fps RATE] [--range A..B] [--size WxH|--output-scale S] [--quality thumbnail|draft|preview|review|master] [--encoder exec:[\"PROGRAM\",\"ARG\",...]] [--decoder ffmpeg|exec:[\"PROGRAM\",\"{input}\",...]]\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome input.html --timeline T.json -o out.gif|out.apng|frames/%05d.png|out.mp4 [--fps RATE] [--range A..B] [--size WxH|--output-scale S] [--quality thumbnail|draft|preview|review|master] [--encoder ffmpeg|exec:[\"PROGRAM\",\"ARG\",...,\"{audio}\",...]] [--decoder ffmpeg|exec:[\"PROGRAM\",\"{input}\",...]]\n       nome timeline check T.json [--html DOC.html [--root DIR] [--decoder ...] [--json]] | fmt T.json [-w]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -264,7 +265,7 @@ fn render_sequence(cfg: &Config, source: &Input, timeline: Option<PathBuf>, opts
                    output: &std::path::Path) -> Result<(), String> {
     let Input::Html(html) = source else { return Err("a sequence renders an HTML document's scene".into()) };
     if sequence::is_video(output) && opts.encoder.is_none() {
-        return Err(format!("vt-encoder-required: nome ships no video encoder, so -o {} needs --encoder exec:[\"PROGRAM\",...] (ffmpeg reads the frames as -f rawvideo -pix_fmt rgba -s {{width}}x{{height}} -r {{fps}} -i -); or write .gif, .apng or frames/%05d.png",
+        return Err(format!("vt-encoder-required: nome ships no video encoder, so -o {} needs --encoder ffmpeg (the stock recipe) or --encoder exec:[\"PROGRAM\",...] (ffmpeg reads the frames as -f rawvideo -pix_fmt rgba -s {{width}}x{{height}} -framerate {{fps}} -i -); or write .gif, .apng or frames/%05d.png",
             output.display()));
     }
     let text = match &timeline {
@@ -284,6 +285,8 @@ fn render_sequence(cfg: &Config, source: &Input, timeline: Option<PathBuf>, opts
 }
 
 const TIMELINE_USAGE: &str = "nome timeline check TIMELINE.json [--html DOC.html] [--strict]   the timeline's diagnostics (FILE:LINE:COL: severity: name: message); exit 1 on an error
+nome timeline check TIMELINE.json --html DOC.html --json [--root DIR] [--decoder ffmpeg|exec:[...]] [--range A..B] [--fps RATE]
+                                                                   the same as JSON, with the scene's audio plan (the encoder's `{audio}`)
 nome timeline fmt TIMELINE.json [-w]                               the canonical form, to stdout or (-w) back into the file";
 
 /// `nome timeline check|fmt` (VT1): a timeline read alone, or against the
@@ -295,10 +298,17 @@ fn timeline_command(argv: &[String]) -> Result<(), String> {
     let sub = args.next().map(String::as_str).unwrap_or("--help");
     if ["--help", "-h", "help"].contains(&sub) { println!("{TIMELINE_USAGE}"); return Ok(()); }
     let (mut file, mut html, mut strict, mut write) = (None, None, false, false);
+    let (mut json_out, mut root, mut dec, mut range, mut fps): (bool, Option<PathBuf>, Option<decoder::Spec>, String, String) =
+        (false, None, None, String::new(), String::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--html" if sub == "check" => html = Some(PathBuf::from(args.next().ok_or("--html requires a value")?)),
             "--strict" if sub == "check" => strict = true,
+            "--json" if sub == "check" => json_out = true,
+            "--root" if sub == "check" => root = Some(PathBuf::from(args.next().ok_or("--root requires a value")?)),
+            "--decoder" if sub == "check" => dec = Some(decoder::parse(args.next().ok_or("--decoder requires a value")?)?),
+            "--range" if sub == "check" => range = args.next().ok_or("--range requires a value")?.clone(),
+            "--fps" if sub == "check" => fps = args.next().ok_or("--fps requires a value")?.clone(),
             "-w" if sub == "fmt" => write = true,
             a if a.starts_with('-') => return Err(format!("unknown option {a}\n{TIMELINE_USAGE}")),
             a => { if file.replace(PathBuf::from(a)).is_some() { return Err("one timeline is required".into()); } }
@@ -309,6 +319,23 @@ fn timeline_command(argv: &[String]) -> Result<(), String> {
     let doc = match &html { Some(p) => fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?, None => String::new() };
     let mut cfg = Config::new();
     if strict { cfg.setting("strict-timeline", "on").map_err(said)?; }
+    // VT7: WITH THE DOCUMENT, its media resolve against its own URL (and
+    // `--root`'s files), and `--decoder` says what they are, so the audio
+    // plan is the one an encode would get.
+    if let Some(p) = &html {
+        let abs = fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let path = abs.to_str().ok_or("the document's path must be UTF-8")?.replace('\\', "/");
+        let mut url = if path.starts_with('/') { "file://".to_owned() } else { "file:///".to_owned() };
+        for b in path.bytes() {
+            if b.is_ascii_alphanumeric() || b"/-._~:".contains(&b) { url.push(b as char); } else { url.push_str(&format!("%{b:02X}")); }
+        }
+        cfg.base_url = url;
+        let dir = root.clone().unwrap_or_else(|| abs.parent().map(PathBuf::from).unwrap_or_default());
+        let resolver = resources::files(dir.to_str().ok_or("--root must be UTF-8")?, &[]);
+        cfg.resolver("file", move |u| resolver(u));
+    }
+    if let Some(d) = &dec { cfg.media_decoder(Some(decoder::make(d))); }
+    if json_out && html.is_none() { return Err("--json needs --html: the audio plan is the document's".into()); }
     let engine = Engine::new(&cfg);
     let scene = engine.scene(&doc, Some(&text)).map_err(said)?;
     // WITH THE DOCUMENT, every event group is walked (VT4, VT-142): what a
@@ -322,6 +349,30 @@ fn timeline_command(argv: &[String]) -> Result<(), String> {
         .collect();
     let errors = shown.iter().filter(|d| d.severity == "error").count();
     match sub {
+        "check" if json_out => {
+            let audio = scene.audio(&nome::Sequence { range, fps });
+            let closed = scene.close();
+            let shown: Vec<_> = scene.diagnostics().into_iter().collect();
+            let q = |v: &str| json::Json::quote(v);
+            let mut out = String::from("{\n  \"diagnostics\": [");
+            for (i, d) in shown.iter().enumerate() {
+                out.push_str(if i == 0 { "\n    " } else { ",\n    " });
+                out.push_str(&format!("{{\"severity\": {}, \"name\": {}, \"message\": {}, \"cue\": {}, \"pointer\": {}, \"line\": {}, \"col\": {}}}",
+                    q(&d.severity), q(&d.name), q(&d.message), q(&d.cue), q(&d.pointer), d.line, d.col));
+            }
+            out.push_str(if shown.is_empty() { "],\n" } else { "\n  ],\n" });
+            match &audio {
+                // THE PLAN IS kin's JSON AS IT IS, indented under its key.
+                Ok(p) => { out.push_str("  \"audio\": "); out.push_str(&p.json.trim_end().replace('\n', "\n  ")); out.push('\n'); }
+                Err(e) => out.push_str(&format!("  \"audio\": null,\n  \"audio-refused\": {}\n", q(&e.to_string()))),
+            }
+            out.push_str("}\n");
+            print!("{out}");
+            closed.map_err(said)?;
+            let errors = shown.iter().filter(|d| d.severity == "error").count();
+            if errors > 0 { return Err(format!("{}: {errors} error(s)", file.display())); }
+            Ok(())
+        }
         "check" => {
             for d in &shown {
                 println!("{}:{}:{}: {}: {}: {}", file.display(), d.line, d.col, d.severity, d.name, d.message);
@@ -417,7 +468,7 @@ fn run() -> Result<(), String> {
     let (mut timeline, mut scene_at, mut scene_size): (Option<PathBuf>, Option<String>, Option<String>) = (None, None, None);
     // VT5: a frame sequence (`-o out.gif|out.apng|frames/%05d.png`, or a
     // video container through `--encoder exec:[...]`).
-    let (mut seq_fps, mut seq_range, mut seq_quality, mut seq_encoder): (Option<String>, Option<String>, Option<String>, Option<Vec<String>>) = (None, None, None, None);
+    let (mut seq_fps, mut seq_range, mut seq_quality, mut seq_encoder): (Option<String>, Option<String>, Option<String>, Option<encoder::Spec>) = (None, None, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--timeline" => timeline = Some(PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?)),
@@ -426,7 +477,7 @@ fn run() -> Result<(), String> {
             "--fps" => seq_fps = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             "--range" => seq_range = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             "--quality" => seq_quality = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
-            "--encoder" => seq_encoder = Some(sequence::parse_encoder(&args.next().ok_or_else(|| format!("{arg} requires a value"))?)?),
+            "--encoder" => seq_encoder = Some(encoder::parse(&args.next().ok_or_else(|| format!("{arg} requires a value"))?)?),
             // VT6: where a scene's `<video>` pictures come from (decoder.rs
             // has the exec contract and the stock ffmpeg recipe).
             "--decoder" => { let d = decoder::parse(&args.next().ok_or_else(|| format!("{arg} requires a value"))?)?; cfg.media_decoder(Some(decoder::make(&d))); }

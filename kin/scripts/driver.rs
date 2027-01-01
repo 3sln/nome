@@ -38,6 +38,8 @@ struct Opts {
     frame: Vec<(String, String)>,
     /// VT5: `--sequence=<range>@<fps>` (see driver.go's sequenceStage).
     sequence: String,
+    /// VT7: `--audio=<range>@<fps>` (see driver.go's audioStage).
+    audio: String,
     /// VT6: `--decoder=test` installs the test-pattern MediaDecoder
     /// (TestDecoder), the same in every driver and the JavaScript SDK's.
     decoder: String,
@@ -52,6 +54,7 @@ fn parse_args() -> Opts {
     let mut o = Opts {
         stage: "bundle".to_string(),
         sequence: String::new(),
+        audio: String::new(),
         decoder: String::new(),
         pseudo: String::new(),
         base: String::new(),
@@ -100,6 +103,8 @@ fn parse_args() -> Opts {
             o.at = v.to_string();
         } else if let Some(v) = a.strip_prefix("--decoder=") {
             o.decoder = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--audio=") {
+            o.audio = v.to_string();
         } else if let Some(v) = a.strip_prefix("--sequence=") {
             o.sequence = v.to_string();
         } else if let Some(v) = a.strip_prefix("--frame-setting=") {
@@ -453,6 +458,7 @@ fn scene_stage(eng: &nome_api::Engine, src: &str, o: &Opts) {
         }
         println!("frame {} {} {}", t, one.len(), fnv64(&one));
     }
+    if !o.audio.is_empty() { audio_stage(&sc, &o.audio); }
     if !o.sequence.is_empty() { sequence_stage(&sc, &set, o); }
     // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
     diags();
@@ -482,6 +488,49 @@ fn sequence_stage(sc: &nome_api::Scene, set: &std::collections::HashMap<String, 
             }
             Err(e) => { println!("refused {}", e); return; }
         }
+    }
+}
+
+/// VT7's part of `--stage=scene` (driver.go's audioStage): the audio plan's
+/// JSON a line at a time, each source's bytes, and a check that an encoder
+/// that takes audio is opened with the same plan.
+fn audio_stage(sc: &nome_api::Scene, spec: &str) {
+    let (range, fps) = spec.split_once('@').unwrap_or((spec, ""));
+    let seq = nome_api::Sequence { range: range.to_string(), fps: fps.to_string() };
+    let plan = match sc.audio(&seq) {
+        Ok(p) => p,
+        Err(e) => { println!("refused {}", e); return; }
+    };
+    for l in plan.json.trim_end_matches('\n').split('\n') { println!("audio {l}"); }
+    for (i, s) in plan.sources.iter().enumerate() {
+        let b = s.blob.as_deref().unwrap_or(&[]);
+        println!("audio-source {} {} {}", i, b.len(), fnv64(b));
+    }
+    let rec = AudioRecorder { got: std::cell::RefCell::new((String::new(), 0)) };
+    if let Err(e) = sc.encode(&seq, &std::collections::HashMap::new(), &rec, &mut std::io::sink()) {
+        die(&format!("the audio recorder's encode failed: {e}"));
+    }
+    let got = rec.got.borrow();
+    if got.0 != plan.json || got.1 != plan.sources.len() {
+        die("the encoder was opened with another audio plan than Scene::audio's");
+    }
+}
+
+/// An Encoder that takes audio and keeps the plan it is opened with.
+struct AudioRecorder { got: std::cell::RefCell<(String, usize)> }
+struct NoSession;
+impl nome_api::EncoderSession for NoSession {
+    fn frame(&mut self, _: &nome_api::Picture<'_>, _: &mut dyn std::io::Write) -> Result<(), String> { Ok(()) }
+    fn finish(&mut self, _: &mut dyn std::io::Write) -> Result<u64, String> { Ok(0) }
+}
+impl nome_api::Encoder for AudioRecorder {
+    fn name(&self) -> String { "audio-recorder".into() }
+    fn capabilities(&self) -> nome_api::EncoderCapabilities {
+        nome_api::EncoderCapabilities { formats: vec!["rgba8".into()], alpha: true, audio: true }
+    }
+    fn open(&self, info: &nome_api::StreamInfo, _: &mut dyn std::io::Write) -> Result<Box<dyn nome_api::EncoderSession>, String> {
+        *self.got.borrow_mut() = (info.audio.json.clone(), info.audio.sources.iter().filter(|s| s.blob.is_some()).count());
+        Ok(Box::new(NoSession))
     }
 }
 

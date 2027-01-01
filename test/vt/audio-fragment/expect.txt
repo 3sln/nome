@@ -1,0 +1,20 @@
+canonical 178 159efdbe97aeb199
+frame 0s 493 f9088e99d8254e5e
+frame 1s 508 2e5884fa49f007ff
+audio {
+audio   "nome-audio": 1,
+audio   "rate": 48000,
+audio   "channels": 2,
+audio   "layout": "stereo",
+audio   "start": "0.25s",
+audio   "duration": "1.75175s",
+audio   "samples": 84084,
+audio   "sources": [
+audio     {"source": 0, "url": "https://vt.test/m/tone.tpm", "file": "source-0.tpm"}
+audio   ],
+audio   "segments": [
+audio     {"element": 0, "tag": "audio", "id": "a", "source": 0, "muted": false, "start": "0.25s", "end": "0.7s", "in": "0.75s", "out": "1.2s", "rate": "1", "gain": "1", "at": 0, "length": 21600, "from": 36000, "to": 57600},
+audio     {"element": 0, "tag": "audio", "id": "a", "source": 0, "muted": false, "start": "1.5s", "end": "1.8s", "in": "1.2s", "out": "1.5s", "rate": "1", "gain": "1", "at": 60000, "length": 14400, "from": 57600, "to": 72000}
+audio   ]
+audio }
+audio-source 0 52 a1c818cfedfc672f

@@ -2252,6 +2252,18 @@ pub unsafe extern "C" fn nome_media_opened(h: i32, np: *const u8, nn: i32, up: *
     0
 }
 
+/// VT7: a `data:` URL's bytes, into the result buffer, answering their length
+/// (-1 when it is not a readable one). The module decodes a `data:` source
+/// itself, as the Rust host does; the SDK asks for the bytes it hands an
+/// encoder, as it has no resolver for the scheme.
+#[no_mangle]
+pub unsafe extern "C" fn nome_data_url(up: *const u8, un: i32) -> i32 {
+    match resources::Resources::new("").get(&text(up, un)) {
+        resources::Outcome::Found(b) => { let n = b.len() as i32; RESULT.with(|r| *r.borrow_mut() = b); n }
+        _ => -1,
+    }
+}
+
 /// The SDK could not load `url`'s bytes: `kind` 1 absent, 2 denied, 3 failed
 /// (`message` its reason), as `nome_supply_outcome`'s.
 #[no_mangle]
@@ -2321,18 +2333,24 @@ thread_local! {
 }
 
 /// Plans a sequence: `range` and `fps` as text, settings `name=value` lines,
-/// the encoder's frame formats one a line. A handle, -1 or -2, or -4 (VT6:
-/// the scene's media must be opened first, as `nome_scene_batch`'s).
+/// the encoder's frame formats one a line. `audio` (VT7): 0 no encoder
+/// (`frames`), 1 an encoder that takes audio, 2 one that does not (a scene
+/// with sound then says `vt-audio-dropped`, once). The module loads no audio
+/// bytes: the plan's sources answer found-and-empty (or failed, as the SDK
+/// said through `nome_media_failed`) and the SDK fetches them, as a media
+/// source's. A handle, -1 or -2, or -4 (VT6: the scene's media must be opened
+/// first, as `nome_scene_batch`'s).
 #[no_mangle]
 pub unsafe extern "C" fn nome_scene_sequence(h: i32, rp: *const u8, rn: i32, fp: *const u8, fln: i32,
-                                             sp: *const u8, sn: i32, xp: *const u8, xn: i32) -> i32 {
+                                             sp: *const u8, sn: i32, xp: *const u8, xn: i32, audio: i32) -> i32 {
     let seq = nome_api::Sequence { range: text(rp, rn), fps: text(fp, fln) };
     let mut settings = std::collections::HashMap::new();
     for l in text(sp, sn).lines() {
         if let Some((k, v)) = l.split_once('=') { settings.insert(k.to_string(), v.to_string()); }
     }
     let formats: Vec<String> = text(xp, xn).lines().filter(|l| !l.is_empty()).map(String::from).collect();
-    let made = media_planning(h, |s| s.sequence(&seq, &settings, &formats));
+    let made = media_planning(h, |s| s.sequence(&seq, &settings, &formats,
+        match audio { 1 => Some(true), 2 => Some(false), _ => None }));
     match made {
         None => -1,
         Some(Err(e)) => scene_refused(e),
@@ -2356,7 +2374,11 @@ pub extern "C" fn nome_scene_sequence_info(seq: i32) -> i32 {
         for (k, v) in [("layout", &f.layout), ("sample", &f.sample), ("alpha", &f.alpha), ("primaries", &f.primaries), ("transfer", &f.transfer)] {
             out.push_str(&format!(",\"{k}\":")); json_str(v, &mut out);
         }
-        out.push_str(&format!(",\"depth\":{},\"referenceWhite\":{},\"peak\":{}}},\"audio\":[]}}", f.depth, f.reference_white, f.peak));
+        out.push_str(&format!(",\"depth\":{},\"referenceWhite\":{},\"peak\":{}}},\"audio\":", f.depth, f.reference_white, f.peak));
+        // VT7: the plan's canonical JSON, as text (its sources carry no bytes:
+        // the SDK fetches them, and parses the text).
+        json_str(&i.audio.json, &mut out);
+        out.push('}');
         said(out)
     })).unwrap_or(-1)
 }
@@ -2447,7 +2469,7 @@ pub unsafe extern "C" fn nome_encoder_open(np: *const u8, nn: i32, w: i32, h: i3
     let enc = match nome_api::BuiltinEncoder::new(&text(np, nn)) { Ok(e) => e, Err(e) => return scene_refused(e) };
     let info = nome_api::StreamInfo { width: w as u32, height: h as u32, fps: format!("{fps_n}/{fps_d}"),
         start: nome_api::Time::parse("0s").expect("a time"), duration: nome_api::Time::parse("0s").expect("a time"),
-        frames: pictures as usize, pictures: pictures as usize, dpi, format: nome_api::FrameFormat::default(), audio: Vec::new() };
+        frames: pictures as usize, pictures: pictures as usize, dpi, format: nome_api::FrameFormat::default(), audio: Default::default() };
     let mut out = Vec::new();
     use nome_api::Encoder;
     match enc.open(&info, &mut out) {

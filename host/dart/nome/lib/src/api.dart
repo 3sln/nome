@@ -1274,12 +1274,26 @@ class Sequence {
 /// What an encoder is opened with: the raster size, the exact rate `N/D`, the first frame's time and the duration, frame
 /// and picture counts, the raster dpi, and the frame format chosen from the encoder's.
 class StreamInfo {
-  const StreamInfo(this.width, this.height, this.fps, this.start, this.duration, this.frames, this.pictures, this.dpi, this.format);
+  const StreamInfo(this.width, this.height, this.fps, this.start, this.duration, this.frames, this.pictures, this.dpi, this.format,
+      {this.audio = const AudioPlan('', [])});
 
   final int width, height;
   final String fps, start, duration;
   final int frames, pictures, dpi;
   final String format;
+
+  /// The sequence's sound (VT7); nome mixes none of it.
+  final AudioPlan audio;
+}
+
+/// A sequence's audio plan (SPEC-VT 4): [json] is the plan's canonical JSON -- `rate`, `channels`, `layout`, `start`,
+/// `duration`, `samples`, `sources` (`{source, url, file}`) and `segments` -- the same bytes on every host; [blobs] holds
+/// plan source `i`'s bytes at `i`, `null` when the encoder's [EncoderCapabilities.audio] is false.
+class AudioPlan {
+  const AudioPlan(this.json, this.blobs);
+
+  final String json;
+  final List<Uint8List?> blobs;
 }
 
 /// One picture: sequence frames [index] to `index + span - 1`, the first at [time]; [pixels] is width x height x 4 bytes
@@ -1298,10 +1312,14 @@ class Picture {
 /// What an encoder takes: frame format names, best first (`rgba8` premultiplied, `rgba8-straight`), and whether it keeps
 /// alpha (without it a frame with transparency adds the warning `vt-alpha-dropped`).
 class EncoderCapabilities {
-  const EncoderCapabilities({this.formats = const ['rgba8'], this.alpha = true});
+  const EncoderCapabilities({this.formats = const ['rgba8'], this.alpha = true, this.audio = false});
 
   final List<String> formats;
   final bool alpha;
+
+  /// Whether it takes audio (VT7): without it a scene with sound adds `vt-audio-dropped`, once, and [AudioPlan.blobs]
+  /// are null.
+  final bool audio;
 }
 
 /// Where an encoder's bytes go: the encode's writer, during the encoder's open, frame and finish calls.
@@ -1390,7 +1408,8 @@ class _BuiltinEncoder extends Encoder implements Finalizable {
   @override
   EncoderCapabilities get capabilities => EncoderCapabilities(
       formats: _raw.ref.formats.cast<Utf8>().toDartString().split(RegExp(r'[\s,]+')).where((w) => w.isNotEmpty).toList(),
-      alpha: _raw.ref.alpha != 0);
+      alpha: _raw.ref.alpha != 0,
+      audio: _raw.ref.audio != 0);
 
   @override
   EncoderSession open(StreamInfo info, EncoderOutput out) => using((arena) {
@@ -1404,7 +1423,23 @@ class _BuiltinEncoder extends Encoder implements Finalizable {
           ..format = _utf8(info.format, arena).$1
           ..frames = info.frames
           ..pictures = info.pictures
-          ..dpi = info.dpi;
+          ..dpi = info.dpi
+          ..audio = _utf8(info.audio.json, arena).$1
+          ..audioSources = info.audio.blobs.length;
+        final blobs = arena<c.nome_audio_blob>(info.audio.blobs.isEmpty ? 1 : info.audio.blobs.length);
+        for (var k = 0; k < info.audio.blobs.length; k++) {
+          final b = info.audio.blobs[k];
+          if (b == null) {
+            blobs[k].bytes = nullptr;
+            blobs[k].len = 0;
+          } else {
+            final mem = arena<Uint8>(b.isEmpty ? 1 : b.length);
+            mem.asTypedList(b.length).setAll(0, b);
+            blobs[k].bytes = mem;
+            blobs[k].len = b.length;
+          }
+        }
+        i.ref.audioBlobs = blobs;
         final session = arena<Pointer<Void>>();
         final why = arena<Uint8>(512);
         final fn = out._fn;
@@ -1515,8 +1550,15 @@ class _EncoderCallbacks {
       Pointer<Pointer<Void>> session, Pointer<Uint8> error, int errorCap) {
     try {
       final i = info.ref;
+      final blobs = <Uint8List?>[
+        for (var k = 0; k < i.audioSources; k++)
+          i.audioBlobs[k].bytes == nullptr
+              ? null
+              : Uint8List.fromList(i.audioBlobs[k].bytes.asTypedList(i.audioBlobs[k].len)),
+      ];
       final s = out._during(write, writeUser, () => encoder.open(
-          StreamInfo(i.width, i.height, _text(i.fps), _text(i.start), _text(i.duration), i.frames, i.pictures, i.dpi, _text(i.format)),
+          StreamInfo(i.width, i.height, _text(i.fps), _text(i.start), _text(i.duration), i.frames, i.pictures, i.dpi, _text(i.format),
+              audio: AudioPlan(i.audio == nullptr ? '' : _text(i.audio), blobs)),
           out));
       final id = _next++;
       _sessions[id] = s;
@@ -1673,6 +1715,7 @@ class Scene implements Finalizable {
             ..name = _utf8(encoder.name, arena).$1
             ..formats = _utf8(caps.formats.join(' '), arena).$1
             ..alpha = caps.alpha ? 1 : 0
+            ..audio = caps.audio ? 1 : 0
             ..open = callbacks!.open.nativeFunction
             ..frame = callbacks.frame.nativeFunction
             ..finish = callbacks.finish.nativeFunction
@@ -1692,6 +1735,29 @@ class Scene implements Finalizable {
       callbacks?.dispose();
     }
   }
+
+  /// The audio plan of [seq] with every source's bytes (VT7): what an encoder that takes audio is opened with. Renders
+  /// no frame. A refusal is a [NomeException].
+  AudioPlan audio(Sequence seq) => using((arena) {
+        final (rp, rn) = _utf8(seq.range, arena);
+        final (fp, fn) = _utf8(seq.fps, arena);
+        final blobs = arena<Pointer<c.nome_str>>();
+        final count = arena<Int32>();
+        _owner._media?.thrown = null;
+        final j = c.nome_scene_audio(_live, rp, rn, fp, fn, blobs, count);
+        if (j.ptr == nullptr || j.len <= 0) {
+          c.nome_str_free(j);
+          throw _owner._renderFailure('the audio plan was refused');
+        }
+        try {
+          return AudioPlan(utf8.decode(j.ptr.asTypedList(j.len), allowMalformed: true), [
+            for (var k = 0; k < count.value; k++) Uint8List.fromList(blobs.value[k].ptr.asTypedList(blobs.value[k].len)),
+          ]);
+        } finally {
+          c.nome_str_free(j);
+          c.nome_audio_blobs_free(blobs.value, count.value);
+        }
+      });
 
   /// Closes the scene's media sessions (a scene made with a [MediaDecoder] holds one a source) and frees the scene. A
   /// session whose `close` threw is the [NomeException] `media-decoder-failed`, thrown after the scene is freed.

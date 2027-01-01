@@ -120,10 +120,31 @@ export interface FrameFormat {
   primaries: string; transfer: string; referenceWhite: number; peak: number;
 }
 
-/** What an encoder is opened with. `audio` is VT7's, always empty in VT5. */
+/**
+ * A sequence's sound (VT7, SPEC-VT 4); nome mixes none of it. The plan's
+ * canonical JSON, parsed (the same on every host). Times are exact text
+ * (`"1.5s"`); `at`, `length`, `from` and `to` are sample indices at `rate`.
+ * A `muted` segment is silent: in the plan for editors, played by no mixer.
+ */
+export interface AudioPlan {
+  /** The plan's canonical JSON text, as `plan.json` on every host (not enumerable). */
+  readonly json: string;
+  "nome-audio": number;
+  rate: number; channels: number; layout: string;
+  start: string; duration: string; samples: number;
+  /** Each source the segments play; `blob` is its bytes when the encoder takes audio (`capabilities.audio`), else absent. */
+  sources: { source: number; url: string; file: string; blob?: Uint8Array }[];
+  segments: {
+    element: number; tag: "video" | "audio"; id: string; source: number; muted: boolean;
+    start: string; end: string; in: string; out: string; rate: string; gain: string;
+    at: number; length: number; from: number; to: number;
+  }[];
+}
+
+/** What an encoder is opened with. `audio` is the sequence's audio plan (VT7). */
 export interface StreamInfo {
   width: number; height: number; fps: string; start: Time; duration: Time;
-  frames: number; pictures: number; dpi: number; format: FrameFormat; audio: unknown[];
+  frames: number; pictures: number; dpi: number; format: FrameFormat; audio: AudioPlan;
 }
 
 /** One picture of a sequence: frames `index` .. `index + span - 1`; `damage` the regions changed since the previous picture ([x0, y0, x1, y1] each), or null when unknown. */
@@ -142,7 +163,8 @@ export interface EncoderSession {
 /** The Encoder port (VT5): makes a file of a frame sequence. */
 export interface Encoder {
   name: string;
-  capabilities: { formats: string[]; alpha: boolean };
+  /** `audio`: whether it takes audio (false: a scene with sound adds `vt-audio-dropped`, once, and `info.audio.sources` carry no `blob`). */
+  capabilities: { formats: string[]; alpha: boolean; audio?: boolean };
   open(info: StreamInfo, write: (bytes: Uint8Array) => void | Promise<void>): EncoderSession | Promise<EncoderSession>;
 }
 
@@ -259,6 +281,12 @@ export declare class Scene {
   /** The frame sequence `seq` as pictures, each drawn as the next frame of one chain (VT5). */
   sequence(seq?: Sequence, settings?: Record<string, string | number>,
            options?: { signal?: AbortSignal; formats?: string[] }): AsyncGenerator<Picture, void, undefined>;
+  /**
+   * VT7: the audio plan of `seq` with every source's bytes fetched through the
+   * engine's resolvers (`sources[i].blob`); what an encoder that takes audio
+   * is opened with. A source that does not load is left out, with `vt-media-load`.
+   */
+  audio(seq?: Sequence, settings?: Record<string, string | number>): Promise<AudioPlan>;
   /** Renders `seq` through `encoder` into `write`; resolves to the bytes written. */
   encode(seq: Sequence, settings: Record<string, string | number> | undefined, encoder: Encoder,
          write: (bytes: Uint8Array) => void | Promise<void>, options?: { signal?: AbortSignal }): Promise<number>;

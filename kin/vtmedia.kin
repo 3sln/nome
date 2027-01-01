@@ -57,7 +57,7 @@
 
 (defdata vm-phrases
   :emitter nome.lang/phrases
-  :data ["src" "autoplay" "loop" "muted" "t" "npt:" "png"]
+  :data ["src" "autoplay" "loop" "muted" "t" "npt:" "png" "id"]
   :accessors {^I32 vm-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 vp-src [] (return 0))
@@ -65,6 +65,7 @@
 (defn ^I32 vp-loop [] (return 2))
 (defn ^I32 vp-muted [] (return 3))
 (defn ^I32 vp-png [] (return 6))
+(defn ^I32 vp-id [] (return 7))
 
 (defn ^I32 vp-say [^:mut ^Bytes out ^I32 k]
   (let [^I32 start (vm-phrase-at 0 (+ 1 (* k 2))) ^I32 n (vm-phrase-at 0 (+ 2 (* k 2)))
@@ -84,7 +85,8 @@
 (defn ^:pub ^I32 vl-value [] (return 8))
 (defn ^:pub ^I32 vl-value2 [] (return 11))
 
-;; Row kinds. `element` (aux 1 video, 2 audio) is an element's first row;
+;; Row kinds. `element` (aux 1 video, 2 audio) is an element's first row,
+;; its aux2 the names line of its `id` attribute when it has one (else 0);
 ;; `connect` and `src` carry in aux whether `autoplay` is present then;
 ;; `src` carries the source line (-1: none), the fragment's start in value
 ;; and, when aux2 is 1, its end in value2; `loop` and `muted` the new state
@@ -429,8 +431,13 @@
                   (let [^I32 line (src-line nodes attrs text el mn)
                         ^I32 auto (has-attr nodes attrs text el (vp-autoplay))
                         ^I32 lp (has-attr nodes attrs text el (vp-loop))
-                        ^I32 mu (has-attr nodes attrs text el (vp-muted))]
-                    (vm-push ml (vk-element) el -1 kind 0 tn td z one z one)
+                        ^I32 mu (has-attr nodes attrs text el (vp-muted))
+                        ^I32 ida (attr-of nodes attrs text el (vp-id)) ^:mut ^I32 idl 0]
+                    (if (>= ida 0)
+                      (let [^Bytes idt (new-bytes)]
+                        (attr-text attrs text ida idt)
+                        (if (> (bytes-len idt) 0) (set idl (intern mn idt)))))
+                    (vm-push ml (vk-element) el -1 kind idl tn td z one z one)
                     (if (== lp 1) (vm-push ml (vk-loop) el -1 1 0 tn td z one z one))
                     (if (== mu 1) (vm-push ml (vk-muted) el -1 1 0 tn td z one z one))
                     (src-rows nodes attrs text el line auto tc tat ml mn)
@@ -548,11 +555,32 @@
     (vt-put out at (vt-num msrc b) (vt-den msrc b))
     (return 1)))
 
+(defn ^:pub ^I32 vm-elements [^Cells ml ^:mut ^Cells out]
+  (comment "Every media element the log saw, first seen first: its node, kind")
+  (comment "(1 video, 2 audio) and the names line of its `id` (0: none), three")
+  (comment "cells each. Answers how many.")
+  (cells-drop out 0)
+  (let [^I32 n (row-count ml) ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (if (== (row-at ml r (vl-kind)) (vk-element))
+            (do (cells-push out (row-at ml r (vl-el))) (cells-push out (row-at ml r (vl-aux)))
+                (cells-push out (row-at ml r (vl-aux2)))))
+          (set r (+ r 1))))
+    (return (quot (cells-len out) 3))))
+
+(defn ^:pub ^I32 vm-source-status [^Cells msrc ^I32 s]
+  (comment "Source line `s`'s status: `vs-none`, `vs-open` or `vs-failed`.")
+  (return (src-status msrc s)))
+
+(defn ^:pub ^I32 vm-source-audio [^Cells msrc ^I32 s]
+  (comment "1 when the decoder that opened source `s` said it has sound.")
+  (return (src-cell msrc s 4)))
+
 ;; ------------------------------------------------------------ exact arithmetic
 
 (defn ^I64 abs64 [^I64 v] (if (< v (i64 0)) (return (- (i64 0) v))) (return v))
 
-(defn ^I32 rq-put [^:mut ^Cells out ^I32 at ^I64 n0 ^I64 d0]
+(defn ^:pub ^I32 rq-put [^:mut ^Cells out ^I32 at ^I64 n0 ^I64 d0]
   (comment "n/d into `out`, reduced, clamped into the exact range (never")
   (comment "reached by a sane scene: 2^30 s).")
   (let [^:mut ^I64 g (vt-gcd n0 d0) ^:mut ^I64 n n0 ^:mut ^I64 d d0]
@@ -563,7 +591,7 @@
     (vt-put out at n d)
     (return 0)))
 
-(defn ^I32 rq-mul [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+(defn ^:pub ^I32 rq-mul [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
   (comment "an/ad * bn/bd into `out` at `at`, cross-reduced first.")
   (let [^:mut ^I64 g1 (vt-gcd an bd) ^:mut ^I64 g2 (vt-gcd bn ad)]
     (if (== g1 (i64 0)) (set g1 (i64 1)))
@@ -576,17 +604,17 @@
         (return (rq-put out at (i64 1) (i64 0))))
       (return (rq-put out at (* a b) (* d1 d2))))))
 
-(defn ^I32 rq-add [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+(defn ^:pub ^I32 rq-add [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
   (if (!= (vt-add an ad bn bd out at) (vr-ok)) (return (rq-put out at (i64 1) (i64 0))))
   (return 0))
 
-(defn ^I32 rq-sub [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+(defn ^:pub ^I32 rq-sub [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
   (return (rq-add an ad (- (i64 0) bn) bd out at)))
 
-(defn ^I32 rq-cmp-at [^Cells a ^I32 ai ^Cells b ^I32 bi]
+(defn ^:pub ^I32 rq-cmp-at [^Cells a ^I32 ai ^Cells b ^I32 bi]
   (return (vt-cmp (vt-num a ai) (vt-den a ai) (vt-num b bi) (vt-den b bi))))
 
-(defn ^I32 rq-copy [^Cells from ^I32 fa ^:mut ^Cells to ^I32 ta]
+(defn ^:pub ^I32 rq-copy [^Cells from ^I32 fa ^:mut ^Cells to ^I32 ta]
   (vt-put to ta (vt-num from fa) (vt-den from fa))
   (return 0))
 
@@ -900,27 +928,30 @@
 
 ;; ------------------------------------------------------------ audio segments (VT7's input)
 
-(defn ^:pub ^I32 vg-stride [] (return 15))
+(defn ^:pub ^I32 vg-stride [] (return 17))
 ;; start, end (timeline time), in (media time at start), rate, gain: three
-;; cells each
+;; cells each; then the source line and whether the stretch is muted
 
-(defn ^I32 audible [^Cells st]
+(defn ^I32 sounding [^Cells st]
+  (comment "Connected, playing and with a source: the media runs, muted or not.")
   (if (and (== (cells-at st (vc-connected)) 1)
-           (and (== (cells-at st (vc-playing)) 1)
-                (and (== (cells-at st (vc-muted)) 0) (>= (cells-at st (vc-src)) 0))))
+           (and (== (cells-at st (vc-playing)) 1) (>= (cells-at st (vc-src)) 0)))
     (return 1))
   (return 0))
 
 (defn ^I32 seg-emit [^:mut ^Cells out ^Cells st ^Cells a ^I32 aa ^Cells b ^I32 ba ^Cells in ^I32 ia]
   (comment "Segment [a, b) at media `in`, merged into the last one when it")
-  (comment "continues it exactly (same rate and gain, no gap in either clock).")
+  (comment "continues it exactly: the same source, rate, gain and muted state,")
+  (comment "and no gap in either clock.")
   (if (>= (rq-cmp-at a aa b ba) 0) (return 0))
   (let [^I32 n (quot (cells-len out) (vg-stride))]
     (if (> n 0)
       (let [^I32 p (* (- n 1) (vg-stride)) ^Cells w (new-cells)]
         (if (and (== (rq-cmp-at out (+ p 3) a aa) 0)
                  (and (== (rq-cmp-at out (+ p 9) st (vc-rate)) 0)
-                      (== (rq-cmp-at out (+ p 12) st (vc-volume)) 0)))
+                      (and (== (rq-cmp-at out (+ p 12) st (vc-volume)) 0)
+                           (and (== (cells-at out (+ p 15)) (cells-at st (vc-src)))
+                                (== (cells-at out (+ p 16)) (cells-at st (vc-muted)))))))
           (do (rq-sub (vt-num out (+ p 3)) (vt-den out (+ p 3)) (vt-num out p) (vt-den out p) w 0)
               (rq-mul (vt-num w 0) (vt-den w 0) (vt-num out (+ p 9)) (vt-den out (+ p 9)) w 0)
               (rq-add (vt-num w 0) (vt-den w 0) (vt-num out (+ p 6)) (vt-den out (+ p 6)) w 0)
@@ -930,11 +961,13 @@
       (while (< i (vg-stride)) (do (cells-push out 0) (set i (+ i 1))))
       (rq-copy a aa out at) (rq-copy b ba out (+ at 3)) (rq-copy in ia out (+ at 6))
       (rq-copy st (vc-rate) out (+ at 9)) (rq-copy st (vc-volume) out (+ at 12))
+      (cells-set out (+ at 15) (cells-at st (vc-src)))
+      (cells-set out (+ at 16) (cells-at st (vc-muted)))
       (return 1))))
 
 (defn ^I32 seg-run [^:mut ^Cells st ^Cells msrc ^:mut ^Cells cur ^Cells upto ^I32 ua ^:mut ^Cells out]
-  (comment "The clock run from `cur` to `upto`: audible stretches emitted,")
-  (comment "split where the media wraps, and the clock's own stops taken.")
+  (comment "The clock run from `cur` to `upto`: stretches where it sounds")
+  (comment "emitted, split where the media wraps, and the clock's own stops taken.")
   (let [^:mut ^I32 guard 0]
     (while (and (< (rq-cmp-at cur 0 upto ua) 0) (< guard 100000))
       (let [^Cells stop (new-cells) ^I32 k (stop-of st msrc stop) ^Cells next (new-cells)
@@ -953,17 +986,18 @@
             (rq-mul (vt-num w 0) (vt-den w 0) (vt-den st (vc-rate)) (vt-num st (vc-rate)) w 0)
             (rq-add (vt-num cur 0) (vt-den cur 0) (vt-num w 0) (vt-den w 0) wrap 0)
             (if (< (rq-cmp-at wrap 0 next 0) 0) (do (rq-copy wrap 0 next 0) (set took 0)))))
-        (if (== (audible st) 1) (seg-emit out st cur 0 next 0 pos 0))
+        (if (== (sounding st) 1) (seg-emit out st cur 0 next 0 pos 0))
         (if (== took 1) (advance st msrc (vt-num next 0) (vt-den next 0)))
         (rq-copy next 0 cur 0)))
     (return 0)))
 
 (defn ^:pub ^I32 vm-segments [^Cells ml ^Cells msrc ^I32 el ^I64 en ^I64 ed ^:mut ^Cells out]
-  (comment "Element `el`'s audible segments up to timeline time `en/ed`: the")
-  (comment "maximal stretches in which it is connected, playing, unmuted and")
-  (comment "has a source, at one rate and volume, split where a looping")
-  (comment "medium wraps (SPEC-VT 4, design 4.5). VT7 turns them into the")
-  (comment "encoder's audio list. Answers how many (`vg-stride` cells each).")
+  (comment "Element `el`'s segments up to timeline time `en/ed`: the maximal")
+  (comment "stretches in which it is connected, playing and has a source, at")
+  (comment "one source, rate, volume and muted state, split where a looping")
+  (comment "medium wraps (SPEC-VT 4, design 4.5, VT-200). A muted stretch is a")
+  (comment "segment marked muted. `nome.vtaudio` turns them into the encoder's")
+  (comment "audio plan. Answers how many (`vg-stride` cells each).")
   (cells-drop out 0)
   (let [^Cells st (new-cells) ^Cells cur (new-cells) ^Cells end (new-cells) ^I32 n (row-count ml)
         ^:mut ^I32 r 0]

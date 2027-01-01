@@ -685,7 +685,80 @@ func encoderScenario() string {
 	case <-time.After(120 * time.Second):
 		out = append(out, "deadlocked")
 	}
+	out = append(out, audioArms()...)
 	return strings.Join(out, " ")
+}
+
+// VT7: THE AUDIO PLAN AT THE ENCODER PORT. An encoder that takes audio is
+// opened with Scene.Audio's plan and each source's bytes (`audio`); one
+// that does not gets `vt-audio-dropped` once a scene however often it
+// encodes (`dropped-once`); a source that does not load leaves the plan
+// without it, says `vt-media-load` and fails nothing (`unloaded`).
+const audioDoc = `<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"16x16","fps":10,"duration":"1s","cues":[
+ {"id":"p","at":"0.5s","op":"pause","target":"#a"}]}</script></head><body><audio id="a" src="%s" autoplay></audio></body></html>`
+
+type audioProbe struct {
+	plan nome.AudioPlan
+}
+
+func (p *audioProbe) Name() string { return "audio-probe" }
+func (p *audioProbe) Capabilities() nome.EncoderCapabilities {
+	return nome.EncoderCapabilities{Formats: []string{"rgba8"}, Alpha: true, Audio: true}
+}
+func (p *audioProbe) Open(info nome.StreamInfo, w io.Writer) (nome.EncoderSession, error) {
+	p.plan = info.Audio
+	return p, nil
+}
+func (p *audioProbe) Frame(nome.Picture) error { return nil }
+func (p *audioProbe) Finish() (int64, error)   { return 0, nil }
+
+func audioArms() []string {
+	var out []string
+	seq := nome.Sequence{}
+	sc := mustNome(mustNome(nome.New(nome.NewConfig())).Scene(fmt.Sprintf(audioDoc, "data:,tone"), nil))
+	want, err := sc.Audio(seq)
+	p := &audioProbe{}
+	_, err2 := sc.Encode(seq, nil, p, io.Discard)
+	g := p.plan
+	if err == nil && err2 == nil && len(g.Segments) == 1 && len(g.Sources) == 1 && string(g.Sources[0].Blob) == "tone" &&
+		g.JSON == want.JSON && g.Samples == 48000 && g.Segments[0].Length == 24000 && !g.Segments[0].Muted {
+		out = append(out, "audio")
+	} else {
+		out = append(out, fmt.Sprintf("not-audio(%v %v %d %d %d)", err, err2, len(g.Segments), len(g.Sources), g.Samples))
+	}
+	dropped := func(sc *nome.Scene) int {
+		n := 0
+		for _, d := range sc.Diagnostics() {
+			if d.Name == "vt-audio-dropped" {
+				n++
+			}
+		}
+		return n
+	}
+	gif := mustNome(nome.BuiltinEncoder("gif"))
+	quiet := mustNome(mustNome(nome.New(nome.NewConfig())).Scene(fmt.Sprintf(audioDoc, "data:,tone"), nil))
+	_, e1 := quiet.Encode(seq, nil, gif, io.Discard)
+	_, e2 := quiet.Encode(seq, nil, gif, io.Discard)
+	if e1 == nil && e2 == nil && dropped(quiet) == 1 && dropped(sc) == 0 {
+		out = append(out, "dropped-once")
+	} else {
+		out = append(out, fmt.Sprintf("not-dropped-once(%v %v %d %d)", e1, e2, dropped(quiet), dropped(sc)))
+	}
+	gone := mustNome(mustNome(nome.New(nome.NewConfig())).Scene(fmt.Sprintf(audioDoc, "https://nowhere.test/a.wav"), nil))
+	q := &audioProbe{}
+	_, e3 := gone.Encode(seq, nil, q, io.Discard)
+	loads := 0
+	for _, d := range gone.Diagnostics() {
+		if d.Name == "vt-media-load" {
+			loads++
+		}
+	}
+	if e3 == nil && len(q.plan.Segments) == 0 && len(q.plan.Sources) == 0 && loads == 1 && q.plan.Samples == 48000 {
+		out = append(out, "unloaded")
+	} else {
+		out = append(out, fmt.Sprintf("not-unloaded(%v %d %d %d)", e3, len(q.plan.Segments), len(q.plan.Sources), loads))
+	}
+	return out
 }
 
 // VT6: THE MEDIADECODER PORT'S CONTRACT. A decoder whose Open fails, whose

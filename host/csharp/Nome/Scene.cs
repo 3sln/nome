@@ -517,12 +517,19 @@ public sealed partial class Scene {
     // ------------------------------------------------------------ VT5: sequences
 
     bool alphaNoted;
+    // `vt-audio-dropped` has been said (VT7).
+    bool audioNoted;
+
+    // What a sequence does with its audio plan (VT7): hand it over without
+    // bytes (Frames), load every source's bytes (an encoder that takes audio),
+    // or say `vt-audio-dropped` when it has sound (one that does not).
+    enum AudioMode { None, Taken, Dropped }
 
     /// <summary>Renders <paramref name="seq"/> and gives each picture to <paramref name="each"/>,
     /// in order: premultiplied RGBA8, with its span and damage.</summary>
     public void Frames(Sequence seq, System.Collections.Generic.IReadOnlyDictionary<string, string> settings,
             System.Action<Picture> each) => NomeException.Guard<int>(() => {
-        Sequenced(seq, settings, new[] { "rgba8" }, _ => { }, each);
+        Sequenced(seq, settings, new[] { "rgba8" }, AudioMode.None, _ => { }, each);
         return 0;
     });
 
@@ -537,7 +544,7 @@ public sealed partial class Scene {
         bool straight = false;
         System.Exception Failed(System.Exception x) => new System.InvalidOperationException(
             "encoder-failed: the `" + name + "` encoder failed: " + x.Message);
-        Sequenced(seq, settings, caps.Formats, info => {
+        Sequenced(seq, settings, caps.Formats, caps.Audio ? AudioMode.Taken : AudioMode.Dropped, info => {
             straight = Nome.Vtenc.VeStraight(U(info.Format.Name)) == 1;
             try { session = enc.Open(info, output); } catch (System.Exception x) { throw Failed(x); }
             if (session == null) throw Failed(new System.InvalidOperationException("Open answered no session"));
@@ -555,6 +562,116 @@ public sealed partial class Scene {
         try { return session.Finish(); } catch (System.Exception x) { throw Failed(x); }
     });
 
+    /// <summary>Seq's audio plan with every source's bytes: what an encoder that takes audio is
+    /// opened with. It renders no frame (VT7).</summary>
+    public AudioPlan Audio(Sequence seq) => NomeException.Guard(() => {
+        lock (mu) {
+            Refused();
+            var se = EngineFor(new System.Collections.Generic.Dictionary<string, string>(), FrameRaw);
+            MediaSetup(se);
+            using (se.e.Scope()) {
+                var plan = Nome.Port.NewCells();
+                var rf = Nome.Port.NewBytes();
+                if (Nome.Vtseq.VsPlan(U(seq.Range ?? ""), U(seq.Fps ?? ""), Nome.Port.BytesBlob(body), t, hd, marks, cue, order, plan, rf) < 0)
+                    throw Refuse(S(rf));
+                return MakeAudioPlan(plan, true, out _);
+            }
+        }
+    });
+
+    // The audio plan of a sequence plan; with blobs, each source's bytes
+    // loaded (a source that no longer loads is marked failed, its
+    // `vt-media-load` said, and the plan made again without it). `kept` is
+    // kin's plan. Call under the scene's lock and an engine scope.
+    AudioPlan MakeAudioPlan(Nome.Port.Cells seq, bool blobs, out Nome.Port.Cells kept) {
+        var m = media;
+        while (true) {
+            var plan = Nome.Port.NewCells(); var srcs = Nome.Port.NewCells();
+            Nome.Vtaudio.VaPlan(m.ml, m.msrc, seq, Nome.Vtaudio.VaDefaultRate(), plan, srcs);
+            var text = Nome.Port.NewBytes();
+            Nome.Vtaudio.VaSpanText(plan, 0, text);
+            var start = new Time(S(text));
+            Nome.Vtaudio.VaSpanText(plan, 1, text);
+            var duration = new Time(S(text));
+            var sources = new System.Collections.Generic.List<AudioSource>();
+            Nome.Resources res = null;
+            bool failed = false;
+            for (int i = 0; i < Nome.Port.CellsLen(srcs); i++) {
+                var url = Nome.Port.NewBytes(); var file = Nome.Port.NewBytes();
+                Nome.Vtaudio.VaSourceUrl(srcs, m.mn, i, url);
+                Nome.Vtaudio.VaSourceFile(srcs, m.mn, i, file);
+                string u = S(url);
+                byte[] blob = null;
+                if (blobs) {
+                    if (res == null) {
+                        res = new Nome.Resources(m.@base);
+                        for (int k = 0; k < e.Cfg.ResolverScheme.Count; k++) res.Resolver(e.Cfg.ResolverScheme[k], e.Cfg.ResolverFn[k]);
+                    }
+                    var o = res.Get(u);
+                    if (o.Kind != Nome.Resources.FOUND) {
+                        Nome.Vtmedia.VmSourcePut(m.msrc, Nome.Port.CellsAt(srcs, i), Nome.Vtmedia.VsFailed(), o.Kind, System.Array.Empty<byte>(), 0, 0, 0);
+                        failed = true;
+                        continue;
+                    }
+                    blob = o.Bytes;
+                }
+                sources.Add(new AudioSource(u, S(file), blob));
+            }
+            if (failed) {
+                MediaNotesAgain();
+                continue;
+            }
+            var segments = new System.Collections.Generic.List<AudioSegment>();
+            for (int r = 0; r < Nome.Vtaudio.VaCount(plan); r++) {
+                string tag = Nome.Vtaudio.VaAt(plan, r, Nome.Vtaudio.VafKind()) == 1 ? "video" : "audio";
+                Nome.Vtaudio.VaIdText(plan, m.mn, r, text);
+                string id = S(text);
+                var times = new Time[4];
+                for (int k = 0; k < 4; k++) {
+                    Nome.Vtaudio.VaTimeText(plan, r, k, text);
+                    times[k] = new Time(S(text));
+                }
+                Nome.Vtaudio.VaValueText(plan, r, 0, text);
+                string rate = S(text);
+                Nome.Vtaudio.VaValueText(plan, r, 1, text);
+                string gain = S(text);
+                segments.Add(new AudioSegment(Nome.Vtaudio.VaAt(plan, r, Nome.Vtaudio.VafElement()), tag, id,
+                    Nome.Vtaudio.VaAt(plan, r, Nome.Vtaudio.VafSource()), Nome.Vtaudio.VaAt(plan, r, Nome.Vtaudio.VafMuted()) == 1,
+                    times[0], times[1], times[2], times[3], rate, gain,
+                    Nome.Vtaudio.VaSample(plan, r, 0), Nome.Vtaudio.VaSample(plan, r, 1),
+                    Nome.Vtaudio.VaSample(plan, r, 2), Nome.Vtaudio.VaSample(plan, r, 3)));
+            }
+            var js = Nome.Port.NewBytes();
+            Nome.Vtaudio.VaJson(plan, srcs, m.mn, js);
+            kept = plan;
+            return new AudioPlan(Nome.Vtaudio.VaRate(plan), Nome.Vtaudio.VaChannels(), "stereo", start, duration,
+                Nome.Vtaudio.VaSamples(plan), sources, segments, S(js));
+        }
+    }
+
+    // Adds the media warnings not yet said (a source the audio plan could not
+    // load after the setup had).
+    void MediaNotesAgain() {
+        var notes = Nome.Port.NewBytes();
+        Nome.Vtmedia.VmNotes(media.ml, media.msrc, media.mn, notes);
+        foreach (var d in ParseDiagnostics(S(notes))) {
+            bool seen = false;
+            foreach (var x in diags) if (x.Name == d.Name && x.Message == d.Message) { seen = true; break; }
+            if (!seen) diags.Add(d);
+        }
+    }
+
+    // Says, once a scene, that an encoder that takes no audio was given a
+    // sequence with sound (`vt-audio-dropped`, kin's words).
+    void AudioDropped(Nome.Port.Cells plan) {
+        if (audioNoted || plan == null) return;
+        var line = Nome.Port.NewBytes();
+        if (Nome.Vtaudio.VaDropped(plan, line) == 1) {
+            audioNoted = true;
+            diags.AddRange(ParseDiagnostics(S(line)));
+        }
+    }
+
     void AlphaDropped(byte[] px) {
         if (alphaNoted) return;
         for (int i = 3; i < px.Length; i += 4) {
@@ -568,7 +685,7 @@ public sealed partial class Scene {
     }
 
     void Sequenced(Sequence seq, System.Collections.Generic.IReadOnlyDictionary<string, string> set,
-            System.Collections.Generic.IReadOnlyList<string> formats, System.Action<StreamInfo> open, System.Action<Picture> each) {
+            System.Collections.Generic.IReadOnlyList<string> formats, AudioMode audio, System.Action<StreamInfo> open, System.Action<Picture> each) {
         lock (mu) {
             Refused();
             // THE ENGINE FIRST: its limits (`frames`) are in force only in its scope.
@@ -605,11 +722,16 @@ public sealed partial class Scene {
                 pics.Add((i, 1, c, at, rows));
                 last = print;
             }
+            AudioPlan sound;
+            using (se.e.Scope()) {
+                sound = MakeAudioPlan(plan, audio == AudioMode.Taken, out var kept);
+                if (audio == AudioMode.Dropped) AudioDropped(kept);
+            }
             var rate = Nome.Port.NewBytes(); var start = Nome.Port.NewBytes(); var length = Nome.Port.NewBytes();
             Nome.Vtseq.VsRateText(plan, rate);
             Nome.Vtseq.VsStartText(plan, start);
             Nome.Vtseq.VsDurationText(plan, length);
-            open(new StreamInfo(w, h, S(rate), new Time(S(start)), new Time(S(length)), count, pics.Count, dpi, format));
+            open(new StreamInfo(w, h, S(rate), new Time(S(start)), new Time(S(length)), count, pics.Count, dpi, format, sound));
             var history = new Nome.Port.FrameHistory(1);
             for (int k = 0; k < pics.Count; k++) {
                 var p = pics[k];

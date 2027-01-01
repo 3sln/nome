@@ -702,7 +702,7 @@ struct ProbeSession { fail_at: Option<usize>, st: std::rc::Rc<std::cell::RefCell
 impl nome_api::Encoder for ProbeEncoder {
     fn name(&self) -> String { "probe".into() }
     fn capabilities(&self) -> nome_api::EncoderCapabilities {
-        nome_api::EncoderCapabilities { formats: vec!["rgba8".into()], alpha: true }
+        nome_api::EncoderCapabilities { formats: vec!["rgba8".into()], alpha: true, audio: false }
     }
     fn open(&self, info: &nome_api::StreamInfo, _out: &mut dyn std::io::Write)
         -> Result<Box<dyn nome_api::EncoderSession>, String> {
@@ -778,7 +778,61 @@ fn encoder_scenario() -> String {
     });
     if r.is_ok() && inner == said && calls > 1 && !want.is_empty() { out.push("reentrant".into()); }
     else { out.push(format!("not-reentrant({:?} {:?} {})", r.err().map(|e| e.to_string()), inner, calls)); }
+    out.extend(audio_arms());
     out.join(" ")
+}
+
+// VT7: the audio plan at the encoder port (limits.go's audioArms).
+const AUDIO_DOC: &str = r##"<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"16x16","fps":10,"duration":"1s","cues":[
+ {"id":"p","at":"0.5s","op":"pause","target":"#a"}]}</script></head><body><audio id="a" src="%s" autoplay></audio></body></html>"##;
+
+#[derive(Default)]
+struct AudioProbe { plan: std::rc::Rc<std::cell::RefCell<Option<nome_api::AudioPlan>>> }
+impl nome_api::Encoder for AudioProbe {
+    fn name(&self) -> String { "audio-probe".into() }
+    fn capabilities(&self) -> nome_api::EncoderCapabilities {
+        nome_api::EncoderCapabilities { formats: vec!["rgba8".into()], alpha: true, audio: true }
+    }
+    fn open(&self, info: &nome_api::StreamInfo, _out: &mut dyn std::io::Write)
+        -> Result<Box<dyn nome_api::EncoderSession>, String> {
+        *self.plan.borrow_mut() = Some(info.audio.clone());
+        Ok(Box::new(ProbeSession { fail_at: None, st: Default::default() }))
+    }
+}
+
+fn audio_arms() -> Vec<String> {
+    use nome_api::{Config, Engine, Sequence, BuiltinEncoder};
+    use std::collections::HashMap;
+    let mut out: Vec<String> = Vec::new();
+    let seq = Sequence { range: String::new(), fps: String::new() };
+    let none = HashMap::new();
+    let doc = |src: &str| AUDIO_DOC.replace("%s", src);
+    let sc = Engine::new(&Config::new()).scene(&doc("data:,tone"), None).unwrap();
+    let want = sc.audio(&seq);
+    let p = AudioProbe::default();
+    let r2 = sc.encode(&seq, &none, &p, &mut std::io::sink());
+    let g = p.plan.borrow().clone().unwrap_or_default();
+    match (&want, &r2) {
+        (Ok(w), Ok(_)) if g.segments.len() == 1 && g.sources.len() == 1 && g.sources[0].blob.as_deref() == Some(&b"tone"[..])
+            && g.json == w.json && g.samples == 48000 && g.segments[0].length == 24000 && !g.segments[0].muted => out.push("audio".into()),
+        _ => out.push(format!("not-audio({:?} {:?} {} {} {})", want.as_ref().err().map(|e| e.to_string()),
+            r2.as_ref().err().map(|e| e.to_string()), g.segments.len(), g.sources.len(), g.samples)),
+    }
+    let dropped = |sc: &nome_api::Scene| sc.diagnostics().iter().filter(|d| d.name == "vt-audio-dropped").count();
+    let gif = BuiltinEncoder::new("gif").unwrap();
+    let quiet = Engine::new(&Config::new()).scene(&doc("data:,tone"), None).unwrap();
+    let e1 = quiet.encode(&seq, &none, &gif, &mut std::io::sink());
+    let e2 = quiet.encode(&seq, &none, &gif, &mut std::io::sink());
+    if e1.is_ok() && e2.is_ok() && dropped(&quiet) == 1 && dropped(&sc) == 0 { out.push("dropped-once".into()); }
+    else { out.push(format!("not-dropped-once({:?} {:?} {} {})", e1.err().map(|e| e.to_string()), e2.err().map(|e| e.to_string()), dropped(&quiet), dropped(&sc))); }
+    let gone = Engine::new(&Config::new()).scene(&doc("https://nowhere.test/a.wav"), None).unwrap();
+    let q = AudioProbe::default();
+    let e3 = gone.encode(&seq, &none, &q, &mut std::io::sink());
+    let loads = gone.diagnostics().iter().filter(|d| d.name == "vt-media-load").count();
+    let g = q.plan.borrow().clone().unwrap_or_default();
+    if e3.is_ok() && g.segments.is_empty() && g.sources.is_empty() && loads == 1 && g.samples == 48000 { out.push("unloaded".into()); }
+    else { out.push(format!("not-unloaded({:?} {} {} {})", e3.err().map(|e| e.to_string()), g.segments.len(), g.sources.len(), loads)); }
+    out
 }
 
 // VT6: the MediaDecoder port's contract (limits.go's decoderScenario). A

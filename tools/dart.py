@@ -101,7 +101,9 @@ C_TO_FFI = {'void': 'ffi.Void', 'int32_t': 'ffi.Int32', 'int64_t': 'ffi.Int64', 
             'nome_diagnostic *': 'ffi.Pointer<nome_diagnostic>', 'nome_picture_fn': 'nome_picture_fn',
             'nome_encoder *': 'ffi.Pointer<nome_encoder>', 'const nome_encoder *': 'ffi.Pointer<nome_encoder>',
             # VT6: the MediaDecoder table (its structs and callbacks in bindings.dart)
-            'const nome_media_decoder *': 'ffi.Pointer<nome_media_decoder>'}
+            'const nome_media_decoder *': 'ffi.Pointer<nome_media_decoder>',
+            # VT7: nome_scene_audio's blobs out-parameter (an array of nome_str) and nome_audio_blobs_free's array
+            'nome_str * *': 'ffi.Pointer<ffi.Pointer<nome_str>>', 'nome_str *': 'ffi.Pointer<nome_str>'}
 
 
 def binding_problems(h, dart):

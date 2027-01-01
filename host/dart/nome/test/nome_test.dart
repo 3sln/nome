@@ -1,5 +1,6 @@
 // The Dart package against the C bundle of `bb package --host c` (D1486): the examples' PDFs are the other bindings' bytes,
 // refusals are NomeExceptions with nome's sentence, and the library is the version.edn release.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -556,6 +557,7 @@ String _encoderScenario() {
     } on NomeException catch (x) {
       words.add('not-reentrant(${_word(x)})');
     }
+    words.addAll(_audioArms(nome));
     for (final s in [sc, limited, wide]) {
       s.close();
     }
@@ -564,6 +566,69 @@ String _encoderScenario() {
     nome.close();
     limitedNome.close();
     wideNome.close();
+  }
+}
+
+String _audioDoc(String src) => '<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"16x16","fps":10,"duration":"1s","cues":['
+    '{"id":"p","at":"0.5s","op":"pause","target":"#a"}]}</script></head><body><audio id="a" src="$src" autoplay></audio></body></html>';
+
+int _count(String hay, String needle) => needle.allMatches(hay).length;
+
+/// VT7's audio arms of the `encoder` scenario: `audio`, `dropped-once`, `unloaded` (kin/scripts/limits.go's audioArms).
+List<String> _audioArms(Nome nome) {
+  int dropped(Scene s, String name) => s.diagnostics.where((d) => d.name == name).length;
+  final words = <String>[];
+  final sc = nome.scene(_audioDoc('data:,tone'));
+  final want = sc.audio(const Sequence());
+  final p = _AudioProbe();
+  sc.encode(const Sequence(), p, (_) {});
+  final g = p.plan!;
+  words.add(g.json == want.json &&
+          g.blobs.length == 1 &&
+          g.blobs[0] != null &&
+          utf8.decode(g.blobs[0]!) == 'tone' &&
+          want.blobs.length == 1 &&
+          utf8.decode(want.blobs[0]!) == 'tone' &&
+          _count(g.json, '"element":') == 1 &&
+          g.json.contains('"samples": 48000') &&
+          g.json.contains('"length": 24000') &&
+          g.json.contains('"muted": false')
+      ? 'audio'
+      : 'not-audio(${g.blobs.length} ${g.json.length})');
+  final quiet = nome.scene(_audioDoc('data:,tone'));
+  for (var i = 0; i < 2; i++) {
+    quiet.encode(const Sequence(), Encoder.builtin('gif'), (_) {});
+  }
+  words.add(dropped(quiet, 'vt-audio-dropped') == 1 && dropped(sc, 'vt-audio-dropped') == 0
+      ? 'dropped-once'
+      : 'not-dropped-once(${dropped(quiet, 'vt-audio-dropped')} ${dropped(sc, 'vt-audio-dropped')})');
+  final gone = nome.scene(_audioDoc('https://nowhere.test/a.wav'));
+  final q = _AudioProbe();
+  gone.encode(const Sequence(), q, (_) {});
+  final qp = q.plan!;
+  words.add(qp.blobs.isEmpty && _count(qp.json, '"element":') == 0 && dropped(gone, 'vt-media-load') == 1 && qp.json.contains('"samples": 48000')
+      ? 'unloaded'
+      : 'not-unloaded(${qp.blobs.length} ${dropped(gone, 'vt-media-load')})');
+  for (final s in [sc, quiet, gone]) {
+    s.close();
+  }
+  return words;
+}
+
+/// An encoder that takes audio and keeps the plan it is opened with.
+class _AudioProbe extends Encoder {
+  AudioPlan? plan;
+
+  @override
+  String get name => 'audio-probe';
+
+  @override
+  EncoderCapabilities get capabilities => const EncoderCapabilities(audio: true);
+
+  @override
+  EncoderSession open(StreamInfo info, EncoderOutput out) {
+    plan = info.audio;
+    return _ProbeSession(_Probe());
   }
 }
 
