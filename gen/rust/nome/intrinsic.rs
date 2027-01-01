@@ -281,6 +281,38 @@ pub(crate) fn in_own_said(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return bm_inline_of(model, r#box);
 }
+pub(crate) fn in_kw_row(model: &mut crate::port::Cells, intr: &mut crate::port::Cells, kid: i32, field: i32) -> i32 {
+    // D2079 (§69's M9): child `kid`'s row as its parent's fold reads it
+    // for `field`: a keyword width's contribution is its keyword's size
+    // for both (css-sizing-3 5.2), from its own row, which is its
+    // content's (`in-own-said`) -- `in-atomic-inner`'s rule for a
+    // block child too. A float holding a `width: min-content` block of
+    // two 40px words was 92px wide (the block's max-content row), the
+    // block 40px inside it. Not `fit-content(P%)`, a cyclic percentage.
+    let kw: i32 = bm_kw_inline(model, kid);
+    let lo: i32 = in_at(intr, kid, in_min());
+    let hi: i32 = in_at(intr, kid, in_max());
+    if kw == sz_kw_min() {
+        return lo;
+    }
+    if kw == sz_kw_max() {
+        return hi;
+    }
+    if (kw == sz_kw_fit_arg()) && (bm_at(model, kid, bm_fit_arg()) >= 0) {
+        let mut arg: i32 = bm_at(model, kid, bm_fit_arg());
+        if bm_is_border_box(model, kid) == 1 {
+            arg -= lu_clamp(bm_at(model, kid, bm_edges_inline_start())) + lu_clamp(bm_at(model, kid, bm_edges_inline_end()));
+        }
+        if arg > hi {
+            arg = hi;
+        }
+        if arg < lo {
+            arg = lo;
+        }
+        return arg;
+    }
+    return in_at(intr, kid, field);
+}
 pub(crate) fn in_sits_beside(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
     // Whether in-flow child `kid` sits beside a float run before it.
     if af_at(facts, kid, af_bfc()) == 1 {
@@ -323,6 +355,24 @@ pub fn in_mc_min(model: &mut crate::port::Cells, r#box: i32, wmin: i32) -> i32 {
     }
     return lu_add(cc * wmin, (cc - 1) * lu_max(0, bm_at(model, r#box, bm_mc_gap())));
 }
+pub fn in_mc_max(model: &mut crate::port::Cells, r#box: i32, wmax: i32, wmin: i32) -> i32 {
+    // Box `box`'s max-content size from its content's `wmax`, at least
+    // its own min-content `wmin` (`in-mc-min`).
+    let cw: i32 = bm_at(model, r#box, bm_mc_width());
+    let cc: i32 = bm_at(model, r#box, bm_mc_count());
+    let mut n: i32 = 1;
+    let mut col: i32 = wmax;
+    if mu_is_multicol(cw, cc) == 0 {
+        return lu_max(wmax, wmin);
+    }
+    if (cc != mu_auto()) && (cc > 1) {
+        n = cc;
+    }
+    if (cw != mu_auto()) && (cw > col) {
+        col = cw;
+    }
+    return lu_max(wmin, lu_add(n * col, (n - 1) * lu_max(0, bm_at(model, r#box, bm_mc_gap()))));
+}
 pub(crate) fn in_inner_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // Min-content's fold: the largest of every counted child's outer
     // contribution. A float counts alongside the in-flow (D982) -- it
@@ -336,7 +386,7 @@ pub(crate) fn in_inner_min(boxes: &mut crate::port::Cells, kids: &mut crate::por
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if in_counts(facts, model, kid) == 1 {
-            let inner: i32 = in_inner(boxes, kids, facts, model, intr, kid, field);
+            let inner: i32 = in_atomic_inner(boxes, kids, facts, model, intr, kid, field);
             let cv: i32 = in_contrib(model, kid, inner, field);
             wide = lu_max(wide, in_outer(model, kid, cv));
         }
@@ -368,7 +418,7 @@ pub(crate) fn in_inner_max(boxes: &mut crate::port::Cells, kids: &mut crate::por
                 wide = lu_max(wide, run);
                 run = 0;
             }
-            let inner: i32 = in_inner(boxes, kids, facts, model, intr, kid, field);
+            let inner: i32 = in_atomic_inner(boxes, kids, facts, model, intr, kid, field);
             let cv: i32 = in_contrib(model, kid, inner, field);
             let outer: i32 = in_outer(model, kid, cv);
             if in_is_float(facts, model, kid) == 1 {
@@ -400,7 +450,7 @@ pub(crate) fn in_flex(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     while i < n {
         let child: i32 = bx_kid(boxes, kids, r#box, i);
         if in_counts(facts, model, child) == 1 {
-            let inner: i32 = in_inner(boxes, kids, facts, model, intr, child, field);
+            let inner: i32 = in_atomic_inner(boxes, kids, facts, model, intr, child, field);
             let cv: i32 = in_contrib(model, child, inner, field);
             let outer: i32 = in_outer(model, child, cv);
             widest = lu_max(widest, outer);
@@ -479,7 +529,8 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
         let cmin: i32 = in_inner_min(boxes, kids, facts, model, intr, r#box, in_min());
         let wmin: i32 = in_mc_min(model, r#box, cmin);
         if field == in_max() {
-            return lu_max(wmin, in_inner_max(boxes, kids, facts, model, intr, r#box, field));
+            let cmax: i32 = in_inner_max(boxes, kids, facts, model, intr, r#box, field);
+            return in_mc_max(model, r#box, cmax, wmin);
         }
         return wmin;
     }
@@ -621,7 +672,11 @@ pub(crate) fn in_fill_pre(boxes: &mut crate::port::Cells, kids: &mut crate::port
     // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
     // cell holding blocks (a paragraph's row was already its text). Not an
     // orthogonal cell, whose row is its turned border box (D1359).
-    if (bx_at(boxes, r#box, bf_inner()) == it_table()) && (sz_is_auto(in_own_said(model, r#box)) == 1) {
+    // D2077: and a table's with a keyword `min-width`/`max-width`
+    // (codes 8 up of `bm-size-kw`), which `tl-bound-width` reads as the
+    // columns' min-content or max-content width, not its `width`; its
+    // parent's fold still takes that `width` (`in-contrib`).
+    if (bx_at(boxes, r#box, bf_inner()) == it_table()) && ((sz_is_auto(in_own_said(model, r#box)) == 1) || (bm_at(model, r#box, bm_size_kw()) >= 8)) {
         let tw: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if tl_intrinsic(boxes, kids, model, intr, r#box, tw) == 1 {
             in_set(intr, r#box, crate::port::cells_at(tw, 0), crate::port::cells_at(tw, 1));
@@ -655,9 +710,11 @@ pub(crate) fn in_fold_every(boxes: &mut crate::port::Cells, kids: &mut crate::po
                 wmax = lu_max(wmax, run);
                 run = 0;
             }
-            let kmin: i32 = in_contrib(model, kid, in_at(intr, kid, in_min()), in_min());
+            let kminr: i32 = in_kw_row(model, intr, kid, in_min());
+            let kmin: i32 = in_contrib(model, kid, kminr, in_min());
             wmin = lu_max(wmin, in_outer(model, kid, kmin));
-            let kmax: i32 = in_contrib(model, kid, in_at(intr, kid, in_max()), in_max());
+            let kmaxr: i32 = in_kw_row(model, intr, kid, in_max());
+            let kmax: i32 = in_contrib(model, kid, kmaxr, in_max());
             let komax: i32 = in_outer(model, kid, kmax);
             if in_is_float(facts, model, kid) == 1 {
                 run = lu_add(run, komax);
@@ -680,8 +737,10 @@ pub fn in_fold_flex_kids(mut sum: &mut crate::port::Cells, boxes: &mut crate::po
     while c < to {
         let kid: i32 = bx_kid(boxes, kids, r#box, c);
         if in_counts(facts, model, kid) == 1 {
-            let kmin: i32 = in_contrib(model, kid, in_at(intr, kid, in_min()), in_min());
-            let kmax: i32 = in_contrib(model, kid, in_at(intr, kid, in_max()), in_max());
+            let kminr: i32 = in_kw_row(model, intr, kid, in_min());
+            let kmin: i32 = in_contrib(model, kid, kminr, in_min());
+            let kmaxr: i32 = in_kw_row(model, intr, kid, in_max());
+            let kmax: i32 = in_contrib(model, kid, kmaxr, in_max());
             let omin: i32 = in_outer(model, kid, kmin);
             let omax: i32 = in_outer(model, kid, kmax);
             let fl: i32 = in_is_float(facts, model, kid);
@@ -732,9 +791,11 @@ pub(crate) fn in_fill_fold(boxes: &mut crate::port::Cells, kids: &mut crate::por
                 wmax = lu_max(wmax, run);
                 run = 0;
             }
-            let kmin: i32 = in_contrib(model, kid, in_at(intr, kid, in_min()), in_min());
+            let kminr: i32 = in_kw_row(model, intr, kid, in_min());
+            let kmin: i32 = in_contrib(model, kid, kminr, in_min());
             wmin = lu_max(wmin, in_outer(model, kid, kmin));
-            let kmax: i32 = in_contrib(model, kid, in_at(intr, kid, in_max()), in_max());
+            let kmaxr: i32 = in_kw_row(model, intr, kid, in_max());
+            let kmax: i32 = in_contrib(model, kid, kmaxr, in_max());
             let komax: i32 = in_outer(model, kid, kmax);
             if in_is_float(facts, model, kid) == 1 {
                 run = lu_add(run, komax);
@@ -747,7 +808,7 @@ pub(crate) fn in_fill_fold(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     wmax = lu_max(wmax, run);
     wmin = in_mc_min(model, r#box, wmin);
-    wmax = lu_max(wmax, wmin);
+    wmax = in_mc_max(model, r#box, wmax, wmin);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
     return 0;
 }
@@ -852,8 +913,10 @@ pub(crate) fn in_ft_leaf(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         crate::port::cells_set(fc, at + 5, 0);
         return 0;
     }
-    let kmin: i32 = in_contrib(model, kid, in_at(intr, kid, in_min()), in_min());
-    let kmax: i32 = in_contrib(model, kid, in_at(intr, kid, in_max()), in_max());
+    let kminr: i32 = in_kw_row(model, intr, kid, in_min());
+    let kmin: i32 = in_contrib(model, kid, kminr, in_min());
+    let kmaxr: i32 = in_kw_row(model, intr, kid, in_max());
+    let kmax: i32 = in_contrib(model, kid, kmaxr, in_max());
     let cmin: i32 = in_outer(model, kid, kmin);
     let c: i32 = in_outer(model, kid, kmax);
     let clear: i32 = af_at(facts, kid, af_clear());
@@ -1000,7 +1063,7 @@ pub(crate) fn in_ft_row(model: &mut crate::port::Cells, mut intr: &mut crate::po
     if crate::port::cells_at(fc, at) == 1 {
         wmax = lu_max(wmax, lu_max(crate::port::cells_at(fc, at + 1), crate::port::cells_at(fc, at + 2)));
     }
-    wmax = lu_max(wmax, wmin);
+    wmax = in_mc_max(model, r#box, wmax, wmin);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
     return 1;
 }

@@ -1413,9 +1413,14 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 			// (a `calc()` with a percentage) is `fit-content`'s.
 			if skw == sizing.SzKwFitArg() {
 				var fpct int32 = usedlen.UlFitPct(t, rows, el, pctK)
+				var cpct int32 = usedlen.UlFitSplit(t, rows, lens, el, pctK, 0)
+				// D2078: `calc(P% + L)` as P (-1 - P) and L (`bm-fit-add`).
 				if sizing.SzIsAuto(fpct) == 0 {
 					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitArg(), -1-fpct)
-				} else if usedlen.UlSort(lens, el, pctK) == cssvalues.EvInvalid() {
+				} else if sizing.SzIsAuto(cpct) == 0 {
+					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitArg(), -1-cpct)
+					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitAdd(), usedlen.UlFitSplit(t, rows, lens, el, pctK, 1))
+				} else if (usedlen.UlSort(lens, el, pctK) == cssvalues.EvInvalid()) || (usedlen.UlFitSplit(t, rows, lens, el, pctK, 2) == 1) {
 					code = (code - skw) + sizing.SzKwFit()
 				} else {
 					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitArg(), usedlen.UlLength(lens, el, pctK))
@@ -2208,54 +2213,92 @@ func loBlockKwClamps(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cel
 			var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 			var pin int32 = boxtree.BxAt(boxes, up, boxtree.BfInner())
 			var row int32 = b * blocklayout.BmStride()
-			if ((nkw != 0) || (xkw != 0)) && (((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) && ((adjoin.AfAt(facts, b, adjoin.AfReplaced()) == 0) && (((inner == display.ItFlow()) || (inner == display.ItFlowRoot())) && (((pin != display.ItFlex()) && (pin != display.ItGrid())) && (blocklayout.BmOrthoMode(model, b) < 0))))) {
-				var h int32 = port.CellsAt(model, row+blocklayout.BmBlockSize())
-				var hp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPct())
-				var hadd int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPctAdd())
-				var xp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockBoundPct()+1)
-				var xv int32 = blocklayout.BmAt(model, b, blocklayout.BmMaxBlock())
-				if (sizing.SzIsAuto(h) == 0) || (sizing.SzIsAuto(hp) == 0) {
-					if (nkw != 0) && (xkw != 0) {
-						port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
-						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
-						blocklayout.BmSetBlockBoundPct(model, b, 0, sizing.SzAuto())
-						blocklayout.BmSetBlockBoundPct(model, b, 1, sizing.SzAuto())
-						blocklayout.BmSetBlockBounds(model, b, 0, sizing.SzNoMax())
-					}
-					if (nkw == 0) && (xkw != 0) {
-						port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
-						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
-						if sizing.SzIsAuto(hp) == 0 {
-							blocklayout.BmSetBlockBoundPct(model, b, 1, hp)
-							if hadd == 0 {
-								tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
-							} else {
-								tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), hadd)
-							}
-						} else {
-							tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), h)
+			var blockBox int32 = 0
+			var usable int32 = 0
+			var flag int32 = 0
+			if (inner == display.ItFlow()) || (inner == display.ItFlowRoot()) {
+				blockBox = 1
+			}
+			if (adjoin.AfAt(facts, b, adjoin.AfReplaced()) == 0) && (blocklayout.BmOrthoMode(model, b) < 0) {
+				usable = 1
+			}
+			// D2077: a table's or a cell's height is a minimum (CSS 2.1
+			// 17.5.3, css-tables-3 3.10), its used size max(C, clamp(H)):
+			// a maximum keyword (C) is max(C, min(C, H), m), `auto` with no
+			// maximum, and a minimum one, which C already meets, nought. A
+			// flex or grid item's or an out-of-flow block container's, whose
+			// `auto` is no content height, is layout's (`bm-block-kw`), as
+			// is a minimum keyword beside a percentage height and a length
+			// maximum (no length to compare here).
+			if ((nkw != 0) || (xkw != 0)) && (usable == 1) {
+				if ((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) && ((blockBox == 1) && ((pin != display.ItFlex()) && (pin != display.ItGrid()))) {
+					var h int32 = port.CellsAt(model, row+blocklayout.BmBlockSize())
+					var hp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPct())
+					var hadd int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPctAdd())
+					var xp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockBoundPct()+1)
+					var xv int32 = blocklayout.BmAt(model, b, blocklayout.BmMaxBlock())
+					if (sizing.SzIsAuto(h) == 0) || (sizing.SzIsAuto(hp) == 0) {
+						if (nkw != 0) && (xkw != 0) {
+							port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
+							blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+							blocklayout.BmSetBlockBoundPct(model, b, 0, sizing.SzAuto())
+							blocklayout.BmSetBlockBoundPct(model, b, 1, sizing.SzAuto())
+							blocklayout.BmSetBlockBounds(model, b, 0, sizing.SzNoMax())
 						}
-					}
-					if (nkw != 0) && (xkw == 0) {
-						var nomax int32 = 0
-						if (sizing.SzIsAuto(xp) == 1) && (xv == sizing.SzNoMax()) {
-							nomax = 1
-						}
-						if (nomax == 1) || ((sizing.SzIsAuto(xp) == 1) && (sizing.SzIsAuto(hp) == 1)) {
+						if (nkw == 0) && (xkw != 0) {
 							port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
 							blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
 							if sizing.SzIsAuto(hp) == 0 {
-								blocklayout.BmSetBlockBoundPct(model, b, 0, hp)
-								tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), hadd)
-							} else if (nomax == 0) && (xv < h) {
-								tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), xv)
+								blocklayout.BmSetBlockBoundPct(model, b, 1, hp)
+								if hadd == 0 {
+									tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
+								} else {
+									tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), hadd)
+								}
 							} else {
-								tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), h)
+								tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), h)
 							}
-							tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
+						}
+						if (nkw != 0) && (xkw == 0) {
+							var nomax int32 = 0
+							if (sizing.SzIsAuto(xp) == 1) && (xv == sizing.SzNoMax()) {
+								nomax = 1
+							}
+							if (nomax == 1) || ((sizing.SzIsAuto(xp) == 1) && (sizing.SzIsAuto(hp) == 1)) {
+								port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
+								blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+								if sizing.SzIsAuto(hp) == 0 {
+									blocklayout.BmSetBlockBoundPct(model, b, 0, hp)
+									tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), hadd)
+								} else if (nomax == 0) && (xv < h) {
+									tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), xv)
+								} else {
+									tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), h)
+								}
+								tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
+							} else {
+								flag = 1
+							}
 						}
 					}
+				} else if (inner == display.ItTable()) || (inner == display.ItTableCell()) {
+					if xkw != 0 {
+						port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
+						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+						blocklayout.BmSetBlockBoundPct(model, b, 1, sizing.SzAuto())
+						tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
+					}
+				} else if blockBox == 1 {
+					if nkw != 0 {
+						flag = 1
+					}
+					if xkw != 0 {
+						flag += 2
+					}
 				}
+			}
+			if flag > 0 {
+				tabledata.TdColdPut(model, row, blocklayout.BmBlockKw(), flag)
 			}
 		}
 		b += 1

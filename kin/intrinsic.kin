@@ -84,7 +84,7 @@
             [nome.lu :refer [lu-add lu-sub lu-scale lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced af-bfc]]
-            [nome.blocklayout :refer [bm-at bm-inline-of bm-kw-inline bm-fit-arg bm-is-border-box bm-shrunk bm-push bm-float bm-ortho-mode
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-kw-inline bm-size-kw bm-fit-arg bm-is-border-box bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-edge-pct bm-edge-avail-of bm-bb-kept
                                       bm-max-of bm-min-inline-size bm-bound-pct
                                       bm-compressible
@@ -367,6 +367,30 @@
   (return (bm-inline-of model box)))
 
 (declarefn in-inner)
+(declarefn in-atomic-inner)
+
+(defn ^I32 in-kw-row [^Cells model ^Cells intr ^I32 kid ^I32 field]
+  (comment "D2079 (§69's M9): child `kid`'s row as its parent's fold reads it")
+  (comment "for `field`: a keyword width's contribution is its keyword's size")
+  (comment "for both (css-sizing-3 5.2), from its own row, which is its")
+  (comment "content's (`in-own-said`) -- `in-atomic-inner`'s rule for a")
+  (comment "block child too. A float holding a `width: min-content` block of")
+  (comment "two 40px words was 92px wide (the block's max-content row), the")
+  (comment "block 40px inside it. Not `fit-content(P%)`, a cyclic percentage.")
+  (let [^I32 kw (bm-kw-inline model kid)
+        ^I32 lo (in-at intr kid (in-min))
+        ^I32 hi (in-at intr kid (in-max))]
+    (if (== kw (sz-kw-min)) (return lo))
+    (if (== kw (sz-kw-max)) (return hi))
+    (if (and (== kw (sz-kw-fit-arg)) (>= (bm-at model kid (bm-fit-arg)) 0))
+      (let [^:mut ^I32 arg (bm-at model kid (bm-fit-arg))]
+        (if (== (bm-is-border-box model kid) 1)
+          (set arg (- arg (+ (lu-clamp (bm-at model kid (bm-edges-inline-start)))
+                             (lu-clamp (bm-at model kid (bm-edges-inline-end)))))))
+        (if (> arg hi) (set arg hi))
+        (if (< arg lo) (set arg lo))
+        (return arg)))
+    (return (in-at intr kid field))))
 
 ;; D1974 (parking lot (p), CSS 2.1 10.3.5 and 9.5): AN IN-FLOW CHILD AFTER A
 ;; RUN OF FLOATS THAT SITS BESIDE THEM ADDS TO THE RUN. Shrink-to-fit's
@@ -414,6 +438,28 @@
     (if (<= cc 1) (return wmin))
     (return (lu-add (* cc wmin) (* (- cc 1) (lu-max 0 (bm-at model box (bm-mc-gap))))))))
 
+;; D2079 (css-multicol-1 3.4's pseudo-algorithm read backwards, as Blink and
+;; Gecko size a multicol): A MULTI-COLUMN BOX'S MAX-CONTENT SIZE is the width
+;; its columns take laid side by side with no soft wrap in them -- N columns
+;; (the `column-count`, one where that is `auto`) each at least its
+;; `column-width` and its content's max-content size, and N - 1 gaps:
+;; N max(W, content) + (N - 1) gap, at least its min-content size. It was
+;; its content's alone (raised to the min-content): a `column-count: 2`
+;; float holding two 40px words was 2 x 40px and a gap, a word to a line in
+;; each column, where the words side by side in each are 2 x 92px and a gap;
+;; a `column-width: 150px` float as narrow as its 100px content.
+(defn ^:pub ^I32 in-mc-max [^Cells model ^I32 box ^I32 wmax ^I32 wmin]
+  (comment "Box `box`'s max-content size from its content's `wmax`, at least")
+  (comment "its own min-content `wmin` (`in-mc-min`).")
+  (let [^I32 cw (bm-at model box (bm-mc-width))
+        ^I32 cc (bm-at model box (bm-mc-count))
+        ^:mut ^I32 n 1
+        ^:mut ^I32 col wmax]
+    (if (== (mu-is-multicol cw cc) 0) (return (lu-max wmax wmin)))
+    (if (and (!= cc (mu-auto)) (> cc 1)) (set n cc))
+    (if (and (!= cw (mu-auto)) (> cw col)) (set col cw))
+    (return (lu-max wmin (lu-add (* n col) (* (- n 1) (lu-max 0 (bm-at model box (bm-mc-gap)))))))))
+
 (defn ^I32 in-inner-min [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                          ^Cells intr ^I32 box ^I32 field]
   (comment "Min-content's fold: the largest of every counted child's outer")
@@ -431,7 +477,7 @@
               ;; Bound to a local: the recursive call reads `model` and so
               ;; does `in-outer`, and Rust will not lend one arena twice in
               ;; one call -- the same E0499 every walk in this engine dodges.
-              (let [^I32 inner (in-inner boxes kids facts model intr kid
+              (let [^I32 inner (in-atomic-inner boxes kids facts model intr kid
                                          field)]
                 (let [^I32 cv (in-contrib model kid inner field)]
                   (set wide (lu-max wide (in-outer model kid cv)))))))
@@ -464,7 +510,7 @@
                         (set run 0)))
                   ;; Bound to a local for the same reason `in-inner-min` binds
                   ;; one: Rust will not lend `model` twice in one call.
-                  (let [^I32 inner (in-inner boxes kids facts model intr kid
+                  (let [^I32 inner (in-atomic-inner boxes kids facts model intr kid
                                              field)
                         ^I32 cv (in-contrib model kid inner field)
                         ^I32 outer (in-outer model kid cv)]
@@ -489,7 +535,7 @@
     (while (< i n)
       (do (let [^I32 child (bx-kid boxes kids box i)]
             (if (== (in-counts facts model child) 1)
-              (let [^I32 inner (in-inner boxes kids facts model intr child field)
+              (let [^I32 inner (in-atomic-inner boxes kids facts model intr child field)
                     ^I32 cv (in-contrib model child inner field)
                     ^I32 outer (in-outer model child cv)]
                 (set widest (lu-max widest outer))
@@ -550,7 +596,8 @@
     (let [^I32 cmin (in-inner-min boxes kids facts model intr box (in-min))
           ^I32 wmin (in-mc-min model box cmin)]
       (if (== field (in-max))
-        (return (lu-max wmin (in-inner-max boxes kids facts model intr box field))))
+        (let [^I32 cmax (in-inner-max boxes kids facts model intr box field)]
+          (return (in-mc-max model box cmax wmin))))
       (return wmin)))
   (if (== field (in-max))
     (return (in-inner-max boxes kids facts model intr box field)))
@@ -669,8 +716,13 @@
   (comment "(`tl-intrinsic`, first below). Its `width` here made it a minimum for a")
   (comment "cell holding blocks (a paragraph's row was already its text). Not an")
   (comment "orthogonal cell, whose row is its turned border box (D1359).")
+  (comment "D2077: and a table's with a keyword `min-width`/`max-width`")
+  (comment "(codes 8 up of `bm-size-kw`), which `tl-bound-width` reads as the")
+  (comment "columns' min-content or max-content width, not its `width`; its")
+  (comment "parent's fold still takes that `width` (`in-contrib`).")
   (if (and (== (bx-at boxes box (bf-inner)) (it-table))
-           (== (sz-is-auto (in-own-said model box)) 1))
+           (or (== (sz-is-auto (in-own-said model box)) 1)
+               (>= (bm-at model box (bm-size-kw)) 8)))
     (let [^Cells tw (new-cells)]
       (if (== (tl-intrinsic boxes kids model intr box tw) 1)
         (do (in-set intr box (cells-at tw 0) (cells-at tw 1))
@@ -697,9 +749,11 @@
             (if (== (in-counts facts model kid) 1)
               (do (if (!= (af-at facts kid (af-clear)) 0)
                     (do (set wmax (lu-max wmax run)) (set run 0)))
-                  (let [^I32 kmin (in-contrib model kid (in-at intr kid (in-min)) (in-min))]
+                  (let [^I32 kminr (in-kw-row model intr kid (in-min))
+                        ^I32 kmin (in-contrib model kid kminr (in-min))]
                     (set wmin (lu-max wmin (in-outer model kid kmin))))
-                  (let [^I32 kmax (in-contrib model kid (in-at intr kid (in-max)) (in-max))
+                  (let [^I32 kmaxr (in-kw-row model intr kid (in-max))
+                        ^I32 kmax (in-contrib model kid kmaxr (in-max))
                         ^I32 komax (in-outer model kid kmax)]
                     (if (== (in-is-float facts model kid) 1)
                       (set run (lu-add run komax))
@@ -718,8 +772,10 @@
     (while (< c to)
       (do (let [^I32 kid (bx-kid boxes kids box c)]
             (if (== (in-counts facts model kid) 1)
-              (let [^I32 kmin (in-contrib model kid (in-at intr kid (in-min)) (in-min))
-                    ^I32 kmax (in-contrib model kid (in-at intr kid (in-max)) (in-max))
+              (let [^I32 kminr (in-kw-row model intr kid (in-min))
+                    ^I32 kmin (in-contrib model kid kminr (in-min))
+                    ^I32 kmaxr (in-kw-row model intr kid (in-max))
+                    ^I32 kmax (in-contrib model kid kmaxr (in-max))
                     ^I32 omin (in-outer model kid kmin) ^I32 omax (in-outer model kid kmax)
                     ^I32 fl (in-is-float facts model kid) ^I32 cl (af-at facts kid (af-clear))]
                 (fm-fold-width sum omin omax fl cl))))
@@ -770,9 +826,11 @@
               (do (if (!= (af-at facts kid (af-clear)) 0)
                     (do (set wmax (lu-max wmax run))
                         (set run 0)))
-                  (let [^I32 kmin (in-contrib model kid (in-at intr kid (in-min)) (in-min))]
+                  (let [^I32 kminr (in-kw-row model intr kid (in-min))
+                        ^I32 kmin (in-contrib model kid kminr (in-min))]
                     (set wmin (lu-max wmin (in-outer model kid kmin))))
-                  (let [^I32 kmax (in-contrib model kid (in-at intr kid (in-max)) (in-max))
+                  (let [^I32 kmaxr (in-kw-row model intr kid (in-max))
+                        ^I32 kmax (in-contrib model kid kmaxr (in-max))
                         ^I32 komax (in-outer model kid kmax)]
                     (if (== (in-is-float facts model kid) 1)
                       (set run (lu-add run komax))
@@ -781,7 +839,7 @@
           (set c (+ c 1))))
     (set wmax (lu-max wmax run))
     (set wmin (in-mc-min model box wmin))
-    (set wmax (lu-max wmax wmin))
+    (set wmax (in-mc-max model box wmax wmin))
     (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax)))
   (return 0))
 
@@ -896,8 +954,10 @@
     (do (cells-set fc at 0) (cells-set fc (+ at 1) 0) (cells-set fc (+ at 2) (in-ft-neg))
         (cells-set fc (+ at 3) 0) (cells-set fc (+ at 4) (in-ft-neg)) (cells-set fc (+ at 5) 0)
         (return 0)))
-  (let [^I32 kmin (in-contrib model kid (in-at intr kid (in-min)) (in-min))
-        ^I32 kmax (in-contrib model kid (in-at intr kid (in-max)) (in-max))
+  (let [^I32 kminr (in-kw-row model intr kid (in-min))
+        ^I32 kmin (in-contrib model kid kminr (in-min))
+        ^I32 kmaxr (in-kw-row model intr kid (in-max))
+        ^I32 kmax (in-contrib model kid kmaxr (in-max))
         ^I32 cmin (in-outer model kid kmin)
         ^I32 c (in-outer model kid kmax)
         ^I32 clear (af-at facts kid (af-clear))
@@ -997,7 +1057,7 @@
           ^:mut ^I32 wmax (lu-max 0 (cells-at fc (+ at 3)))]
       (if (== (cells-at fc at) 1)
         (set wmax (lu-max wmax (lu-max (cells-at fc (+ at 1)) (cells-at fc (+ at 2))))))
-      (set wmax (lu-max wmax wmin))
+      (set wmax (in-mc-max model box wmax wmin))
       (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax))))
   (return 1))
 

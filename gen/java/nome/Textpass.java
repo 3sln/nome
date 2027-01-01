@@ -3923,6 +3923,10 @@ final class Textpass {
         Port.cellsSet(lastBase, b, lastv);
         Blocklayout.bmSetBaselines(model, b, firstv, lastv);
         Aspectratio.arRecordContent(model, b, total);
+        // D2077: a block-axis keyword clamp's C, the lines' height.
+        if (Blocklayout.bmAt(model, b, Blocklayout.bmBlockKw()) > 0) {
+            Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmKwContent(), total + 1);
+        }
         if (Aspectratio.arContentMin(model, b) == 1) {
             if (total > Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) {
                 Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), total);

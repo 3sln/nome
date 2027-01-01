@@ -33287,9 +33287,11 @@ func main() {
 			kfills(kvmed, vh, vb("width:100px;max-width:min-content")), kfills(kvmed, vh, vb("")))
 		check("D2069 a block-axis keyword clamp is the content's height: a vertical page's width:10px; min-width:max-content (tall)",
 			kfills(kvmed, vh, vb("width:10px;min-width:max-content")), kfills(kvmed, vh, vb("")))
-		check("D2069 a block-axis keyword clamp is the content's height: (control) a flex item keeps its written height",
-			kfills(kmed, "", `<div style="display:flex">`+box("height:100px;max-height:min-content", k30)+`</div>`),
-			kfills(kmed, "", `<div style="display:flex">`+box("height:100px", k30)+`</div>`))
+		// D2077: a flex item's too (this row was D2069's control, the item
+		// keeping its written height).
+		check("D2069 a block-axis keyword clamp is the content's height: a flex item's is its content's (D2077)",
+			kfills(kmed, "", `<div style="display:flex;align-items:flex-start">`+box("height:100px;max-height:min-content", k30)+`</div>`),
+			kfills(kmed, "", `<div style="display:flex;align-items:flex-start">`+box("", k30)+`</div>`))
 
 		words := strings.Repeat("<i></i>", 12)
 		fc := func(style, kid string) string {
@@ -33331,6 +33333,260 @@ func main() {
 		a, b := kh(`<div style="float:left;background:#ffff00;column-count:3;column-gap:5px"><div style="width:20px;height:10px"></div></div>`,
 			`<div style="float:left;background:#ffff00;column-count:3;column-gap:5px;width:70px"><div style="width:20px;height:10px"></div></div>`)
 		check("D2070 fit-content(P%) and a multicol's min-content width: a column-count:3 float's max-content is at least its min-content, 3 x 20px + 2 x 5px", a, b)
+	}
+
+	// D2077 (css-sizing-3 3.2, css-flexbox-1 9.4/9.7, css-grid-2 6.2,
+	// css-tables-3 3.9.3/3.10, CSS 2.1 10.4/10.6.4/10.7/17.5): A KEYWORD
+	// CLAMP (`min-content`, `max-content`, `fit-content`, `fit-content()`)
+	// ON A FLEX OR GRID ITEM, A TABLE OR A CELL, OR AN ABSOLUTELY POSITIONED
+	// BOX. In the block axis the keyword is the box's content height C; a
+	// flex or grid item's, an absolute box's `auto` is no content height, so
+	// D2069 left them the written height (`height:100px; max-height:
+	// min-content` over 30px of content was 100px). A stretched flex item is
+	// clamped at all (9.4 step 11: `max-height: 30px` on a stretched item of
+	// a 100px row was 100px). A table's `min-width`/`max-width` are its
+	// columns' width too (`width:10px; min-width:100px` drew 100px round
+	// columns its content wrapped in at 40px), a keyword one the table's
+	// min-content or max-content width. Each form against the explicit one
+	// with C (30px of content, or the 40px and 92px widths of `<i></i>
+	// <i></i>`) written in. Main: every row but the controls differs.
+	//
+	// D2078 (css-sizing-3 3.2): `fit-content(calc(P% + L))` IS
+	// `fit-content(L')` WITH L' P% OF THE CONTAINING BLOCK PLUS L (it was
+	// `fit-content`), and an absolutely positioned box's `fit-content(P%)`
+	// takes P% of ITS CONTAINING BLOCK (it took `max-content` beside an
+	// inset, its parent's width at its static position).
+	//
+	// D2079 (css-multicol-1 3.4): A MULTI-COLUMN BOX'S MAX-CONTENT SIZE is N
+	// columns (the count, or one) each at least its `column-width` and its
+	// content's max-content, and N - 1 gaps (it was its content's, raised to
+	// the min-content).
+	if filter == "" || strings.Contains("D2077 a keyword clamp on a flex or grid item, a table or an absolute box", filter) ||
+		strings.Contains("D2078 fit-content(calc(P% + L)) and an absolute box's fit-content(P%)", filter) ||
+		strings.Contains("D2079 a multicol's max-content width and a keyword box's subtree", filter) {
+		xe := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		xmed := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		xfills := func(body string) string {
+			d := mustNome(xe.Expand(`<!doctype html><style>body{margin:0;font:20px/30px monospace;color:transparent}p{margin:0}i{display:inline-block;width:40px;height:10px;background:#0000ff}</style>` + body))
+			mustNome(d.Resolve(xe))
+			pr := mustNome(xe.Project(d, xmed))
+			var out []string
+			t := port.NewCells()
+			pr.DisplayList(xe, d, 0, t)
+			for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+				if displaylist.DlOp(t, a) != displaylist.DlFill() {
+					continue
+				}
+				tag := ""
+				switch displaylist.DlFillColour(t, a) {
+				case -16776961:
+					tag = "B"
+				case -65536:
+					tag = "R"
+				case -256:
+					tag = "Y"
+				default:
+					continue
+				}
+				p, n := displaylist.DlFillPathAt(t, a), displaylist.DlFillPathLen(t, a)
+				b := [4]int32{1 << 30, 1 << 30, -(1 << 30), -(1 << 30)}
+				at := p + 1
+				for r := int32(0); r < port.CellsAt(t, p) && at < p+n; r++ {
+					k := port.CellsAt(t, at)
+					at++
+					for i := int32(0); i < k; i++ {
+						x, y := port.CellsAt(t, at), port.CellsAt(t, at+1)
+						at += 2
+						b[0], b[1], b[2], b[3] = min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)
+					}
+				}
+				out = append(out, fmt.Sprint(tag, b[0], ",", b[1], ",", b[2]-b[0], ",", b[3]-b[1]))
+			}
+			return fmt.Sprint(pr.Pages(), " pages ", strings.Join(out, " "))
+		}
+		xrow := func(name, a, b string) {
+			check(name, xfills(a), xfills(b))
+		}
+		const n77 = "D2077 a keyword clamp on a flex or grid item, a table or an absolute box: "
+		c30, c150, c5 := `<div style="height:30px"></div>`, `<div style="height:150px"></div>`, `<div style="height:5px"></div>`
+		y := func(style, kid string) string {
+			return `<div style="background:#ffff00;width:50px;` + style + `">` + kid + `</div>`
+		}
+		red := `<div style="height:10px;background:#ff0000"></div>`
+		for _, kw := range []string{"min-content", "max-content", "fit-content", "fit-content(20px)"} {
+			for _, r := range []struct{ name, a, b string }{
+				{"a flex row item's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px;max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px;max-height:30px", c30) + `</div>` + red},
+				{"a flex row item's height:100px; max-height:" + kw + " over 150px is 100px",
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px;max-height:"+kw, c150) + `</div>` + red,
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px", c150) + `</div>` + red},
+				{"a flex row item's height:10px; min-height:" + kw + " over 30px is 30px",
+					`<div style="display:flex;align-items:flex-start">` + y("height:10px;min-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:flex;align-items:flex-start">` + y("height:10px;min-height:30px", c30) + `</div>` + red},
+				{"a flex row item's height:100px; max-height:" + kw + " over a 30px line is 30px",
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px;max-height:"+kw, "x") + `</div>` + red,
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px;max-height:30px", "x") + `</div>` + red},
+				{"a stretched item's max-height:" + kw + " in a 100px row is 30px",
+					`<div style="display:flex;height:100px">` + y("max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:flex;height:100px">` + y("max-height:30px", c30) + `</div>` + red},
+				{"a stretched item's min-height:" + kw + " in a 10px row is 30px",
+					`<div style="display:flex;height:10px">` + y("min-height:"+kw+";overflow:hidden", c30) + `</div>` + red,
+					`<div style="display:flex;height:10px">` + y("min-height:30px;overflow:hidden", c30) + `</div>` + red},
+				{"a column's flex:1; max-height:" + kw + " item in 200px is 30px",
+					`<div style="display:flex;flex-direction:column;height:200px">` + y("flex:1;max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:flex;flex-direction:column;height:200px">` + y("flex:1;max-height:30px", c30) + `</div>` + red},
+				{"a column's height:10px; min-height:" + kw + " item in 20px is 30px",
+					`<div style="display:flex;flex-direction:column;height:20px">` + y("height:10px;min-height:"+kw+";overflow:hidden", c30) + `</div>` + red,
+					`<div style="display:flex;flex-direction:column;height:20px">` + y("height:10px;min-height:30px;overflow:hidden", c30) + `</div>` + red},
+				{"a grid item's max-height:" + kw + " in a 100px row is 30px",
+					`<div style="display:grid;grid-template-rows:100px">` + y("max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:grid;grid-template-rows:100px">` + y("max-height:30px", c30) + `</div>` + red},
+				{"a grid item's height:10px; min-height:" + kw + " in a 10px row is 30px",
+					`<div style="display:grid;grid-template-rows:10px">` + y("height:10px;min-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:grid;grid-template-rows:10px">` + y("height:10px;min-height:30px", c30) + `</div>` + red},
+				{"a table's height:100px; max-height:" + kw + " over 30px is 30px",
+					y("display:table;height:100px;max-height:"+kw, c30) + red, y("display:table", c30) + red},
+				{"a cell's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div style="display:table">` + y("display:table-cell;height:100px;max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:table">` + y("display:table-cell", c30) + `</div>` + red},
+				{"an absolute box's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div style="position:relative;height:300px">` + y("position:absolute;height:100px;max-height:"+kw, c30) + `</div>`,
+					`<div style="position:relative;height:300px">` + y("position:absolute;height:30px", c30) + `</div>`},
+				{"an absolute box's top:0; bottom:0; max-height:" + kw + " over 30px is 30px",
+					`<div style="position:relative;height:300px">` + y("position:absolute;top:0;bottom:0;max-height:"+kw, c30) + `</div>`,
+					`<div style="position:relative;height:300px">` + y("position:absolute;top:0;bottom:0;max-height:30px", c30) + `</div>`},
+				{"an absolute box's bottom:0; height:100px; max-height:" + kw + " sits on its 30px",
+					`<div style="position:relative;height:300px">` + y("position:absolute;bottom:0;height:100px;max-height:"+kw, c30) + `</div>`,
+					`<div style="position:relative;height:300px">` + y("position:absolute;bottom:0;height:30px", c30) + `</div>`},
+				{"an absolute box's height:10px; min-height:" + kw + " over 30px is 30px",
+					`<div style="position:relative;height:300px">` + y("position:absolute;height:10px;min-height:"+kw, c30) + `</div>`,
+					`<div style="position:relative;height:300px">` + y("position:absolute;height:10px;min-height:30px", c30) + `</div>`},
+				{"height:50% of 200px, min-height:" + kw + ", max-height:20px over 30px is 30px",
+					`<div style="height:200px">` + y("height:50%;min-height:"+kw+";max-height:20px", c30) + red + `</div>`,
+					`<div style="height:200px">` + y("height:30px", c30) + red + `</div>`},
+				{"height:50% of 200px, min-height:" + kw + ", max-height:20px over 5px is 20px",
+					`<div style="height:200px">` + y("height:50%;min-height:"+kw+";max-height:20px", c5) + red + `</div>`,
+					`<div style="height:200px">` + y("height:20px", c5) + red + `</div>`},
+				{"height:10% of 200px, min-height:" + kw + ", max-height:50px over 30px is 30px",
+					`<div style="height:200px">` + y("height:10%;min-height:"+kw+";max-height:50px", c30) + red + `</div>`,
+					`<div style="height:200px">` + y("height:30px", c30) + red + `</div>`},
+			} {
+				xrow(n77+r.name, r.a, r.b)
+			}
+		}
+		// The explicit forms above are themselves what the fix makes of a
+		// stretched item and a table's bounds; against forms that never
+		// took those paths:
+		for _, r := range []struct{ name, a, b string }{
+			{"a stretched item's max-height:30px in a 100px row is 30px (css-flexbox-1 9.4 step 11)",
+				`<div style="display:flex;height:100px">` + y("max-height:30px", c30) + `</div>` + red,
+				`<div style="display:flex;height:100px;align-items:flex-start">` + y("height:30px", c30) + `<div style="height:100px"></div></div>` + red},
+			{"a stretched item's min-height:60px in a 100px row of a 20px item and it is 60px",
+				`<div style="display:flex;align-items:stretch">` + y("min-height:60px;max-height:60px", c5) + `<div style="height:100px"></div></div>` + red,
+				`<div style="display:flex;align-items:flex-start">` + y("height:60px", c5) + `<div style="height:100px"></div></div>` + red},
+			{"(control) a stretched item with no clamp fills its 100px row",
+				`<div style="display:flex;height:100px">` + y("", c30) + `</div>` + red,
+				`<div style="display:flex;height:100px;align-items:flex-start">` + y("height:100px", c30) + `</div>` + red},
+			{"(control) a flex row item's height:100px; max-height:none is 100px",
+				`<div style="display:flex;align-items:flex-start">` + y("height:100px;max-height:none", c30) + `</div>` + red,
+				`<div style="display:flex;align-items:flex-start">` + y("height:100px", c30) + `</div>` + red},
+		} {
+			xrow(n77+r.name, r.a, r.b)
+		}
+		two := `<i></i> <i></i>`
+		tb := func(style string) string {
+			return `<div style="display:table;background:#ffff00;` + style + `">` + two + `</div>` + red
+		}
+		fx := func(box, style string) string {
+			return `<div style="display:flex;` + box + `"><div style="background:#ffff00;` + style + `">` + two + `</div></div>` + red
+		}
+		gr := func(cols, style string) string {
+			return `<div style="display:grid;width:300px;grid-template-columns:` + cols + `"><div style="background:#ffff00;` + style + `">` + two + `</div><div></div></div>` + red
+		}
+		ab := func(style string) string {
+			return `<div style="position:relative;width:200px;height:70px"><div style="position:absolute;background:#ffff00;` + style + `">` + two + `</div></div>`
+		}
+		for _, r := range []struct{ name, a, b string }{
+			{"a table's width:10px; min-width:max-content is its 92px", tb("width:10px;min-width:max-content"), tb("width:92px")},
+			{"a table's width:300px; max-width:max-content is its 92px", tb("width:300px;max-width:max-content"), tb("width:92px")},
+			{"a table's width:300px; max-width:min-content is its 40px", tb("width:300px;max-width:min-content"), tb("width:40px")},
+			{"a table's width:300px; max-width:fit-content is its 92px", tb("width:300px;max-width:fit-content"), tb("width:92px")},
+			{"a table's width:10px; min-width:100px lays its columns out in 100px", tb("width:10px;min-width:100px"), tb("width:100px")},
+			{"a table's width:300px; max-width:60px lays its columns out in 60px", tb("width:300px;max-width:60px"), tb("width:60px")},
+			{"an auto table's min-width:150px lays its columns out in 150px", tb("min-width:150px"), tb("width:150px")},
+			{"(control) an auto table's max-width:max-content is its auto width", tb("max-width:max-content"), tb("")},
+			{"a flex item's flex:0 0 300px; max-width:min-content is 40px", fx("", "flex:0 0 300px;max-width:min-content"), fx("", "flex:0 0 40px")},
+			{"a flex item's flex:0 0 10px; min-width:max-content is 92px", fx("", "flex:0 0 10px;min-width:max-content"), fx("", "flex:0 0 92px")},
+			{"a flex item's flex:1; max-width:max-content grows to 92px", fx("width:300px", "flex:1;max-width:max-content"), fx("width:300px", "flex:1;max-width:92px")},
+			{"a flex item's flex:1; max-width:fit-content grows to 92px", fx("width:300px", "flex:1;max-width:fit-content"), fx("width:300px", "flex:1;max-width:92px")},
+			{"a shrunk flex item's min-width:min-content is 40px, not its automatic minimum", fx("width:20px", "width:100px;overflow:hidden;min-width:min-content"), fx("width:20px", "width:100px;overflow:hidden;min-width:40px")},
+			{"a shrunk flex item's min-width:max-content is 92px", fx("width:20px", "width:10px;overflow:hidden;min-width:max-content"), fx("width:20px", "width:10px;overflow:hidden;min-width:92px")},
+			{"a grid item's max-width:min-content in a 200px track is 40px", gr("200px 1fr", "max-width:min-content"), gr("200px 1fr", "max-width:40px")},
+			{"a grid item's width:10px; min-width:max-content sizes its auto track 92px", gr("auto 1fr", "width:10px;min-width:max-content"), gr("auto 1fr", "width:10px;min-width:92px")},
+			{"an absolute box's left:0; right:0; max-width:min-content is 40px", ab("left:0;right:0;max-width:min-content"), ab("left:0;right:0;max-width:40px")},
+			{"an absolute box's left:0; width:10px; min-width:max-content is 92px", ab("left:0;width:10px;min-width:max-content"), ab("left:0;width:92px")},
+			{"an absolute box's width:150px; max-width:fit-content is 92px", ab("width:150px;max-width:fit-content"), ab("width:92px")},
+		} {
+			xrow(n77+r.name, r.a, r.b)
+		}
+
+		const n78 = "D2078 fit-content(calc(P% + L)) and an absolute box's fit-content(P%): "
+		three := `<i></i> <i></i> <i></i>`
+		four := three + ` <i></i>`
+		in200 := func(style string) string {
+			return `<div style="width:200px"><div style="background:#ffff00;` + style + `">` + three + `</div></div>` + red
+		}
+		rel := func(w, mid, style, kids string) string {
+			return `<div style="position:relative;height:100px;width:` + w + `">` + mid + `<div style="position:absolute;background:#ffff00;` + style + `">` + kids + `</div>` + strings.Repeat("</div>", strings.Count(mid, "<div")) + `</div>`
+		}
+		for _, r := range []struct{ name, a, b string }{
+			{"a block's fit-content(calc(50% + 10px)) of 200px is fit-content(110px)", in200("width:fit-content(calc(50% + 10px))"), in200("width:fit-content(110px)")},
+			{"a float's fit-content(calc(25% - 5px)) of 200px is fit-content(45px)", in200("float:left;width:fit-content(calc(25% - 5px))"), in200("float:left;width:fit-content(45px)")},
+			{"an inline-block's fit-content(calc(30% + 0.5em)) of 200px is fit-content(70px)", in200("display:inline-block;width:fit-content(calc(30% + 0.5em))"), in200("display:inline-block;width:fit-content(70px)")},
+			{"a flex item's fit-content(calc(50% + 10px)) of 200px is fit-content(110px)",
+				`<div style="width:200px;display:flex"><div style="background:#ffff00;flex:none;width:fit-content(calc(50% + 10px))">` + three + `</div></div>`,
+				`<div style="width:200px;display:flex"><div style="background:#ffff00;flex:none;width:fit-content(110px)">` + three + `</div></div>`},
+			{"(control) fit-content(calc(50% + 100px)) of 200px is its 144px max-content", in200("width:fit-content(calc(50% + 100px))"), in200("width:max-content")},
+			{"an absolute box's left:0; fit-content(50%) of 200px is fit-content(100px)", rel("200px", "", "left:0;width:fit-content(50%)", three), rel("200px", "", "left:0;width:fit-content(100px)", three)},
+			{"an absolute box's left:0; fit-content(calc(50% + 10px)) of 200px is fit-content(110px)", rel("200px", "", "left:0;width:fit-content(calc(50% + 10px))", three), rel("200px", "", "left:0;width:fit-content(110px)", three)},
+			{"an absolute box's left:0; fit-content(50%) in a 100px parent is of its 300px containing block", rel("300px", `<div style="width:100px">`, "left:0;width:fit-content(50%)", four), rel("300px", `<div style="width:100px">`, "left:0;width:fit-content(150px)", four)},
+			{"an absolute box's static fit-content(50%) in a 100px parent is of its 300px containing block", rel("300px", `<div style="width:100px">`, "width:fit-content(50%)", four), rel("300px", `<div style="width:100px">`, "width:fit-content(150px)", four)},
+			{"(control) an absolute box's static fit-content(50%) of 200px", rel("200px", "", "width:fit-content(50%)", three), rel("200px", "", "width:fit-content(100px)", three)},
+		} {
+			xrow(n78+r.name, r.a, r.b)
+		}
+
+		const n79 = "D2079 a multicol's max-content width and a keyword box's subtree: "
+		fl := func(style, kid string) string {
+			return `<div style="float:left;background:#ffff00;` + style + `">` + kid + `</div>` + red
+		}
+		w100 := `<div style="width:100px;height:10px"></div>`
+		for _, r := range []struct{ name, a, b string }{
+			{"a column-count:2 float of two words is 2 x 92px + 10px", fl("column-count:2;column-gap:10px", two), fl("column-count:2;column-gap:10px;width:194px", two)},
+			{"a column-width:150px float over 100px is 150px", fl("column-width:150px", w100), fl("column-width:150px;width:150px", w100)},
+			{"a column-width:80px; column-count:2 float over 100px is 2 x 100px + 10px", fl("column-width:80px;column-count:2;column-gap:10px", w100), fl("column-width:80px;column-count:2;column-gap:10px;width:210px", w100)},
+			{"a column-width:120px; column-count:3 float over 100px is 3 x 120px + 2 x 5px", fl("column-width:120px;column-count:3;column-gap:5px", w100), fl("column-width:120px;column-count:3;column-gap:5px;width:370px", w100)},
+			{"a column-count:2 flex item's max-content base size is 2 x 92px + 10px",
+				`<div style="display:flex"><div style="background:#ffff00;column-count:2;column-gap:10px">` + two + `</div></div>` + red,
+				`<div style="display:flex"><div style="background:#ffff00;column-count:2;column-gap:10px;width:194px">` + two + `</div></div>` + red},
+			{"(control) a column-width:50px float over 100px is its 100px", fl("column-width:50px", w100), fl("column-width:50px;width:100px", w100)},
+			// A KEYWORD BOX'S SUBTREE IS LAID OUT IN THE SIZE JUST WRITTEN:
+			// a shrink-to-fit box in a `width: min-content` block took the
+			// block's stretch (the block 40px, the box 92px past it).
+			// And a float's width is that block's contribution, its
+			// min-content size (`in-kw-row`), not its max-content row.
+			{"a fit-content inline-block in a min-content block is 40px", fl("", `<div style="background:#ffff00;width:min-content"><div style="display:inline-block;width:fit-content">`+two+`</div></div>`),
+				fl("", `<div style="background:#ffff00;width:40px"><div style="display:inline-block;width:fit-content">`+two+`</div></div>`)},
+			{"an auto inline-block in a min-content block is 40px", fl("", `<div style="background:#ffff00;width:min-content"><div style="display:inline-block">`+two+`</div></div>`),
+				fl("", `<div style="background:#ffff00;width:40px"><div style="display:inline-block">`+two+`</div></div>`)},
+			{"a float in a min-content block is 40px", `<div style="background:#ffff00;width:min-content"><div style="float:left">` + two + `</div></div>` + red,
+				`<div style="background:#ffff00;width:40px"><div style="float:left">` + two + `</div></div>` + red},
+			{"(control) a fit-content block in a min-content flex item is 40px", `<div style="display:flex"><div style="background:#ffff00;width:min-content"><div style="width:fit-content">` + two + `</div></div></div>` + red,
+				`<div style="display:flex"><div style="background:#ffff00;width:40px"><div style="width:fit-content">` + two + `</div></div></div>` + red},
+		} {
+			xrow(n79+r.name, r.a, r.b)
+		}
 	}
 
 	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED

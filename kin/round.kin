@@ -79,11 +79,11 @@
                                       bl-in-at bl-in-min bl-in-max
                                       bl-after bm-border-block-start
                                       bm-border-inline-start bm-border-inline-end bm-stride
-                                      bm-inline-size bl-content-inline bl-content-inline-unsettled
+                                      bm-inline-size bl-content-inline bl-content-inline-cache bl-content-inline-unsettled
                                       bm-inline-pct bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
-                                      bm-size-kw bm-fit-arg bm-fit-length bm-kw-inline bm-is-border-box bm-border-box
+                                      bm-size-kw bm-fit-arg bm-fit-length bm-block-kw bm-kw-inline bm-is-border-box bm-border-box
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build bl-flip bl-flip-start bl-flip-end
                                       bm-grid-w bm-float bl-line-count
@@ -3775,7 +3775,8 @@
   (comment "wrote. Answers how many it wrote; nought means the pass need not")
   (comment "run again. `widths` is scratch.")
   (cells-drop widths 0)
-  (let [^I32 n (bx-count boxes)
+  (let [^Cells avails (new-cells)
+        ^I32 n (bx-count boxes)
         ^:mut ^I32 b 0
         ^:mut ^I32 wrote 0]
     (while (< b n)
@@ -3803,7 +3804,9 @@
       (while (< ratio-box n)
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
-    (bl-content-inline model boxes kids root inline dir widths)
+    (let [^:mut ^I32 ab 0]
+      (while (< ab n) (do (cells-push avails 0) (set ab (+ ab 1)))))
+    (bl-content-inline-cache model boxes kids root inline dir widths avails)
     (comment "D2059: the keyword clamps first, which the sizes below meet.")
     (set b 0)
     (while (< b n)
@@ -3868,7 +3871,19 @@
                     (if (!= was used)
                       (set wrote (+ wrote 1)))
                     (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
-                    (td-cold-put model (* b (bm-stride)) (bm-shrunk) 1))))))
+                    (td-cold-put model (* b (bm-stride)) (bm-shrunk) 1)
+                    (comment "D2079 (§69's M9): A KEYWORD BOX'S CONTENT IS OF THE")
+                    (comment "SIZE JUST WRITTEN. The walk above gave its subtree the")
+                    (comment "widths of its `auto` (a keyword size is `auto` again")
+                    (comment "while it is measured), so a `fit-content` inline-block")
+                    (comment "in a `width: min-content` block shrank into the block's")
+                    (comment "stretch, every pass: the block 40px, the inline-block")
+                    (comment "92px past it. Its subtree is walked again from its own")
+                    (comment "containing width, boxes after it in box order reading")
+                    (comment "their widths in it.")
+                    (if (and (== shrinks 2) (> (bx-at boxes b (bf-count)) 0))
+                      (bl-content-inline-cache model boxes kids b (cells-at avails b) dir
+                                               widths avails)))))))
           (set b (+ b 1))))
     (return wrote)))
 
@@ -4449,8 +4464,26 @@
                     ^:mut ^I32 asize (sz-auto)]
                 (comment "D2059: a keyword width other than `fit-content` is its")
                 (comment "size (`rd-kw-of`), solved as a given `width` (10.3.7).")
+                (comment "D2078: `fit-content(P%)`'s percentage is of the containing")
+                (comment "block, `wide`: `rd-kw-of` is given the stretch-fit it rebuilds")
+                (comment "that from (the box's margins and edges off). It was told none")
+                (comment "and took `max-content`.")
                 (if (and (> akw 0) (!= akw (sz-kw-fit)))
-                  (set asize (rd-kw-of model intr box akw -1)))
+                  (let [^I32 around (+ (+ (bl-margin (bm-at model box (bm-margin-inline-start)))
+                                          (bl-margin (bm-at model box (bm-margin-inline-end))))
+                                       (+ (lu-clamp (bm-at model box (bm-edges-inline-start)))
+                                          (lu-clamp (bm-at model box (bm-edges-inline-end)))))]
+                    (set asize (rd-kw-of model intr box akw (lu-max 0 (- wide around))))))
+                (comment "And at its static position too (both insets `auto`), where")
+                (comment "`rd-shrink-inline-blocks` took the percentage of its parent.")
+                (if (and (and (== ls (po-auto)) (== le (po-auto)))
+                         (and (== akw (sz-kw-fit-arg)) (< (bm-at model box (bm-fit-arg)) 0)))
+                  (let [^:mut ^I32 sused (bm-clamp-inline model box asize)]
+                    (if (< sused 0) (set sused 0))
+                    (if (!= sused (bm-at model box (bm-inline-size)))
+                      (set moved (+ moved 1)))
+                    (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) sused)
+                    (td-cold-put model (* box (bm-stride)) (bm-shrunk) 1)))
                 (if (or (!= ls (po-auto)) (!= le (po-auto)))
                   (do (po-inline wide
                                  (bm-at model box (bm-edges-inline-start)) 0 0
@@ -10109,6 +10142,16 @@
     (if (== (sz-is-auto lo) 0) (if (> lo h) (set h lo)))
     (return h)))
 
+(defn ^I32 rd-fx-kw-block [^Cells model ^I32 box ^I32 fsize]
+  (comment "D2077: 10.6.4's height for box `box` laid out at border box")
+  (comment "`fsize`: a block-axis keyword clamp's (`bm-block-kw`) is what")
+  (comment "layout made of it (`bl-block-size`: C, the content's, against the")
+  (comment "height) -- 10.7's `the rules above are applied again` with it --")
+  (comment "and every other box's `rd-fx-clamped-block`.")
+  (if (== (bm-at model box (bm-block-kw)) 0) (return (rd-fx-clamped-block model box)))
+  (return (lu-clamp (- fsize (+ (bm-at model box (bm-edges-block-start))
+                                (bm-at model box (bm-edges-block-end)))))))
+
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -10295,7 +10338,7 @@
       (po-block room
                 (bm-at model box (bm-edges-block-start)) 0 0
                 (bm-at model box (bm-edges-block-end))
-                (rd-fx-clamped-block model box)
+                (rd-fx-kw-block model box (fr-at frags frag (ff-block-size)))
                 bs
                 be
                 (bm-at model box (bm-margin-block-start))

@@ -1324,9 +1324,14 @@ final class Layoutfill {
                 // (a `calc()` with a percentage) is `fit-content`'s.
                 if (skw == Sizing.szKwFitArg()) {
                     int fpct = Usedlen.ulFitPct(t, rows, el, pctK);
+                    int cpct = Usedlen.ulFitSplit(t, rows, lens, el, pctK, 0);
+                    // D2078: `calc(P% + L)` as P (-1 - P) and L (`bm-fit-add`).
                     if (Sizing.szIsAuto(fpct) == 0) {
                         Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitArg(), -1 - fpct);
-                    } else if (Usedlen.ulSort(lens, el, pctK) == Cssvalues.evInvalid()) {
+                    } else if (Sizing.szIsAuto(cpct) == 0) {
+                        Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitArg(), -1 - cpct);
+                        Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitAdd(), Usedlen.ulFitSplit(t, rows, lens, el, pctK, 1));
+                    } else if ((Usedlen.ulSort(lens, el, pctK) == Cssvalues.evInvalid()) || (Usedlen.ulFitSplit(t, rows, lens, el, pctK, 2) == 1)) {
                         code = (code - skw) + Sizing.szKwFit();
                     } else {
                         Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitArg(), Usedlen.ulLength(lens, el, pctK));
@@ -2104,54 +2109,92 @@ final class Layoutfill {
                 int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
                 int pin = Boxtree.bxAt(boxes, up, Boxtree.bfInner());
                 int row = b * Blocklayout.bmStride();
-                if (((nkw != 0) || (xkw != 0)) && (((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) && ((Adjoin.afAt(facts, b, Adjoin.afReplaced()) == 0) && (((inner == Display.itFlow()) || (inner == Display.itFlowRoot())) && (((pin != Display.itFlex()) && (pin != Display.itGrid())) && (Blocklayout.bmOrthoMode(model, b) < 0)))))) {
-                    int h = Port.cellsAt(model, row + Blocklayout.bmBlockSize());
-                    int hp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPct());
-                    int hadd = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPctAdd());
-                    int xp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockBoundPct() + 1);
-                    int xv = Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock());
-                    if ((Sizing.szIsAuto(h) == 0) || (Sizing.szIsAuto(hp) == 0)) {
-                        if ((nkw != 0) && (xkw != 0)) {
-                            Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
-                            Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
-                            Blocklayout.bmSetBlockBoundPct(model, b, 0, Sizing.szAuto());
-                            Blocklayout.bmSetBlockBoundPct(model, b, 1, Sizing.szAuto());
-                            Blocklayout.bmSetBlockBounds(model, b, 0, Sizing.szNoMax());
-                        }
-                        if ((nkw == 0) && (xkw != 0)) {
-                            Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
-                            Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
-                            if (Sizing.szIsAuto(hp) == 0) {
-                                Blocklayout.bmSetBlockBoundPct(model, b, 1, hp);
-                                if (hadd == 0) {
-                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
-                                } else {
-                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), hadd);
-                                }
-                            } else {
-                                Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), h);
+                int blockBox = 0;
+                int usable = 0;
+                int flag = 0;
+                if ((inner == Display.itFlow()) || (inner == Display.itFlowRoot())) {
+                    blockBox = 1;
+                }
+                if ((Adjoin.afAt(facts, b, Adjoin.afReplaced()) == 0) && (Blocklayout.bmOrthoMode(model, b) < 0)) {
+                    usable = 1;
+                }
+                // D2077: a table's or a cell's height is a minimum (CSS 2.1
+                // 17.5.3, css-tables-3 3.10), its used size max(C, clamp(H)):
+                // a maximum keyword (C) is max(C, min(C, H), m), `auto` with no
+                // maximum, and a minimum one, which C already meets, nought. A
+                // flex or grid item's or an out-of-flow block container's, whose
+                // `auto` is no content height, is layout's (`bm-block-kw`), as
+                // is a minimum keyword beside a percentage height and a length
+                // maximum (no length to compare here).
+                if (((nkw != 0) || (xkw != 0)) && (usable == 1)) {
+                    if (((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) && ((blockBox == 1) && ((pin != Display.itFlex()) && (pin != Display.itGrid())))) {
+                        int h = Port.cellsAt(model, row + Blocklayout.bmBlockSize());
+                        int hp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPct());
+                        int hadd = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPctAdd());
+                        int xp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockBoundPct() + 1);
+                        int xv = Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock());
+                        if ((Sizing.szIsAuto(h) == 0) || (Sizing.szIsAuto(hp) == 0)) {
+                            if ((nkw != 0) && (xkw != 0)) {
+                                Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                                Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                                Blocklayout.bmSetBlockBoundPct(model, b, 0, Sizing.szAuto());
+                                Blocklayout.bmSetBlockBoundPct(model, b, 1, Sizing.szAuto());
+                                Blocklayout.bmSetBlockBounds(model, b, 0, Sizing.szNoMax());
                             }
-                        }
-                        if ((nkw != 0) && (xkw == 0)) {
-                            int nomax = 0;
-                            if ((Sizing.szIsAuto(xp) == 1) && (xv == Sizing.szNoMax())) {
-                                nomax = 1;
-                            }
-                            if ((nomax == 1) || ((Sizing.szIsAuto(xp) == 1) && (Sizing.szIsAuto(hp) == 1))) {
+                            if ((nkw == 0) && (xkw != 0)) {
                                 Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
                                 Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
                                 if (Sizing.szIsAuto(hp) == 0) {
-                                    Blocklayout.bmSetBlockBoundPct(model, b, 0, hp);
-                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), hadd);
-                                } else if ((nomax == 0) && (xv < h)) {
-                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), xv);
+                                    Blocklayout.bmSetBlockBoundPct(model, b, 1, hp);
+                                    if (hadd == 0) {
+                                        Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                                    } else {
+                                        Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), hadd);
+                                    }
                                 } else {
-                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), h);
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), h);
                                 }
-                                Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                            }
+                            if ((nkw != 0) && (xkw == 0)) {
+                                int nomax = 0;
+                                if ((Sizing.szIsAuto(xp) == 1) && (xv == Sizing.szNoMax())) {
+                                    nomax = 1;
+                                }
+                                if ((nomax == 1) || ((Sizing.szIsAuto(xp) == 1) && (Sizing.szIsAuto(hp) == 1))) {
+                                    Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                                    Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                                    if (Sizing.szIsAuto(hp) == 0) {
+                                        Blocklayout.bmSetBlockBoundPct(model, b, 0, hp);
+                                        Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), hadd);
+                                    } else if ((nomax == 0) && (xv < h)) {
+                                        Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), xv);
+                                    } else {
+                                        Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), h);
+                                    }
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                                } else {
+                                    flag = 1;
+                                }
                             }
                         }
+                    } else if ((inner == Display.itTable()) || (inner == Display.itTableCell())) {
+                        if (xkw != 0) {
+                            Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                            Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                            Blocklayout.bmSetBlockBoundPct(model, b, 1, Sizing.szAuto());
+                            Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                        }
+                    } else if (blockBox == 1) {
+                        if (nkw != 0) {
+                            flag = 1;
+                        }
+                        if (xkw != 0) {
+                            flag += 2;
+                        }
                     }
+                }
+                if (flag > 0) {
+                    Tabledata.tdColdPut(model, row, Blocklayout.bmBlockKw(), flag);
                 }
             }
             b += 1;

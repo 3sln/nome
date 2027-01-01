@@ -822,6 +822,24 @@ final class Tablelayout {
         }
         return 0;
     }
+    public static int tlBoundWidth(Port.Cells model, int grid, int which, int outerEdges) {
+        // Table `grid`'s minimum (`which` 0) or maximum (1) border-box
+        // width, -1 for none. A keyword bound is a length by now:
+        // `rd-kw-bounds` wrote it from the table's row, which is
+        // `tl-intrinsic`'s for a keyword-bound table (`in-fill-pre`).
+        if (which == 0) {
+            int lo = Blocklayout.bmAt(model, grid, Blocklayout.bmMinInlineSize());
+            if ((Sizing.szIsAuto(lo) == 1) || (lo <= 0)) {
+                return -1;
+            }
+            return lo + outerEdges;
+        }
+        int hi = Blocklayout.bmMaxOf(model, grid);
+        if ((Sizing.szIsAuto(hi) == 1) || (hi == Sizing.szNoMax())) {
+            return -1;
+        }
+        return hi + outerEdges;
+    }
     public static int tlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells parents, Port.Cells model) {
         int want = Tablemeasure.tmWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
@@ -831,6 +849,7 @@ final class Tablelayout {
         int basis = innerRoom;
         int capmin = 0;
         int fixed = 0;
+        int authored = 0;
         int used = 0;
         Port.Cells cols = Port.newCells();
         Port.Cells first = Port.newCells();
@@ -870,11 +889,41 @@ final class Tablelayout {
                 want = targ + outerEdges;
             }
         }
+        // D2077: held to `max-width`, raised to `min-width`; an `auto` one
+        // where a bound moves its fit (the max-content width, at most the
+        // room, at least the min-content) becomes that bound.
+        int tmin = Blocklayout.blInAt(intr, grid, Blocklayout.blInMin());
+        int tfit = Blocklayout.blInAt(intr, grid, Blocklayout.blInMax());
+        if (want >= 0) {
+            authored = 1;
+        }
+        if (tfit > innerRoom) {
+            tfit = innerRoom;
+        }
+        if (tfit < tmin) {
+            tfit = tmin;
+        }
+        tfit += outerEdges;
+        int bhi = tlBoundWidth(model, grid, 1, outerEdges);
+        int blo = tlBoundWidth(model, grid, 0, outerEdges);
+        int w = want;
+        if ((w < 0) && ((bhi >= 0) || (blo >= 0))) {
+            w = tfit;
+        }
+        if ((bhi >= 0) && (w > bhi)) {
+            w = bhi;
+        }
+        if ((blo >= 0) && (w < blo)) {
+            w = blo;
+        }
+        if ((want >= 0) || (w != tfit)) {
+            want = w;
+        }
         if (want >= 0) {
             want -= outerEdges;
             basis = want;
         }
-        if ((Tabledata.tdAt(model, grid, Tabledata.tdFixed()) == 1) && (want >= 0)) {
+        if ((Tabledata.tdAt(model, grid, Tabledata.tdFixed()) == 1) && ((want >= 0) && (authored == 1))) {
             fixed = 1;
         }
         if (wrap >= 0) {

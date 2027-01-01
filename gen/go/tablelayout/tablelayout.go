@@ -880,6 +880,25 @@ func tlParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
+func tlBoundWidth(model *port.Cells, grid int32, which int32, outerEdges int32) int32 {
+	// Table `grid`'s minimum (`which` 0) or maximum (1) border-box
+	// width, -1 for none. A keyword bound is a length by now:
+	// `rd-kw-bounds` wrote it from the table's row, which is
+	// `tl-intrinsic`'s for a keyword-bound table (`in-fill-pre`).
+	if which == 0 {
+		var lo int32 = blocklayout.BmAt(model, grid, blocklayout.BmMinInlineSize())
+		if (sizing.SzIsAuto(lo) == 1) || (lo <= 0) {
+			return -1
+		}
+		return lo + outerEdges
+	}
+	var hi int32 = blocklayout.BmMaxOf(model, grid)
+	if (sizing.SzIsAuto(hi) == 1) || (hi == sizing.SzNoMax()) {
+		return -1
+	}
+	return hi + outerEdges
+}
+
 func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, cb int32, parents *port.Cells, model *port.Cells) int32 {
 	objectsV := objects.V
 	var want int32 = tablemeasure.TmWant(model, grid, cb, 0)
@@ -890,6 +909,7 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	var basis int32 = innerRoom
 	var capmin int32 = 0
 	var fixed int32 = 0
+	var authored int32 = 0
 	var used int32 = 0
 	var cols *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
@@ -929,11 +949,41 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 			want = targ + outerEdges
 		}
 	}
+	// D2077: held to `max-width`, raised to `min-width`; an `auto` one
+	// where a bound moves its fit (the max-content width, at most the
+	// room, at least the min-content) becomes that bound.
+	var tmin int32 = blocklayout.BlInAt(intr, grid, blocklayout.BlInMin())
+	var tfit int32 = blocklayout.BlInAt(intr, grid, blocklayout.BlInMax())
+	if want >= 0 {
+		authored = 1
+	}
+	if tfit > innerRoom {
+		tfit = innerRoom
+	}
+	if tfit < tmin {
+		tfit = tmin
+	}
+	tfit += outerEdges
+	var bhi int32 = tlBoundWidth(model, grid, 1, outerEdges)
+	var blo int32 = tlBoundWidth(model, grid, 0, outerEdges)
+	var w int32 = want
+	if (w < 0) && ((bhi >= 0) || (blo >= 0)) {
+		w = tfit
+	}
+	if (bhi >= 0) && (w > bhi) {
+		w = bhi
+	}
+	if (blo >= 0) && (w < blo) {
+		w = blo
+	}
+	if (want >= 0) || (w != tfit) {
+		want = w
+	}
 	if want >= 0 {
 		want -= outerEdges
 		basis = want
 	}
-	if (tabledata.TdAt(model, grid, tabledata.TdFixed()) == 1) && (want >= 0) {
+	if (tabledata.TdAt(model, grid, tabledata.TdFixed()) == 1) && ((want >= 0) && (authored == 1)) {
 		fixed = 1
 	}
 	if wrap >= 0 {

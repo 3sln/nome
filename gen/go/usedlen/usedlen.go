@@ -1233,6 +1233,11 @@ func ulEvalSlot(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, e
 			if (kw == sizing.SzKwFitArg()) && (ulHasPctAt(b, open, lto-1) == 0) {
 				return ulEvalText(b, open, lto-1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
 			}
+			// D2078: and a `calc()` with a percentage, split as a size's
+			// is (`ul-fit-split`), not a bare percentage (`ul-fit-pct`).
+			if (kw == sizing.SzKwFitArg()) && (sizing.SzPctOfRange(b, open, lto-1) == sizing.SzAuto()) {
+				return ulEvalText(b, open, lto-1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
+			}
 			port.CellsPush(lens, cssvalues.EvInvalid())
 			port.CellsPush(lens, 0)
 			port.CellsPush(lens, 0)
@@ -1973,6 +1978,33 @@ func UlFitPct(t []byte, rows *port.Cells, el int32, k int32) int32 {
 	}
 	var open int32 = ulFitOpen(t, from, to)
 	return sizing.SzPctOfRange(t, open, to-1)
+}
+
+func UlFitSplit(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32, which int32) int32 {
+	// D2078: `fit-content(calc(P% + L))`'s percentage (`which` 0, 64ths
+	// of a percent) or its length L (1), as `ul-eval-slot` split the
+	// argument; `sz-auto` where slot `k` is no such function. `which` 2:
+	// 1 where the argument has a percentage at all.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return sizing.SzAuto()
+	}
+	var from int32 = ulFrom(t, rows, i)
+	var to int32 = ulTo(t, rows, i)
+	if UlSizeKwAt(t, from, to) != sizing.SzKwFitArg() {
+		return sizing.SzAuto()
+	}
+	if which == 2 {
+		var open int32 = ulFitOpen(t, from, to)
+		return ulHasPctAt(t, open, to-1)
+	}
+	if ulCell(lens, el, k, 2) != 1 {
+		return sizing.SzAuto()
+	}
+	if which == 0 {
+		return ulCell(lens, el, k, 3)
+	}
+	return ulCell(lens, el, k, 4)
 }
 
 func UlHasPct(t []byte, rows *port.Cells, el int32, k int32) int32 {

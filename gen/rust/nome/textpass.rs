@@ -3982,6 +3982,10 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     crate::port::cells_set(last_base, b, lastv);
     bm_set_baselines(model, b, firstv, lastv);
     ar_record_content(model, b, total);
+    // D2077: a block-axis keyword clamp's C, the lines' height.
+    if bm_at(model, b, bm_block_kw()) > 0 {
+        td_cold_put(model, b * bm_stride(), bm_kw_content(), total + 1);
+    }
     if ar_content_min(model, b) == 1 {
         if total > bm_at(model, b, bm_block_size()) {
             crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total);

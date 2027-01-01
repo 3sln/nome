@@ -253,6 +253,18 @@ func BmFitArg() int32 {
 	return tabledata.TdColdBase() + 61
 }
 
+func BmFitAdd() int32 {
+	return tabledata.TdColdBase() + 62
+}
+
+func BmBlockKw() int32 {
+	return tabledata.TdColdBase() + 63
+}
+
+func BmKwContent() int32 {
+	return tabledata.TdColdBase() + 64
+}
+
 func BmEdgeAvail() int32 {
 	return tabledata.TdColdBase() + 48
 }
@@ -405,6 +417,7 @@ func BmFitLength(model *port.Cells, b int32, cb int32) int32 {
 	// `box-sizing` box: its length, or its percentage (kept as -1 - P,
 	// P in 64ths of a percent) of the containing block's inline size
 	// `cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).
+	// D2078: a `calc()`'s length added (`bm-fit-add`), never below nought.
 	var arg int32 = BmAt(model, b, BmFitArg())
 	if arg >= 0 {
 		return arg
@@ -412,7 +425,7 @@ func BmFitLength(model *port.Cells, b int32, cb int32) int32 {
 	if cb < 0 {
 		return -1
 	}
-	return lu.LuScale(cb, -1-arg, 6400)
+	return lu.LuMax(0, lu.LuScale(cb, -1-arg, 6400)+BmAt(model, b, BmFitAdd()))
 }
 
 func BmMaxOf(model *port.Cells, box int32) int32 {
@@ -3211,7 +3224,7 @@ func blBlockSizeRaw(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mode
 	// added back on at the end -- 10.6.3 measures the CONTENT height
 	// and a fragment's size is its border box.
 	var computed int32 = BmAt(model, box, BmBlockSize())
-	if (sizing.SzIsAuto(computed) == 0) && (aspectratio.ArContentMin(model, box) == 0) {
+	if (sizing.SzIsAuto(computed) == 0) && ((aspectratio.ArContentMin(model, box) == 0) && (escaping >= 0)) {
 		return lu.LuAdd(lu.LuAdd(lu.LuClamp(computed), lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge)
 	}
 	// B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
@@ -3259,6 +3272,30 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	if inside < lo {
 		if (lo > 0) || (inside >= 0) {
 			inside = lo
+		}
+	}
+	// D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the content's
+	// block size C, what `auto` gives the box (css-sizing-3 3.2): used
+	// max(MIN, min(MAX, H)) with the keyword's MIN or MAX C -- a maximum
+	// before the minimum, a minimum keyword last (it wins, D884). C is
+	// 10.6.3's rule over the children (`escaping` -1 asks the raw size
+	// past a definite height) or a paragraph's line total.
+	var kwb int32 = BmAt(model, box, BmBlockKw())
+	if (kwb > 0) && (inside >= 0) {
+		var craw int32 = blBlockSizeRaw(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, -1)
+		var c int32 = lu.LuSub(lu.LuSub(craw, top), bottomEdge)
+		var lines int32 = BmAt(model, box, BmKwContent()) - 1
+		if lines > c {
+			c = lines
+		}
+		if c < 0 {
+			c = 0
+		}
+		if ((kwb & 2) == 2) && (inside > c) {
+			inside = c
+		}
+		if ((kwb & 1) == 1) && (inside < c) {
+			inside = c
 		}
 	}
 	return lu.LuAdd(lu.LuAdd(inside, top), bottomEdge)
@@ -6961,6 +6998,31 @@ func blFlexCrossAuto(facts *port.Cells, model *port.Cells, kid int32) int32 {
 	return 0
 }
 
+func blFlexCrossBound(model *port.Cells, cands *port.Cells, cidx int32, kq int32, which int32) int32 {
+	// Item `kq`'s minimum (`which` 0) or maximum (1) outer cross size,
+	// or `ca-none`.
+	var kwb int32 = BmAt(model, kq, BmBlockKw())
+	var around int32 = (BlMargin(BmAt(model, kq, BmMarginBlockStart())) + BlMargin(BmAt(model, kq, BmMarginBlockEnd()))) + (lu.LuClamp(BmAt(model, kq, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, kq, BmEdgesBlockEnd())))
+	if which == 0 {
+		if (kwb & 1) == 1 {
+			return flexcross.CaOuter(cands, cidx)
+		}
+		var lo int32 = BmAt(model, kq, BmMinBlock())
+		if (sizing.SzIsAuto(lo) == 1) || (lo <= 0) {
+			return flexcross.CaNone()
+		}
+		return lo + around
+	}
+	if (kwb & 2) == 2 {
+		return flexcross.CaOuter(cands, cidx)
+	}
+	var hi int32 = BmBlockMaxOf(model, kq)
+	if (sizing.SzIsAuto(hi) == 1) || (hi == sizing.SzNoMax()) {
+		return flexcross.CaNone()
+	}
+	return hi + around
+}
+
 func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, ln int32) int32 {
 	kidbufV := kidbuf.V
 	// Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
@@ -7590,7 +7652,9 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if BmAt(model, kq, BmFlexLine()) == ln {
 				var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
 				var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
-				var used int32 = flexcross.CaItemCross(cands, cidx, cross, flexcross.CaNone(), flexcross.CaNone(), blFlexCrossAuto(facts, model, kq))
+				var clo int32 = blFlexCrossBound(model, cands, cidx, kq, 0)
+				var chi int32 = blFlexCrossBound(model, cands, cidx, kq, 1)
+				var used int32 = flexcross.CaItemCross(cands, cidx, cross, clo, chi, blFlexCrossAuto(facts, model, kq))
 				var lasc int32 = flexcross.CaLineAscent(cands)
 				var down int32 = ebs + ((cursor + shift) + (top + (flexcross.CaOffset(cands, cidx, cross, used, lasc) + flexcross.CaAutoOffset(cross, used, sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart())), sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))))))
 				// AND `stretch` MAKES THE ITEM AS TALL AS
@@ -8428,6 +8492,23 @@ func blColItem(cands *port.Cells, frags *port.Cells, links *port.Cells, lines *p
 	if aspectratio.ArFlags(model, kb) != 0 {
 		if (BmAt(model, kb, BmMinBlock()) == 0) || ((aspectratio.ArFlags(model, kb) & 64) == 64) {
 			lo = aspectratio.ArFlexBlockMinimum(model, kb, h, cross, crossDefinite)
+		}
+	}
+	// D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the item's
+	// content height (`bl-col-content`), its min-content and max-content
+	// block size (css-sizing-3 3.2, 5.1), for its hypothetical size and
+	// as the flexed size's clamp (css-flexbox-1 9.7), in place of the
+	// automatic minimum.
+	var kwb int32 = BmAt(model, kb, BmBlockKw())
+	if kwb > 0 {
+		var kc int32 = blColContent(frags, links, lines, heights, model, f)
+		if kc != lu.LuNone() {
+			if (kwb & 1) == 1 {
+				lo = kc
+			}
+			if (kwb & 2) == 2 {
+				hi = kc
+			}
 		}
 	}
 	hyp = base
@@ -11974,22 +12055,31 @@ func blGridKeptOf(model *port.Cells, kq int32, field int32, area int32) int32 {
 	return v
 }
 
-func blGridClamp(model *port.Cells, kq int32, area int32, v int32) int32 {
+func blGridClamp(model *port.Cells, kq int32, area int32, v int32, have int32) int32 {
 	// D1847: content block size `v` of grid item `kq` within its
 	// `min-height`/`max-height` (css-align-3 6.2, `stretch` respects
 	// them; CSS 2.1 10.7: the minimum wins), a kept percentage of either
 	// taken of the area (D1846), the minimum's own cell adding what a
-	// `calc()` adds.
+	// `calc()` adds. D2077: a keyword clamp (`bm-block-kw`) is `have`,
+	// the item's content block size as first laid out (`bl-block-size`
+	// held it to its content already).
 	var hi int32 = BmBlockMaxOf(model, kq)
 	var lo int32 = BmAt(model, kq, BmMinBlock())
 	var khi int32 = blGridKeptOf(model, kq, BmGridMaxPct(), area)
 	var klo int32 = blGridKeptOf(model, kq, BmGridMinPct(), area)
+	var kwb int32 = BmAt(model, kq, BmBlockKw())
 	var r int32 = v
 	if khi >= 0 {
 		hi = khi
 	}
 	if klo >= 0 {
 		lo += klo
+	}
+	if (kwb & 2) == 2 {
+		hi = have
+	}
+	if (kwb & 1) == 1 {
+		lo = have
 	}
 	if (hi >= 0) && (r > hi) {
 		r = hi
@@ -15553,10 +15643,11 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		var kph int32 = blGridKeptOf(model, kq, BmGridPct(), area)
 		if (blGridKeptAny(model, kq) == 1) && ((fragment.FrAt(frags, fq, fragment.FfBandSize()) < 0) && ((gocut == 0) && (ginside == 0))) {
 			if kph >= 0 {
-				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), blGridClamp(model, kq, area, kph)+kedges)
+				var kfirst int32 = fragment.FrAt(frags, fq, fragment.FfBlockSize()) - kedges
+				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), blGridClamp(model, kq, area, kph, kfirst)+kedges)
 			} else if (blGridBlockAlign(model, kq) != flexcross.CaStretch()) || (adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 0) {
 				var khave int32 = fragment.FrAt(frags, fq, fragment.FfBlockSize()) - kedges
-				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), blGridClamp(model, kq, area, khave)+kedges)
+				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), blGridClamp(model, kq, area, khave, khave)+kedges)
 			}
 		}
 		if (blGridBlockAlign(model, kq) == flexcross.CaStretch()) && (((gocut == 1) || (fragment.FrAt(frags, fq, fragment.FfBandSize()) < 0)) && (sizing.SzIsAuto(BmAt(model, kq, BmGridPct())) == 1)) {
@@ -15571,7 +15662,8 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var qbot int32 = blEndMarginHere(frags, fq, bot)
 				var qedges int32 = lu.LuClamp(BmAt(model, kq, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, kq, BmEdgesBlockEnd()))
 				var qfill int32 = (area - (top + qbot)) - qedges
-				var qsize int32 = blGridClamp(model, kq, area, qfill) + qedges
+				var qfirst int32 = fragment.FrAt(frags, fq, fragment.FfBlockSize()) - qedges
+				var qsize int32 = blGridClamp(model, kq, area, qfill, qfirst) + qedges
 				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), qsize)
 				// D1608: one whose area goes on past this fragment
 				// (a split row, or rows below the cut) goes on

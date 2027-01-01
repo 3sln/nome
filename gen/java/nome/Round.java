@@ -3600,6 +3600,7 @@ final class Round {
         // wrote. Answers how many it wrote; nought means the pass need not
         // run again. `widths` is scratch.
         Port.cellsDrop(widths, 0);
+        Port.Cells avails = Port.newCells();
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         int wrote = 0;
@@ -3633,7 +3634,12 @@ final class Round {
             Aspectratio.arInlineMinimum(model, ratioBox, Blocklayout.blInAt(intr, ratioBox, Blocklayout.blInMin()));
             ratioBox += 1;
         }
-        Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        int ab = 0;
+        while (ab < n) {
+            Port.cellsPush(avails, 0);
+            ab += 1;
+        }
+        Blocklayout.blContentInlineCache(model, boxes, kids, root, inline, dir, widths, avails);
         // D2059: the keyword clamps first, which the sizes below meet.
         b = 0;
         while (b < n) {
@@ -3713,6 +3719,18 @@ final class Round {
                         }
                         Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
                         Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmShrunk(), 1);
+                        // D2079 (§69's M9): A KEYWORD BOX'S CONTENT IS OF THE
+                        // SIZE JUST WRITTEN. The walk above gave its subtree the
+                        // widths of its `auto` (a keyword size is `auto` again
+                        // while it is measured), so a `fit-content` inline-block
+                        // in a `width: min-content` block shrank into the block's
+                        // stretch, every pass: the block 40px, the inline-block
+                        // 92px past it. Its subtree is walked again from its own
+                        // containing width, boxes after it in box order reading
+                        // their widths in it.
+                        if ((shrinks == 2) && (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0)) {
+                            Blocklayout.blContentInlineCache(model, boxes, kids, b, Port.cellsAt(avails, b), dir, widths, avails);
+                        }
                     }
                 }
             }
@@ -4374,8 +4392,26 @@ final class Round {
                 int asize = Sizing.szAuto();
                 // D2059: a keyword width other than `fit-content` is its
                 // size (`rd-kw-of`), solved as a given `width` (10.3.7).
+                // D2078: `fit-content(P%)`'s percentage is of the containing
+                // block, `wide`: `rd-kw-of` is given the stretch-fit it rebuilds
+                // that from (the box's margins and edges off). It was told none
+                // and took `max-content`.
                 if ((akw > 0) && (akw != Sizing.szKwFit())) {
-                    asize = rdKwOf(model, intr, box, akw, -1);
+                    int around = (Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()))) + (Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd())));
+                    asize = rdKwOf(model, intr, box, akw, Lu.luMax(0, wide - around));
+                }
+                // And at its static position too (both insets `auto`), where
+                // `rd-shrink-inline-blocks` took the percentage of its parent.
+                if (((ls == Positioned.poAuto()) && (le == Positioned.poAuto())) && ((akw == Sizing.szKwFitArg()) && (Blocklayout.bmAt(model, box, Blocklayout.bmFitArg()) < 0))) {
+                    int sused = Blocklayout.bmClampInline(model, box, asize);
+                    if (sused < 0) {
+                        sused = 0;
+                    }
+                    if (sused != Blocklayout.bmAt(model, box, Blocklayout.bmInlineSize())) {
+                        moved += 1;
+                    }
+                    Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), sused);
+                    Tabledata.tdColdPut(model, box * Blocklayout.bmStride(), Blocklayout.bmShrunk(), 1);
                 }
                 if ((ls != Positioned.poAuto()) || (le != Positioned.poAuto())) {
                     Positioned.poInline(wide, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), asize, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), 0, Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), 0, poi);
@@ -10451,6 +10487,17 @@ final class Round {
         }
         return h;
     }
+    public static int rdFxKwBlock(Port.Cells model, int box, int fsize) {
+        // D2077: 10.6.4's height for box `box` laid out at border box
+        // `fsize`: a block-axis keyword clamp's (`bm-block-kw`) is what
+        // layout made of it (`bl-block-size`: C, the content's, against the
+        // height) -- 10.7's `the rules above are applied again` with it --
+        // and every other box's `rd-fx-clamped-block`.
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmBlockKw()) == 0) {
+            return rdFxClampedBlock(model, box);
+        }
+        return Lu.luClamp(fsize - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd())));
+    }
     public static int rdFxOne(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -10615,7 +10662,7 @@ final class Round {
         // asks for it.
         int bs = Layoutplans.mpEval(model, box, 100, room, rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room));
         int be = Layoutplans.mpEval(model, box, 101, room, rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room));
-        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), rdFxClampedBlock(model, box), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize()), room), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), rdFxKwBlock(model, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize())), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize()), room), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.

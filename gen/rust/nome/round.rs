@@ -3633,6 +3633,7 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     // wrote. Answers how many it wrote; nought means the pass need not
     // run again. `widths` is scratch.
     crate::port::cells_drop(widths, 0);
+    let avails: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut wrote: i32 = 0;
@@ -3666,7 +3667,12 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         ar_inline_minimum(model, ratio_box, bl_in_at(intr, ratio_box, bl_in_min()));
         ratio_box += 1;
     }
-    bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    let mut ab: i32 = 0;
+    while ab < n {
+        crate::port::cells_push(avails, 0);
+        ab += 1;
+    }
+    bl_content_inline_cache(model, boxes, kids, root, inline, dir, widths, avails);
     // D2059: the keyword clamps first, which the sizes below meet.
     b = 0;
     while b < n {
@@ -3746,6 +3752,18 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
                     }
                     crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
                     td_cold_put(model, b * bm_stride(), bm_shrunk(), 1);
+                    // D2079 (§69's M9): A KEYWORD BOX'S CONTENT IS OF THE
+                    // SIZE JUST WRITTEN. The walk above gave its subtree the
+                    // widths of its `auto` (a keyword size is `auto` again
+                    // while it is measured), so a `fit-content` inline-block
+                    // in a `width: min-content` block shrank into the block's
+                    // stretch, every pass: the block 40px, the inline-block
+                    // 92px past it. Its subtree is walked again from its own
+                    // containing width, boxes after it in box order reading
+                    // their widths in it.
+                    if (shrinks == 2) && (bx_at(boxes, b, bf_count()) > 0) {
+                        bl_content_inline_cache(model, boxes, kids, b, crate::port::cells_at(avails, b), dir, widths, avails);
+                    }
                 }
             }
         }
@@ -4407,8 +4425,26 @@ pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port
             let mut asize: i32 = sz_auto();
             // D2059: a keyword width other than `fit-content` is its
             // size (`rd-kw-of`), solved as a given `width` (10.3.7).
+            // D2078: `fit-content(P%)`'s percentage is of the containing
+            // block, `wide`: `rd-kw-of` is given the stretch-fit it rebuilds
+            // that from (the box's margins and edges off). It was told none
+            // and took `max-content`.
             if (akw > 0) && (akw != sz_kw_fit()) {
-                asize = rd_kw_of(model, intr, r#box, akw, -1);
+                let around: i32 = (bl_margin(bm_at(model, r#box, bm_margin_inline_start())) + bl_margin(bm_at(model, r#box, bm_margin_inline_end()))) + (lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+                asize = rd_kw_of(model, intr, r#box, akw, lu_max(0, wide - around));
+            }
+            // And at its static position too (both insets `auto`), where
+            // `rd-shrink-inline-blocks` took the percentage of its parent.
+            if ((ls == po_auto()) && (le == po_auto())) && ((akw == sz_kw_fit_arg()) && (bm_at(model, r#box, bm_fit_arg()) < 0)) {
+                let mut sused: i32 = bm_clamp_inline(model, r#box, asize);
+                if sused < 0 {
+                    sused = 0;
+                }
+                if sused != bm_at(model, r#box, bm_inline_size()) {
+                    moved += 1;
+                }
+                crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), sused);
+                td_cold_put(model, r#box * bm_stride(), bm_shrunk(), 1);
             }
             if (ls != po_auto()) || (le != po_auto()) {
                 po_inline(wide, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), asize, ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), 0, bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), 0, poi);
@@ -10484,6 +10520,17 @@ pub(crate) fn rd_fx_clamped_block(model: &mut crate::port::Cells, r#box: i32) ->
     }
     return h;
 }
+pub(crate) fn rd_fx_kw_block(model: &mut crate::port::Cells, r#box: i32, fsize: i32) -> i32 {
+    // D2077: 10.6.4's height for box `box` laid out at border box
+    // `fsize`: a block-axis keyword clamp's (`bm-block-kw`) is what
+    // layout made of it (`bl-block-size`: C, the content's, against the
+    // height) -- 10.7's `the rules above are applied again` with it --
+    // and every other box's `rd-fx-clamped-block`.
+    if bm_at(model, r#box, bm_block_kw()) == 0 {
+        return rd_fx_clamped_block(model, r#box);
+    }
+    return lu_clamp(fsize - (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end())));
+}
 pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32, pga: i32, pgr: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     // `oi` and `ob` are where the containing block's padding box starts
@@ -10648,7 +10695,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // asks for it.
     let bs: i32 = mp_eval(model, r#box, 100, room, rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room));
     let be: i32 = mp_eval(model, r#box, 101, room, rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room));
-    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), rd_fx_clamped_block(model, r#box), bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_hypo_block(model, fixed, i, r#box, fr_at(frags, frag, ff_block_size()), room), lu_clamp(fr_at(frags, frag, ff_block_size()) - (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end()))), pob);
+    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), rd_fx_kw_block(model, r#box, fr_at(frags, frag, ff_block_size())), bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_hypo_block(model, fixed, i, r#box, fr_at(frags, frag, ff_block_size()), room), lu_clamp(fr_at(frags, frag, ff_block_size()) - (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end()))), pob);
     // AND THE POINT IS PHYSICAL (D931), as every other placement is:
     // the page area's corner in its mode, measured from whichever
     // edges the mode says, with the box's own size taken off a far one.

@@ -193,6 +193,15 @@ pub fn bm_size_kw() -> i32 {
 pub fn bm_fit_arg() -> i32 {
     return td_cold_base() + 61;
 }
+pub fn bm_fit_add() -> i32 {
+    return td_cold_base() + 62;
+}
+pub fn bm_block_kw() -> i32 {
+    return td_cold_base() + 63;
+}
+pub fn bm_kw_content() -> i32 {
+    return td_cold_base() + 64;
+}
 pub fn bm_edge_avail() -> i32 {
     return td_cold_base() + 48;
 }
@@ -319,6 +328,7 @@ pub fn bm_fit_length(model: &mut crate::port::Cells, b: i32, cb: i32) -> i32 {
     // `box-sizing` box: its length, or its percentage (kept as -1 - P,
     // P in 64ths of a percent) of the containing block's inline size
     // `cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).
+    // D2078: a `calc()`'s length added (`bm-fit-add`), never below nought.
     let arg: i32 = bm_at(model, b, bm_fit_arg());
     if arg >= 0 {
         return arg;
@@ -326,7 +336,7 @@ pub fn bm_fit_length(model: &mut crate::port::Cells, b: i32, cb: i32) -> i32 {
     if cb < 0 {
         return -1;
     }
-    return lu_scale(cb, -1 - arg, 6400);
+    return lu_max(0, lu_scale(cb, -1 - arg, 6400) + bm_at(model, b, bm_fit_add()));
 }
 pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The computed `max-inline-size`, or `sz-no-max` for a box the arena
@@ -2949,7 +2959,7 @@ pub(crate) fn bl_block_size_raw(boxes: &mut crate::port::Cells, kids: &mut crate
     // added back on at the end -- 10.6.3 measures the CONTENT height
     // and a fragment's size is its border box.
     let computed: i32 = bm_at(model, r#box, bm_block_size());
-    if (sz_is_auto(computed) == 0) && (ar_content_min(model, r#box) == 0) {
+    if (sz_is_auto(computed) == 0) && ((ar_content_min(model, r#box) == 0) && (escaping >= 0)) {
         return lu_add(lu_add(lu_clamp(computed), lu_clamp(bm_at(model, r#box, bm_edges_block_start()))), bottom_edge);
     }
     // B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
@@ -2996,6 +3006,30 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
     if inside < lo {
         if (lo > 0) || (inside >= 0) {
             inside = lo;
+        }
+    }
+    // D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the content's
+    // block size C, what `auto` gives the box (css-sizing-3 3.2): used
+    // max(MIN, min(MAX, H)) with the keyword's MIN or MAX C -- a maximum
+    // before the minimum, a minimum keyword last (it wins, D884). C is
+    // 10.6.3's rule over the children (`escaping` -1 asks the raw size
+    // past a definite height) or a paragraph's line total.
+    let kwb: i32 = bm_at(model, r#box, bm_block_kw());
+    if (kwb > 0) && (inside >= 0) {
+        let craw: i32 = bl_block_size_raw(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, -1);
+        let mut c: i32 = lu_sub(lu_sub(craw, top), bottom_edge);
+        let lines: i32 = bm_at(model, r#box, bm_kw_content()) - 1;
+        if lines > c {
+            c = lines;
+        }
+        if c < 0 {
+            c = 0;
+        }
+        if ((kwb & 2) == 2) && (inside > c) {
+            inside = c;
+        }
+        if ((kwb & 1) == 1) && (inside < c) {
+            inside = c;
         }
     }
     return lu_add(lu_add(inside, top), bottom_edge);
@@ -6484,6 +6518,30 @@ pub(crate) fn bl_flex_cross_auto(facts: &mut crate::port::Cells, model: &mut cra
     }
     return 0;
 }
+pub(crate) fn bl_flex_cross_bound(model: &mut crate::port::Cells, cands: &mut crate::port::Cells, cidx: i32, kq: i32, which: i32) -> i32 {
+    // Item `kq`'s minimum (`which` 0) or maximum (1) outer cross size,
+    // or `ca-none`.
+    let kwb: i32 = bm_at(model, kq, bm_block_kw());
+    let around: i32 = (bl_margin(bm_at(model, kq, bm_margin_block_start())) + bl_margin(bm_at(model, kq, bm_margin_block_end()))) + (lu_clamp(bm_at(model, kq, bm_edges_block_start())) + lu_clamp(bm_at(model, kq, bm_edges_block_end())));
+    if which == 0 {
+        if (kwb & 1) == 1 {
+            return ca_outer(cands, cidx);
+        }
+        let lo: i32 = bm_at(model, kq, bm_min_block());
+        if (sz_is_auto(lo) == 1) || (lo <= 0) {
+            return ca_none();
+        }
+        return lo + around;
+    }
+    if (kwb & 2) == 2 {
+        return ca_outer(cands, cidx);
+    }
+    let hi: i32 = bm_block_max_of(model, kq);
+    if (sz_is_auto(hi) == 1) || (hi == sz_no_max()) {
+        return ca_none();
+    }
+    return hi + around;
+}
 pub(crate) fn bl_flex_cross_cands(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, model: &mut crate::port::Cells, ln: i32) -> i32 {
     // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
     // emptied first: the outer cross size, the resolved `align-self`,
@@ -7096,7 +7154,9 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             if bm_at(model, kq, bm_flex_line()) == ln {
                 let top: i32 = bl_margin(bm_at(model, kq, bm_margin_block_start()));
                 let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
-                let used: i32 = ca_item_cross(cands, cidx, cross, ca_none(), ca_none(), bl_flex_cross_auto(facts, model, kq));
+                let clo: i32 = bl_flex_cross_bound(model, cands, cidx, kq, 0);
+                let chi: i32 = bl_flex_cross_bound(model, cands, cidx, kq, 1);
+                let used: i32 = ca_item_cross(cands, cidx, cross, clo, chi, bl_flex_cross_auto(facts, model, kq));
                 let lasc: i32 = ca_line_ascent(cands);
                 let down: i32 = ebs + ((cursor + shift) + (top + (ca_offset(cands, cidx, cross, used, lasc) + ca_auto_offset(cross, used, sz_is_auto(bm_at(model, kq, bm_margin_block_start())), sz_is_auto(bm_at(model, kq, bm_margin_block_end()))))));
                 // AND `stretch` MAKES THE ITEM AS TALL AS
@@ -7872,7 +7932,7 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
     let edges: i32 = bm_at(model, kb, bm_edges_block_start()) + bm_at(model, kb, bm_edges_block_end());
     let h: i32 = fr_at(frags, f, ff_block_size()) - edges;
     let basis: i32 = bm_at(model, kb, bm_flex_basis());
-    let hi: i32 = bm_block_max_of(model, kb);
+    let mut hi: i32 = bm_block_max_of(model, kb);
     let extra: i32 = edges + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
     let mut base: i32 = h;
     let mut lo: i32 = bm_at(model, kb, bm_min_block());
@@ -7932,6 +7992,23 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
     if ar_flags(model, kb) != 0 {
         if (bm_at(model, kb, bm_min_block()) == 0) || ((ar_flags(model, kb) & 64) == 64) {
             lo = ar_flex_block_minimum(model, kb, h, cross, cross_definite);
+        }
+    }
+    // D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the item's
+    // content height (`bl-col-content`), its min-content and max-content
+    // block size (css-sizing-3 3.2, 5.1), for its hypothetical size and
+    // as the flexed size's clamp (css-flexbox-1 9.7), in place of the
+    // automatic minimum.
+    let kwb: i32 = bm_at(model, kb, bm_block_kw());
+    if kwb > 0 {
+        let kc: i32 = bl_col_content(frags, links, lines, heights, model, f);
+        if kc != lu_none() {
+            if (kwb & 1) == 1 {
+                lo = kc;
+            }
+            if (kwb & 2) == 2 {
+                hi = kc;
+            }
         }
     }
     hyp = base;
@@ -11337,22 +11414,31 @@ pub(crate) fn bl_grid_kept_of(model: &mut crate::port::Cells, kq: i32, field: i3
     }
     return v;
 }
-pub(crate) fn bl_grid_clamp(model: &mut crate::port::Cells, kq: i32, area: i32, v: i32) -> i32 {
+pub(crate) fn bl_grid_clamp(model: &mut crate::port::Cells, kq: i32, area: i32, v: i32, have: i32) -> i32 {
     // D1847: content block size `v` of grid item `kq` within its
     // `min-height`/`max-height` (css-align-3 6.2, `stretch` respects
     // them; CSS 2.1 10.7: the minimum wins), a kept percentage of either
     // taken of the area (D1846), the minimum's own cell adding what a
-    // `calc()` adds.
+    // `calc()` adds. D2077: a keyword clamp (`bm-block-kw`) is `have`,
+    // the item's content block size as first laid out (`bl-block-size`
+    // held it to its content already).
     let mut hi: i32 = bm_block_max_of(model, kq);
     let mut lo: i32 = bm_at(model, kq, bm_min_block());
     let khi: i32 = bl_grid_kept_of(model, kq, bm_grid_max_pct(), area);
     let klo: i32 = bl_grid_kept_of(model, kq, bm_grid_min_pct(), area);
+    let kwb: i32 = bm_at(model, kq, bm_block_kw());
     let mut r: i32 = v;
     if khi >= 0 {
         hi = khi;
     }
     if klo >= 0 {
         lo += klo;
+    }
+    if (kwb & 2) == 2 {
+        hi = have;
+    }
+    if (kwb & 1) == 1 {
+        lo = have;
     }
     if (hi >= 0) && (r > hi) {
         r = hi;
@@ -14777,10 +14863,11 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let kph: i32 = bl_grid_kept_of(model, kq, bm_grid_pct(), area);
         if (bl_grid_kept_any(model, kq) == 1) && ((fr_at(frags, fq, ff_band_size()) < 0) && ((gocut == 0) && (ginside == 0))) {
             if kph >= 0 {
-                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), bl_grid_clamp(model, kq, area, kph) + kedges);
+                let kfirst: i32 = fr_at(frags, fq, ff_block_size()) - kedges;
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), bl_grid_clamp(model, kq, area, kph, kfirst) + kedges);
             } else if (bl_grid_block_align(model, kq) != ca_stretch()) || (af_at(facts, kq, af_height_auto()) == 0) {
                 let khave: i32 = fr_at(frags, fq, ff_block_size()) - kedges;
-                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), bl_grid_clamp(model, kq, area, khave) + kedges);
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), bl_grid_clamp(model, kq, area, khave, khave) + kedges);
             }
         }
         if (bl_grid_block_align(model, kq) == ca_stretch()) && (((gocut == 1) || (fr_at(frags, fq, ff_band_size()) < 0)) && (sz_is_auto(bm_at(model, kq, bm_grid_pct())) == 1)) {
@@ -14795,7 +14882,8 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 let qbot: i32 = bl_end_margin_here(frags, fq, bot);
                 let qedges: i32 = lu_clamp(bm_at(model, kq, bm_edges_block_start())) + lu_clamp(bm_at(model, kq, bm_edges_block_end()));
                 let qfill: i32 = (area - (top + qbot)) - qedges;
-                let qsize: i32 = bl_grid_clamp(model, kq, area, qfill) + qedges;
+                let qfirst: i32 = fr_at(frags, fq, ff_block_size()) - qedges;
+                let qsize: i32 = bl_grid_clamp(model, kq, area, qfill, qfirst) + qedges;
                 crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), qsize);
                 // D1608: one whose area goes on past this fragment
                 // (a split row, or rows below the cut) goes on

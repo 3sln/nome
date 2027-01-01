@@ -324,6 +324,19 @@
 ;; or (D2070) -1 - P for a percentage P in 64ths of a percent (`bm-fit-length`).
 (defn ^:pub ^I32 bm-size-kw [] (return (+ (td-cold-base) 60)))
 (defn ^:pub ^I32 bm-fit-arg [] (return (+ (td-cold-base) 61)))
+;; D2078: `fit-content(calc(P% + L))`'s length L (`bm-fit-arg` holds -1 - P),
+;; nought for none (`bm-fit-length` adds it to the percentage's length).
+(defn ^:pub ^I32 bm-fit-add [] (return (+ (td-cold-base) 62)))
+;; D2077: A BLOCK-AXIS KEYWORD CLAMP LAYOUT DECIDES (css-sizing-3 3.2): bit 1
+;; a `min-height` (the block axis's minimum) keyword, bit 2 a maximum one, on
+;; a box `lo-block-kw-clamps` could not rewrite as an `auto` height -- a flex
+;; or grid item, an absolutely positioned box, a minimum keyword beside a
+;; percentage height and a length maximum -- whose clamp is its content's
+;; block size C (`bl-block-size`: used max(C, ...) or min(C, ...)). The model
+;; reads the keyword itself as nought or `none`. `bm-kw-content` is C plus one
+;; where the text pass measured it (a paragraph's line total), nought else.
+(defn ^:pub ^I32 bm-block-kw [] (return (+ (td-cold-base) 63)))
+(defn ^:pub ^I32 bm-kw-content [] (return (+ (td-cold-base) 64)))
 ;; D1857: AND THE WIDTH A BOX'S PERCENTAGE MARGINS, PADDINGS AND INLINE CLAMPS
 ;; WERE LAST RESOLVED AGAINST, `sz-auto` for never. css-sizing-3 5.2.1c: under
 ;; a box whose width its content decides (a shrink-to-fit inline-block or
@@ -478,10 +491,11 @@
   (comment "`box-sizing` box: its length, or its percentage (kept as -1 - P,")
   (comment "P in 64ths of a percent) of the containing block's inline size")
   (comment "`cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).")
+  (comment "D2078: a `calc()`'s length added (`bm-fit-add`), never below nought.")
   (let [^I32 arg (bm-at model b (bm-fit-arg))]
     (if (>= arg 0) (return arg))
     (if (< cb 0) (return -1))
-    (return (lu-scale cb (- -1 arg) 6400))))
+    (return (lu-max 0 (+ (lu-scale cb (- -1 arg) 6400) (bm-at model b (bm-fit-add)))))))
 
 (defn ^:pub ^I32 bm-max-of [^Cells model ^I32 box]
   (comment "The computed `max-inline-size`, or `sz-no-max` for a box the arena")
@@ -2747,7 +2761,8 @@
   (comment "added back on at the end -- 10.6.3 measures the CONTENT height")
   (comment "and a fragment's size is its border box.")
   (let [^I32 computed (bm-at model box (bm-block-size))]
-    (if (and (== (sz-is-auto computed) 0) (== (ar-content-min model box) 0))
+    (if (and (== (sz-is-auto computed) 0)
+             (and (== (ar-content-min model box) 0) (>= escaping 0)))
       (return (lu-add (lu-add (lu-clamp computed)
                               (lu-clamp (bm-at model box
                                                (bm-edges-block-start))))
@@ -2801,6 +2816,22 @@
     (if (< inside lo)
       (if (or (> lo 0) (>= inside 0))
         (set inside lo)))
+    (comment "D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the content's")
+    (comment "block size C, what `auto` gives the box (css-sizing-3 3.2): used")
+    (comment "max(MIN, min(MAX, H)) with the keyword's MIN or MAX C -- a maximum")
+    (comment "before the minimum, a minimum keyword last (it wins, D884). C is")
+    (comment "10.6.3's rule over the children (`escaping` -1 asks the raw size")
+    (comment "past a definite height) or a paragraph's line total.")
+    (let [^I32 kwb (bm-at model box (bm-block-kw))]
+      (if (and (> kwb 0) (>= inside 0))
+        (let [^I32 craw (bl-block-size-raw boxes kids facts model box content
+                                           lastborder lastbottom bottom-edge -1)
+              ^:mut ^I32 c (lu-sub (lu-sub craw top) bottom-edge)
+              ^I32 lines (- (bm-at model box (bm-kw-content)) 1)]
+          (if (> lines c) (set c lines))
+          (if (< c 0) (set c 0))
+          (if (and (== (bit-and kwb 2) 2) (> inside c)) (set inside c))
+          (if (and (== (bit-and kwb 1) 1) (< inside c)) (set inside c)))))
     (return (lu-add (lu-add inside top) bottom-edge))))
 
 
@@ -6331,6 +6362,31 @@
   (if (== (bit-and (ar-flags model kid) 1) 1) (return 1))
   (return 0))
 
+;; D2077 (css-flexbox-1 9.4 step 11): A STRETCHED ITEM IS `the used cross size
+;; of its flex line, clamped according to the item's used min and max cross
+;; sizes` -- which `ca-item-cross` was asked with none, so `max-height: 30px`
+;; on a stretched item of a 100px row was 100px. Each bound as an outer size
+;; (the content-box clamp, its block edges and margins on); a keyword one
+;; (`bm-block-kw`) is the item's content size, its laid-out outer size before
+;; the stretch (`ca-outer`: an `auto` height is its content's, clamped).
+(defn ^I32 bl-flex-cross-bound [^Cells model ^Cells cands ^I32 cidx ^I32 kq ^I32 which]
+  (comment "Item `kq`'s minimum (`which` 0) or maximum (1) outer cross size,")
+  (comment "or `ca-none`.")
+  (let [^I32 kwb (bm-at model kq (bm-block-kw))
+        ^I32 around (+ (+ (bl-margin (bm-at model kq (bm-margin-block-start)))
+                          (bl-margin (bm-at model kq (bm-margin-block-end))))
+                       (+ (lu-clamp (bm-at model kq (bm-edges-block-start)))
+                          (lu-clamp (bm-at model kq (bm-edges-block-end)))))]
+    (if (== which 0)
+      (do (if (== (bit-and kwb 1) 1) (return (ca-outer cands cidx)))
+          (let [^I32 lo (bm-at model kq (bm-min-block))]
+            (if (or (== (sz-is-auto lo) 1) (<= lo 0)) (return (ca-none)))
+            (return (+ lo around)))))
+    (if (== (bit-and kwb 2) 2) (return (ca-outer cands cidx)))
+    (let [^I32 hi (bm-block-max-of model kq)]
+      (if (or (== (sz-is-auto hi) 1) (== hi (sz-no-max))) (return (ca-none)))
+      (return (+ hi around)))))
+
 (defn ^I32 bl-flex-cross-cands [^:mut ^Cells cands ^Cells frags ^Cells kidbuf
                                 ^I32 kmark ^I32 count ^Cells model ^I32 ln]
   (comment "Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,")
@@ -6932,8 +6988,9 @@
                                                            (bm-margin-block-start)))
                                 ^I32 bot (bl-margin (bm-at model kq
                                                            (bm-margin-block-end)))
-                                ^I32 used (ca-item-cross cands cidx cross (ca-none)
-                                                         (ca-none)
+                                ^I32 clo (bl-flex-cross-bound model cands cidx kq 0)
+                                ^I32 chi (bl-flex-cross-bound model cands cidx kq 1)
+                                ^I32 used (ca-item-cross cands cidx cross clo chi
                                                          (bl-flex-cross-auto facts model kq))
                                 ^I32 lasc (ca-line-ascent cands)
                                 ^I32 down (+ ebs (+ (+ cursor shift)
@@ -7722,7 +7779,7 @@
                       (bm-at model kb (bm-edges-block-end)))
         ^I32 h (- (fr-at frags f (ff-block-size)) edges)
         ^I32 basis (bm-at model kb (bm-flex-basis))
-        ^I32 hi (bm-block-max-of model kb)
+        ^:mut ^I32 hi (bm-block-max-of model kb)
         ^I32 extra (+ edges
                       (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
                          (bl-margin (bm-at model kb (bm-margin-block-end)))))
@@ -7773,6 +7830,17 @@
     (if (!= (ar-flags model kb) 0)
       (if (or (== (bm-at model kb (bm-min-block)) 0) (== (bit-and (ar-flags model kb) 64) 64))
         (set lo (ar-flex-block-minimum model kb h cross cross-definite))))
+    (comment "D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the item's")
+    (comment "content height (`bl-col-content`), its min-content and max-content")
+    (comment "block size (css-sizing-3 3.2, 5.1), for its hypothetical size and")
+    (comment "as the flexed size's clamp (css-flexbox-1 9.7), in place of the")
+    (comment "automatic minimum.")
+    (let [^I32 kwb (bm-at model kb (bm-block-kw))]
+      (if (> kwb 0)
+        (let [^I32 kc (bl-col-content frags links lines heights model f)]
+          (if (!= kc (lu-none))
+            (do (if (== (bit-and kwb 1) 1) (set lo kc))
+                (if (== (bit-and kwb 2) 2) (set hi kc)))))))
     (set hyp base)
     (if (>= hi 0)
       (if (> hyp hi)
@@ -11153,19 +11221,24 @@
       (if (< v 0) (return 0))
       (return v))))
 
-(defn ^I32 bl-grid-clamp [^Cells model ^I32 kq ^I32 area ^I32 v]
+(defn ^I32 bl-grid-clamp [^Cells model ^I32 kq ^I32 area ^I32 v ^I32 have]
   (comment "D1847: content block size `v` of grid item `kq` within its")
   (comment "`min-height`/`max-height` (css-align-3 6.2, `stretch` respects")
   (comment "them; CSS 2.1 10.7: the minimum wins), a kept percentage of either")
   (comment "taken of the area (D1846), the minimum's own cell adding what a")
-  (comment "`calc()` adds.")
+  (comment "`calc()` adds. D2077: a keyword clamp (`bm-block-kw`) is `have`,")
+  (comment "the item's content block size as first laid out (`bl-block-size`")
+  (comment "held it to its content already).")
   (let [^:mut ^I32 hi (bm-block-max-of model kq)
         ^:mut ^I32 lo (bm-at model kq (bm-min-block))
         ^I32 khi (bl-grid-kept-of model kq (bm-grid-max-pct) area)
         ^I32 klo (bl-grid-kept-of model kq (bm-grid-min-pct) area)
+        ^I32 kwb (bm-at model kq (bm-block-kw))
         ^:mut ^I32 r v]
     (if (>= khi 0) (set hi khi))
     (if (>= klo 0) (set lo (+ lo klo)))
+    (if (== (bit-and kwb 2) 2) (set hi have))
+    (if (== (bit-and kwb 1) 1) (set lo have))
     (if (and (>= hi 0) (> r hi)) (set r hi))
     (if (< r lo) (set r lo))
     (if (< r 0) (set r 0))
@@ -14312,13 +14385,14 @@
                          (and (< (fr-at frags fq (ff-band-size)) 0)
                               (and (== gocut 0) (== ginside 0))))
                   (if (>= kph 0)
-                    (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
-                               (+ (bl-grid-clamp model kq area kph) kedges))
+                    (let [^I32 kfirst (- (fr-at frags fq (ff-block-size)) kedges)]
+                      (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
+                                 (+ (bl-grid-clamp model kq area kph kfirst) kedges)))
                     (if (or (!= (bl-grid-block-align model kq) (ca-stretch))
                             (== (af-at facts kq (af-height-auto)) 0))
                       (let [^I32 khave (- (fr-at frags fq (ff-block-size)) kedges)]
                         (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
-                                   (+ (bl-grid-clamp model kq area khave) kedges)))))))
+                                   (+ (bl-grid-clamp model kq area khave khave) kedges)))))))
               (if (and (== (bl-grid-block-align model kq) (ca-stretch))
                        (and (or (== gocut 1) (< (fr-at frags fq (ff-band-size)) 0))
                             (== (sz-is-auto (bm-at model kq (bm-grid-pct))) 1)))
@@ -14334,7 +14408,8 @@
                             ^I32 qedges (+ (lu-clamp (bm-at model kq (bm-edges-block-start)))
                                            (lu-clamp (bm-at model kq (bm-edges-block-end))))
                             ^I32 qfill (- (- area (+ top qbot)) qedges)
-                            ^I32 qsize (+ (bl-grid-clamp model kq area qfill) qedges)]
+                            ^I32 qfirst (- (fr-at frags fq (ff-block-size)) qedges)
+                            ^I32 qsize (+ (bl-grid-clamp model kq area qfill qfirst) qedges)]
                         (cells-set frags (+ (* fq (fr-stride)) (ff-block-size)) qsize))
                       (comment "D1608: one whose area goes on past this fragment")
                       (comment "(a split row, or rows below the cut) goes on")

@@ -822,6 +822,24 @@ internal static class Tablelayout {
         }
         return 0;
     }
+    internal static int TlBoundWidth(Port.Cells model, int grid, int which, int outerEdges) {
+        // Table `grid`'s minimum (`which` 0) or maximum (1) border-box
+        // width, -1 for none. A keyword bound is a length by now:
+        // `rd-kw-bounds` wrote it from the table's row, which is
+        // `tl-intrinsic`'s for a keyword-bound table (`in-fill-pre`).
+        if (which == 0) {
+            int lo = Blocklayout.BmAt(model, grid, Blocklayout.BmMinInlineSize());
+            if ((Sizing.SzIsAuto(lo) == 1) || (lo <= 0)) {
+                return -1;
+            }
+            return lo + outerEdges;
+        }
+        int hi = Blocklayout.BmMaxOf(model, grid);
+        if ((Sizing.SzIsAuto(hi) == 1) || (hi == Sizing.SzNoMax())) {
+            return -1;
+        }
+        return hi + outerEdges;
+    }
     internal static int TlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells parents, Port.Cells model) {
         int want = Tablemeasure.TmWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
@@ -831,6 +849,7 @@ internal static class Tablelayout {
         int basis = innerRoom;
         int capmin = 0;
         int @fixed = 0;
+        int authored = 0;
         int used = 0;
         Port.Cells cols = Port.NewCells();
         Port.Cells first = Port.NewCells();
@@ -870,11 +889,41 @@ internal static class Tablelayout {
                 want = targ + outerEdges;
             }
         }
+        // D2077: held to `max-width`, raised to `min-width`; an `auto` one
+        // where a bound moves its fit (the max-content width, at most the
+        // room, at least the min-content) becomes that bound.
+        int tmin = Blocklayout.BlInAt(intr, grid, Blocklayout.BlInMin());
+        int tfit = Blocklayout.BlInAt(intr, grid, Blocklayout.BlInMax());
+        if (want >= 0) {
+            authored = 1;
+        }
+        if (tfit > innerRoom) {
+            tfit = innerRoom;
+        }
+        if (tfit < tmin) {
+            tfit = tmin;
+        }
+        tfit += outerEdges;
+        int bhi = TlBoundWidth(model, grid, 1, outerEdges);
+        int blo = TlBoundWidth(model, grid, 0, outerEdges);
+        int w = want;
+        if ((w < 0) && ((bhi >= 0) || (blo >= 0))) {
+            w = tfit;
+        }
+        if ((bhi >= 0) && (w > bhi)) {
+            w = bhi;
+        }
+        if ((blo >= 0) && (w < blo)) {
+            w = blo;
+        }
+        if ((want >= 0) || (w != tfit)) {
+            want = w;
+        }
         if (want >= 0) {
             want -= outerEdges;
             basis = want;
         }
-        if ((Tabledata.TdAt(model, grid, Tabledata.TdFixed()) == 1) && (want >= 0)) {
+        if ((Tabledata.TdAt(model, grid, Tabledata.TdFixed()) == 1) && ((want >= 0) && (authored == 1))) {
             @fixed = 1;
         }
         if (wrap >= 0) {

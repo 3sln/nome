@@ -1069,6 +1069,12 @@
           (if (and (== kw (sz-kw-fit-arg)) (== (ul-has-pct-at b open (- lto 1)) 0))
             (return (ul-eval-text b open (- lto 1) k el lw em sizes um cqv nodes root vw vh
                                   toks prog ops stack ctx split lens lhv rlhv)))
+          (comment "D2078: and a `calc()` with a percentage, split as a size's")
+          (comment "is (`ul-fit-split`), not a bare percentage (`ul-fit-pct`).")
+          (if (and (== kw (sz-kw-fit-arg))
+                   (== (sz-pct-of-range b open (- lto 1)) (sz-auto)))
+            (return (ul-eval-text b open (- lto 1) k el lw em sizes um cqv nodes root vw vh
+                                  toks prog ops stack ctx split lens lhv rlhv)))
           (cells-push lens (ev-invalid))
           (cells-push lens 0)
           (cells-push lens 0)
@@ -1692,6 +1698,23 @@
       (if (!= (ul-size-kw-at t from to) (sz-kw-fit-arg)) (return (sz-auto)))
       (let [^I32 open (ul-fit-open t from to)]
         (return (sz-pct-of-range t open (- to 1)))))))
+
+(defn ^:pub ^I32 ul-fit-split [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k ^I32 which]
+  (comment "D2078: `fit-content(calc(P% + L))`'s percentage (`which` 0, 64ths")
+  (comment "of a percent) or its length L (1), as `ul-eval-slot` split the")
+  (comment "argument; `sz-auto` where slot `k` is no such function. `which` 2:")
+  (comment "1 where the argument has a percentage at all.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return (sz-auto)))
+    (let [^I32 from (ul-from t rows i) ^I32 to (ul-to t rows i)]
+      (if (!= (ul-size-kw-at t from to) (sz-kw-fit-arg)) (return (sz-auto)))
+      (if (== which 2)
+        (let [^I32 open (ul-fit-open t from to)]
+          (return (ul-has-pct-at t open (- to 1)))))
+      (if (!= (ul-cell lens el k 2) 1) (return (sz-auto)))
+      (if (== which 0) (return (ul-cell lens el k 3)))
+      (return (ul-cell lens el k 4)))))
 
 (defn ^:pub ^I32 ul-has-pct [^Blob t ^Cells rows ^I32 el ^I32 k]
   (comment "1 when slot `k`'s text has a `%` in it anywhere -- bare or")

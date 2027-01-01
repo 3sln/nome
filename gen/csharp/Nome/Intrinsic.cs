@@ -268,6 +268,38 @@ internal static class Intrinsic {
         }
         return Blocklayout.BmInlineOf(model, box);
     }
+    internal static int InKwRow(Port.Cells model, Port.Cells intr, int kid, int field) {
+        // D2079 (§69's M9): child `kid`'s row as its parent's fold reads it
+        // for `field`: a keyword width's contribution is its keyword's size
+        // for both (css-sizing-3 5.2), from its own row, which is its
+        // content's (`in-own-said`) -- `in-atomic-inner`'s rule for a
+        // block child too. A float holding a `width: min-content` block of
+        // two 40px words was 92px wide (the block's max-content row), the
+        // block 40px inside it. Not `fit-content(P%)`, a cyclic percentage.
+        int kw = Blocklayout.BmKwInline(model, kid);
+        int lo = InAt(intr, kid, InMin());
+        int hi = InAt(intr, kid, InMax());
+        if (kw == Sizing.SzKwMin()) {
+            return lo;
+        }
+        if (kw == Sizing.SzKwMax()) {
+            return hi;
+        }
+        if ((kw == Sizing.SzKwFitArg()) && (Blocklayout.BmAt(model, kid, Blocklayout.BmFitArg()) >= 0)) {
+            int arg = Blocklayout.BmAt(model, kid, Blocklayout.BmFitArg());
+            if (Blocklayout.BmIsBorderBox(model, kid) == 1) {
+                arg -= Lu.LuClamp(Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd()));
+            }
+            if (arg > hi) {
+                arg = hi;
+            }
+            if (arg < lo) {
+                arg = lo;
+            }
+            return arg;
+        }
+        return InAt(intr, kid, field);
+    }
     internal static int InSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
         // Whether in-flow child `kid` sits beside a float run before it.
         if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
@@ -310,6 +342,24 @@ internal static class Intrinsic {
         }
         return Lu.LuAdd(cc * wmin, (cc - 1) * Lu.LuMax(0, Blocklayout.BmAt(model, box, Blocklayout.BmMcGap())));
     }
+    public static int InMcMax(Port.Cells model, int box, int wmax, int wmin) {
+        // Box `box`'s max-content size from its content's `wmax`, at least
+        // its own min-content `wmin` (`in-mc-min`).
+        int cw = Blocklayout.BmAt(model, box, Blocklayout.BmMcWidth());
+        int cc = Blocklayout.BmAt(model, box, Blocklayout.BmMcCount());
+        int n = 1;
+        int col = wmax;
+        if (Multicol.MuIsMulticol(cw, cc) == 0) {
+            return Lu.LuMax(wmax, wmin);
+        }
+        if ((cc != Multicol.MuAuto()) && (cc > 1)) {
+            n = cc;
+        }
+        if ((cw != Multicol.MuAuto()) && (cw > col)) {
+            col = cw;
+        }
+        return Lu.LuMax(wmin, Lu.LuAdd(n * col, (n - 1) * Lu.LuMax(0, Blocklayout.BmAt(model, box, Blocklayout.BmMcGap()))));
+    }
     internal static int InInnerMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
         // Min-content's fold: the largest of every counted child's outer
         // contribution. A float counts alongside the in-flow (D982) -- it
@@ -323,7 +373,7 @@ internal static class Intrinsic {
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             if (InCounts(facts, model, kid) == 1) {
-                int inner = InInner(boxes, kids, facts, model, intr, kid, field);
+                int inner = InAtomicInner(boxes, kids, facts, model, intr, kid, field);
                 int cv = InContrib(model, kid, inner, field);
                 wide = Lu.LuMax(wide, InOuter(model, kid, cv));
             }
@@ -355,7 +405,7 @@ internal static class Intrinsic {
                     wide = Lu.LuMax(wide, run);
                     run = 0;
                 }
-                int inner = InInner(boxes, kids, facts, model, intr, kid, field);
+                int inner = InAtomicInner(boxes, kids, facts, model, intr, kid, field);
                 int cv = InContrib(model, kid, inner, field);
                 int outer = InOuter(model, kid, cv);
                 if (InIsFloat(facts, model, kid) == 1) {
@@ -387,7 +437,7 @@ internal static class Intrinsic {
         while (i < n) {
             int child = Boxtree.BxKid(boxes, kids, box, i);
             if (InCounts(facts, model, child) == 1) {
-                int inner = InInner(boxes, kids, facts, model, intr, child, field);
+                int inner = InAtomicInner(boxes, kids, facts, model, intr, child, field);
                 int cv = InContrib(model, child, inner, field);
                 int outer = InOuter(model, child, cv);
                 widest = Lu.LuMax(widest, outer);
@@ -466,7 +516,8 @@ internal static class Intrinsic {
             int cmin = InInnerMin(boxes, kids, facts, model, intr, box, InMin());
             int wmin = InMcMin(model, box, cmin);
             if (field == InMax()) {
-                return Lu.LuMax(wmin, InInnerMax(boxes, kids, facts, model, intr, box, field));
+                int cmax = InInnerMax(boxes, kids, facts, model, intr, box, field);
+                return InMcMax(model, box, cmax, wmin);
             }
             return wmin;
         }
@@ -608,7 +659,11 @@ internal static class Intrinsic {
         // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
         // cell holding blocks (a paragraph's row was already its text). Not an
         // orthogonal cell, whose row is its turned border box (D1359).
-        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && (Sizing.SzIsAuto(InOwnSaid(model, box)) == 1)) {
+        // D2077: and a table's with a keyword `min-width`/`max-width`
+        // (codes 8 up of `bm-size-kw`), which `tl-bound-width` reads as the
+        // columns' min-content or max-content width, not its `width`; its
+        // parent's fold still takes that `width` (`in-contrib`).
+        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && ((Sizing.SzIsAuto(InOwnSaid(model, box)) == 1) || (Blocklayout.BmAt(model, box, Blocklayout.BmSizeKw()) >= 8))) {
             Port.Cells tw = Port.NewCells();
             if (Tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
                 InSet(intr, box, Port.CellsAt(tw, 0), Port.CellsAt(tw, 1));
@@ -642,9 +697,11 @@ internal static class Intrinsic {
                     wmax = Lu.LuMax(wmax, run);
                     run = 0;
                 }
-                int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
+                int kminr = InKwRow(model, intr, kid, InMin());
+                int kmin = InContrib(model, kid, kminr, InMin());
                 wmin = Lu.LuMax(wmin, InOuter(model, kid, kmin));
-                int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
+                int kmaxr = InKwRow(model, intr, kid, InMax());
+                int kmax = InContrib(model, kid, kmaxr, InMax());
                 int komax = InOuter(model, kid, kmax);
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, komax);
@@ -667,8 +724,10 @@ internal static class Intrinsic {
         while (c < to) {
             int kid = Boxtree.BxKid(boxes, kids, box, c);
             if (InCounts(facts, model, kid) == 1) {
-                int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
-                int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
+                int kminr = InKwRow(model, intr, kid, InMin());
+                int kmin = InContrib(model, kid, kminr, InMin());
+                int kmaxr = InKwRow(model, intr, kid, InMax());
+                int kmax = InContrib(model, kid, kmaxr, InMax());
                 int omin = InOuter(model, kid, kmin);
                 int omax = InOuter(model, kid, kmax);
                 int fl = InIsFloat(facts, model, kid);
@@ -719,9 +778,11 @@ internal static class Intrinsic {
                     wmax = Lu.LuMax(wmax, run);
                     run = 0;
                 }
-                int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
+                int kminr = InKwRow(model, intr, kid, InMin());
+                int kmin = InContrib(model, kid, kminr, InMin());
                 wmin = Lu.LuMax(wmin, InOuter(model, kid, kmin));
-                int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
+                int kmaxr = InKwRow(model, intr, kid, InMax());
+                int kmax = InContrib(model, kid, kmaxr, InMax());
                 int komax = InOuter(model, kid, kmax);
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, komax);
@@ -734,7 +795,7 @@ internal static class Intrinsic {
         }
         wmax = Lu.LuMax(wmax, run);
         wmin = InMcMin(model, box, wmin);
-        wmax = Lu.LuMax(wmax, wmin);
+        wmax = InMcMax(model, box, wmax, wmin);
         InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
         return 0;
     }
@@ -839,8 +900,10 @@ internal static class Intrinsic {
             Port.CellsSet(fc, at + 5, 0);
             return 0;
         }
-        int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
-        int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
+        int kminr = InKwRow(model, intr, kid, InMin());
+        int kmin = InContrib(model, kid, kminr, InMin());
+        int kmaxr = InKwRow(model, intr, kid, InMax());
+        int kmax = InContrib(model, kid, kmaxr, InMax());
         int cmin = InOuter(model, kid, kmin);
         int c = InOuter(model, kid, kmax);
         int clear = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
@@ -987,7 +1050,7 @@ internal static class Intrinsic {
         if (Port.CellsAt(fc, at) == 1) {
             wmax = Lu.LuMax(wmax, Lu.LuMax(Port.CellsAt(fc, at + 1), Port.CellsAt(fc, at + 2)));
         }
-        wmax = Lu.LuMax(wmax, wmin);
+        wmax = InMcMax(model, box, wmax, wmin);
         InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
         return 1;
     }

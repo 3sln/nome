@@ -3600,6 +3600,7 @@ internal static class Round {
         // wrote. Answers how many it wrote; nought means the pass need not
         // run again. `widths` is scratch.
         Port.CellsDrop(widths, 0);
+        Port.Cells avails = Port.NewCells();
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         int wrote = 0;
@@ -3633,7 +3634,12 @@ internal static class Round {
             Aspectratio.ArInlineMinimum(model, ratioBox, Blocklayout.BlInAt(intr, ratioBox, Blocklayout.BlInMin()));
             ratioBox += 1;
         }
-        Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
+        int ab = 0;
+        while (ab < n) {
+            Port.CellsPush(avails, 0);
+            ab += 1;
+        }
+        Blocklayout.BlContentInlineCache(model, boxes, kids, root, inline, dir, widths, avails);
         // D2059: the keyword clamps first, which the sizes below meet.
         b = 0;
         while (b < n) {
@@ -3713,6 +3719,18 @@ internal static class Round {
                         }
                         Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
                         Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmShrunk(), 1);
+                        // D2079 (§69's M9): A KEYWORD BOX'S CONTENT IS OF THE
+                        // SIZE JUST WRITTEN. The walk above gave its subtree the
+                        // widths of its `auto` (a keyword size is `auto` again
+                        // while it is measured), so a `fit-content` inline-block
+                        // in a `width: min-content` block shrank into the block's
+                        // stretch, every pass: the block 40px, the inline-block
+                        // 92px past it. Its subtree is walked again from its own
+                        // containing width, boxes after it in box order reading
+                        // their widths in it.
+                        if ((shrinks == 2) && (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0)) {
+                            Blocklayout.BlContentInlineCache(model, boxes, kids, b, Port.CellsAt(avails, b), dir, widths, avails);
+                        }
                     }
                 }
             }
@@ -4374,8 +4392,26 @@ internal static class Round {
                 int asize = Sizing.SzAuto();
                 // D2059: a keyword width other than `fit-content` is its
                 // size (`rd-kw-of`), solved as a given `width` (10.3.7).
+                // D2078: `fit-content(P%)`'s percentage is of the containing
+                // block, `wide`: `rd-kw-of` is given the stretch-fit it rebuilds
+                // that from (the box's margins and edges off). It was told none
+                // and took `max-content`.
                 if ((akw > 0) && (akw != Sizing.SzKwFit())) {
-                    asize = RdKwOf(model, intr, box, akw, -1);
+                    int around = (Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()))) + (Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd())));
+                    asize = RdKwOf(model, intr, box, akw, Lu.LuMax(0, wide - around));
+                }
+                // And at its static position too (both insets `auto`), where
+                // `rd-shrink-inline-blocks` took the percentage of its parent.
+                if (((ls == Positioned.PoAuto()) && (le == Positioned.PoAuto())) && ((akw == Sizing.SzKwFitArg()) && (Blocklayout.BmAt(model, box, Blocklayout.BmFitArg()) < 0))) {
+                    int sused = Blocklayout.BmClampInline(model, box, asize);
+                    if (sused < 0) {
+                        sused = 0;
+                    }
+                    if (sused != Blocklayout.BmAt(model, box, Blocklayout.BmInlineSize())) {
+                        moved += 1;
+                    }
+                    Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), sused);
+                    Tabledata.TdColdPut(model, box * Blocklayout.BmStride(), Blocklayout.BmShrunk(), 1);
                 }
                 if ((ls != Positioned.PoAuto()) || (le != Positioned.PoAuto())) {
                     Positioned.PoInline(wide, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), asize, ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), 0, Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), 0, poi);
@@ -10451,6 +10487,17 @@ internal static class Round {
         }
         return h;
     }
+    internal static int RdFxKwBlock(Port.Cells model, int box, int fsize) {
+        // D2077: 10.6.4's height for box `box` laid out at border box
+        // `fsize`: a block-axis keyword clamp's (`bm-block-kw`) is what
+        // layout made of it (`bl-block-size`: C, the content's, against the
+        // height) -- 10.7's `the rules above are applied again` with it --
+        // and every other box's `rd-fx-clamped-block`.
+        if (Blocklayout.BmAt(model, box, Blocklayout.BmBlockKw()) == 0) {
+            return RdFxClampedBlock(model, box);
+        }
+        return Lu.LuClamp(fsize - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd())));
+    }
     internal static int RdFxOne(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -10615,7 +10662,7 @@ internal static class Round {
         // asks for it.
         int bs = Layoutplans.MpEval(model, box, 100, room, RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room));
         int be = Layoutplans.MpEval(model, box, 101, room, RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room));
-        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), RdFxClampedBlock(model, box), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), room), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
+        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), RdFxKwBlock(model, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize())), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), room), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.

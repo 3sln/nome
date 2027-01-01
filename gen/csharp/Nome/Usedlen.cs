@@ -1124,6 +1124,11 @@ internal static class Usedlen {
                 if ((kw == Sizing.SzKwFitArg()) && (UlHasPctAt(b, open, lto - 1) == 0)) {
                     return UlEvalText(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
                 }
+                // D2078: and a `calc()` with a percentage, split as a size's
+                // is (`ul-fit-split`), not a bare percentage (`ul-fit-pct`).
+                if ((kw == Sizing.SzKwFitArg()) && (Sizing.SzPctOfRange(b, open, lto - 1) == Sizing.SzAuto())) {
+                    return UlEvalText(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+                }
                 Port.CellsPush(lens, Cssvalues.EvInvalid());
                 Port.CellsPush(lens, 0);
                 Port.CellsPush(lens, 0);
@@ -1829,6 +1834,32 @@ internal static class Usedlen {
         }
         int open = UlFitOpen(t, from, to);
         return Sizing.SzPctOfRange(t, open, to - 1);
+    }
+    public static int UlFitSplit(byte[] t, Port.Cells rows, Port.Cells lens, int el, int k, int which) {
+        // D2078: `fit-content(calc(P% + L))`'s percentage (`which` 0, 64ths
+        // of a percent) or its length L (1), as `ul-eval-slot` split the
+        // argument; `sz-auto` where slot `k` is no such function. `which` 2:
+        // 1 where the argument has a percentage at all.
+        int i = Usedtext.UtAt(rows, el, UlSlot(k));
+        if (i < 0) {
+            return Sizing.SzAuto();
+        }
+        int from = UlFrom(t, rows, i);
+        int to = UlTo(t, rows, i);
+        if (UlSizeKwAt(t, from, to) != Sizing.SzKwFitArg()) {
+            return Sizing.SzAuto();
+        }
+        if (which == 2) {
+            int open = UlFitOpen(t, from, to);
+            return UlHasPctAt(t, open, to - 1);
+        }
+        if (UlCell(lens, el, k, 2) != 1) {
+            return Sizing.SzAuto();
+        }
+        if (which == 0) {
+            return UlCell(lens, el, k, 3);
+        }
+        return UlCell(lens, el, k, 4);
     }
     public static int UlHasPct(byte[] t, Port.Cells rows, int el, int k) {
         // 1 when slot `k`'s text has a `%` in it anywhere -- bare or

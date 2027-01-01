@@ -833,6 +833,24 @@ pub(crate) fn tl_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     return 0;
 }
+pub(crate) fn tl_bound_width(model: &mut crate::port::Cells, grid: i32, which: i32, outer_edges: i32) -> i32 {
+    // Table `grid`'s minimum (`which` 0) or maximum (1) border-box
+    // width, -1 for none. A keyword bound is a length by now:
+    // `rd-kw-bounds` wrote it from the table's row, which is
+    // `tl-intrinsic`'s for a keyword-bound table (`in-fill-pre`).
+    if which == 0 {
+        let lo: i32 = bm_at(model, grid, bm_min_inline_size());
+        if (sz_is_auto(lo) == 1) || (lo <= 0) {
+            return -1;
+        }
+        return lo + outer_edges;
+    }
+    let hi: i32 = bm_max_of(model, grid);
+    if (sz_is_auto(hi) == 1) || (hi == sz_no_max()) {
+        return -1;
+    }
+    return hi + outer_edges;
+}
 pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, cb: i32, parents: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let mut want: i32 = tm_want(model, grid, cb, 0);
     let outer_edges: i32 = bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end());
@@ -842,6 +860,7 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let mut basis: i32 = inner_room;
     let mut capmin: i32 = 0;
     let mut fixed: i32 = 0;
+    let mut authored: i32 = 0;
     let mut used: i32 = 0;
     let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -881,11 +900,41 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
             want = targ + outer_edges;
         }
     }
+    // D2077: held to `max-width`, raised to `min-width`; an `auto` one
+    // where a bound moves its fit (the max-content width, at most the
+    // room, at least the min-content) becomes that bound.
+    let tmin: i32 = bl_in_at(intr, grid, bl_in_min());
+    let mut tfit: i32 = bl_in_at(intr, grid, bl_in_max());
+    if want >= 0 {
+        authored = 1;
+    }
+    if tfit > inner_room {
+        tfit = inner_room;
+    }
+    if tfit < tmin {
+        tfit = tmin;
+    }
+    tfit += outer_edges;
+    let bhi: i32 = tl_bound_width(model, grid, 1, outer_edges);
+    let blo: i32 = tl_bound_width(model, grid, 0, outer_edges);
+    let mut w: i32 = want;
+    if (w < 0) && ((bhi >= 0) || (blo >= 0)) {
+        w = tfit;
+    }
+    if (bhi >= 0) && (w > bhi) {
+        w = bhi;
+    }
+    if (blo >= 0) && (w < blo) {
+        w = blo;
+    }
+    if (want >= 0) || (w != tfit) {
+        want = w;
+    }
     if want >= 0 {
         want -= outer_edges;
         basis = want;
     }
-    if (td_at(model, grid, td_fixed()) == 1) && (want >= 0) {
+    if (td_at(model, grid, td_fixed()) == 1) && ((want >= 0) && (authored == 1)) {
         fixed = 1;
     }
     if wrap >= 0 {

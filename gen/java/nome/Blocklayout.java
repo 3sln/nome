@@ -170,6 +170,15 @@ final class Blocklayout {
     public static int bmFitArg() {
         return Tabledata.tdColdBase() + 61;
     }
+    public static int bmFitAdd() {
+        return Tabledata.tdColdBase() + 62;
+    }
+    public static int bmBlockKw() {
+        return Tabledata.tdColdBase() + 63;
+    }
+    public static int bmKwContent() {
+        return Tabledata.tdColdBase() + 64;
+    }
     public static int bmEdgeAvail() {
         return Tabledata.tdColdBase() + 48;
     }
@@ -296,6 +305,7 @@ final class Blocklayout {
         // `box-sizing` box: its length, or its percentage (kept as -1 - P,
         // P in 64ths of a percent) of the containing block's inline size
         // `cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).
+        // D2078: a `calc()`'s length added (`bm-fit-add`), never below nought.
         int arg = bmAt(model, b, bmFitArg());
         if (arg >= 0) {
             return arg;
@@ -303,7 +313,7 @@ final class Blocklayout {
         if (cb < 0) {
             return -1;
         }
-        return Lu.luScale(cb, -1 - arg, 6400);
+        return Lu.luMax(0, Lu.luScale(cb, -1 - arg, 6400) + bmAt(model, b, bmFitAdd()));
     }
     public static int bmMaxOf(Port.Cells model, int box) {
         // The computed `max-inline-size`, or `sz-no-max` for a box the arena
@@ -2926,7 +2936,7 @@ final class Blocklayout {
         // added back on at the end -- 10.6.3 measures the CONTENT height
         // and a fragment's size is its border box.
         int computed = bmAt(model, box, bmBlockSize());
-        if ((Sizing.szIsAuto(computed) == 0) && (Aspectratio.arContentMin(model, box) == 0)) {
+        if ((Sizing.szIsAuto(computed) == 0) && ((Aspectratio.arContentMin(model, box) == 0) && (escaping >= 0))) {
             return Lu.luAdd(Lu.luAdd(Lu.luClamp(computed), Lu.luClamp(bmAt(model, box, bmEdgesBlockStart()))), bottomEdge);
         }
         // B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
@@ -2973,6 +2983,30 @@ final class Blocklayout {
         if (inside < lo) {
             if ((lo > 0) || (inside >= 0)) {
                 inside = lo;
+            }
+        }
+        // D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the content's
+        // block size C, what `auto` gives the box (css-sizing-3 3.2): used
+        // max(MIN, min(MAX, H)) with the keyword's MIN or MAX C -- a maximum
+        // before the minimum, a minimum keyword last (it wins, D884). C is
+        // 10.6.3's rule over the children (`escaping` -1 asks the raw size
+        // past a definite height) or a paragraph's line total.
+        int kwb = bmAt(model, box, bmBlockKw());
+        if ((kwb > 0) && (inside >= 0)) {
+            int craw = blBlockSizeRaw(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, -1);
+            int c = Lu.luSub(Lu.luSub(craw, top), bottomEdge);
+            int lines = bmAt(model, box, bmKwContent()) - 1;
+            if (lines > c) {
+                c = lines;
+            }
+            if (c < 0) {
+                c = 0;
+            }
+            if (((kwb & 2) == 2) && (inside > c)) {
+                inside = c;
+            }
+            if (((kwb & 1) == 1) && (inside < c)) {
+                inside = c;
             }
         }
         return Lu.luAdd(Lu.luAdd(inside, top), bottomEdge);
@@ -6461,6 +6495,30 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blFlexCrossBound(Port.Cells model, Port.Cells cands, int cidx, int kq, int which) {
+        // Item `kq`'s minimum (`which` 0) or maximum (1) outer cross size,
+        // or `ca-none`.
+        int kwb = bmAt(model, kq, bmBlockKw());
+        int around = (blMargin(bmAt(model, kq, bmMarginBlockStart())) + blMargin(bmAt(model, kq, bmMarginBlockEnd()))) + (Lu.luClamp(bmAt(model, kq, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kq, bmEdgesBlockEnd())));
+        if (which == 0) {
+            if ((kwb & 1) == 1) {
+                return Flexcross.caOuter(cands, cidx);
+            }
+            int lo = bmAt(model, kq, bmMinBlock());
+            if ((Sizing.szIsAuto(lo) == 1) || (lo <= 0)) {
+                return Flexcross.caNone();
+            }
+            return lo + around;
+        }
+        if ((kwb & 2) == 2) {
+            return Flexcross.caOuter(cands, cidx);
+        }
+        int hi = bmBlockMaxOf(model, kq);
+        if ((Sizing.szIsAuto(hi) == 1) || (hi == Sizing.szNoMax())) {
+            return Flexcross.caNone();
+        }
+        return hi + around;
+    }
     public static int blFlexCrossCands(Port.Cells cands, Port.Cells frags, Port.Cells kidbuf, int kmark, int count, Port.Cells model, int ln) {
         // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
         // emptied first: the outer cross size, the resolved `align-self`,
@@ -7073,7 +7131,9 @@ final class Blocklayout {
                 if (bmAt(model, kq, bmFlexLine()) == ln) {
                     int top = blMargin(bmAt(model, kq, bmMarginBlockStart()));
                     int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
-                    int used = Flexcross.caItemCross(cands, cidx, cross, Flexcross.caNone(), Flexcross.caNone(), blFlexCrossAuto(facts, model, kq));
+                    int clo = blFlexCrossBound(model, cands, cidx, kq, 0);
+                    int chi = blFlexCrossBound(model, cands, cidx, kq, 1);
+                    int used = Flexcross.caItemCross(cands, cidx, cross, clo, chi, blFlexCrossAuto(facts, model, kq));
                     int lasc = Flexcross.caLineAscent(cands);
                     int down = ebs + ((cursor + shift) + (top + (Flexcross.caOffset(cands, cidx, cross, used, lasc) + Flexcross.caAutoOffset(cross, used, Sizing.szIsAuto(bmAt(model, kq, bmMarginBlockStart())), Sizing.szIsAuto(bmAt(model, kq, bmMarginBlockEnd()))))));
                     // AND `stretch` MAKES THE ITEM AS TALL AS
@@ -7909,6 +7969,23 @@ final class Blocklayout {
         if (Aspectratio.arFlags(model, kb) != 0) {
             if ((bmAt(model, kb, bmMinBlock()) == 0) || ((Aspectratio.arFlags(model, kb) & 64) == 64)) {
                 lo = Aspectratio.arFlexBlockMinimum(model, kb, h, cross, crossDefinite);
+            }
+        }
+        // D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the item's
+        // content height (`bl-col-content`), its min-content and max-content
+        // block size (css-sizing-3 3.2, 5.1), for its hypothetical size and
+        // as the flexed size's clamp (css-flexbox-1 9.7), in place of the
+        // automatic minimum.
+        int kwb = bmAt(model, kb, bmBlockKw());
+        if (kwb > 0) {
+            int kc = blColContent(frags, links, lines, heights, model, f);
+            if (kc != Lu.luNone()) {
+                if ((kwb & 1) == 1) {
+                    lo = kc;
+                }
+                if ((kwb & 2) == 2) {
+                    hi = kc;
+                }
             }
         }
         hyp = base;
@@ -11314,22 +11391,31 @@ final class Blocklayout {
         }
         return v;
     }
-    public static int blGridClamp(Port.Cells model, int kq, int area, int v) {
+    public static int blGridClamp(Port.Cells model, int kq, int area, int v, int have) {
         // D1847: content block size `v` of grid item `kq` within its
         // `min-height`/`max-height` (css-align-3 6.2, `stretch` respects
         // them; CSS 2.1 10.7: the minimum wins), a kept percentage of either
         // taken of the area (D1846), the minimum's own cell adding what a
-        // `calc()` adds.
+        // `calc()` adds. D2077: a keyword clamp (`bm-block-kw`) is `have`,
+        // the item's content block size as first laid out (`bl-block-size`
+        // held it to its content already).
         int hi = bmBlockMaxOf(model, kq);
         int lo = bmAt(model, kq, bmMinBlock());
         int khi = blGridKeptOf(model, kq, bmGridMaxPct(), area);
         int klo = blGridKeptOf(model, kq, bmGridMinPct(), area);
+        int kwb = bmAt(model, kq, bmBlockKw());
         int r = v;
         if (khi >= 0) {
             hi = khi;
         }
         if (klo >= 0) {
             lo += klo;
+        }
+        if ((kwb & 2) == 2) {
+            hi = have;
+        }
+        if ((kwb & 1) == 1) {
+            lo = have;
         }
         if ((hi >= 0) && (r > hi)) {
             r = hi;
@@ -14754,10 +14840,11 @@ final class Blocklayout {
             int kph = blGridKeptOf(model, kq, bmGridPct(), area);
             if ((blGridKeptAny(model, kq) == 1) && ((Fragment.frAt(frags, fq, Fragment.ffBandSize()) < 0) && ((gocut == 0) && (ginside == 0)))) {
                 if (kph >= 0) {
-                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), blGridClamp(model, kq, area, kph) + kedges);
+                    int kfirst = Fragment.frAt(frags, fq, Fragment.ffBlockSize()) - kedges;
+                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), blGridClamp(model, kq, area, kph, kfirst) + kedges);
                 } else if ((blGridBlockAlign(model, kq) != Flexcross.caStretch()) || (Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()) == 0)) {
                     int khave = Fragment.frAt(frags, fq, Fragment.ffBlockSize()) - kedges;
-                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), blGridClamp(model, kq, area, khave) + kedges);
+                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), blGridClamp(model, kq, area, khave, khave) + kedges);
                 }
             }
             if ((blGridBlockAlign(model, kq) == Flexcross.caStretch()) && (((gocut == 1) || (Fragment.frAt(frags, fq, Fragment.ffBandSize()) < 0)) && (Sizing.szIsAuto(bmAt(model, kq, bmGridPct())) == 1))) {
@@ -14772,7 +14859,8 @@ final class Blocklayout {
                     int qbot = blEndMarginHere(frags, fq, bot);
                     int qedges = Lu.luClamp(bmAt(model, kq, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kq, bmEdgesBlockEnd()));
                     int qfill = (area - (top + qbot)) - qedges;
-                    int qsize = blGridClamp(model, kq, area, qfill) + qedges;
+                    int qfirst = Fragment.frAt(frags, fq, Fragment.ffBlockSize()) - qedges;
+                    int qsize = blGridClamp(model, kq, area, qfill, qfirst) + qedges;
                     Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), qsize);
                     // D1608: one whose area goes on past this fragment
                     // (a split row, or rows below the cut) goes on

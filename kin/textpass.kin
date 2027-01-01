@@ -139,8 +139,8 @@
             [nome.adjoin :refer [af-width af-at af-flow]]
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
-            [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-clamp-inline bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count td-cold-put]]
+            [nome.blocklayout :refer [bm-block-kw bm-kw-content bm-clamp-inline bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -3567,6 +3567,9 @@
         (cells-set last-base b lastv)
         (bm-set-baselines model b firstv lastv))
       (ar-record-content model b total)
+      (comment "D2077: a block-axis keyword clamp's C, the lines' height.")
+      (if (> (bm-at model b (bm-block-kw)) 0)
+        (td-cold-put model (* b (bm-stride)) (bm-kw-content) (+ total 1)))
       (if (== (ar-content-min model b) 1)
         (if (> total (bm-at model b (bm-block-size)))
           (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total)))

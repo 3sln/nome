@@ -3911,6 +3911,7 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	// wrote. Answers how many it wrote; nought means the pass need not
 	// run again. `widths` is scratch.
 	port.CellsDrop(widths, 0)
+	var avails *port.Cells = port.NewCells()
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var wrote int32 = 0
@@ -3944,7 +3945,12 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		aspectratio.ArInlineMinimum(model, ratioBox, blocklayout.BlInAt(intr, ratioBox, blocklayout.BlInMin()))
 		ratioBox += 1
 	}
-	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	var ab int32 = 0
+	for ab < n {
+		port.CellsPush(avails, 0)
+		ab += 1
+	}
+	blocklayout.BlContentInlineCache(model, boxes, kids, root, inline, dir, widths, avails)
 	// D2059: the keyword clamps first, which the sizes below meet.
 	b = 0
 	for b < n {
@@ -4024,6 +4030,18 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 					}
 					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
 					tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmShrunk(), 1)
+					// D2079 (§69's M9): A KEYWORD BOX'S CONTENT IS OF THE
+					// SIZE JUST WRITTEN. The walk above gave its subtree the
+					// widths of its `auto` (a keyword size is `auto` again
+					// while it is measured), so a `fit-content` inline-block
+					// in a `width: min-content` block shrank into the block's
+					// stretch, every pass: the block 40px, the inline-block
+					// 92px past it. Its subtree is walked again from its own
+					// containing width, boxes after it in box order reading
+					// their widths in it.
+					if (shrinks == 2) && (boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0) {
+						blocklayout.BlContentInlineCache(model, boxes, kids, b, port.CellsAt(avails, b), dir, widths, avails)
+					}
 				}
 			}
 		}
@@ -4713,8 +4731,26 @@ func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *p
 			var asize int32 = sizing.SzAuto()
 			// D2059: a keyword width other than `fit-content` is its
 			// size (`rd-kw-of`), solved as a given `width` (10.3.7).
+			// D2078: `fit-content(P%)`'s percentage is of the containing
+			// block, `wide`: `rd-kw-of` is given the stretch-fit it rebuilds
+			// that from (the box's margins and edges off). It was told none
+			// and took `max-content`.
 			if (akw > 0) && (akw != sizing.SzKwFit()) {
-				asize = rdKwOf(model, intr, box, akw, -1)
+				var around int32 = (blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))) + (lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd())))
+				asize = rdKwOf(model, intr, box, akw, lu.LuMax(0, wide-around))
+			}
+			// And at its static position too (both insets `auto`), where
+			// `rd-shrink-inline-blocks` took the percentage of its parent.
+			if ((ls == positioned.PoAuto()) && (le == positioned.PoAuto())) && ((akw == sizing.SzKwFitArg()) && (blocklayout.BmAt(model, box, blocklayout.BmFitArg()) < 0)) {
+				var sused int32 = blocklayout.BmClampInline(model, box, asize)
+				if sused < 0 {
+					sused = 0
+				}
+				if sused != blocklayout.BmAt(model, box, blocklayout.BmInlineSize()) {
+					moved += 1
+				}
+				port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), sused)
+				tabledata.TdColdPut(model, box*blocklayout.BmStride(), blocklayout.BmShrunk(), 1)
 			}
 			if (ls != positioned.PoAuto()) || (le != positioned.PoAuto()) {
 				positioned.PoInline(wide, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), asize, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), 0, blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), 0, poi)
@@ -11070,6 +11106,18 @@ func rdFxClampedBlock(model *port.Cells, box int32) int32 {
 	return h
 }
 
+func rdFxKwBlock(model *port.Cells, box int32, fsize int32) int32 {
+	// D2077: 10.6.4's height for box `box` laid out at border box
+	// `fsize`: a block-axis keyword clamp's (`bm-block-kw`) is what
+	// layout made of it (`bl-block-size`: C, the content's, against the
+	// height) -- 10.7's `the rules above are applied again` with it --
+	// and every other box's `rd-fx-clamped-block`.
+	if blocklayout.BmAt(model, box, blocklayout.BmBlockKw()) == 0 {
+		return rdFxClampedBlock(model, box)
+	}
+	return lu.LuClamp(fsize - (blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd())))
+}
+
 func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32, pga int32, pgr int32) int32 {
 	// One fixed box on one page, appended to the placements.
 	// `oi` and `ob` are where the containing block's padding box starts
@@ -11234,7 +11282,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// asks for it.
 	var bs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
 	var be int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), rdFxClampedBlock(model, box), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize()), room), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), rdFxKwBlock(model, box, fragment.FrAt(frags, frag, fragment.FfBlockSize())), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize()), room), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.

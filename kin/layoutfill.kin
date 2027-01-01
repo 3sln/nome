@@ -66,7 +66,7 @@
                                   ul-width ul-height ul-min-width
                                   ul-max-width ul-min-height ul-max-height
                                   ul-pct ul-pct-add ul-min ul-max
-                                  ul-size-kw ul-sort ul-fit-pct]]
+                                  ul-size-kw ul-sort ul-fit-pct ul-fit-split]]
             [nome.kwtable :refer [kwt-visibility kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-column-span kwt-layout-word
@@ -96,7 +96,7 @@
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
                                       bm-mc-fill bm-set-ortho bm-set-flip bm-ortho-mode bm-flip-mode bm-stride
                                       bm-margin-block-start bm-float bm-block-size bm-block-pct bm-align-self
-                                      bm-size-kw bm-fit-arg bm-min-block bm-max-block
+                                      bm-size-kw bm-fit-arg bm-fit-add bm-block-kw bm-min-block bm-max-block
                                       bm-block-bound-pct bm-block-pct-add]]
             [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
@@ -1235,12 +1235,19 @@
                 (comment "(`rd-kw-arg` resolves it); another argument no length")
                 (comment "(a `calc()` with a percentage) is `fit-content`'s.")
                 (if (== skw (sz-kw-fit-arg))
-                  (let [^I32 fpct (ul-fit-pct t rows el pct-k)]
+                  (let [^I32 fpct (ul-fit-pct t rows el pct-k)
+                        ^I32 cpct (ul-fit-split t rows lens el pct-k 0)]
+                    (comment "D2078: `calc(P% + L)` as P (-1 - P) and L (`bm-fit-add`).")
                     (if (== (sz-is-auto fpct) 0)
                       (td-cold-put model (* row (bm-stride)) (bm-fit-arg) (- -1 fpct))
-                      (if (== (ul-sort lens el pct-k) (ev-invalid))
-                        (set code (+ (- code skw) (sz-kw-fit)))
-                        (td-cold-put model (* row (bm-stride)) (bm-fit-arg) (ul-length lens el pct-k))))))
+                      (if (== (sz-is-auto cpct) 0)
+                        (do (td-cold-put model (* row (bm-stride)) (bm-fit-arg) (- -1 cpct))
+                            (td-cold-put model (* row (bm-stride)) (bm-fit-add)
+                                         (ul-fit-split t rows lens el pct-k 1)))
+                        (if (or (== (ul-sort lens el pct-k) (ev-invalid))
+                                (== (ul-fit-split t rows lens el pct-k 2) 1))
+                          (set code (+ (- code skw) (sz-kw-fit)))
+                          (td-cold-put model (* row (bm-stride)) (bm-fit-arg) (ul-length lens el pct-k)))))))
                 (td-cold-put model (* row (bm-stride)) (bm-size-kw) code)))))
         (if (!= blockp (sz-auto))
           (do (bm-set-block-pct model row blockp)
@@ -1856,49 +1863,72 @@
                       ^I32 xkw (ul-size-kw t rows el bmax-k)
                       ^I32 inner (bx-at boxes b (bf-inner))
                       ^I32 pin (bx-at boxes up (bf-inner))
-                      ^I32 row (* b (bm-stride))]
-                  (if (and (or (!= nkw 0) (!= xkw 0))
-                           (and (or (== (af-at facts b (af-flow)) 1) (!= (bm-at model b (bm-float)) 0))
-                                (and (== (af-at facts b (af-replaced)) 0)
-                                     (and (or (== inner (it-flow)) (== inner (it-flow-root)))
-                                          (and (and (!= pin (it-flex)) (!= pin (it-grid)))
-                                               (< (bm-ortho-mode model b) 0))))))
-                    (let [^I32 h (cells-at model (+ row (bm-block-size)))
-                          ^I32 hp (bm-at model b (bm-block-pct))
-                          ^I32 hadd (bm-at model b (bm-block-pct-add))
-                          ^I32 xp (bm-at model b (+ (bm-block-bound-pct) 1))
-                          ^I32 xv (bm-at model b (bm-max-block))]
-                      (if (or (== (sz-is-auto h) 0) (== (sz-is-auto hp) 0))
-                        (do (if (and (!= nkw 0) (!= xkw 0))
-                              (do (cells-set model (+ row (bm-block-size)) (sz-auto))
-                                  (bm-set-block-pct model b (sz-auto))
-                                  (bm-set-block-bound-pct model b 0 (sz-auto))
-                                  (bm-set-block-bound-pct model b 1 (sz-auto))
-                                  (bm-set-block-bounds model b 0 (sz-no-max))))
-                            (if (and (== nkw 0) (!= xkw 0))
-                              (do (cells-set model (+ row (bm-block-size)) (sz-auto))
-                                  (bm-set-block-pct model b (sz-auto))
-                                  (if (== (sz-is-auto hp) 0)
-                                    (do (bm-set-block-bound-pct model b 1 hp)
-                                        (if (== hadd 0)
-                                          (td-cold-put model row (bm-max-block) (sz-no-max))
-                                          (td-cold-put model row (bm-max-block) hadd)))
-                                    (td-cold-put model row (bm-max-block) h))))
-                            (if (and (!= nkw 0) (== xkw 0))
-                              (let [^:mut ^I32 nomax 0]
-                                (if (and (== (sz-is-auto xp) 1) (== xv (sz-no-max))) (set nomax 1))
-                                (if (or (== nomax 1)
-                                        (and (== (sz-is-auto xp) 1)
-                                             (== (sz-is-auto hp) 1)))
-                                  (do (cells-set model (+ row (bm-block-size)) (sz-auto))
-                                      (bm-set-block-pct model b (sz-auto))
-                                      (if (== (sz-is-auto hp) 0)
-                                        (do (bm-set-block-bound-pct model b 0 hp)
-                                            (td-cold-put model row (bm-min-block) hadd))
-                                        (if (and (== nomax 0) (< xv h))
-                                          (td-cold-put model row (bm-min-block) xv)
-                                          (td-cold-put model row (bm-min-block) h)))
-                                      (td-cold-put model row (bm-max-block) (sz-no-max))))))))))))))
+                      ^I32 row (* b (bm-stride))
+                      ^:mut ^I32 block-box 0
+                      ^:mut ^I32 usable 0
+                      ^:mut ^I32 flag 0]
+                  (if (or (== inner (it-flow)) (== inner (it-flow-root))) (set block-box 1))
+                  (if (and (== (af-at facts b (af-replaced)) 0) (< (bm-ortho-mode model b) 0))
+                    (set usable 1))
+                  (comment "D2077: a table's or a cell's height is a minimum (CSS 2.1")
+                  (comment "17.5.3, css-tables-3 3.10), its used size max(C, clamp(H)):")
+                  (comment "a maximum keyword (C) is max(C, min(C, H), m), `auto` with no")
+                  (comment "maximum, and a minimum one, which C already meets, nought. A")
+                  (comment "flex or grid item's or an out-of-flow block container's, whose")
+                  (comment "`auto` is no content height, is layout's (`bm-block-kw`), as")
+                  (comment "is a minimum keyword beside a percentage height and a length")
+                  (comment "maximum (no length to compare here).")
+                  (if (and (or (!= nkw 0) (!= xkw 0)) (== usable 1))
+                    (if (and (or (== (af-at facts b (af-flow)) 1) (!= (bm-at model b (bm-float)) 0))
+                             (and (== block-box 1) (and (!= pin (it-flex)) (!= pin (it-grid)))))
+                      (let [^I32 h (cells-at model (+ row (bm-block-size)))
+                            ^I32 hp (bm-at model b (bm-block-pct))
+                            ^I32 hadd (bm-at model b (bm-block-pct-add))
+                            ^I32 xp (bm-at model b (+ (bm-block-bound-pct) 1))
+                            ^I32 xv (bm-at model b (bm-max-block))]
+                        (if (or (== (sz-is-auto h) 0) (== (sz-is-auto hp) 0))
+                          (do (if (and (!= nkw 0) (!= xkw 0))
+                                (do (cells-set model (+ row (bm-block-size)) (sz-auto))
+                                    (bm-set-block-pct model b (sz-auto))
+                                    (bm-set-block-bound-pct model b 0 (sz-auto))
+                                    (bm-set-block-bound-pct model b 1 (sz-auto))
+                                    (bm-set-block-bounds model b 0 (sz-no-max))))
+                              (if (and (== nkw 0) (!= xkw 0))
+                                (do (cells-set model (+ row (bm-block-size)) (sz-auto))
+                                    (bm-set-block-pct model b (sz-auto))
+                                    (if (== (sz-is-auto hp) 0)
+                                      (do (bm-set-block-bound-pct model b 1 hp)
+                                          (if (== hadd 0)
+                                            (td-cold-put model row (bm-max-block) (sz-no-max))
+                                            (td-cold-put model row (bm-max-block) hadd)))
+                                      (td-cold-put model row (bm-max-block) h))))
+                              (if (and (!= nkw 0) (== xkw 0))
+                                (let [^:mut ^I32 nomax 0]
+                                  (if (and (== (sz-is-auto xp) 1) (== xv (sz-no-max))) (set nomax 1))
+                                  (if (or (== nomax 1)
+                                          (and (== (sz-is-auto xp) 1)
+                                               (== (sz-is-auto hp) 1)))
+                                    (do (cells-set model (+ row (bm-block-size)) (sz-auto))
+                                        (bm-set-block-pct model b (sz-auto))
+                                        (if (== (sz-is-auto hp) 0)
+                                          (do (bm-set-block-bound-pct model b 0 hp)
+                                              (td-cold-put model row (bm-min-block) hadd))
+                                          (if (and (== nomax 0) (< xv h))
+                                            (td-cold-put model row (bm-min-block) xv)
+                                            (td-cold-put model row (bm-min-block) h)))
+                                        (td-cold-put model row (bm-max-block) (sz-no-max)))
+                                    (set flag 1)))))))
+                      (if (or (== inner (it-table)) (== inner (it-table-cell)))
+                        (if (!= xkw 0)
+                          (do (cells-set model (+ row (bm-block-size)) (sz-auto))
+                              (bm-set-block-pct model b (sz-auto))
+                              (bm-set-block-bound-pct model b 1 (sz-auto))
+                              (td-cold-put model row (bm-max-block) (sz-no-max))))
+                        (if (== block-box 1)
+                          (do (if (!= nkw 0) (set flag 1))
+                              (if (!= xkw 0) (set flag (+ flag 2))))))))
+                  (if (> flag 0)
+                    (td-cold-put model row (bm-block-kw) flag))))))
           (set b (+ b 1)))))
   (return 0))
 

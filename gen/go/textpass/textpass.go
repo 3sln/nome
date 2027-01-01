@@ -4207,6 +4207,10 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	lastBaseV[b] = lastv
 	blocklayout.BmSetBaselines(model, b, firstv, lastv)
 	aspectratio.ArRecordContent(model, b, total)
+	// D2077: a block-axis keyword clamp's C, the lines' height.
+	if blocklayout.BmAt(model, b, blocklayout.BmBlockKw()) > 0 {
+		tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmKwContent(), total+1)
+	}
 	if aspectratio.ArContentMin(model, b) == 1 {
 		if total > blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) {
 			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)

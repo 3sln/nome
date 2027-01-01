@@ -1136,6 +1136,11 @@ pub(crate) fn ul_eval_slot(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: 
             if (kw == sz_kw_fit_arg()) && (ul_has_pct_at(b, open, lto - 1) == 0) {
                 return ul_eval_text(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
             }
+            // D2078: and a `calc()` with a percentage, split as a size's
+            // is (`ul-fit-split`), not a bare percentage (`ul-fit-pct`).
+            if (kw == sz_kw_fit_arg()) && (sz_pct_of_range(b, open, lto - 1) == sz_auto()) {
+                return ul_eval_text(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+            }
             crate::port::cells_push(lens, ev_invalid());
             crate::port::cells_push(lens, 0);
             crate::port::cells_push(lens, 0);
@@ -1841,6 +1846,32 @@ pub fn ul_fit_pct(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i
     }
     let open: i32 = ul_fit_open(t, from, to);
     return sz_pct_of_range(t, open, to - 1);
+}
+pub fn ul_fit_split(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, which: i32) -> i32 {
+    // D2078: `fit-content(calc(P% + L))`'s percentage (`which` 0, 64ths
+    // of a percent) or its length L (1), as `ul-eval-slot` split the
+    // argument; `sz-auto` where slot `k` is no such function. `which` 2:
+    // 1 where the argument has a percentage at all.
+    let i: i32 = ut_at(rows, el, ul_slot(k));
+    if i < 0 {
+        return sz_auto();
+    }
+    let from: i32 = ul_from(t, rows, i);
+    let to: i32 = ul_to(t, rows, i);
+    if ul_size_kw_at(t, from, to) != sz_kw_fit_arg() {
+        return sz_auto();
+    }
+    if which == 2 {
+        let open: i32 = ul_fit_open(t, from, to);
+        return ul_has_pct_at(t, open, to - 1);
+    }
+    if ul_cell(lens, el, k, 2) != 1 {
+        return sz_auto();
+    }
+    if which == 0 {
+        return ul_cell(lens, el, k, 3);
+    }
+    return ul_cell(lens, el, k, 4);
 }
 pub fn ul_has_pct(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // 1 when slot `k`'s text has a `%` in it anywhere -- bare or

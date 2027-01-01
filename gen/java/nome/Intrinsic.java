@@ -268,6 +268,38 @@ final class Intrinsic {
         }
         return Blocklayout.bmInlineOf(model, box);
     }
+    public static int inKwRow(Port.Cells model, Port.Cells intr, int kid, int field) {
+        // D2079 (§69's M9): child `kid`'s row as its parent's fold reads it
+        // for `field`: a keyword width's contribution is its keyword's size
+        // for both (css-sizing-3 5.2), from its own row, which is its
+        // content's (`in-own-said`) -- `in-atomic-inner`'s rule for a
+        // block child too. A float holding a `width: min-content` block of
+        // two 40px words was 92px wide (the block's max-content row), the
+        // block 40px inside it. Not `fit-content(P%)`, a cyclic percentage.
+        int kw = Blocklayout.bmKwInline(model, kid);
+        int lo = inAt(intr, kid, inMin());
+        int hi = inAt(intr, kid, inMax());
+        if (kw == Sizing.szKwMin()) {
+            return lo;
+        }
+        if (kw == Sizing.szKwMax()) {
+            return hi;
+        }
+        if ((kw == Sizing.szKwFitArg()) && (Blocklayout.bmAt(model, kid, Blocklayout.bmFitArg()) >= 0)) {
+            int arg = Blocklayout.bmAt(model, kid, Blocklayout.bmFitArg());
+            if (Blocklayout.bmIsBorderBox(model, kid) == 1) {
+                arg -= Lu.luClamp(Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd()));
+            }
+            if (arg > hi) {
+                arg = hi;
+            }
+            if (arg < lo) {
+                arg = lo;
+            }
+            return arg;
+        }
+        return inAt(intr, kid, field);
+    }
     public static int inSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
         // Whether in-flow child `kid` sits beside a float run before it.
         if (Adjoin.afAt(facts, kid, Adjoin.afBfc()) == 1) {
@@ -310,6 +342,24 @@ final class Intrinsic {
         }
         return Lu.luAdd(cc * wmin, (cc - 1) * Lu.luMax(0, Blocklayout.bmAt(model, box, Blocklayout.bmMcGap())));
     }
+    public static int inMcMax(Port.Cells model, int box, int wmax, int wmin) {
+        // Box `box`'s max-content size from its content's `wmax`, at least
+        // its own min-content `wmin` (`in-mc-min`).
+        int cw = Blocklayout.bmAt(model, box, Blocklayout.bmMcWidth());
+        int cc = Blocklayout.bmAt(model, box, Blocklayout.bmMcCount());
+        int n = 1;
+        int col = wmax;
+        if (Multicol.muIsMulticol(cw, cc) == 0) {
+            return Lu.luMax(wmax, wmin);
+        }
+        if ((cc != Multicol.muAuto()) && (cc > 1)) {
+            n = cc;
+        }
+        if ((cw != Multicol.muAuto()) && (cw > col)) {
+            col = cw;
+        }
+        return Lu.luMax(wmin, Lu.luAdd(n * col, (n - 1) * Lu.luMax(0, Blocklayout.bmAt(model, box, Blocklayout.bmMcGap()))));
+    }
     public static int inInnerMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
         // Min-content's fold: the largest of every counted child's outer
         // contribution. A float counts alongside the in-flow (D982) -- it
@@ -323,7 +373,7 @@ final class Intrinsic {
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (inCounts(facts, model, kid) == 1) {
-                int inner = inInner(boxes, kids, facts, model, intr, kid, field);
+                int inner = inAtomicInner(boxes, kids, facts, model, intr, kid, field);
                 int cv = inContrib(model, kid, inner, field);
                 wide = Lu.luMax(wide, inOuter(model, kid, cv));
             }
@@ -355,7 +405,7 @@ final class Intrinsic {
                     wide = Lu.luMax(wide, run);
                     run = 0;
                 }
-                int inner = inInner(boxes, kids, facts, model, intr, kid, field);
+                int inner = inAtomicInner(boxes, kids, facts, model, intr, kid, field);
                 int cv = inContrib(model, kid, inner, field);
                 int outer = inOuter(model, kid, cv);
                 if (inIsFloat(facts, model, kid) == 1) {
@@ -387,7 +437,7 @@ final class Intrinsic {
         while (i < n) {
             int child = Boxtree.bxKid(boxes, kids, box, i);
             if (inCounts(facts, model, child) == 1) {
-                int inner = inInner(boxes, kids, facts, model, intr, child, field);
+                int inner = inAtomicInner(boxes, kids, facts, model, intr, child, field);
                 int cv = inContrib(model, child, inner, field);
                 int outer = inOuter(model, child, cv);
                 widest = Lu.luMax(widest, outer);
@@ -466,7 +516,8 @@ final class Intrinsic {
             int cmin = inInnerMin(boxes, kids, facts, model, intr, box, inMin());
             int wmin = inMcMin(model, box, cmin);
             if (field == inMax()) {
-                return Lu.luMax(wmin, inInnerMax(boxes, kids, facts, model, intr, box, field));
+                int cmax = inInnerMax(boxes, kids, facts, model, intr, box, field);
+                return inMcMax(model, box, cmax, wmin);
             }
             return wmin;
         }
@@ -608,7 +659,11 @@ final class Intrinsic {
         // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
         // cell holding blocks (a paragraph's row was already its text). Not an
         // orthogonal cell, whose row is its turned border box (D1359).
-        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) && (Sizing.szIsAuto(inOwnSaid(model, box)) == 1)) {
+        // D2077: and a table's with a keyword `min-width`/`max-width`
+        // (codes 8 up of `bm-size-kw`), which `tl-bound-width` reads as the
+        // columns' min-content or max-content width, not its `width`; its
+        // parent's fold still takes that `width` (`in-contrib`).
+        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) && ((Sizing.szIsAuto(inOwnSaid(model, box)) == 1) || (Blocklayout.bmAt(model, box, Blocklayout.bmSizeKw()) >= 8))) {
             Port.Cells tw = Port.newCells();
             if (Tablelayout.tlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
                 inSet(intr, box, Port.cellsAt(tw, 0), Port.cellsAt(tw, 1));
@@ -642,9 +697,11 @@ final class Intrinsic {
                     wmax = Lu.luMax(wmax, run);
                     run = 0;
                 }
-                int kmin = inContrib(model, kid, inAt(intr, kid, inMin()), inMin());
+                int kminr = inKwRow(model, intr, kid, inMin());
+                int kmin = inContrib(model, kid, kminr, inMin());
                 wmin = Lu.luMax(wmin, inOuter(model, kid, kmin));
-                int kmax = inContrib(model, kid, inAt(intr, kid, inMax()), inMax());
+                int kmaxr = inKwRow(model, intr, kid, inMax());
+                int kmax = inContrib(model, kid, kmaxr, inMax());
                 int komax = inOuter(model, kid, kmax);
                 if (inIsFloat(facts, model, kid) == 1) {
                     run = Lu.luAdd(run, komax);
@@ -667,8 +724,10 @@ final class Intrinsic {
         while (c < to) {
             int kid = Boxtree.bxKid(boxes, kids, box, c);
             if (inCounts(facts, model, kid) == 1) {
-                int kmin = inContrib(model, kid, inAt(intr, kid, inMin()), inMin());
-                int kmax = inContrib(model, kid, inAt(intr, kid, inMax()), inMax());
+                int kminr = inKwRow(model, intr, kid, inMin());
+                int kmin = inContrib(model, kid, kminr, inMin());
+                int kmaxr = inKwRow(model, intr, kid, inMax());
+                int kmax = inContrib(model, kid, kmaxr, inMax());
                 int omin = inOuter(model, kid, kmin);
                 int omax = inOuter(model, kid, kmax);
                 int fl = inIsFloat(facts, model, kid);
@@ -719,9 +778,11 @@ final class Intrinsic {
                     wmax = Lu.luMax(wmax, run);
                     run = 0;
                 }
-                int kmin = inContrib(model, kid, inAt(intr, kid, inMin()), inMin());
+                int kminr = inKwRow(model, intr, kid, inMin());
+                int kmin = inContrib(model, kid, kminr, inMin());
                 wmin = Lu.luMax(wmin, inOuter(model, kid, kmin));
-                int kmax = inContrib(model, kid, inAt(intr, kid, inMax()), inMax());
+                int kmaxr = inKwRow(model, intr, kid, inMax());
+                int kmax = inContrib(model, kid, kmaxr, inMax());
                 int komax = inOuter(model, kid, kmax);
                 if (inIsFloat(facts, model, kid) == 1) {
                     run = Lu.luAdd(run, komax);
@@ -734,7 +795,7 @@ final class Intrinsic {
         }
         wmax = Lu.luMax(wmax, run);
         wmin = inMcMin(model, box, wmin);
-        wmax = Lu.luMax(wmax, wmin);
+        wmax = inMcMax(model, box, wmax, wmin);
         inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
         return 0;
     }
@@ -839,8 +900,10 @@ final class Intrinsic {
             Port.cellsSet(fc, at + 5, 0);
             return 0;
         }
-        int kmin = inContrib(model, kid, inAt(intr, kid, inMin()), inMin());
-        int kmax = inContrib(model, kid, inAt(intr, kid, inMax()), inMax());
+        int kminr = inKwRow(model, intr, kid, inMin());
+        int kmin = inContrib(model, kid, kminr, inMin());
+        int kmaxr = inKwRow(model, intr, kid, inMax());
+        int kmax = inContrib(model, kid, kmaxr, inMax());
         int cmin = inOuter(model, kid, kmin);
         int c = inOuter(model, kid, kmax);
         int clear = Adjoin.afAt(facts, kid, Adjoin.afClear());
@@ -987,7 +1050,7 @@ final class Intrinsic {
         if (Port.cellsAt(fc, at) == 1) {
             wmax = Lu.luMax(wmax, Lu.luMax(Port.cellsAt(fc, at + 1), Port.cellsAt(fc, at + 2)));
         }
-        wmax = Lu.luMax(wmax, wmin);
+        wmax = inMcMax(model, box, wmax, wmin);
         inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
         return 1;
     }

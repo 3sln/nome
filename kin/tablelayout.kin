@@ -608,6 +608,28 @@
                   (set k (+ k 1)))))
           (set b (+ b 1)))))
   (return 0))
+;; D2077: A TABLE'S `min-width` AND `max-width` (CSS 2.1 17.5.2, css-tables-3
+;; 3.9.3: the used width is the greater of the resolved width and the used
+;; min-width, the width first held to `max-width`, 10.4) are the columns'
+;; width too: they were applied only to the box as drawn, so a `width: 10px;
+;; min-width: 100px` table drew 100px round columns its content wrapped in
+;; at 40px, and `max-width` left the columns at `width`. A keyword bound
+;; (css-sizing-3 3.2) is the table's min-content or max-content width
+;; (`tl-intrinsic`'s row), `fit-content` its `auto` width, each written as
+;; the length read here by `rd-kw-bounds`.
+(defn ^I32 tl-bound-width [^Cells model ^I32 grid ^I32 which ^I32 outer-edges]
+  (comment "Table `grid`'s minimum (`which` 0) or maximum (1) border-box")
+  (comment "width, -1 for none. A keyword bound is a length by now:")
+  (comment "`rd-kw-bounds` wrote it from the table's row, which is")
+  (comment "`tl-intrinsic`'s for a keyword-bound table (`in-fill-pre`).")
+  (if (== which 0)
+    (let [^I32 lo (bm-at model grid (bm-min-inline-size))]
+      (if (or (== (sz-is-auto lo) 1) (<= lo 0)) (return -1))
+      (return (+ lo outer-edges))))
+  (let [^I32 hi (bm-max-of model grid)]
+    (if (or (== (sz-is-auto hi) 1) (== hi (sz-no-max))) (return -1))
+    (return (+ hi outer-edges))))
+
 (defn ^I32 tl-one-width [^Cells boxes ^Cells kids ^Cells intr ^Cells objects ^I32 grid
                            ^I32 cb ^Cells parents ^:mut ^Cells model]
   (let [^:mut ^I32 want (tm-want model grid cb 0)
@@ -615,7 +637,7 @@
                             (bm-at model grid (bm-edges-inline-end)))
         ^I32 inner-room (- cb outer-edges) ^I32 sx (td-at model grid (td-sx))
         ^I32 wrap (td-at model grid (td-wrapper))
-        ^:mut ^I32 basis inner-room ^:mut ^I32 capmin 0 ^:mut ^I32 fixed 0
+        ^:mut ^I32 basis inner-room ^:mut ^I32 capmin 0 ^:mut ^I32 fixed 0 ^:mut ^I32 authored 0
         ^:mut ^I32 used 0 ^Cells cols (new-cells)
         ^Cells first (new-cells) ^Cells result (new-cells)]
     (let [^I32 flexed (tl-row-flexed boxes model parents grid wrap)]
@@ -636,8 +658,24 @@
               (if (< targ tlo) (set targ tlo))
               (if (> targ thi) (set targ thi))
               (set want (+ targ outer-edges)))))))
+    (comment "D2077: held to `max-width`, raised to `min-width`; an `auto` one")
+    (comment "where a bound moves its fit (the max-content width, at most the")
+    (comment "room, at least the min-content) becomes that bound.")
+    (let [^I32 tmin (bl-in-at intr grid (bl-in-min))
+          ^:mut ^I32 tfit (bl-in-at intr grid (bl-in-max))]
+      (if (>= want 0) (set authored 1))
+      (if (> tfit inner-room) (set tfit inner-room))
+      (if (< tfit tmin) (set tfit tmin))
+      (set tfit (+ tfit outer-edges))
+      (let [^I32 bhi (tl-bound-width model grid 1 outer-edges)
+            ^I32 blo (tl-bound-width model grid 0 outer-edges)
+            ^:mut ^I32 w want]
+        (if (and (< w 0) (or (>= bhi 0) (>= blo 0))) (set w tfit))
+        (if (and (>= bhi 0) (> w bhi)) (set w bhi))
+        (if (and (>= blo 0) (< w blo)) (set w blo))
+        (if (or (>= want 0) (!= w tfit)) (set want w))))
     (if (>= want 0) (do (set want (- want outer-edges)) (set basis want)))
-    (if (and (== (td-at model grid (td-fixed)) 1) (>= want 0)) (set fixed 1))
+    (if (and (== (td-at model grid (td-fixed)) 1) (and (>= want 0) (== authored 1))) (set fixed 1))
     (if (>= wrap 0)
       (let [^:mut ^I32 q 0 ^I32 kn (bx-at boxes wrap (bf-count))]
         (while (< q kn)

@@ -3923,6 +3923,10 @@ internal static class Textpass {
         Port.CellsSet(lastBase, b, lastv);
         Blocklayout.BmSetBaselines(model, b, firstv, lastv);
         Aspectratio.ArRecordContent(model, b, total);
+        // D2077: a block-axis keyword clamp's C, the lines' height.
+        if (Blocklayout.BmAt(model, b, Blocklayout.BmBlockKw()) > 0) {
+            Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmKwContent(), total + 1);
+        }
         if (Aspectratio.ArContentMin(model, b) == 1) {
             if (total > Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize())) {
                 Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total);

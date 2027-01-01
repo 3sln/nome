@@ -1360,9 +1360,14 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
             // (a `calc()` with a percentage) is `fit-content`'s.
             if skw == sz_kw_fit_arg() {
                 let fpct: i32 = ul_fit_pct(t, rows, el, pct_k);
+                let cpct: i32 = ul_fit_split(t, rows, lens, el, pct_k, 0);
+                // D2078: `calc(P% + L)` as P (-1 - P) and L (`bm-fit-add`).
                 if sz_is_auto(fpct) == 0 {
                     td_cold_put(model, row * bm_stride(), bm_fit_arg(), -1 - fpct);
-                } else if ul_sort(lens, el, pct_k) == ev_invalid() {
+                } else if sz_is_auto(cpct) == 0 {
+                    td_cold_put(model, row * bm_stride(), bm_fit_arg(), -1 - cpct);
+                    td_cold_put(model, row * bm_stride(), bm_fit_add(), ul_fit_split(t, rows, lens, el, pct_k, 1));
+                } else if (ul_sort(lens, el, pct_k) == ev_invalid()) || (ul_fit_split(t, rows, lens, el, pct_k, 2) == 1) {
                     code = (code - skw) + sz_kw_fit();
                 } else {
                     td_cold_put(model, row * bm_stride(), bm_fit_arg(), ul_length(lens, el, pct_k));
@@ -2140,54 +2145,92 @@ pub(crate) fn lo_block_kw_clamps(t: &[u8], rows: &mut crate::port::Cells, lens: 
             let inner: i32 = bx_at(boxes, b, bf_inner());
             let pin: i32 = bx_at(boxes, up, bf_inner());
             let row: i32 = b * bm_stride();
-            if ((nkw != 0) || (xkw != 0)) && (((af_at(facts, b, af_flow()) == 1) || (bm_at(model, b, bm_float()) != 0)) && ((af_at(facts, b, af_replaced()) == 0) && (((inner == it_flow()) || (inner == it_flow_root())) && (((pin != it_flex()) && (pin != it_grid())) && (bm_ortho_mode(model, b) < 0))))) {
-                let h: i32 = crate::port::cells_at(model, row + bm_block_size());
-                let hp: i32 = bm_at(model, b, bm_block_pct());
-                let hadd: i32 = bm_at(model, b, bm_block_pct_add());
-                let xp: i32 = bm_at(model, b, bm_block_bound_pct() + 1);
-                let xv: i32 = bm_at(model, b, bm_max_block());
-                if (sz_is_auto(h) == 0) || (sz_is_auto(hp) == 0) {
-                    if (nkw != 0) && (xkw != 0) {
-                        crate::port::cells_set(model, row + bm_block_size(), sz_auto());
-                        bm_set_block_pct(model, b, sz_auto());
-                        bm_set_block_bound_pct(model, b, 0, sz_auto());
-                        bm_set_block_bound_pct(model, b, 1, sz_auto());
-                        bm_set_block_bounds(model, b, 0, sz_no_max());
-                    }
-                    if (nkw == 0) && (xkw != 0) {
-                        crate::port::cells_set(model, row + bm_block_size(), sz_auto());
-                        bm_set_block_pct(model, b, sz_auto());
-                        if sz_is_auto(hp) == 0 {
-                            bm_set_block_bound_pct(model, b, 1, hp);
-                            if hadd == 0 {
-                                td_cold_put(model, row, bm_max_block(), sz_no_max());
-                            } else {
-                                td_cold_put(model, row, bm_max_block(), hadd);
-                            }
-                        } else {
-                            td_cold_put(model, row, bm_max_block(), h);
+            let mut block_box: i32 = 0;
+            let mut usable: i32 = 0;
+            let mut flag: i32 = 0;
+            if (inner == it_flow()) || (inner == it_flow_root()) {
+                block_box = 1;
+            }
+            if (af_at(facts, b, af_replaced()) == 0) && (bm_ortho_mode(model, b) < 0) {
+                usable = 1;
+            }
+            // D2077: a table's or a cell's height is a minimum (CSS 2.1
+            // 17.5.3, css-tables-3 3.10), its used size max(C, clamp(H)):
+            // a maximum keyword (C) is max(C, min(C, H), m), `auto` with no
+            // maximum, and a minimum one, which C already meets, nought. A
+            // flex or grid item's or an out-of-flow block container's, whose
+            // `auto` is no content height, is layout's (`bm-block-kw`), as
+            // is a minimum keyword beside a percentage height and a length
+            // maximum (no length to compare here).
+            if ((nkw != 0) || (xkw != 0)) && (usable == 1) {
+                if ((af_at(facts, b, af_flow()) == 1) || (bm_at(model, b, bm_float()) != 0)) && ((block_box == 1) && ((pin != it_flex()) && (pin != it_grid()))) {
+                    let h: i32 = crate::port::cells_at(model, row + bm_block_size());
+                    let hp: i32 = bm_at(model, b, bm_block_pct());
+                    let hadd: i32 = bm_at(model, b, bm_block_pct_add());
+                    let xp: i32 = bm_at(model, b, bm_block_bound_pct() + 1);
+                    let xv: i32 = bm_at(model, b, bm_max_block());
+                    if (sz_is_auto(h) == 0) || (sz_is_auto(hp) == 0) {
+                        if (nkw != 0) && (xkw != 0) {
+                            crate::port::cells_set(model, row + bm_block_size(), sz_auto());
+                            bm_set_block_pct(model, b, sz_auto());
+                            bm_set_block_bound_pct(model, b, 0, sz_auto());
+                            bm_set_block_bound_pct(model, b, 1, sz_auto());
+                            bm_set_block_bounds(model, b, 0, sz_no_max());
                         }
-                    }
-                    if (nkw != 0) && (xkw == 0) {
-                        let mut nomax: i32 = 0;
-                        if (sz_is_auto(xp) == 1) && (xv == sz_no_max()) {
-                            nomax = 1;
-                        }
-                        if (nomax == 1) || ((sz_is_auto(xp) == 1) && (sz_is_auto(hp) == 1)) {
+                        if (nkw == 0) && (xkw != 0) {
                             crate::port::cells_set(model, row + bm_block_size(), sz_auto());
                             bm_set_block_pct(model, b, sz_auto());
                             if sz_is_auto(hp) == 0 {
-                                bm_set_block_bound_pct(model, b, 0, hp);
-                                td_cold_put(model, row, bm_min_block(), hadd);
-                            } else if (nomax == 0) && (xv < h) {
-                                td_cold_put(model, row, bm_min_block(), xv);
+                                bm_set_block_bound_pct(model, b, 1, hp);
+                                if hadd == 0 {
+                                    td_cold_put(model, row, bm_max_block(), sz_no_max());
+                                } else {
+                                    td_cold_put(model, row, bm_max_block(), hadd);
+                                }
                             } else {
-                                td_cold_put(model, row, bm_min_block(), h);
+                                td_cold_put(model, row, bm_max_block(), h);
                             }
-                            td_cold_put(model, row, bm_max_block(), sz_no_max());
+                        }
+                        if (nkw != 0) && (xkw == 0) {
+                            let mut nomax: i32 = 0;
+                            if (sz_is_auto(xp) == 1) && (xv == sz_no_max()) {
+                                nomax = 1;
+                            }
+                            if (nomax == 1) || ((sz_is_auto(xp) == 1) && (sz_is_auto(hp) == 1)) {
+                                crate::port::cells_set(model, row + bm_block_size(), sz_auto());
+                                bm_set_block_pct(model, b, sz_auto());
+                                if sz_is_auto(hp) == 0 {
+                                    bm_set_block_bound_pct(model, b, 0, hp);
+                                    td_cold_put(model, row, bm_min_block(), hadd);
+                                } else if (nomax == 0) && (xv < h) {
+                                    td_cold_put(model, row, bm_min_block(), xv);
+                                } else {
+                                    td_cold_put(model, row, bm_min_block(), h);
+                                }
+                                td_cold_put(model, row, bm_max_block(), sz_no_max());
+                            } else {
+                                flag = 1;
+                            }
                         }
                     }
+                } else if (inner == it_table()) || (inner == it_table_cell()) {
+                    if xkw != 0 {
+                        crate::port::cells_set(model, row + bm_block_size(), sz_auto());
+                        bm_set_block_pct(model, b, sz_auto());
+                        bm_set_block_bound_pct(model, b, 1, sz_auto());
+                        td_cold_put(model, row, bm_max_block(), sz_no_max());
+                    }
+                } else if block_box == 1 {
+                    if nkw != 0 {
+                        flag = 1;
+                    }
+                    if xkw != 0 {
+                        flag += 2;
+                    }
                 }
+            }
+            if flag > 0 {
+                td_cold_put(model, row, bm_block_kw(), flag);
             }
         }
         b += 1;
