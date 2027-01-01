@@ -228,3 +228,29 @@ sequence         Rust only (VT5): `frames`' and `encode`'s walk as an iterator,
                  as `batch` is (it crosses a C ABI and cannot take a callback);
                  `frames` and `encode` are built on it
 next_picture     the iterator's step (see `sequence`)
+
+# VT-171's deferral, done: the wrappers over the Rust host carry the VT5 surface
+# in the blocking hosts' shape, none of them Rust's `sequence`/`next_picture`
+# (they are the Wasm binding's, which cannot take a callback; C can):
+# - C: `nome_scene_new`/`_free`, `nome_scene_diagnostics` (a `nome_diagnostic`
+#   array, `nome_diagnostics_free`), `nome_scene_size`, `nome_scene_frames` (a
+#   `nome_picture_fn`; a positive answer stops it, no error), `nome_scene_encode`
+#   (a `nome_encoder` table of callbacks called inline) and
+#   `nome_encoder_builtin`/`nome_encoder_free` (the kin encoders as such a table).
+#   Settings are `name=value` lines. C has no error-name accessor: the name is
+#   the sentence's first word (`encoder-failed: ...`), as for every C error.
+# - C++: `Engine::scene`, `Scene::{diagnostics,size,frames,encode}`, `Encoder`,
+#   `EncoderSession`, `Writer`, `BuiltinEncoder`; a `frames` closure's throw is
+#   rethrown as it was, an encoder's is `encoder-failed`.
+# - Dart: `Nome.scene`, `Scene`, `Encoder.builtin`, `EncoderSession`,
+#   `EncoderOutput` (the current call's writer), `NomeConfig.threads`.
+# - The pod: `scene`, `scene-diagnostics`, `scene-size`, `scene-drop`;
+#   `scene-encode` runs a built-in encoder by name and answers the file (hex, as
+#   `render`); a client's own Encoder and picture callback are `encode-start` and
+#   `frames-start`, which pause the sequence and hand the client `encoder-open`,
+#   `encoder-frame`, `encoder-finish` or `picture` requests answered with
+#   `encoder-answer` (the raster-start/raster-answer pattern: a pod cannot call
+#   into its client). A stop answered to `picture` is the client's sentence, kind
+#   config unless it is a nome sentence.
+# None carries `canonical`, `summary`, `state_at` or `render_frame(s)` yet:
+# VT-171 asked for the sequence and its encoder port only.
