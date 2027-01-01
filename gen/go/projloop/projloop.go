@@ -2082,6 +2082,51 @@ func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, p
 	return marked
 }
 
+func PjFloatRunCuts(boxes *port.Cells, model *port.Cells, placed *port.Cells, splits *port.Cells) int32 {
+	// Answers how many records it marked.
+	var nbx int32 = boxtree.BxCount(boxes)
+	var lo *port.Cells = port.NewCells()
+	var hi *port.Cells = port.NewCells()
+	var i int32 = 0
+	var any int32 = 0
+	var marked int32 = 0
+	for i < round.RdFpCount(placed) {
+		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		if (b >= 0) && (b < nbx) {
+			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+				var pg int32 = round.RdFpAt(placed, i, round.RdFpPage())
+				if any == 0 {
+					port.CellsFill(lo, nbx, -1)
+					port.CellsFill(hi, nbx, -1)
+					any = 1
+				}
+				if (port.CellsAt(lo, b) < 0) || (pg < port.CellsAt(lo, b)) {
+					port.CellsSet(lo, b, pg)
+				}
+				if pg > port.CellsAt(hi, b) {
+					port.CellsSet(hi, b, pg)
+				}
+			}
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	var fb int32 = 0
+	for fb < nbx {
+		if port.CellsAt(hi, fb) > port.CellsAt(lo, fb) {
+			var pg int32 = port.CellsAt(lo, fb) + 1
+			for pg <= port.CellsAt(hi, fb) {
+				marked += pull.PlTokenUnsettled(splits, pg)
+				pg += 1
+			}
+		}
+		fb += 1
+	}
+	return marked
+}
+
 func pjPlacedOn(placed *port.Cells, b int32, lo int32, hi int32) int32 {
 	// 1 when box b has a placement on a page in [lo, hi).
 	var i int32 = 0
@@ -4191,6 +4236,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var podds *port.Cells = port.NewCells()
 		if pull.PlKind(cursorState) == 2 {
 			PjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds)
+			PjFloatRunCuts(boxes, model, rplaced, splits)
 		}
 		var lbox *port.Cells = port.NewCells()
 		pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox)

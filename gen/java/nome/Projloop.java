@@ -1883,6 +1883,50 @@ final class Projloop {
         }
         return marked;
     }
+    public static int pjFloatRunCuts(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells splits) {
+        // Answers how many records it marked.
+        int nbx = Boxtree.bxCount(boxes);
+        Port.Cells lo = Port.newCells();
+        Port.Cells hi = Port.newCells();
+        int i = 0;
+        int any = 0;
+        int marked = 0;
+        while (i < Round.rdFpCount(placed)) {
+            int b = Round.rdFpAt(placed, i, Round.rdFpBox());
+            if ((b >= 0) && (b < nbx)) {
+                if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
+                    int pg = Round.rdFpAt(placed, i, Round.rdFpPage());
+                    if (any == 0) {
+                        Port.cellsFill(lo, nbx, -1);
+                        Port.cellsFill(hi, nbx, -1);
+                        any = 1;
+                    }
+                    if ((Port.cellsAt(lo, b) < 0) || (pg < Port.cellsAt(lo, b))) {
+                        Port.cellsSet(lo, b, pg);
+                    }
+                    if (pg > Port.cellsAt(hi, b)) {
+                        Port.cellsSet(hi, b, pg);
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        int fb = 0;
+        while (fb < nbx) {
+            if (Port.cellsAt(hi, fb) > Port.cellsAt(lo, fb)) {
+                int pg = Port.cellsAt(lo, fb) + 1;
+                while (pg <= Port.cellsAt(hi, fb)) {
+                    marked += Pull.plTokenUnsettled(splits, pg);
+                    pg += 1;
+                }
+            }
+            fb += 1;
+        }
+        return marked;
+    }
     public static int pjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
         // 1 when box b has a placement on a page in [lo, hi).
         int i = 0;
@@ -3915,6 +3959,7 @@ final class Projloop {
             Port.Cells podds = Port.newCells();
             if (Pull.plKind(cursorState) == 2) {
                 pjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds);
+                pjFloatRunCuts(boxes, model, rplaced, splits);
             }
             Port.Cells lbox = Port.newCells();
             pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);

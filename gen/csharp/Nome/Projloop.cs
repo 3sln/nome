@@ -1883,6 +1883,50 @@ internal static class Projloop {
         }
         return marked;
     }
+    public static int PjFloatRunCuts(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells splits) {
+        // Answers how many records it marked.
+        int nbx = Boxtree.BxCount(boxes);
+        Port.Cells lo = Port.NewCells();
+        Port.Cells hi = Port.NewCells();
+        int i = 0;
+        int any = 0;
+        int marked = 0;
+        while (i < Round.RdFpCount(placed)) {
+            int b = Round.RdFpAt(placed, i, Round.RdFpBox());
+            if ((b >= 0) && (b < nbx)) {
+                if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+                    int pg = Round.RdFpAt(placed, i, Round.RdFpPage());
+                    if (any == 0) {
+                        Port.CellsFill(lo, nbx, -1);
+                        Port.CellsFill(hi, nbx, -1);
+                        any = 1;
+                    }
+                    if ((Port.CellsAt(lo, b) < 0) || (pg < Port.CellsAt(lo, b))) {
+                        Port.CellsSet(lo, b, pg);
+                    }
+                    if (pg > Port.CellsAt(hi, b)) {
+                        Port.CellsSet(hi, b, pg);
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        int fb = 0;
+        while (fb < nbx) {
+            if (Port.CellsAt(hi, fb) > Port.CellsAt(lo, fb)) {
+                int pg = Port.CellsAt(lo, fb) + 1;
+                while (pg <= Port.CellsAt(hi, fb)) {
+                    marked += Pull.PlTokenUnsettled(splits, pg);
+                    pg += 1;
+                }
+            }
+            fb += 1;
+        }
+        return marked;
+    }
     internal static int PjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
         // 1 when box b has a placement on a page in [lo, hi).
         int i = 0;
@@ -3915,6 +3959,7 @@ internal static class Projloop {
             Port.Cells podds = Port.NewCells();
             if (Pull.PlKind(cursorState) == 2) {
                 PjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds);
+                PjFloatRunCuts(boxes, model, rplaced, splits);
             }
             Port.Cells lbox = Port.NewCells();
             PjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);

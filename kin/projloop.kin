@@ -1632,6 +1632,42 @@
           (set i (+ i 1)))))
     (return marked)))
 
+;; D2073 (fuzz 131284): A BROKEN FLOAT'S PAGES ARE NO CUT. A float that
+;; breaks over pages is drawn on each as its whole box cut (css-break-3 5.4.1,
+;; `ir-block-strips`: the fragments' joined extent), so its first page's
+;; bytes read the size of its last fragment, and that fragment's page is
+;; named by the in-flow unit that starts it -- one past a window's units when
+;; the float runs on past them (131284: a right float on three `chap` pages
+;; ending on the `app` page of the unit after, whose larger bottom margin the
+;; window did not know; the clipped box 7.6pt short). Every page end inside
+;; such a float's run, the cut before each page but its first, is marked as
+;; `pl-token-unsettled` marks one: the window cuts before the float or after
+;; its last page, holding them together with the unit that names that page.
+(defn ^:pub ^I32 pj-float-run-cuts [^Cells boxes ^Cells model ^Cells placed ^:mut ^Cells splits]
+  (comment "Answers how many records it marked.")
+  (let [^I32 nbx (bx-count boxes) ^Cells lo (new-cells) ^Cells hi (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 marked 0]
+    (while (< i (rd-fp-count placed))
+      (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
+        (if (and (>= b 0) (< b nbx))
+          (if (!= (bm-at model b (bm-float)) 0)
+            (let [^I32 pg (rd-fp-at placed i (rd-fp-page))]
+              (if (== any 0)
+                (do (cells-fill lo nbx -1) (cells-fill hi nbx -1) (set any 1)))
+              (if (or (< (cells-at lo b) 0) (< pg (cells-at lo b))) (cells-set lo b pg))
+              (if (> pg (cells-at hi b)) (cells-set hi b pg)))))
+        (set i (+ i 1))))
+    (if (== any 0) (return 0))
+    (let [^:mut ^I32 fb 0]
+      (while (< fb nbx)
+        (do (if (> (cells-at hi fb) (cells-at lo fb))
+              (let [^:mut ^I32 pg (+ (cells-at lo fb) 1)]
+                (while (<= pg (cells-at hi fb))
+                  (do (set marked (+ marked (pl-token-unsettled splits pg)))
+                      (set pg (+ pg 1))))))
+            (set fb (+ fb 1)))))
+    (return marked)))
+
 ;; D2029 (plan note §59, `pl-pin-lost`): A PINNED PARAGRAPH'S PAGE IS
 ;; COMMITTED BY A WINDOW THAT PINS IT. Once `pl-pages` has cut a block
 ;; window (its committed pages [cell 5, cell 6)): the paragraph the window
@@ -3351,7 +3387,8 @@
           (comment "placements do not give (a pin) is no cut (`pj-unsettled-cuts`).")
           (let [^Cells podds (new-cells)]
             (if (== (pl-kind cursor-state) 2)
-              (pj-unsettled-cuts boxes tbands bands rplaced splits podds))
+              (do (pj-unsettled-cuts boxes tbands bands rplaced splits podds)
+                  (pj-float-run-cuts boxes model rplaced splits)))
             (let [^Cells lbox (new-cells)]
               (pj-link-boxes boxes kids model tlinks brk pfbase lbox)
               (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)

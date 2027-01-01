@@ -10,6 +10,7 @@
 # Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
 # run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason); D1960: a
 # whole render that fails (a limit) is no pass there.
+repro	131083 --units 1502 --only floats,widows,margins,rows	(am) D2073's hunt: unequal at 2-page windows; its 13-unit unit-line cut (docs/research/data/d2073/pin-flows-131083.html) has the WHOLE render's two flows differ and the production route unequal: both flows pin u1364 narrow below u1362's right float (`widows: 5; orphans: 4`, the float's `margin-top: 23px`), the frame path pins u1366 too (its first line narrow with no float beside it); on main 41270dc39 too
 fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
 fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
 fixed	55 --units 271 --only ,	D1956 (c): the last window's trailing margin page (pl-trailing-page, 45)
@@ -44,3 +45,4 @@ fixed	120751 --units 218 --only footnote-area,footnotes,pfloat,flexgrid	D2065 (a
 fixed	121320 --units 85 --only named,named-size,leader,breaks,flexgrid	D2065 (al): the same, a `display: grid; break-inside: avoid` row
 fixed	120463 --units 39 --only links,floats,widows	D2067 (aj): u38 pushed whole by its widows beside u37's deferred right float on the frame path, probed past that float (rd-push-probe-y, rd-avoid-probe-drops' widow case beside any float); its 12-unit cut: a later paragraph relaxed in the step that pinned an earlier one (rd-bands-step-pages waits as after a relaxation)
 fixed	121720 --units 375 --only target-text,floats,breaks,margins,vertical	D2068 (ak): a float inside a `writing-mode: vertical-rl` box (an orthogonal flow root) banded its paragraph in the page's axes (the float's physical x and y read as inline and block), a two-state cycle pinned (D1069) and D1991's mark on the window's anchor page: reason 9; the rows are read in the paragraph's own flow mode (rd-para-bands-on) (3 units: u0, u195 break-before: page, u197 vertical-rl 40mm with a left float)
+fixed	131284 --units 240 --only named,floats,long	D2073 (an): u214, a right float broken over three `chap` pages, ends on the `app` page u224 starts (a larger bottom margin); each page draws the float's whole box cut (ir-block-strips), so a window cut inside its run drew the first page's box 7.6pt short; the pages of a broken float's run after its first are no cut (pj-float-run-cuts) (block/fuzz-131284)
