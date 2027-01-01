@@ -32785,6 +32785,60 @@ func main() {
 			flows("push-past-deferred-120463.html"), "pins 0 relaxed 0 equal true")
 	}
 
+	// D2075 (SPEC 2.2.1, plan note §73): A CYCLE PINS NO LATER PARAGRAPH IN
+	// THE STEP THAT PINNED AN EARLIER ONE unless a page between is the same
+	// in every member -- where its union is a member's rows too, not only
+	// where it would be relaxed (D2067). Fuzz 131083's 13-unit cut
+	// (docs/research/data/d2073, `widows: 5; orphans: 4`, u1362's right
+	// float with `margin-top: 23px`): flow 0 pins u1364 narrow below the
+	// float and u1366, laid out after the pin, settles unpinned; the frame
+	// path pinned both in one step, u1366's first line narrow with no float
+	// beside it. Main: `pins 2 relaxed 0 equal false`.
+	//
+	// D2076 (SPEC 2.2.1): A PARAGRAPH PUSHED WHOLE BY ITS WIDOWS BESIDE THE
+	// REST OF A BROKEN FLOAT IS PROBED AT THE PAGE BEFORE'S FOOT (D1994's
+	// probe, its own rows moved down to its next piece). Fuzz 131083's
+	// 23-unit cut (docs/research/data/d2076): u1362's right float breaks over
+	// page 2's end; flow 0 lays u1382 at the foot beside it, 4|6, and the
+	// frame path kept it whole on page 3 beside the float's rest, eight lines
+	// 4|4 refused. Main: `pins 0 relaxed 0 equal false`.
+	if filter == "" || strings.Contains("D2075 a cycle pins no later paragraph in the step that pinned an earlier one", filter) ||
+		strings.Contains("D2076 a paragraph pushed whole beside the rest of a broken float is probed at the page before's foot", filter) {
+		med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+		flows := func(dir, name string) string {
+			src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data", dir, name))
+			if dErr != nil {
+				return fmt.Sprint("unreadable: ", dErr)
+			}
+			var pdfs [][]byte
+			got := ""
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				e := mustNome(nomeapi.New(cfg))
+				d := mustNome(e.Expand(string(src)))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				pdf, err := e.Render(string(src), med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				pdfs = append(pdfs, pdf)
+			}
+			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D2075 a cycle pins no later paragraph in the step that pinned an earlier one (fuzz 131083, 13 units: the frame path pins u1364 alone, as flow 0)",
+			flows("d2073", "pin-flows-131083.html"), "pins 1 relaxed 0 equal true")
+		check("D2076 a paragraph pushed whole beside the rest of a broken float is probed at the page before's foot (fuzz 131083, 23 units)",
+			flows("d2076", "push-rest-131083.html"), "pins 0 relaxed 0 equal true")
+	}
+
 	// D2068 (css-writing-modes-4 7.3, CSS 2.1 9.5): A FLOAT BANDS ITS
 	// PARAGRAPH'S LINES IN THE PARAGRAPH'S OWN WRITING MODE. A placement is a
 	// physical point (D931) and `rd-para-bands-on` had read a float's x and y

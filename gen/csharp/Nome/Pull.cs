@@ -1100,7 +1100,7 @@ internal static class Pull {
         }
         return best;
     }
-    internal static int PlUnitBoxes(Port.Cells st, Port.Cells boxes, Port.Cells @out) {
+    public static int PlUnitBoxes(Port.Cells st, Port.Cells boxes, Port.Cells @out) {
         // Each resident unit's principal box (its element's first box in
         // tree order), or -1: one pass over the boxes, the units' elements
         // ascending.

@@ -8095,6 +8095,26 @@
         (set child parent))))
   (return -1))
 
+;; D2076: 1 when every float placed on `page` was placed first on an earlier
+;; page -- the rest of a float broken over the page before's end (css-break-3
+;; 5.4.1), at the page's top wherever the paragraph after it starts -- and
+;; at least one is.
+(defn ^I32 rd-floats-continued-on [^Cells placed ^Cells ix ^I32 page]
+  (let [^:mut ^I32 m (rd-bix-floats-lo ix page) ^I32 hi (rd-bix-floats-hi ix page)]
+    (if (>= m hi) (return 0))
+    (while (< m hi)
+      (let [^I32 fb (rd-fp-at placed (rd-bix-float ix m) (rd-fp-box))
+            ^I32 fp (rd-bix-first ix fb)]
+        (if (< fp 0) (return 0))
+        (if (>= (rd-fp-at placed fp (rd-fp-page)) page) (return 0))
+        (set m (+ m 1)))))
+  (return 1))
+
+(defn ^I32 rd-floats-continued-at [^Cells placed ^Cells ix ^I32 pp]
+  (comment "`rd-floats-continued-on` the page of placement `pp`.")
+  (let [^I32 page (rd-fp-at placed pp (rd-fp-page))]
+    (return (rd-floats-continued-on placed ix page))))
+
 ;; D1994: A PARAGRAPH PUSHED WHOLE BY ITS WIDOWS, PROBED BESIDE THE FLOATS IT
 ;; LEFT. Fuzz 10819 (InvoiceSerif): a paragraph after a block holding a float
 ;; that ends near a page's foot, `orphans: 3; widows: 3`. Its first round is
@@ -8115,6 +8135,23 @@
 ;; the earlier siblings' collapsed margins, or its container's where it is
 ;; the first child); and at least one float row there. `out` gets the rows, in paragraph order; answers how many
 ;; paragraphs.
+;;
+;; D2076 (fuzz 131083, ROADMAP's parking lot (am)): AND ONE BESIDE THE REST OF
+;; A BROKEN FLOAT. A right float broken over a page's end fills that page to
+;; its foot beside the paragraph's place there, and its rest starts the next
+;; page (css-break-3 5.4.1). Flow 0 lays the paragraph (`widows: 5; orphans:
+;; 4`) at the foot, four lines narrowed beside the float, and six on the next
+;; page, five beside the float's rest. The frame path, a round late, broke it
+;; against rows read where an earlier paragraph had ended lower, moved it
+;; whole and kept it there: its only rows the rest's, eight lines, 4|4
+;; refused by its widows -- D1994's fixpoint, skipped because the paragraph
+;; had rows on its page. Where every float on its page is such a rest
+;; (`rd-floats-continued-on`) and it has no frame row, it is probed too: its
+;; rows are those of the page before at that place, then its own, moved down
+;; by the lines that fit there and its start edge (the content offset where
+;; its next page's piece would start: a piece after a break has no start
+;; edge, css-break-3 5.4.1). The probe replaces its rows (`rd-widow-probe-
+;; bands`).
 (defn ^:pub ^I32 rd-push-probe-rows [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
                                      ^Cells facts ^Cells model ^Cells lines ^Cells heights ^Cells brk
                                      ^Cells windows ^Cells shapes ^:mut ^Cells shix
@@ -8142,12 +8179,15 @@
           (set q (+ q 1)))))
     (if (== (cells-len cand) 0) (return 0))
     (comment "A paragraph with rows of its own, a frame's or a float's, is")
-    (comment "beside something on its page already: not this case.")
+    (comment "beside something on its page already: not this case (D2076: but")
+    (comment "for a float's rest alone, below; `has` 2 is a frame row).")
     (let [^Cells has (new-cells) ^:mut ^I32 r 0]
       (cells-fill has nb 0)
       (while (< r (rd-bands-count bands))
         (do (let [^I32 p (rd-bands-at bands r (rd-bands-para))]
-              (if (and (>= p 0) (< p nb)) (cells-set has p 1)))
+              (if (and (>= p 0) (< p nb))
+                (if (== (rd-bh-frame bands r) 1) (cells-set has p 2)
+                  (if (== (cells-at has p) 0) (cells-set has p 1)))))
             (set r (+ r 1))))
       (let [^Cells ix (new-cells) ^Cells rows (new-cells)
             ^:mut ^I32 c 0 ^:mut ^I32 got 0 ^:mut ^I32 last-rank -1]
@@ -8156,7 +8196,10 @@
           (let [^I32 para (cells-at cand c)
                 ^I32 pp (rd-bix-first ix para)
                 ^I32 parent (rd-bix-parent ix para)]
-            (if (and (== (cells-at has para) 0) (and (>= pp 0) (>= parent 0)))
+            (if (and (or (== (cells-at has para) 0)
+                         (and (== (cells-at has para) 1)
+                              (and (>= pp 0) (== (rd-floats-continued-at placed ix pp) 1))))
+                     (and (>= pp 0) (>= parent 0)))
               (let [^I32 page (- (rd-fp-at placed pp (rd-fp-page)) 1)
                     ^:mut ^I32 pbfc para]
                         (let [^I32 y (rd-push-probe-y frags placed boxes kids facts model ix para page)]
@@ -8179,6 +8222,20 @@
                                 (cells-drop rows 0)
                                 (rd-para-bands-on frags placed boxes kids facts model windows shapes shix
                                                   para pp page y pbfc ix rows)
+                                (comment "D2076: then its own rows, moved down to its next piece.")
+                                (if (and (== (cells-at has para) 1) (> (rd-bands-count rows) 0))
+                                  (let [^I32 down (+ (bl-lines-span heights (bl-line-first lines para) 0 fits)
+                                                     (bm-at model para (bm-edges-block-start)))
+                                        ^:mut ^I32 qd 0]
+                                    (while (< qd (rd-bands-count bands))
+                                      (do (if (== (rd-bands-at bands qd (rd-bands-para)) para)
+                                            (let [^I32 bs (+ (rd-bands-at bands qd (rd-bands-block-start)) down)
+                                                  ^I32 be (+ (rd-bands-at bands qd (rd-bands-block-end)) down)
+                                                  ^I32 at (cells-len rows)]
+                                              (rd-bh-push-row bands qd rows)
+                                              (cells-set rows (+ at (rd-bands-block-start)) bs)
+                                              (cells-set rows (+ at (rd-bands-block-end)) be)))
+                                          (set qd (+ qd 1))))))
                                 (comment "Rows in paragraph (rank) order, as `rd-bands-merge` reads them.")
                                 (if (and (> (rd-bands-count rows) 0) (> (bx-rank boxes para) last-rank))
                                   (do (cells-append out rows 0 (cells-len rows))
@@ -8423,11 +8480,21 @@
         (do (cells-set probed (rd-fp-at placed (cells-at probes (* i 3)) (rd-fp-box)) 1)
             (set i (+ i 1))))
       (comment "D1994: and each whole push's rows beside the floats it left.")
+      (comment "D2076: in place of its own (a float's rest), which it carries.")
       (if (> npush 0)
-        (let [^Cells pmerged (new-cells) ^:mut ^I32 r 0]
+        (let [^Cells pmerged (new-cells) ^Cells pown (new-cells) ^:mut ^I32 r 0]
           (while (< r (rd-bands-count push))
             (do (cells-set probed (rd-bands-at push r (rd-bands-para)) 1)
                 (set r (+ r 1))))
+          (set r 0)
+          (while (< r (rd-bands-count probe-bands))
+            (let [^I32 p (rd-bands-at probe-bands r (rd-bands-para)) ^:mut ^I32 drop 0 ^:mut ^I32 d 0]
+              (while (< d (rd-bands-count push))
+                (do (if (== (rd-bands-at push d (rd-bands-para)) p) (set drop 1))
+                    (set d (+ d 1))))
+              (if (== drop 0) (rd-bh-push-row probe-bands r pown))
+              (set r (+ r 1))))
+          (cells-swap probe-bands pown)
           (rd-bands-merge boxes probe-bands push pmerged)
           (cells-swap probe-bands pmerged)))
       (if (> navoid 0)
@@ -8813,8 +8880,12 @@
                         (comment "pages laid out after it -- relaxes it only if it still")
                         (comment "cycles there (fuzz 120463: flow 0 pins box 25 and box 48")
                         (comment "settles with rule 3; the frame path relaxed 48 in the step")
-                        (comment "that pinned 25, and settled elsewhere).")
-                        (if (and (== member 0) (>= last-pin 0))
+                        (comment "that pinned 25, and settled elsewhere). D2075: so does one")
+                        (comment "whose union IS a member's rows, which would be pinned in the")
+                        (comment "same step (fuzz 131083: flow 0 pins u1364, whose layout moves")
+                        (comment "u1366, and u1366 settles unpinned; the frame path pinned both,")
+                        (comment "u1366's first line narrow with no float beside it).")
+                        (if (>= last-pin 0)
                           (if (== (rd-ph-apart ph phx found n last-pin p) 0)
                             (if (== (rd-relax-would brk p) 1)
                               (do (set member 1)

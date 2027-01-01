@@ -8364,6 +8364,30 @@ internal static class Round {
         }
         return -1;
     }
+    internal static int RdFloatsContinuedOn(Port.Cells placed, Port.Cells ix, int page) {
+        int m = RdBixFloatsLo(ix, page);
+        int hi = RdBixFloatsHi(ix, page);
+        if (m >= hi) {
+            return 0;
+        }
+        while (m < hi) {
+            int fb = RdFpAt(placed, RdBixFloat(ix, m), RdFpBox());
+            int fp = RdBixFirst(ix, fb);
+            if (fp < 0) {
+                return 0;
+            }
+            if (RdFpAt(placed, fp, RdFpPage()) >= page) {
+                return 0;
+            }
+            m += 1;
+        }
+        return 1;
+    }
+    internal static int RdFloatsContinuedAt(Port.Cells placed, Port.Cells ix, int pp) {
+        // `rd-floats-continued-on` the page of placement `pp`.
+        int page = RdFpAt(placed, pp, RdFpPage());
+        return RdFloatsContinuedOn(placed, ix, page);
+    }
     public static int RdPushProbeRows(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells @out) {
         Port.CellsDrop(@out, 0);
         int n = RdFpCount(placed);
@@ -8387,14 +8411,19 @@ internal static class Round {
             return 0;
         }
         // A paragraph with rows of its own, a frame's or a float's, is
-        // beside something on its page already: not this case.
+        // beside something on its page already: not this case (D2076: but
+        // for a float's rest alone, below; `has` 2 is a frame row).
         Port.Cells has = Port.NewCells();
         int r = 0;
         Port.CellsFill(has, nb, 0);
         while (r < RdBandsCount(bands)) {
             int p = RdBandsAt(bands, r, RdBandsPara());
             if ((p >= 0) && (p < nb)) {
-                Port.CellsSet(has, p, 1);
+                if (RdBhFrame(bands, r) == 1) {
+                    Port.CellsSet(has, p, 2);
+                } else if (Port.CellsAt(has, p) == 0) {
+                    Port.CellsSet(has, p, 1);
+                }
             }
             r += 1;
         }
@@ -8408,7 +8437,7 @@ internal static class Round {
             int para = Port.CellsAt(cand, c);
             int pp = RdBixFirst(ix, para);
             int parent = RdBixParent(ix, para);
-            if ((Port.CellsAt(has, para) == 0) && ((pp >= 0) && (parent >= 0))) {
+            if (((Port.CellsAt(has, para) == 0) || ((Port.CellsAt(has, para) == 1) && ((pp >= 0) && (RdFloatsContinuedAt(placed, ix, pp) == 1)))) && ((pp >= 0) && (parent >= 0))) {
                 int page = RdFpAt(placed, pp, RdFpPage()) - 1;
                 int pbfc = para;
                 int y = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, para, page);
@@ -8426,6 +8455,22 @@ internal static class Round {
                         }
                         Port.CellsDrop(rows, 0);
                         RdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
+                        // D2076: then its own rows, moved down to its next piece.
+                        if ((Port.CellsAt(has, para) == 1) && (RdBandsCount(rows) > 0)) {
+                            int down = Blocklayout.BlLinesSpan(heights, Blocklayout.BlLineFirst(lines, para), 0, fits) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
+                            int qd = 0;
+                            while (qd < RdBandsCount(bands)) {
+                                if (RdBandsAt(bands, qd, RdBandsPara()) == para) {
+                                    int bs = RdBandsAt(bands, qd, RdBandsBlockStart()) + down;
+                                    int be = RdBandsAt(bands, qd, RdBandsBlockEnd()) + down;
+                                    int at = Port.CellsLen(rows);
+                                    RdBhPushRow(bands, qd, rows);
+                                    Port.CellsSet(rows, at + RdBandsBlockStart(), bs);
+                                    Port.CellsSet(rows, at + RdBandsBlockEnd(), be);
+                                }
+                                qd += 1;
+                            }
+                        }
                         // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
                         if ((RdBandsCount(rows) > 0) && (Boxtree.BxRank(boxes, para) > lastRank)) {
                             Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
@@ -8666,13 +8711,32 @@ internal static class Round {
             i += 1;
         }
         // D1994: and each whole push's rows beside the floats it left.
+        // D2076: in place of its own (a float's rest), which it carries.
         if (npush > 0) {
             Port.Cells pmerged = Port.NewCells();
+            Port.Cells pown = Port.NewCells();
             int r = 0;
             while (r < RdBandsCount(push)) {
                 Port.CellsSet(probed, RdBandsAt(push, r, RdBandsPara()), 1);
                 r += 1;
             }
+            r = 0;
+            while (r < RdBandsCount(probeBands)) {
+                int p = RdBandsAt(probeBands, r, RdBandsPara());
+                int drop = 0;
+                int d = 0;
+                while (d < RdBandsCount(push)) {
+                    if (RdBandsAt(push, d, RdBandsPara()) == p) {
+                        drop = 1;
+                    }
+                    d += 1;
+                }
+                if (drop == 0) {
+                    RdBhPushRow(probeBands, r, pown);
+                }
+                r += 1;
+            }
+            Port.CellsSwap(probeBands, pown);
             RdBandsMerge(boxes, probeBands, push, pmerged);
             Port.CellsSwap(probeBands, pmerged);
         }
@@ -9131,8 +9195,12 @@ internal static class Round {
                         // pages laid out after it -- relaxes it only if it still
                         // cycles there (fuzz 120463: flow 0 pins box 25 and box 48
                         // settles with rule 3; the frame path relaxed 48 in the step
-                        // that pinned 25, and settled elsewhere).
-                        if ((member == 0) && (lastPin >= 0)) {
+                        // that pinned 25, and settled elsewhere). D2075: so does one
+                        // whose union IS a member's rows, which would be pinned in the
+                        // same step (fuzz 131083: flow 0 pins u1364, whose layout moves
+                        // u1366, and u1366 settles unpinned; the frame path pinned both,
+                        // u1366's first line narrow with no float beside it).
+                        if (lastPin >= 0) {
                             if (RdPhApart(ph, phx, found, n, lastPin, p) == 0) {
                                 if (RdRelaxWould(brk, p) == 1) {
                                     member = 1;

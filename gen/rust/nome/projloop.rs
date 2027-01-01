@@ -1936,6 +1936,62 @@ pub fn pj_unsettled_cuts(boxes: &mut crate::port::Cells, read: &mut crate::port:
     }
     return marked;
 }
+pub fn pj_float_run_reach(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+    if pl_last(st) == 1 {
+        return 1;
+    }
+    let nbx: i32 = bx_count(boxes);
+    let lo: i32 = crate::port::cells_at(st, 5);
+    let hi: i32 = crate::port::cells_at(st, 6);
+    let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inside: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut top: i32 = -1;
+    let mut any: i32 = 0;
+    let mut i: i32 = 0;
+    // The latest page a resident unit starts on.
+    pl_unit_boxes(st, boxes, ub);
+    while i < crate::port::cells_len(ub) {
+        let u: i32 = crate::port::cells_at(ub, i);
+        if (u >= 0) && (u < crate::port::cells_len(state)) {
+            if crate::port::cells_at(state, u) > top {
+                top = crate::port::cells_at(state, u);
+            }
+        }
+        i += 1;
+    }
+    // The floats placed on a committed page.
+    i = 0;
+    while i < rd_fp_count(placed) {
+        let b: i32 = rd_fp_at(placed, i, rd_fp_box());
+        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+        if ((b >= 0) && (b < nbx)) && ((pg >= lo) && (pg < hi)) {
+            if bm_at(model, b, bm_float()) != 0 {
+                if any == 0 {
+                    crate::port::cells_fill(inside, nbx, 0);
+                    any = 1;
+                }
+                crate::port::cells_set(inside, b, 1);
+            }
+        }
+        i += 1;
+    }
+    if any == 0 {
+        return 1;
+    }
+    // One of them placed on a page past that one.
+    i = 0;
+    while i < rd_fp_count(placed) {
+        let b: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if (b >= 0) && (b < nbx) {
+            if (crate::port::cells_at(inside, b) == 1) && (rd_fp_at(placed, i, rd_fp_page()) > top) {
+                crate::port::cells_set(st, 8, pl_grow());
+                return 0;
+            }
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub(crate) fn pj_placed_on(placed: &mut crate::port::Cells, b: i32, lo: i32, hi: i32) -> i32 {
     // 1 when box b has a placement on a page in [lo, hi).
     let mut i: i32 = 0;
@@ -3973,6 +4029,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         pj_link_boxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
         if pl_pages(cursor_state, boxes, kids, model, out, crate::port::cells_len(pagefrags), splits, lbox) == 0 {
             return 0;
+        }
+        // D2074: nor a page of a float whose run reaches a page past every
+        // unit's start: it asks for more units (`pj-float-run-reach`).
+        if pl_kind(cursor_state) == 2 {
+            if pj_float_run_reach(boxes, model, out, rplaced, cursor_state) == 0 {
+                return 0;
+            }
         }
         // D2029: the window that commits a pinned paragraph's page pins it.
         if pl_kind(cursor_state) == 2 {

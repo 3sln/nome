@@ -2082,6 +2082,65 @@ func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, p
 	return marked
 }
 
+func PjFloatRunReach(boxes *port.Cells, model *port.Cells, state *port.Cells, placed *port.Cells, st *port.Cells) int32 {
+	stateV := state.V
+	stV := st.V
+	if pull.PlLast(st) == 1 {
+		return 1
+	}
+	var nbx int32 = boxtree.BxCount(boxes)
+	var lo int32 = stV[5]
+	var hi int32 = stV[6]
+	var ub *port.Cells = port.NewCells()
+	var inside *port.Cells = port.NewCells()
+	var top int32 = -1
+	var any int32 = 0
+	var i int32 = 0
+	// The latest page a resident unit starts on.
+	pull.PlUnitBoxes(st, boxes, ub)
+	for i < port.CellsLen(ub) {
+		var u int32 = port.CellsAt(ub, i)
+		if (u >= 0) && (u < int32(len(stateV))) {
+			if stateV[u] > top {
+				top = stateV[u]
+			}
+		}
+		i += 1
+	}
+	// The floats placed on a committed page.
+	i = 0
+	for i < round.RdFpCount(placed) {
+		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		var pg int32 = round.RdFpAt(placed, i, round.RdFpPage())
+		if ((b >= 0) && (b < nbx)) && ((pg >= lo) && (pg < hi)) {
+			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+				if any == 0 {
+					port.CellsFill(inside, nbx, 0)
+					any = 1
+				}
+				port.CellsSet(inside, b, 1)
+			}
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 1
+	}
+	// One of them placed on a page past that one.
+	i = 0
+	for i < round.RdFpCount(placed) {
+		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		if (b >= 0) && (b < nbx) {
+			if (port.CellsAt(inside, b) == 1) && (round.RdFpAt(placed, i, round.RdFpPage()) > top) {
+				stV[8] = pull.PlGrow()
+				return 0
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
 func pjPlacedOn(placed *port.Cells, b int32, lo int32, hi int32) int32 {
 	// 1 when box b has a placement on a page in [lo, hi).
 	var i int32 = 0
@@ -4196,6 +4255,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox)
 		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits, lbox) == 0 {
 			return 0
+		}
+		// D2074: nor a page of a float whose run reaches a page past every
+		// unit's start: it asks for more units (`pj-float-run-reach`).
+		if pull.PlKind(cursorState) == 2 {
+			if PjFloatRunReach(boxes, model, out, rplaced, cursorState) == 0 {
+				return 0
+			}
 		}
 		// D2029: the window that commits a pinned paragraph's page pins it.
 		if pull.PlKind(cursorState) == 2 {

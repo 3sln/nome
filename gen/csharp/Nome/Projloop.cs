@@ -1883,6 +1883,62 @@ internal static class Projloop {
         }
         return marked;
     }
+    public static int PjFloatRunReach(Port.Cells boxes, Port.Cells model, Port.Cells state, Port.Cells placed, Port.Cells st) {
+        if (Pull.PlLast(st) == 1) {
+            return 1;
+        }
+        int nbx = Boxtree.BxCount(boxes);
+        int lo = Port.CellsAt(st, 5);
+        int hi = Port.CellsAt(st, 6);
+        Port.Cells ub = Port.NewCells();
+        Port.Cells inside = Port.NewCells();
+        int top = -1;
+        int any = 0;
+        int i = 0;
+        // The latest page a resident unit starts on.
+        Pull.PlUnitBoxes(st, boxes, ub);
+        while (i < Port.CellsLen(ub)) {
+            int u = Port.CellsAt(ub, i);
+            if ((u >= 0) && (u < Port.CellsLen(state))) {
+                if (Port.CellsAt(state, u) > top) {
+                    top = Port.CellsAt(state, u);
+                }
+            }
+            i += 1;
+        }
+        // The floats placed on a committed page.
+        i = 0;
+        while (i < Round.RdFpCount(placed)) {
+            int b = Round.RdFpAt(placed, i, Round.RdFpBox());
+            int pg = Round.RdFpAt(placed, i, Round.RdFpPage());
+            if (((b >= 0) && (b < nbx)) && ((pg >= lo) && (pg < hi))) {
+                if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+                    if (any == 0) {
+                        Port.CellsFill(inside, nbx, 0);
+                        any = 1;
+                    }
+                    Port.CellsSet(inside, b, 1);
+                }
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 1;
+        }
+        // One of them placed on a page past that one.
+        i = 0;
+        while (i < Round.RdFpCount(placed)) {
+            int b = Round.RdFpAt(placed, i, Round.RdFpBox());
+            if ((b >= 0) && (b < nbx)) {
+                if ((Port.CellsAt(inside, b) == 1) && (Round.RdFpAt(placed, i, Round.RdFpPage()) > top)) {
+                    Port.CellsSet(st, 8, Pull.PlGrow());
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
     internal static int PjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
         // 1 when box b has a placement on a page in [lo, hi).
         int i = 0;
@@ -3920,6 +3976,13 @@ internal static class Projloop {
             PjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
             if (Pull.PlPages(cursorState, boxes, kids, model, @out, Port.CellsLen(pagefrags), splits, lbox) == 0) {
                 return 0;
+            }
+            // D2074: nor a page of a float whose run reaches a page past every
+            // unit's start: it asks for more units (`pj-float-run-reach`).
+            if (Pull.PlKind(cursorState) == 2) {
+                if (PjFloatRunReach(boxes, model, @out, rplaced, cursorState) == 0) {
+                    return 0;
+                }
             }
             // D2029: the window that commits a pinned paragraph's page pins it.
             if (Pull.PlKind(cursorState) == 2) {

@@ -8886,6 +8886,32 @@ func RdPushProbeY(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids
 	return -1
 }
 
+func rdFloatsContinuedOn(placed *port.Cells, ix *port.Cells, page int32) int32 {
+	var m int32 = RdBixFloatsLo(ix, page)
+	var hi int32 = RdBixFloatsHi(ix, page)
+	if m >= hi {
+		return 0
+	}
+	for m < hi {
+		var fb int32 = RdFpAt(placed, RdBixFloat(ix, m), RdFpBox())
+		var fp int32 = RdBixFirst(ix, fb)
+		if fp < 0 {
+			return 0
+		}
+		if RdFpAt(placed, fp, RdFpPage()) >= page {
+			return 0
+		}
+		m += 1
+	}
+	return 1
+}
+
+func rdFloatsContinuedAt(placed *port.Cells, ix *port.Cells, pp int32) int32 {
+	// `rd-floats-continued-on` the page of placement `pp`.
+	var page int32 = RdFpAt(placed, pp, RdFpPage())
+	return rdFloatsContinuedOn(placed, ix, page)
+}
+
 func RdPushProbeRows(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, budget *port.Cells, probed *port.Cells, bands *port.Cells, out *port.Cells) int32 {
 	linesV := lines.V
 	budgetV := budget.V
@@ -8912,14 +8938,19 @@ func RdPushProbeRows(frags *port.Cells, placed *port.Cells, boxes *port.Cells, k
 		return 0
 	}
 	// A paragraph with rows of its own, a frame's or a float's, is
-	// beside something on its page already: not this case.
+	// beside something on its page already: not this case (D2076: but
+	// for a float's rest alone, below; `has` 2 is a frame row).
 	var has *port.Cells = port.NewCells()
 	var r int32 = 0
 	port.CellsFill(has, nb, 0)
 	for r < RdBandsCount(bands) {
 		var p int32 = RdBandsAt(bands, r, RdBandsPara())
 		if (p >= 0) && (p < nb) {
-			port.CellsSet(has, p, 1)
+			if rdBhFrame(bands, r) == 1 {
+				port.CellsSet(has, p, 2)
+			} else if port.CellsAt(has, p) == 0 {
+				port.CellsSet(has, p, 1)
+			}
 		}
 		r += 1
 	}
@@ -8933,7 +8964,7 @@ func RdPushProbeRows(frags *port.Cells, placed *port.Cells, boxes *port.Cells, k
 		var para int32 = port.CellsAt(cand, c)
 		var pp int32 = RdBixFirst(ix, para)
 		var parent int32 = RdBixParent(ix, para)
-		if (port.CellsAt(has, para) == 0) && ((pp >= 0) && (parent >= 0)) {
+		if ((port.CellsAt(has, para) == 0) || ((port.CellsAt(has, para) == 1) && ((pp >= 0) && (rdFloatsContinuedAt(placed, ix, pp) == 1)))) && ((pp >= 0) && (parent >= 0)) {
 			var page int32 = RdFpAt(placed, pp, RdFpPage()) - 1
 			var pbfc int32 = para
 			var y int32 = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, para, page)
@@ -8951,6 +8982,22 @@ func RdPushProbeRows(frags *port.Cells, placed *port.Cells, boxes *port.Cells, k
 					}
 					port.CellsDrop(rows, 0)
 					rdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows)
+					// D2076: then its own rows, moved down to its next piece.
+					if (port.CellsAt(has, para) == 1) && (RdBandsCount(rows) > 0) {
+						var down int32 = blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, para), 0, fits) + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
+						var qd int32 = 0
+						for qd < RdBandsCount(bands) {
+							if RdBandsAt(bands, qd, RdBandsPara()) == para {
+								var bs int32 = RdBandsAt(bands, qd, RdBandsBlockStart()) + down
+								var be int32 = RdBandsAt(bands, qd, RdBandsBlockEnd()) + down
+								var at int32 = port.CellsLen(rows)
+								rdBhPushRow(bands, qd, rows)
+								port.CellsSet(rows, at+RdBandsBlockStart(), bs)
+								port.CellsSet(rows, at+RdBandsBlockEnd(), be)
+							}
+							qd += 1
+						}
+					}
 					// Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
 					if (RdBandsCount(rows) > 0) && (boxtree.BxRank(boxes, para) > lastRank) {
 						port.CellsAppend(out, rows, 0, port.CellsLen(rows))
@@ -9200,13 +9247,32 @@ func RdWidowProbeBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 		i += 1
 	}
 	// D1994: and each whole push's rows beside the floats it left.
+	// D2076: in place of its own (a float's rest), which it carries.
 	if npush > 0 {
 		var pmerged *port.Cells = port.NewCells()
+		var pown *port.Cells = port.NewCells()
 		var r int32 = 0
 		for r < RdBandsCount(push) {
 			port.CellsSet(probed, RdBandsAt(push, r, RdBandsPara()), 1)
 			r += 1
 		}
+		r = 0
+		for r < RdBandsCount(probeBands) {
+			var p int32 = RdBandsAt(probeBands, r, RdBandsPara())
+			var drop int32 = 0
+			var d int32 = 0
+			for d < RdBandsCount(push) {
+				if RdBandsAt(push, d, RdBandsPara()) == p {
+					drop = 1
+				}
+				d += 1
+			}
+			if drop == 0 {
+				rdBhPushRow(probeBands, r, pown)
+			}
+			r += 1
+		}
+		port.CellsSwap(probeBands, pown)
 		RdBandsMerge(boxes, probeBands, push, pmerged)
 		port.CellsSwap(probeBands, pmerged)
 	}
@@ -9690,8 +9756,12 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 					// pages laid out after it -- relaxes it only if it still
 					// cycles there (fuzz 120463: flow 0 pins box 25 and box 48
 					// settles with rule 3; the frame path relaxed 48 in the step
-					// that pinned 25, and settled elsewhere).
-					if (member == 0) && (lastPin >= 0) {
+					// that pinned 25, and settled elsewhere). D2075: so does one
+					// whose union IS a member's rows, which would be pinned in the
+					// same step (fuzz 131083: flow 0 pins u1364, whose layout moves
+					// u1366, and u1366 settles unpinned; the frame path pinned both,
+					// u1366's first line narrow with no float beside it).
+					if lastPin >= 0 {
 						if RdPhApart(ph, phx, found, n, lastPin, p) == 0 {
 							if rdRelaxWould(brk, p) == 1 {
 								member = 1

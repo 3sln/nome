@@ -1111,7 +1111,7 @@ pub(crate) fn pl_box_of(boxes: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return best;
 }
-pub(crate) fn pl_unit_boxes(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pl_unit_boxes(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Each resident unit's principal box (its element's first box in
     // tree order), or -1: one pass over the boxes, the units' elements
     // ascending.

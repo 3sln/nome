@@ -843,7 +843,7 @@
           (set b (+ b 1))))
     (return best)))
 
-(defn ^I32 pl-unit-boxes [^Cells st ^Cells boxes ^:mut ^Cells out]
+(defn ^:pub ^I32 pl-unit-boxes [^Cells st ^Cells boxes ^:mut ^Cells out]
   (comment "Each resident unit's principal box (its element's first box in")
   (comment "tree order), or -1: one pass over the boxes, the units' elements")
   (comment "ascending.")

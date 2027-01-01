@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.pull :refer [pl-kind pl-rounds-window pl-abs-feedback pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
-                                 pl-token-unsettled pl-pin-lost pl-pins-two pl-pin-clear pl-pin-box pl-pin-keep pl-pin-name pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
+                                 pl-token-unsettled pl-grow pl-unit-boxes pl-pin-lost pl-pins-two pl-pin-clear pl-pin-box pl-pin-keep pl-pin-name pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-box-last fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -1631,6 +1631,56 @@
               (set marked (+ marked (pl-token-unsettled splits (rd-fp-at placed i (rd-fp-page)))))))
           (set i (+ i 1)))))
     (return marked)))
+
+;; D2074 (fuzz 131284, ROADMAP's parking lot (an)): A WINDOW COMMITS NO
+;; PAGE OF A FLOAT WHOSE RUN REACHES PAST ITS UNITS. A float broken over
+;; pages is drawn on each as its whole box cut there (css-break-3 5.4.1,
+;; `ir-block-strips`: every fragment's strip is the fragments' joined
+;; extent), so a committed page's bytes read the size of the float's last
+;; fragment, and that fragment's page is sized by the page it is on. A page
+;; after the last page a unit of the window starts on holds only what runs
+;; on from the window's units: the whole render may start its next unit
+;; there, and that unit names the page (131284: a right float on three
+;; `chap` pages ending on the `app` page of the unit after, whose larger
+;; bottom margin the window did not know; the clipped box 7.6pt short). Once
+;; `pl-pages` has cut a block window that is not the last (its committed
+;; pages [cell 5, cell 6)), a float placed on one of them and on a page past
+;; every resident unit's start asks for more units (`pl-grow`, as a window
+;; with no cut does), so its last fragment's page is named by the window's
+;; own units; past the growth limit the document declines. Neither marks a
+;; page no cut, so the cut and D2029's check (`pj-pin-carry`) are the
+;; window's own. Answers 0 with cell 8 `pl-grow`.
+(defn ^:pub ^I32 pj-float-run-reach [^Cells boxes ^Cells model ^Cells state ^Cells placed ^:mut ^Cells st]
+  (if (== (pl-last st) 1) (return 1))
+  (let [^I32 nbx (bx-count boxes) ^I32 lo (cells-at st 5) ^I32 hi (cells-at st 6)
+        ^Cells ub (new-cells) ^Cells inside (new-cells)
+        ^:mut ^I32 top -1 ^:mut ^I32 any 0 ^:mut ^I32 i 0]
+    (comment "The latest page a resident unit starts on.")
+    (pl-unit-boxes st boxes ub)
+    (while (< i (cells-len ub))
+      (let [^I32 u (cells-at ub i)]
+        (if (and (>= u 0) (< u (cells-len state)))
+          (if (> (cells-at state u) top) (set top (cells-at state u))))
+        (set i (+ i 1))))
+    (comment "The floats placed on a committed page.")
+    (set i 0)
+    (while (< i (rd-fp-count placed))
+      (let [^I32 b (rd-fp-at placed i (rd-fp-box)) ^I32 pg (rd-fp-at placed i (rd-fp-page))]
+        (if (and (and (>= b 0) (< b nbx)) (and (>= pg lo) (< pg hi)))
+          (if (!= (bm-at model b (bm-float)) 0)
+            (do (if (== any 0) (do (cells-fill inside nbx 0) (set any 1)))
+                (cells-set inside b 1))))
+        (set i (+ i 1))))
+    (if (== any 0) (return 1))
+    (comment "One of them placed on a page past that one.")
+    (set i 0)
+    (while (< i (rd-fp-count placed))
+      (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
+        (if (and (>= b 0) (< b nbx))
+          (if (and (== (cells-at inside b) 1) (> (rd-fp-at placed i (rd-fp-page)) top))
+            (do (cells-set st 8 (pl-grow)) (return 0))))
+        (set i (+ i 1))))
+    (return 1)))
 
 ;; D2029 (plan note §59, `pl-pin-lost`): A PINNED PARAGRAPH'S PAGE IS
 ;; COMMITTED BY A WINDOW THAT PINS IT. Once `pl-pages` has cut a block
@@ -3356,6 +3406,10 @@
               (pj-link-boxes boxes kids model tlinks brk pfbase lbox)
               (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
                 (return 0)))
+            (comment "D2074: nor a page of a float whose run reaches a page past every")
+            (comment "unit's start: it asks for more units (`pj-float-run-reach`).")
+            (if (== (pl-kind cursor-state) 2)
+              (if (== (pj-float-run-reach boxes model out rplaced cursor-state) 0) (return 0)))
             (comment "D2029: the window that commits a pinned paragraph's page pins it.")
             (if (== (pl-kind cursor-state) 2)
               (if (== (pj-pin-carry boxes podds rplaced cursor-state) 0) (return 0))))

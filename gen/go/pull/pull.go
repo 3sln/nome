@@ -1241,7 +1241,7 @@ func plBoxOf(boxes *port.Cells, el int32) int32 {
 	return best
 }
 
-func plUnitBoxes(st *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
+func PlUnitBoxes(st *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 	stV := st.V
 	// Each resident unit's principal box (its element's first box in
 	// tree order), or -1: one pass over the boxes, the units' elements
@@ -1412,7 +1412,7 @@ func PlAnchorBox(st *port.Cells, boxes *port.Cells) int32 {
 	}
 	var ub *port.Cells = port.NewCells()
 	var prefix int32 = stV[4]
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		return -1
 	}
 	if (prefix <= 0) || (prefix >= port.CellsLen(ub)) {
@@ -1434,7 +1434,7 @@ func PlNextAnchorBox(st *port.Cells, boxes *port.Cells) int32 {
 	}
 	var ub *port.Cells = port.NewCells()
 	var r int32 = stV[7]
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		return -1
 	}
 	if (r < 0) || (r >= port.CellsLen(ub)) {
@@ -1458,7 +1458,7 @@ func PlNextPredBox(st *port.Cells, boxes *port.Cells) int32 {
 	var ub *port.Cells = port.NewCells()
 	var r int32 = stV[7]
 	var prefix int32 = stV[4]
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		return -1
 	}
 	if (r < 1) || (r >= port.CellsLen(ub)) {
@@ -2006,7 +2006,7 @@ func PlPinBox(st *port.Cells, boxes *port.Cells) int32 {
 	var ub *port.Cells = port.NewCells()
 	var u int32 = stV[281]
 	var off int32 = stV[282]
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		return -3
 	}
 	if (u < 0) || (u >= port.CellsLen(ub)) {
@@ -2044,7 +2044,7 @@ func PlPinName(st *port.Cells, boxes *port.Cells, b int32) int32 {
 	var rb int32 = boxtree.BxRank(boxes, b)
 	var u int32 = -1
 	var i int32 = 0
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		return 0
 	}
 	for i < port.CellsLen(ub) {
@@ -2172,7 +2172,7 @@ func plUnitPrepare(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *p
 	// generator's cell 13, below -1 for a block window: D1954).
 	var ub *port.Cells = port.NewCells()
 	var prefix int32 = stV[4]
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		return PlUnitShape()
 	}
 	// D1954: the walk's step past the first unit's box, whatever the
@@ -2599,7 +2599,7 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 	var start int32 = 0
 	var stop int32 = pages
 	var r int32 = n
-	if plUnitBoxes(st, boxes, ub) == 0 {
+	if PlUnitBoxes(st, boxes, ub) == 0 {
 		stV[8] = PlUnitShape()
 		return 0
 	}

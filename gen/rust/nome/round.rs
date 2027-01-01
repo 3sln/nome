@@ -8397,6 +8397,30 @@ pub fn rd_push_probe_y(frags: &mut crate::port::Cells, placed: &mut crate::port:
     }
     return -1;
 }
+pub(crate) fn rd_floats_continued_on(placed: &mut crate::port::Cells, ix: &mut crate::port::Cells, page: i32) -> i32 {
+    let mut m: i32 = rd_bix_floats_lo(ix, page);
+    let hi: i32 = rd_bix_floats_hi(ix, page);
+    if m >= hi {
+        return 0;
+    }
+    while m < hi {
+        let fb: i32 = rd_fp_at(placed, rd_bix_float(ix, m), rd_fp_box());
+        let fp: i32 = rd_bix_first(ix, fb);
+        if fp < 0 {
+            return 0;
+        }
+        if rd_fp_at(placed, fp, rd_fp_page()) >= page {
+            return 0;
+        }
+        m += 1;
+    }
+    return 1;
+}
+pub(crate) fn rd_floats_continued_at(placed: &mut crate::port::Cells, ix: &mut crate::port::Cells, pp: i32) -> i32 {
+    // `rd-floats-continued-on` the page of placement `pp`.
+    let page: i32 = rd_fp_at(placed, pp, rd_fp_page());
+    return rd_floats_continued_on(placed, ix, page);
+}
 pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, budget: &mut crate::port::Cells, probed: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let n: i32 = rd_fp_count(placed);
@@ -8420,14 +8444,19 @@ pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::po
         return 0;
     }
     // A paragraph with rows of its own, a frame's or a float's, is
-    // beside something on its page already: not this case.
+    // beside something on its page already: not this case (D2076: but
+    // for a float's rest alone, below; `has` 2 is a frame row).
     let has: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut r: i32 = 0;
     crate::port::cells_fill(has, nb, 0);
     while r < rd_bands_count(bands) {
         let p: i32 = rd_bands_at(bands, r, rd_bands_para());
         if (p >= 0) && (p < nb) {
-            crate::port::cells_set(has, p, 1);
+            if rd_bh_frame(bands, r) == 1 {
+                crate::port::cells_set(has, p, 2);
+            } else if crate::port::cells_at(has, p) == 0 {
+                crate::port::cells_set(has, p, 1);
+            }
         }
         r += 1;
     }
@@ -8441,7 +8470,7 @@ pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::po
         let para: i32 = crate::port::cells_at(cand, c);
         let pp: i32 = rd_bix_first(ix, para);
         let parent: i32 = rd_bix_parent(ix, para);
-        if (crate::port::cells_at(has, para) == 0) && ((pp >= 0) && (parent >= 0)) {
+        if ((crate::port::cells_at(has, para) == 0) || ((crate::port::cells_at(has, para) == 1) && ((pp >= 0) && (rd_floats_continued_at(placed, ix, pp) == 1)))) && ((pp >= 0) && (parent >= 0)) {
             let page: i32 = rd_fp_at(placed, pp, rd_fp_page()) - 1;
             let mut pbfc: i32 = para;
             let y: i32 = rd_push_probe_y(frags, placed, boxes, kids, facts, model, ix, para, page);
@@ -8459,6 +8488,22 @@ pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::po
                     }
                     crate::port::cells_drop(rows, 0);
                     rd_para_bands_on(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
+                    // D2076: then its own rows, moved down to its next piece.
+                    if (crate::port::cells_at(has, para) == 1) && (rd_bands_count(rows) > 0) {
+                        let down: i32 = bl_lines_span(heights, bl_line_first(lines, para), 0, fits) + bm_at(model, para, bm_edges_block_start());
+                        let mut qd: i32 = 0;
+                        while qd < rd_bands_count(bands) {
+                            if rd_bands_at(bands, qd, rd_bands_para()) == para {
+                                let bs: i32 = rd_bands_at(bands, qd, rd_bands_block_start()) + down;
+                                let be: i32 = rd_bands_at(bands, qd, rd_bands_block_end()) + down;
+                                let at: i32 = crate::port::cells_len(rows);
+                                rd_bh_push_row(bands, qd, rows);
+                                crate::port::cells_set(rows, at + rd_bands_block_start(), bs);
+                                crate::port::cells_set(rows, at + rd_bands_block_end(), be);
+                            }
+                            qd += 1;
+                        }
+                    }
                     // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
                     if (rd_bands_count(rows) > 0) && (bx_rank(boxes, para) > last_rank) {
                         crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
@@ -8699,13 +8744,32 @@ pub fn rd_widow_probe_bands(frags: &mut crate::port::Cells, placed: &mut crate::
         i += 1;
     }
     // D1994: and each whole push's rows beside the floats it left.
+    // D2076: in place of its own (a float's rest), which it carries.
     if npush > 0 {
         let pmerged: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let pown: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut r: i32 = 0;
         while r < rd_bands_count(push) {
             crate::port::cells_set(probed, rd_bands_at(push, r, rd_bands_para()), 1);
             r += 1;
         }
+        r = 0;
+        while r < rd_bands_count(probe_bands) {
+            let p: i32 = rd_bands_at(probe_bands, r, rd_bands_para());
+            let mut drop: i32 = 0;
+            let mut d: i32 = 0;
+            while d < rd_bands_count(push) {
+                if rd_bands_at(push, d, rd_bands_para()) == p {
+                    drop = 1;
+                }
+                d += 1;
+            }
+            if drop == 0 {
+                rd_bh_push_row(probe_bands, r, pown);
+            }
+            r += 1;
+        }
+        crate::port::cells_swap(probe_bands, pown);
         rd_bands_merge(boxes, probe_bands, push, pmerged);
         crate::port::cells_swap(probe_bands, pmerged);
     }
@@ -9164,8 +9228,12 @@ pub fn rd_bands_step_pages(boxes: &mut crate::port::Cells, bands: &mut crate::po
                     // pages laid out after it -- relaxes it only if it still
                     // cycles there (fuzz 120463: flow 0 pins box 25 and box 48
                     // settles with rule 3; the frame path relaxed 48 in the step
-                    // that pinned 25, and settled elsewhere).
-                    if (member == 0) && (last_pin >= 0) {
+                    // that pinned 25, and settled elsewhere). D2075: so does one
+                    // whose union IS a member's rows, which would be pinned in the
+                    // same step (fuzz 131083: flow 0 pins u1364, whose layout moves
+                    // u1366, and u1366 settles unpinned; the frame path pinned both,
+                    // u1366's first line narrow with no float beside it).
+                    if last_pin >= 0 {
                         if rd_ph_apart(ph, phx, found, n, last_pin, p) == 0 {
                             if rd_relax_would(brk, p) == 1 {
                                 member = 1;
