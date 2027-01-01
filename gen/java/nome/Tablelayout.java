@@ -681,6 +681,23 @@ final class Tablelayout {
         Port.cellsPush(out, hi + edges);
         return 1;
     }
+    public static int tlFixedMode(Port.Cells model, int grid) {
+        // 1 where table `grid` is laid out in fixed mode.
+        if (Tabledata.tdAt(model, grid, Tabledata.tdFixed()) == 0) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(Tabledata.tdAt(model, grid, Tabledata.tdPct())) == 0) {
+            return 1;
+        }
+        if (Sizing.szIsAuto(Tabledata.tdAt(model, grid, Tabledata.tdWant())) == 0) {
+            return 1;
+        }
+        int kw = Blocklayout.bmKwInline(model, grid);
+        if ((kw > 0) && (kw != Sizing.szKwMax())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int tlSqueezed(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr) {
         Port.Cells tw = Port.newCells();
         int b = 0;
@@ -854,6 +871,8 @@ final class Tablelayout {
         Port.Cells cols = Port.newCells();
         Port.Cells first = Port.newCells();
         Port.Cells result = Port.newCells();
+        int tkw = Blocklayout.bmKwInline(model, grid);
+        int fixedMode = tlFixedMode(model, grid);
         int flexed = tlRowFlexed(boxes, model, parents, grid, wrap);
         if (flexed >= 0) {
             want = flexed;
@@ -863,8 +882,8 @@ final class Tablelayout {
         }
         // D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its
         // min-content or max-content width (`tl-intrinsic`'s row), or
-        // `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.
-        int tkw = Blocklayout.bmKwInline(model, grid);
+        // `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`
+        // (in fixed mode that `auto` width, below).
         if ((tkw > 0) && (want < 0)) {
             int tlo = Blocklayout.blInAt(intr, grid, Blocklayout.blInMin());
             int thi = Blocklayout.blInAt(intr, grid, Blocklayout.blInMax());
@@ -897,6 +916,11 @@ final class Tablelayout {
         if (want >= 0) {
             authored = 1;
         }
+        // D2080: a fixed-mode `fit-content` table is that wide, so its
+        // columns are laid out in it.
+        if ((fixedMode == 1) && (tkw == Sizing.szKwFit())) {
+            authored = 1;
+        }
         if (tfit > innerRoom) {
             tfit = innerRoom;
         }
@@ -907,7 +931,7 @@ final class Tablelayout {
         int bhi = tlBoundWidth(model, grid, 1, outerEdges);
         int blo = tlBoundWidth(model, grid, 0, outerEdges);
         int w = want;
-        if ((w < 0) && ((bhi >= 0) || (blo >= 0))) {
+        if ((w < 0) && (((bhi >= 0) || (blo >= 0)) || (authored == 1))) {
             w = tfit;
         }
         if ((bhi >= 0) && (w > bhi)) {
@@ -916,14 +940,14 @@ final class Tablelayout {
         if ((blo >= 0) && (w < blo)) {
             w = blo;
         }
-        if ((want >= 0) || (w != tfit)) {
+        if (((want >= 0) || (authored == 1)) || (w != tfit)) {
             want = w;
         }
         if (want >= 0) {
             want -= outerEdges;
             basis = want;
         }
-        if ((Tabledata.tdAt(model, grid, Tabledata.tdFixed()) == 1) && ((want >= 0) && (authored == 1))) {
+        if ((fixedMode == 1) && (want >= 0)) {
             fixed = 1;
         }
         if (wrap >= 0) {

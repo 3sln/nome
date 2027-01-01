@@ -2214,10 +2214,30 @@ func loBlockKwClamps(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cel
 			var pin int32 = boxtree.BxAt(boxes, up, boxtree.BfInner())
 			var row int32 = b * blocklayout.BmStride()
 			var blockBox int32 = 0
+			var cont int32 = 0
 			var usable int32 = 0
 			var flag int32 = 0
 			if (inner == display.ItFlow()) || (inner == display.ItFlowRoot()) {
 				blockBox = 1
+			}
+			// D2080: A FLEX OR GRID CONTAINER's `auto` height is its lines'
+			// or tracks' (css-flexbox-1 9.4 step 15, css-grid-2 12.1), the
+			// content's, so its keyword clamp is rewritten as a block's --
+			// as a flex or grid item's too, which is flagged as well: the
+			// stretch and the flexed size take the content's bound (D2077).
+			// An absolutely positioned one's only beside an `auto` block
+			// inset: beside two, `auto` is 10.6.4's stretch.
+			if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+				if (adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0) {
+					cont = 1
+				} else if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 1 {
+					var om int32 = LoMode(wmd, el)
+					var ps int32 = wm.WmPhysical(wm.LgBlockStart(), om, wm.WmLtr())
+					var pe int32 = wm.WmPhysical(wm.LgBlockEnd(), om, wm.WmLtr())
+					if ((sizing.SzIsAuto(loInset(t, rows, lens, el, ps)) == 1) && (sizing.SzIsAuto(usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+ps)) == 1)) || ((sizing.SzIsAuto(loInset(t, rows, lens, el, pe)) == 1) && (sizing.SzIsAuto(usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+pe)) == 1)) {
+						cont = 1
+					}
+				}
 			}
 			if (adjoin.AfAt(facts, b, adjoin.AfReplaced()) == 0) && (blocklayout.BmOrthoMode(model, b) < 0) {
 				usable = 1
@@ -2231,7 +2251,7 @@ func loBlockKwClamps(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cel
 			// is a minimum keyword beside a percentage height and a length
 			// maximum (no length to compare here).
 			if ((nkw != 0) || (xkw != 0)) && (usable == 1) {
-				if ((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) && ((blockBox == 1) && ((pin != display.ItFlex()) && (pin != display.ItGrid()))) {
+				if (cont == 1) || (((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) && ((blockBox == 1) && ((pin != display.ItFlex()) && (pin != display.ItGrid())))) {
 					var h int32 = port.CellsAt(model, row+blocklayout.BmBlockSize())
 					var hp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPct())
 					var hadd int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPctAdd())
@@ -2295,6 +2315,14 @@ func loBlockKwClamps(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cel
 					if xkw != 0 {
 						flag += 2
 					}
+				}
+			}
+			if (cont == 1) && ((usable == 1) && ((pin == display.ItFlex()) || (pin == display.ItGrid()))) {
+				if nkw != 0 {
+					flag |= 1
+				}
+				if xkw != 0 {
+					flag |= 2
 				}
 			}
 			if flag > 0 {

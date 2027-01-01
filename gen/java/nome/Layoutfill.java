@@ -2110,10 +2110,30 @@ final class Layoutfill {
                 int pin = Boxtree.bxAt(boxes, up, Boxtree.bfInner());
                 int row = b * Blocklayout.bmStride();
                 int blockBox = 0;
+                int cont = 0;
                 int usable = 0;
                 int flag = 0;
                 if ((inner == Display.itFlow()) || (inner == Display.itFlowRoot())) {
                     blockBox = 1;
+                }
+                // D2080: A FLEX OR GRID CONTAINER's `auto` height is its lines'
+                // or tracks' (css-flexbox-1 9.4 step 15, css-grid-2 12.1), the
+                // content's, so its keyword clamp is rewritten as a block's --
+                // as a flex or grid item's too, which is flagged as well: the
+                // stretch and the flexed size take the content's bound (D2077).
+                // An absolutely positioned one's only beside an `auto` block
+                // inset: beside two, `auto` is 10.6.4's stretch.
+                if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+                    if ((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) {
+                        cont = 1;
+                    } else if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 1) {
+                        int om = loMode(wmd, el);
+                        int ps = Wm.wmPhysical(Wm.lgBlockStart(), om, Wm.wmLtr());
+                        int pe = Wm.wmPhysical(Wm.lgBlockEnd(), om, Wm.wmLtr());
+                        if (((Sizing.szIsAuto(loInset(t, rows, lens, el, ps)) == 1) && (Sizing.szIsAuto(Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + ps)) == 1)) || ((Sizing.szIsAuto(loInset(t, rows, lens, el, pe)) == 1) && (Sizing.szIsAuto(Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + pe)) == 1))) {
+                            cont = 1;
+                        }
+                    }
                 }
                 if ((Adjoin.afAt(facts, b, Adjoin.afReplaced()) == 0) && (Blocklayout.bmOrthoMode(model, b) < 0)) {
                     usable = 1;
@@ -2127,7 +2147,7 @@ final class Layoutfill {
                 // is a minimum keyword beside a percentage height and a length
                 // maximum (no length to compare here).
                 if (((nkw != 0) || (xkw != 0)) && (usable == 1)) {
-                    if (((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) && ((blockBox == 1) && ((pin != Display.itFlex()) && (pin != Display.itGrid())))) {
+                    if ((cont == 1) || (((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) && ((blockBox == 1) && ((pin != Display.itFlex()) && (pin != Display.itGrid()))))) {
                         int h = Port.cellsAt(model, row + Blocklayout.bmBlockSize());
                         int hp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPct());
                         int hadd = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPctAdd());
@@ -2191,6 +2211,14 @@ final class Layoutfill {
                         if (xkw != 0) {
                             flag += 2;
                         }
+                    }
+                }
+                if ((cont == 1) && ((usable == 1) && ((pin == Display.itFlex()) || (pin == Display.itGrid())))) {
+                    if (nkw != 0) {
+                        flag |= 1;
+                    }
+                    if (xkw != 0) {
+                        flag |= 2;
                     }
                 }
                 if (flag > 0) {

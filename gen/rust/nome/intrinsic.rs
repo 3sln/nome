@@ -342,6 +342,13 @@ pub fn in_mc_min(model: &mut crate::port::Cells, r#box: i32, wmin: i32) -> i32 {
     // columns of the content's and N - 1 gaps. A spanner's is its
     // container's row, whose column sets are the multicol boxes (D1259),
     // so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+    // D2080: not an orthogonal flow root's, whose row in its own frame
+    // is its content's: `rd-ortho-columns` reads it for 7.3.2's column
+    // width and used inline size, both of the content (css-writing-modes-4
+    // 7.3.2), and its parent folds its turned block size (`in-turn`).
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return wmin;
+    }
     let cw: i32 = bm_at(model, r#box, bm_mc_width());
     let cc: i32 = bm_at(model, r#box, bm_mc_count());
     if mu_is_multicol(cw, cc) == 0 {
@@ -362,6 +369,10 @@ pub fn in_mc_max(model: &mut crate::port::Cells, r#box: i32, wmax: i32, wmin: i3
     let cc: i32 = bm_at(model, r#box, bm_mc_count());
     let mut n: i32 = 1;
     let mut col: i32 = wmax;
+    // D2080: an orthogonal flow root's is its content's (`in-mc-min`).
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return lu_max(wmax, wmin);
+    }
     if mu_is_multicol(cw, cc) == 0 {
         return lu_max(wmax, wmin);
     }

@@ -431,6 +431,11 @@
   (comment "columns of the content's and N - 1 gaps. A spanner's is its")
   (comment "container's row, whose column sets are the multicol boxes (D1259),")
   (comment "so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.")
+  (comment "D2080: not an orthogonal flow root's, whose row in its own frame")
+  (comment "is its content's: `rd-ortho-columns` reads it for 7.3.2's column")
+  (comment "width and used inline size, both of the content (css-writing-modes-4")
+  (comment "7.3.2), and its parent folds its turned block size (`in-turn`).")
+  (if (>= (bm-ortho-mode model box) 0) (return wmin))
   (let [^I32 cw (bm-at model box (bm-mc-width))
         ^I32 cc (bm-at model box (bm-mc-count))]
     (if (== (mu-is-multicol cw cc) 0) (return wmin))
@@ -455,6 +460,8 @@
         ^I32 cc (bm-at model box (bm-mc-count))
         ^:mut ^I32 n 1
         ^:mut ^I32 col wmax]
+    (comment "D2080: an orthogonal flow root's is its content's (`in-mc-min`).")
+    (if (>= (bm-ortho-mode model box) 0) (return (lu-max wmax wmin)))
     (if (== (mu-is-multicol cw cc) 0) (return (lu-max wmax wmin)))
     (if (and (!= cc (mu-auto)) (> cc 1)) (set n cc))
     (if (and (!= cw (mu-auto)) (> cw col)) (set col cw))

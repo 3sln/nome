@@ -373,6 +373,13 @@ func InMcMin(model *port.Cells, box int32, wmin int32) int32 {
 	// columns of the content's and N - 1 gaps. A spanner's is its
 	// container's row, whose column sets are the multicol boxes (D1259),
 	// so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+	// D2080: not an orthogonal flow root's, whose row in its own frame
+	// is its content's: `rd-ortho-columns` reads it for 7.3.2's column
+	// width and used inline size, both of the content (css-writing-modes-4
+	// 7.3.2), and its parent folds its turned block size (`in-turn`).
+	if blocklayout.BmOrthoMode(model, box) >= 0 {
+		return wmin
+	}
 	var cw int32 = blocklayout.BmAt(model, box, blocklayout.BmMcWidth())
 	var cc int32 = blocklayout.BmAt(model, box, blocklayout.BmMcCount())
 	if multicol.MuIsMulticol(cw, cc) == 0 {
@@ -394,6 +401,10 @@ func InMcMax(model *port.Cells, box int32, wmax int32, wmin int32) int32 {
 	var cc int32 = blocklayout.BmAt(model, box, blocklayout.BmMcCount())
 	var n int32 = 1
 	var col int32 = wmax
+	// D2080: an orthogonal flow root's is its content's (`in-mc-min`).
+	if blocklayout.BmOrthoMode(model, box) >= 0 {
+		return lu.LuMax(wmax, wmin)
+	}
 	if multicol.MuIsMulticol(cw, cc) == 0 {
 		return lu.LuMax(wmax, wmin)
 	}

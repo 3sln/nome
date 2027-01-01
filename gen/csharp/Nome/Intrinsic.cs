@@ -329,6 +329,13 @@ internal static class Intrinsic {
         // columns of the content's and N - 1 gaps. A spanner's is its
         // container's row, whose column sets are the multicol boxes (D1259),
         // so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+        // D2080: not an orthogonal flow root's, whose row in its own frame
+        // is its content's: `rd-ortho-columns` reads it for 7.3.2's column
+        // width and used inline size, both of the content (css-writing-modes-4
+        // 7.3.2), and its parent folds its turned block size (`in-turn`).
+        if (Blocklayout.BmOrthoMode(model, box) >= 0) {
+            return wmin;
+        }
         int cw = Blocklayout.BmAt(model, box, Blocklayout.BmMcWidth());
         int cc = Blocklayout.BmAt(model, box, Blocklayout.BmMcCount());
         if (Multicol.MuIsMulticol(cw, cc) == 0) {
@@ -349,6 +356,10 @@ internal static class Intrinsic {
         int cc = Blocklayout.BmAt(model, box, Blocklayout.BmMcCount());
         int n = 1;
         int col = wmax;
+        // D2080: an orthogonal flow root's is its content's (`in-mc-min`).
+        if (Blocklayout.BmOrthoMode(model, box) >= 0) {
+            return Lu.LuMax(wmax, wmin);
+        }
         if (Multicol.MuIsMulticol(cw, cc) == 0) {
             return Lu.LuMax(wmax, wmin);
         }

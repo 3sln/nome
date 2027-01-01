@@ -2110,10 +2110,30 @@ internal static class Layoutfill {
                 int pin = Boxtree.BxAt(boxes, up, Boxtree.BfInner());
                 int row = b * Blocklayout.BmStride();
                 int blockBox = 0;
+                int cont = 0;
                 int usable = 0;
                 int flag = 0;
                 if ((inner == Display.ItFlow()) || (inner == Display.ItFlowRoot())) {
                     blockBox = 1;
+                }
+                // D2080: A FLEX OR GRID CONTAINER's `auto` height is its lines'
+                // or tracks' (css-flexbox-1 9.4 step 15, css-grid-2 12.1), the
+                // content's, so its keyword clamp is rewritten as a block's --
+                // as a flex or grid item's too, which is flagged as well: the
+                // stretch and the flexed size take the content's bound (D2077).
+                // An absolutely positioned one's only beside an `auto` block
+                // inset: beside two, `auto` is 10.6.4's stretch.
+                if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+                    if ((Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 1) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) {
+                        cont = 1;
+                    } else if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) >= 1) {
+                        int om = LoMode(wmd, el);
+                        int ps = Wm.WmPhysical(Wm.LgBlockStart(), om, Wm.WmLtr());
+                        int pe = Wm.WmPhysical(Wm.LgBlockEnd(), om, Wm.WmLtr());
+                        if (((Sizing.SzIsAuto(LoInset(t, rows, lens, el, ps)) == 1) && (Sizing.SzIsAuto(Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + ps)) == 1)) || ((Sizing.SzIsAuto(LoInset(t, rows, lens, el, pe)) == 1) && (Sizing.SzIsAuto(Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + pe)) == 1))) {
+                            cont = 1;
+                        }
+                    }
                 }
                 if ((Adjoin.AfAt(facts, b, Adjoin.AfReplaced()) == 0) && (Blocklayout.BmOrthoMode(model, b) < 0)) {
                     usable = 1;
@@ -2127,7 +2147,7 @@ internal static class Layoutfill {
                 // is a minimum keyword beside a percentage height and a length
                 // maximum (no length to compare here).
                 if (((nkw != 0) || (xkw != 0)) && (usable == 1)) {
-                    if (((Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 1) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) && ((blockBox == 1) && ((pin != Display.ItFlex()) && (pin != Display.ItGrid())))) {
+                    if ((cont == 1) || (((Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 1) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) && ((blockBox == 1) && ((pin != Display.ItFlex()) && (pin != Display.ItGrid()))))) {
                         int h = Port.CellsAt(model, row + Blocklayout.BmBlockSize());
                         int hp = Blocklayout.BmAt(model, b, Blocklayout.BmBlockPct());
                         int hadd = Blocklayout.BmAt(model, b, Blocklayout.BmBlockPctAdd());
@@ -2191,6 +2211,14 @@ internal static class Layoutfill {
                         if (xkw != 0) {
                             flag += 2;
                         }
+                    }
+                }
+                if ((cont == 1) && ((usable == 1) && ((pin == Display.ItFlex()) || (pin == Display.ItGrid())))) {
+                    if (nkw != 0) {
+                        flag |= 1;
+                    }
+                    if (xkw != 0) {
+                        flag |= 2;
                     }
                 }
                 if (flag > 0) {

@@ -33363,7 +33363,8 @@ func main() {
 	// the min-content).
 	if filter == "" || strings.Contains("D2077 a keyword clamp on a flex or grid item, a table or an absolute box", filter) ||
 		strings.Contains("D2078 fit-content(calc(P% + L)) and an absolute box's fit-content(P%)", filter) ||
-		strings.Contains("D2079 a multicol's max-content width and a keyword box's subtree", filter) {
+		strings.Contains("D2079 a multicol's max-content width and a keyword box's subtree", filter) ||
+		strings.Contains("D2080 a flex or grid container's keyword clamp, an orthogonal multicol root, fixed table layout", filter) {
 		xe := mustNome(nomeapi.New(nomeapi.NewConfig()))
 		xmed := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		xfills := func(body string) string {
@@ -33586,6 +33587,126 @@ func main() {
 				`<div style="display:flex"><div style="background:#ffff00;width:40px"><div style="width:fit-content">` + two + `</div></div></div>` + red},
 		} {
 			xrow(n79+r.name, r.a, r.b)
+		}
+
+		// D2080 (css-sizing-3 3.2, css-flexbox-1 9.4, css-grid-2 12.1): A
+		// FLEX OR GRID CONTAINER'S OWN BLOCK-AXIS KEYWORD CLAMP is its
+		// content's height, as a block's: its `auto` height is its lines'
+		// or tracks'. It had stayed nought or `none` (main: `height:100px;
+		// max-height:min-content` over 30px was 100px), in flow, floated,
+		// as a flex or grid item and absolutely positioned beside an `auto`
+		// inset alike. And a maximum keyword is applied before the minimum
+		// (CSS 2.1 10.7): `bl-block-size` had applied it past `min-height`,
+		// so a flex item's `height:100px; min-height:50px; max-height:
+		// min-content` over 30px was 30px. Each against the form with the
+		// keyword's size written out.
+		const n80 = "D2080 a flex or grid container's keyword clamp, an orthogonal multicol root, fixed table layout: "
+		ct := func(disp, style, kid string) string {
+			return `<div style="display:` + disp + `;background:#ffff00;width:50px;` + style + `">` + kid + `</div>`
+		}
+		k20 := `<div style="height:30px;width:20px"></div>`
+		for _, kw := range []string{"min-content", "max-content", "fit-content", "fit-content(20px)"} {
+			for _, r := range []struct{ name, a, b string }{
+				{"a flex container's height:100px; max-height:" + kw + " over 30px is 30px",
+					ct("flex", "height:100px;max-height:"+kw, k20) + red, ct("flex", "", k20) + red},
+				{"a flex container's height:100px; max-height:" + kw + " over 150px is 100px",
+					ct("flex", "height:100px;max-height:"+kw, c150) + red, ct("flex", "height:100px", c150) + red},
+				{"a flex container's height:10px; min-height:" + kw + " over 30px is 30px",
+					ct("flex", "height:10px;min-height:"+kw, k20) + red, ct("flex", "", k20) + red},
+				{"a column flex container's height:100px; max-height:" + kw + " over 30px is 30px",
+					ct("flex", "flex-direction:column;height:100px;max-height:"+kw, k20) + red, ct("flex", "flex-direction:column", k20) + red},
+				{"a grid container's height:100px; max-height:" + kw + " over 30px is 30px",
+					ct("grid", "height:100px;max-height:"+kw, k20) + red, ct("grid", "", k20) + red},
+				{"a grid container's height:10px; min-height:" + kw + " over 30px is 30px",
+					ct("grid", "height:10px;min-height:"+kw, k20) + red, ct("grid", "", k20) + red},
+				{"a flex container's height:100px; min-height:50px; max-height:" + kw + " over 30px is 50px",
+					ct("flex", "height:100px;min-height:50px;max-height:"+kw, k20) + red, ct("flex", "height:50px", k20) + red},
+				{"a floated grid container's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div style="float:left">` + ct("grid", "height:100px;max-height:"+kw, k20) + `</div>` + red, `<div style="float:left">` + ct("grid", "", k20) + `</div>` + red},
+				{"an inline-flex container's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div>` + ct("inline-flex", "height:100px;max-height:"+kw, k20) + `</div>` + red, `<div>` + ct("inline-flex", "", k20) + `</div>` + red},
+				{"a flex item flex container's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div style="display:flex;align-items:flex-start">` + ct("flex", "height:100px;max-height:"+kw, k20) + `</div>` + red,
+					`<div style="display:flex;align-items:flex-start">` + ct("flex", "", k20) + `</div>` + red},
+				{"a stretched flex container's max-height:" + kw + " in a 100px row is 30px",
+					`<div style="display:flex;height:100px">` + ct("flex", "max-height:"+kw, k20) + `</div>` + red,
+					`<div style="display:flex;height:100px">` + ct("flex", "max-height:30px", k20) + `</div>` + red},
+				{"a column's flex:1; max-height:" + kw + " flex container in 200px is 30px",
+					`<div style="display:flex;flex-direction:column;height:200px">` + ct("flex", "flex:1;max-height:"+kw, k20) + `</div>` + red,
+					`<div style="display:flex;flex-direction:column;height:200px">` + ct("flex", "flex:1;max-height:30px", k20) + `</div>` + red},
+				{"a grid item grid container's height:100px; max-height:" + kw + " in a 100px row is 30px",
+					`<div style="display:grid;grid-template-rows:100px">` + ct("grid", "height:100px;max-height:"+kw, k20) + `</div>` + red,
+					`<div style="display:grid;grid-template-rows:100px">` + ct("grid", "height:30px", k20) + `</div>` + red},
+				{"an absolute flex container's height:100px; max-height:" + kw + " over 30px is 30px",
+					`<div style="position:relative;height:300px">` + ct("flex", "position:absolute;height:100px;max-height:"+kw, k20) + `</div>`,
+					`<div style="position:relative;height:300px">` + ct("flex", "position:absolute;height:30px", k20) + `</div>`},
+				{"an absolute flex container's bottom:0; height:100px; max-height:" + kw + " sits on its 30px",
+					`<div style="position:relative;height:300px">` + ct("flex", "position:absolute;bottom:0;height:100px;max-height:"+kw, k20) + `</div>`,
+					`<div style="position:relative;height:300px">` + ct("flex", "position:absolute;bottom:0;height:30px", k20) + `</div>`},
+				{"a flex item's height:100px; min-height:50px; max-height:" + kw + " over 30px is 50px",
+					`<div style="display:flex;align-items:flex-start">` + y("height:100px;min-height:50px;max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:flex;align-items:flex-start">` + y("height:50px", c30) + `</div>` + red},
+				{"an absolute box's height:100px; min-height:50px; max-height:" + kw + " over 30px is 50px",
+					`<div style="position:relative;height:300px">` + y("position:absolute;height:100px;min-height:50px;max-height:"+kw, c30) + `</div>`,
+					`<div style="position:relative;height:300px">` + y("position:absolute;height:50px", c30) + `</div>`},
+				{"a grid item's height:100px; min-height:50px; max-height:" + kw + " in a 100px row is 50px",
+					`<div style="display:grid;grid-template-rows:100px">` + y("height:100px;min-height:50px;max-height:"+kw, c30) + `</div>` + red,
+					`<div style="display:grid;grid-template-rows:100px">` + y("height:50px", c30) + `</div>` + red},
+			} {
+				xrow(n80+r.name, r.a, r.b)
+			}
+		}
+		// AN ORTHOGONAL MULTICOL ROOT (css-writing-modes-4 7.3.2) sizes its
+		// column width and its used inline size from its CONTENT's
+		// min-content and max-content sizes; D2070 and D2079 had given its
+		// own-frame row the multicol's (N columns and gaps), so a
+		// `column-count:2` vertical root of two words was 2 x 32px + 10px
+		// tall, one column of words at its top. Content that fits one column
+		// is its content's size, the same as with no columns.
+		vr := func(style string) string {
+			return `<div style="writing-mode:vertical-rl;background:#ffff00;` + style + `">` + two + `</div>`
+		}
+		for _, r := range []struct{ name, a, b string }{
+			{"a column-count:2 vertical root whose content fits a column is its content's height",
+				vr("column-count:2;column-gap:10px") + red, vr("") + red},
+			{"a column-count:2 vertical root in a float is its content's height",
+				`<div style="float:left">` + vr("column-count:2;column-gap:10px") + `</div>` + red, `<div style="float:left">` + vr("") + `</div>` + red},
+			{"a column-width:100px vertical root over 32px is its content's height",
+				vr("column-width:100px") + red, vr("") + red},
+			{"a column-count:2 vertical root in a 20px-tall parent is 7.3.2's fit of its content",
+				`<div style="height:20px">` + vr("column-count:2;column-gap:10px") + `</div>` + red, `<div style="height:20px">` + vr("") + `</div>` + red},
+		} {
+			xrow(n80+r.name, r.a, r.b)
+		}
+		// FIXED TABLE LAYOUT (css-tables-3 3.5.1) is `table-layout: fixed`
+		// with a specified width that is not `auto` or `max-content`. An
+		// `auto` table a flex line or a grid area gave its width had been
+		// laid out fixed (its columns equal, not its content's), and so had
+		// a `max-content` one; a `fit-content` one had been laid out
+		// automatically. Each against the form whose mode is not in doubt.
+		cells := `<div style="display:table-row"><div style="display:table-cell;background:#ffff00"><i></i></div><div style="display:table-cell;background:#ff0000"><i></i> <i></i> <i></i></div></div>`
+		ft := func(style string) string {
+			return `<div style="display:table;` + style + `">` + cells + `</div>`
+		}
+		for _, r := range []struct{ name, a, b string }{
+			{"a fixed flex:1 table in a flex row is laid out automatically",
+				`<div style="display:flex;width:300px">` + ft("table-layout:fixed;flex:1") + `</div>` + red, `<div style="display:flex;width:300px">` + ft("flex:1") + `</div>` + red},
+			{"a fixed table stretched in a grid area is laid out automatically",
+				`<div style="display:grid;width:300px">` + ft("table-layout:fixed") + `</div>` + red, `<div style="display:grid;width:300px">` + ft("") + `</div>` + red},
+			{"a fixed table stretched in a column flex container is laid out automatically",
+				`<div style="display:flex;flex-direction:column;width:300px">` + ft("table-layout:fixed") + `</div>` + red, `<div style="display:flex;flex-direction:column;width:300px">` + ft("") + `</div>` + red},
+			{"a fixed width:max-content table is laid out automatically",
+				ft("table-layout:fixed;width:max-content") + red, ft("width:max-content") + red},
+			{"a fixed width:fit-content table is laid out fixed at its fit-content width",
+				ft("table-layout:fixed;width:fit-content") + red, ft("table-layout:fixed;width:184px") + red},
+			{"(control) a fixed width:fit-content(300px) table is laid out fixed at 184px",
+				ft("table-layout:fixed;width:fit-content(300px)") + red, ft("table-layout:fixed;width:184px") + red},
+			{"(control) a fixed width:min-content table is laid out fixed at 80px",
+				ft("table-layout:fixed;width:min-content") + red, ft("table-layout:fixed;width:80px") + red},
+			{"(control) a fixed auto table with a min-width is laid out automatically",
+				ft("table-layout:fixed;min-width:200px") + red, ft("min-width:200px") + red},
+		} {
+			xrow(n80+r.name, r.a, r.b)
 		}
 	}
 

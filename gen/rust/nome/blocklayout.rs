@@ -3003,22 +3003,20 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
     // no minimum lifts it: a `padding-top: 10px` parent resumed with
     // only its child's 5px end edge was 10px, the block after it 5px
     // low (local headless Chrome 5px).
-    if inside < lo {
-        if (lo > 0) || (inside >= 0) {
-            inside = lo;
-        }
-    }
     // D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the content's
     // block size C, what `auto` gives the box (css-sizing-3 3.2): used
     // max(MIN, min(MAX, H)) with the keyword's MIN or MAX C -- a maximum
     // before the minimum, a minimum keyword last (it wins, D884). C is
     // 10.6.3's rule over the children (`escaping` -1 asks the raw size
-    // past a definite height) or a paragraph's line total.
+    // past a definite height) or a paragraph's line total. D2080: the
+    // maximum keyword had been applied past the minimum, so `height:
+    // 100px; min-height: 50px; max-height: min-content` over 30px was 30px.
     let kwb: i32 = bm_at(model, r#box, bm_block_kw());
+    let mut c: i32 = -1;
     if (kwb > 0) && (inside >= 0) {
         let craw: i32 = bl_block_size_raw(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, -1);
-        let mut c: i32 = lu_sub(lu_sub(craw, top), bottom_edge);
         let lines: i32 = bm_at(model, r#box, bm_kw_content()) - 1;
+        c = lu_sub(lu_sub(craw, top), bottom_edge);
         if lines > c {
             c = lines;
         }
@@ -3028,9 +3026,14 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
         if ((kwb & 2) == 2) && (inside > c) {
             inside = c;
         }
-        if ((kwb & 1) == 1) && (inside < c) {
-            inside = c;
+    }
+    if inside < lo {
+        if (lo > 0) || (inside >= 0) {
+            inside = lo;
         }
+    }
+    if (c >= 0) && (((kwb & 1) == 1) && (inside < c)) {
+        inside = c;
     }
     return lu_add(lu_add(inside, top), bottom_edge);
 }

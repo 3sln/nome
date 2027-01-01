@@ -733,6 +733,24 @@ func TlIntrinsic(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *p
 	return 1
 }
 
+func tlFixedMode(model *port.Cells, grid int32) int32 {
+	// 1 where table `grid` is laid out in fixed mode.
+	if tabledata.TdAt(model, grid, tabledata.TdFixed()) == 0 {
+		return 0
+	}
+	if sizing.SzIsAuto(tabledata.TdAt(model, grid, tabledata.TdPct())) == 0 {
+		return 1
+	}
+	if sizing.SzIsAuto(tabledata.TdAt(model, grid, tabledata.TdWant())) == 0 {
+		return 1
+	}
+	var kw int32 = blocklayout.BmKwInline(model, grid)
+	if (kw > 0) && (kw != sizing.SzKwMax()) {
+		return 1
+	}
+	return 0
+}
+
 func TlSqueezed(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells) int32 {
 	var tw *port.Cells = port.NewCells()
 	var b int32 = 0
@@ -914,6 +932,8 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	var cols *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var result *port.Cells = port.NewCells()
+	var tkw int32 = blocklayout.BmKwInline(model, grid)
+	var fixedMode int32 = tlFixedMode(model, grid)
 	var flexed int32 = tlRowFlexed(boxes, model, parents, grid, wrap)
 	if flexed >= 0 {
 		want = flexed
@@ -923,8 +943,8 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	}
 	// D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its
 	// min-content or max-content width (`tl-intrinsic`'s row), or
-	// `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.
-	var tkw int32 = blocklayout.BmKwInline(model, grid)
+	// `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`
+	// (in fixed mode that `auto` width, below).
 	if (tkw > 0) && (want < 0) {
 		var tlo int32 = blocklayout.BlInAt(intr, grid, blocklayout.BlInMin())
 		var thi int32 = blocklayout.BlInAt(intr, grid, blocklayout.BlInMax())
@@ -957,6 +977,11 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	if want >= 0 {
 		authored = 1
 	}
+	// D2080: a fixed-mode `fit-content` table is that wide, so its
+	// columns are laid out in it.
+	if (fixedMode == 1) && (tkw == sizing.SzKwFit()) {
+		authored = 1
+	}
 	if tfit > innerRoom {
 		tfit = innerRoom
 	}
@@ -967,7 +992,7 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	var bhi int32 = tlBoundWidth(model, grid, 1, outerEdges)
 	var blo int32 = tlBoundWidth(model, grid, 0, outerEdges)
 	var w int32 = want
-	if (w < 0) && ((bhi >= 0) || (blo >= 0)) {
+	if (w < 0) && (((bhi >= 0) || (blo >= 0)) || (authored == 1)) {
 		w = tfit
 	}
 	if (bhi >= 0) && (w > bhi) {
@@ -976,14 +1001,14 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	if (blo >= 0) && (w < blo) {
 		w = blo
 	}
-	if (want >= 0) || (w != tfit) {
+	if ((want >= 0) || (authored == 1)) || (w != tfit) {
 		want = w
 	}
 	if want >= 0 {
 		want -= outerEdges
 		basis = want
 	}
-	if (tabledata.TdAt(model, grid, tabledata.TdFixed()) == 1) && ((want >= 0) && (authored == 1)) {
+	if (fixedMode == 1) && (want >= 0) {
 		fixed = 1
 	}
 	if wrap >= 0 {

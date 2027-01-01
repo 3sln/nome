@@ -692,6 +692,23 @@ pub fn tl_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     crate::port::cells_push(out, hi + edges);
     return 1;
 }
+pub(crate) fn tl_fixed_mode(model: &mut crate::port::Cells, grid: i32) -> i32 {
+    // 1 where table `grid` is laid out in fixed mode.
+    if td_at(model, grid, td_fixed()) == 0 {
+        return 0;
+    }
+    if sz_is_auto(td_at(model, grid, td_pct())) == 0 {
+        return 1;
+    }
+    if sz_is_auto(td_at(model, grid, td_want())) == 0 {
+        return 1;
+    }
+    let kw: i32 = bm_kw_inline(model, grid);
+    if (kw > 0) && (kw != sz_kw_max()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn tl_squeezed(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells) -> i32 {
     let tw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
@@ -865,6 +882,8 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tkw: i32 = bm_kw_inline(model, grid);
+    let fixed_mode: i32 = tl_fixed_mode(model, grid);
     let flexed: i32 = tl_row_flexed(boxes, model, parents, grid, wrap);
     if flexed >= 0 {
         want = flexed;
@@ -874,8 +893,8 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     // D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its
     // min-content or max-content width (`tl-intrinsic`'s row), or
-    // `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.
-    let tkw: i32 = bm_kw_inline(model, grid);
+    // `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`
+    // (in fixed mode that `auto` width, below).
     if (tkw > 0) && (want < 0) {
         let tlo: i32 = bl_in_at(intr, grid, bl_in_min());
         let thi: i32 = bl_in_at(intr, grid, bl_in_max());
@@ -908,6 +927,11 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     if want >= 0 {
         authored = 1;
     }
+    // D2080: a fixed-mode `fit-content` table is that wide, so its
+    // columns are laid out in it.
+    if (fixed_mode == 1) && (tkw == sz_kw_fit()) {
+        authored = 1;
+    }
     if tfit > inner_room {
         tfit = inner_room;
     }
@@ -918,7 +942,7 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let bhi: i32 = tl_bound_width(model, grid, 1, outer_edges);
     let blo: i32 = tl_bound_width(model, grid, 0, outer_edges);
     let mut w: i32 = want;
-    if (w < 0) && ((bhi >= 0) || (blo >= 0)) {
+    if (w < 0) && (((bhi >= 0) || (blo >= 0)) || (authored == 1)) {
         w = tfit;
     }
     if (bhi >= 0) && (w > bhi) {
@@ -927,14 +951,14 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     if (blo >= 0) && (w < blo) {
         w = blo;
     }
-    if (want >= 0) || (w != tfit) {
+    if ((want >= 0) || (authored == 1)) || (w != tfit) {
         want = w;
     }
     if want >= 0 {
         want -= outer_edges;
         basis = want;
     }
-    if (td_at(model, grid, td_fixed()) == 1) && ((want >= 0) && (authored == 1)) {
+    if (fixed_mode == 1) && (want >= 0) {
         fixed = 1;
     }
     if wrap >= 0 {

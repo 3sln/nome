@@ -2146,10 +2146,30 @@ pub(crate) fn lo_block_kw_clamps(t: &[u8], rows: &mut crate::port::Cells, lens: 
             let pin: i32 = bx_at(boxes, up, bf_inner());
             let row: i32 = b * bm_stride();
             let mut block_box: i32 = 0;
+            let mut cont: i32 = 0;
             let mut usable: i32 = 0;
             let mut flag: i32 = 0;
             if (inner == it_flow()) || (inner == it_flow_root()) {
                 block_box = 1;
+            }
+            // D2080: A FLEX OR GRID CONTAINER's `auto` height is its lines'
+            // or tracks' (css-flexbox-1 9.4 step 15, css-grid-2 12.1), the
+            // content's, so its keyword clamp is rewritten as a block's --
+            // as a flex or grid item's too, which is flagged as well: the
+            // stretch and the flexed size take the content's bound (D2077).
+            // An absolutely positioned one's only beside an `auto` block
+            // inset: beside two, `auto` is 10.6.4's stretch.
+            if (inner == it_flex()) || (inner == it_grid()) {
+                if (af_at(facts, b, af_flow()) == 1) || (bm_at(model, b, bm_float()) != 0) {
+                    cont = 1;
+                } else if ut_word(t, rows, el, us_position(), kwt_positioned()) >= 1 {
+                    let om: i32 = lo_mode(wmd, el);
+                    let ps: i32 = wm_physical(lg_block_start(), om, wm_ltr());
+                    let pe: i32 = wm_physical(lg_block_end(), om, wm_ltr());
+                    if ((sz_is_auto(lo_inset(t, rows, lens, el, ps)) == 1) && (sz_is_auto(ul_inset_pct_of(t, rows, el, ul_top() + ps)) == 1)) || ((sz_is_auto(lo_inset(t, rows, lens, el, pe)) == 1) && (sz_is_auto(ul_inset_pct_of(t, rows, el, ul_top() + pe)) == 1)) {
+                        cont = 1;
+                    }
+                }
             }
             if (af_at(facts, b, af_replaced()) == 0) && (bm_ortho_mode(model, b) < 0) {
                 usable = 1;
@@ -2163,7 +2183,7 @@ pub(crate) fn lo_block_kw_clamps(t: &[u8], rows: &mut crate::port::Cells, lens: 
             // is a minimum keyword beside a percentage height and a length
             // maximum (no length to compare here).
             if ((nkw != 0) || (xkw != 0)) && (usable == 1) {
-                if ((af_at(facts, b, af_flow()) == 1) || (bm_at(model, b, bm_float()) != 0)) && ((block_box == 1) && ((pin != it_flex()) && (pin != it_grid()))) {
+                if (cont == 1) || (((af_at(facts, b, af_flow()) == 1) || (bm_at(model, b, bm_float()) != 0)) && ((block_box == 1) && ((pin != it_flex()) && (pin != it_grid())))) {
                     let h: i32 = crate::port::cells_at(model, row + bm_block_size());
                     let hp: i32 = bm_at(model, b, bm_block_pct());
                     let hadd: i32 = bm_at(model, b, bm_block_pct_add());
@@ -2227,6 +2247,14 @@ pub(crate) fn lo_block_kw_clamps(t: &[u8], rows: &mut crate::port::Cells, lens: 
                     if xkw != 0 {
                         flag += 2;
                     }
+                }
+            }
+            if (cont == 1) && ((usable == 1) && ((pin == it_flex()) || (pin == it_grid()))) {
+                if nkw != 0 {
+                    flag |= 1;
+                }
+                if xkw != 0 {
+                    flag |= 2;
                 }
             }
             if flag > 0 {

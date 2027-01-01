@@ -3269,22 +3269,20 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	// no minimum lifts it: a `padding-top: 10px` parent resumed with
 	// only its child's 5px end edge was 10px, the block after it 5px
 	// low (local headless Chrome 5px).
-	if inside < lo {
-		if (lo > 0) || (inside >= 0) {
-			inside = lo
-		}
-	}
 	// D2077: A BLOCK-AXIS KEYWORD CLAMP (`bm-block-kw`) is the content's
 	// block size C, what `auto` gives the box (css-sizing-3 3.2): used
 	// max(MIN, min(MAX, H)) with the keyword's MIN or MAX C -- a maximum
 	// before the minimum, a minimum keyword last (it wins, D884). C is
 	// 10.6.3's rule over the children (`escaping` -1 asks the raw size
-	// past a definite height) or a paragraph's line total.
+	// past a definite height) or a paragraph's line total. D2080: the
+	// maximum keyword had been applied past the minimum, so `height:
+	// 100px; min-height: 50px; max-height: min-content` over 30px was 30px.
 	var kwb int32 = BmAt(model, box, BmBlockKw())
+	var c int32 = -1
 	if (kwb > 0) && (inside >= 0) {
 		var craw int32 = blBlockSizeRaw(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, -1)
-		var c int32 = lu.LuSub(lu.LuSub(craw, top), bottomEdge)
 		var lines int32 = BmAt(model, box, BmKwContent()) - 1
+		c = lu.LuSub(lu.LuSub(craw, top), bottomEdge)
 		if lines > c {
 			c = lines
 		}
@@ -3294,9 +3292,14 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 		if ((kwb & 2) == 2) && (inside > c) {
 			inside = c
 		}
-		if ((kwb & 1) == 1) && (inside < c) {
-			inside = c
+	}
+	if inside < lo {
+		if (lo > 0) || (inside >= 0) {
+			inside = lo
 		}
+	}
+	if (c >= 0) && (((kwb & 1) == 1) && (inside < c)) {
+		inside = c
 	}
 	return lu.LuAdd(lu.LuAdd(inside, top), bottomEdge)
 }
