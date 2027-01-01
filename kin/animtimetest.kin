@@ -1,0 +1,183 @@
+;; VT3's timing-model laws (`nome.animtime`, VT-122): phases and fill modes
+;; at their boundaries, negative delays, fractional and infinite iteration
+;; counts, the four directions' parity, zero durations, and a frame-exact
+;; end at 29.97 -- each expectation derived from web-animations-1 4.6-4.9's
+;; arithmetic on the stated numbers, not read back from the code.
+(ns nome.animtimetest
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [blob-len cells-at cells-len cells-push cells-set]]
+            [nome.vtime :refer [vt-put]]
+            [nome.anum :refer [an-get64]]
+            [nome.animtime :refer [at-eval at-time at-iterations at-item tp-stride
+                                   tp-duration tp-delay tp-infinite tp-iterations
+                                   tp-direction ao-phase ao-iteration ao-progress
+                                   ao-before ao-infinite ph-before ph-active ph-after]]
+            [kin.lang :refer [defn comment return let set while if do and or + - * < <= > >= == != quot]]))
+
+(defn ^I32 params [^:mut ^Cells tp ^Blob dur ^Blob delay ^Blob iters ^I32 dir ^I32 fill]
+  (while (< (cells-len tp) (tp-stride)) (cells-push tp 0))
+  (at-time dur 0 (blob-len dur) tp (tp-duration))
+  (at-time delay 0 (blob-len delay) tp (tp-delay))
+  (let [^I32 k (at-iterations iters 0 (blob-len iters) tp (tp-iterations))]
+    (if (== k 1) (cells-set tp (tp-infinite) 1) (cells-set tp (tp-infinite) 0)))
+  (cells-set tp (tp-direction) (+ dir (* 4 fill)))
+  (return 0))
+
+(defn ^I64 prog [^Blob dur ^Blob delay ^Blob iters ^I32 dir ^I32 fill ^I64 tn ^I64 td]
+  (comment "The directed progress at local time tn/td, or -1 for no effect.")
+  (let [^Cells tp (new-cells) ^Cells lt (new-cells) ^Cells out (new-cells)]
+    (params tp dur delay iters dir fill)
+    (vt-put lt 0 tn td)
+    (if (== (at-eval tp 0 lt 0 out) 0) (return (i64 -1)))
+    (return (an-get64 out (ao-progress)))))
+
+(defn ^I32 field [^Blob dur ^Blob delay ^Blob iters ^I32 dir ^I32 fill ^I64 tn ^I64 td ^I32 f]
+  (comment "Cell `f` of the answer, or -9 for no effect.")
+  (let [^Cells tp (new-cells) ^Cells lt (new-cells) ^Cells out (new-cells)]
+    (params tp dur delay iters dir fill)
+    (vt-put lt 0 tn td)
+    (if (== (at-eval tp 0 lt 0 out) 0) (return -9))
+    (if (== f (ao-iteration)) (return (i32 (an-get64 out (ao-iteration)))))
+    (return (cells-at out f))))
+
+(defn ^I64 q [^I32 num ^I32 den]
+  (return (quot (* (i64 num) (i64 1073741824)) (i64 den))))
+
+(deftest test-phases-and-fill
+  (assert-eq (i32 (prog (text-blob "1s") (text-blob "0s") (text-blob "1") 0 0 (i64 0) (i64 1))) 0 "starts at 0")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "1") 0 0 (i64 1) (i64 2)) (i64 1024)))
+             (i32 (quot (q 1 2) (i64 1024))) "halfway at 0.5s")
+  (assert-eq (i32 (prog (text-blob "1s") (text-blob "0s") (text-blob "1") 0 0 (i64 1) (i64 1))) -1
+             "at its end, fill none: no effect (the after phase)")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "1") 0 1 (i64 1) (i64 1)) (i64 1024)))
+             1048576 "fill forwards holds progress 1 at the end")
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "1") 0 1 (i64 5) (i64 1) (ao-iteration)) 0
+             "and the iteration is the last, 0")
+  (assert-eq (i32 (prog (text-blob "1s") (text-blob "0.5s") (text-blob "1") 0 0 (i64 1) (i64 4))) -1
+             "before a delay, fill none: no effect")
+  (assert-eq (i32 (prog (text-blob "1s") (text-blob "500ms") (text-blob "1") 0 2 (i64 1) (i64 4))) 0
+             "before a delay, fill backwards: progress 0")
+  (assert-eq (field (text-blob "1s") (text-blob "500ms") (text-blob "1") 0 3 (i64 1) (i64 4) (ao-before)) 1
+             "and the before flag is set")
+  (assert-eq (field (text-blob "1s") (text-blob "500ms") (text-blob "1") 0 3 (i64 1) (i64 4) (ao-phase)) (ph-before)
+             "in the before phase")
+  (assert-eq (field (text-blob "1s") (text-blob "0.5s") (text-blob "1") 0 0 (i64 1) (i64 2) (ao-phase)) (ph-active)
+             "the delay's end is the active phase"))
+
+(deftest test-negative-delay-and-iterations
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "-0.25s") (text-blob "1") 0 0 (i64 0) (i64 1)) (i64 1024)))
+             (i32 (quot (q 1 4) (i64 1024))) "a negative delay starts part way in")
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "2.5") 0 1 (i64 10) (i64 1) (ao-iteration)) 2
+             "2.5 iterations end in the third")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "2.5") 0 1 (i64 10) (i64 1)) (i64 1024)))
+             (i32 (quot (q 1 2) (i64 1024))) "half way through it")
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "infinite") 0 0 (i64 4001) (i64 4) (ao-iteration)) 1000
+             "an infinite count: iteration 1000 at 1000.25s")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "INFINITE") 0 0 (i64 4001) (i64 4)) (i64 1024)))
+             (i32 (quot (q 1 4) (i64 1024))) "a quarter in")
+  (assert-eq (i32 (prog (text-blob "1s") (text-blob "0s") (text-blob "0") 0 1 (i64 1) (i64 1))) 0
+             "zero iterations fill at progress 0, not 1"))
+
+(deftest test-directions
+  (comment "Two iterations of 1s: at 1.25s the second, a quarter in.")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "2") 2 0 (i64 5) (i64 4)) (i64 1024)))
+             (i32 (quot (q 3 4) (i64 1024))) "alternate runs its second iteration backwards")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "2") 3 0 (i64 1) (i64 4)) (i64 1024)))
+             (i32 (quot (q 3 4) (i64 1024))) "alternate-reverse runs its first backwards")
+  (assert-eq (i32 (quot (prog (text-blob "1s") (text-blob "0s") (text-blob "2") 1 0 (i64 5) (i64 4)) (i64 1024)))
+             (i32 (quot (q 3 4) (i64 1024))) "reverse runs every iteration backwards")
+  (assert-eq (i32 (prog (text-blob "1s") (text-blob "0s") (text-blob "2") 2 1 (i64 3) (i64 1))) 0
+             "alternate, filled forwards after two: the end of a backwards iteration is 0")
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "2") 1 1 (i64 3) (i64 1) (ao-before)) 1
+             "the after phase of a reversed iteration sets the before flag"))
+
+(deftest test-zero-duration
+  (comment "0s x 3 iterations, filled: in the after phase from time 0, the")
+  (comment "overall progress 3, so the end of iteration 2.")
+  (assert-eq (field (text-blob "0s") (text-blob "0s") (text-blob "3") 0 1 (i64 0) (i64 1) (ao-phase)) (ph-after)
+             "a zero duration is over at its start")
+  (assert-eq (field (text-blob "0s") (text-blob "0s") (text-blob "3") 0 1 (i64 0) (i64 1) (ao-iteration)) 2
+             "in its last iteration")
+  (assert-eq (i32 (quot (prog (text-blob "0s") (text-blob "0s") (text-blob "3") 0 1 (i64 0) (i64 1)) (i64 1024)))
+             1048576 "at progress 1")
+  (assert-eq (i32 (prog (text-blob "0s") (text-blob "1s") (text-blob "3") 0 3 (i64 1) (i64 2))) 0
+             "before its delay, filled backwards: 0")
+  (assert-eq (field (text-blob "auto") (text-blob "0s") (text-blob "1") 0 0 (i64 0) (i64 1) (ao-phase)) -9
+             "auto is 0s: unfilled, no effect"))
+
+(deftest test-exact-frame-times
+  (comment "0.1001s is exactly three frames at 30000/1001: frame 3 is its")
+  (comment "end, frame 2 two thirds in, with nothing rounded but the fraction.")
+  (assert-eq (i32 (prog (text-blob "0.1001s") (text-blob "0s") (text-blob "1") 0 0 (i64 3003) (i64 30000))) -1
+             "frame 3 is the after phase")
+  (assert-eq (i32 (prog (text-blob "0.1001s") (text-blob "0s") (text-blob "1") 0 0 (i64 2002) (i64 30000)))
+             (i32 (quot (* (i64 2) (i64 1073741824)) (i64 3))) "frame 2 is floor(2/3 * 2^30)")
+  (assert-eq (field (text-blob "1001ms") (text-blob "0s") (text-blob "infinite") 0 0 (i64 30030) (i64 30000) (ao-iteration)) 1
+             "1001ms iterations: frame 30 of 29.97 starts the second exactly")
+  (assert-eq (i32 (prog (text-blob "1001ms") (text-blob "0s") (text-blob "infinite") 0 0 (i64 30030) (i64 30000))) 0
+             "at progress 0"))
+
+(deftest test-list-items
+  (let [^Cells r (new-cells) ^Blob v (text-blob "a, cubic-bezier(0, 0, 1, 1), c")]
+    (assert-eq (at-item v 0 (blob-len v) 1 r) 3 "three items")
+    (assert-eq (cells-at r 0) 2 "the second item starts after the comma")
+    (assert-eq (cells-at r 1) 27 "and keeps its function's commas")
+    (at-item v 0 (blob-len v) 5 r)
+    (assert-eq (cells-at r 0) 28 "item 5 of 3 repeats the third")))
+
+;; THE WPT SUBSET (VT-130): web-animations/timing-model/animation-effects/
+;; current-iteration.html, simple-iteration-progress.html and
+;; phases-and-states.html, each case a CSS animation can say -- iteration
+;; start 0, no end delay, a playback rate of 1, a finite duration -- at the
+;; files' time points: delay 1ms, fill both, "before" at local time 0, the
+;; active boundary at the delay, "after" at 1000s. 16 cases of the first two
+;; files and 3 of the third; the expected values are the files'.
+(deftest test-wpt-iteration-and-progress
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration 0 x 0ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 0 x 0ms, before")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 1000) (i64 1) (ao-iteration)) 0 "current-iteration 0 x 0ms, after")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 0 x 0ms, after")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration 0 x 100ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 0 x 100ms, before")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 1000) (i64 1) (ao-iteration)) 0 "current-iteration 0 x 100ms, after")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "0") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 0 x 100ms, after")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration 3 x 0ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 3 x 0ms, before")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 1000) (i64 1) (ao-iteration)) 2 "current-iteration 3 x 0ms, after")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (q 1 1) (i64 1024))) "simple-iteration-progress 3 x 0ms, after")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration 3 x 100ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 3 x 100ms, before")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 1) (i64 1000) (ao-iteration)) 0 "current-iteration 3 x 100ms, active")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 1) (i64 1000)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 3 x 100ms, active")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 1000) (i64 1) (ao-iteration)) 2 "current-iteration 3 x 100ms, after")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "3") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (q 1 1) (i64 1024))) "simple-iteration-progress 3 x 100ms, after")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration 3.5 x 0ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 3.5 x 0ms, before")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 1000) (i64 1) (ao-iteration)) 3 "current-iteration 3.5 x 0ms, after")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (q 1 2) (i64 1024))) "simple-iteration-progress 3.5 x 0ms, after")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration 3.5 x 100ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 3.5 x 100ms, before")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 1) (i64 1000) (ao-iteration)) 0 "current-iteration 3.5 x 100ms, active")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 1) (i64 1000)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress 3.5 x 100ms, active")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 1000) (i64 1) (ao-iteration)) 3 "current-iteration 3.5 x 100ms, after")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "3.5") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (q 1 2) (i64 1024))) "simple-iteration-progress 3.5 x 100ms, after")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration infinite x 0ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress infinite x 0ms, before")
+  (assert-eq (field (text-blob "0ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 1000) (i64 1) (ao-infinite)) 1 "current-iteration infinite x 0ms, after: Infinity")
+  (assert-eq (i32 (quot (prog (text-blob "0ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 1000) (i64 1)) (i64 1024))) (i32 (quot (q 1 1) (i64 1024))) "simple-iteration-progress infinite x 0ms, after")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 0) (i64 1) (ao-iteration)) 0 "current-iteration infinite x 100ms, before")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 0) (i64 1)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress infinite x 100ms, before")
+  (assert-eq (field (text-blob "100ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 1) (i64 1000) (ao-iteration)) 0 "current-iteration infinite x 100ms, active")
+  (assert-eq (i32 (quot (prog (text-blob "100ms") (text-blob "1ms") (text-blob "infinite") 0 3 (i64 1) (i64 1000)) (i64 1024))) (i32 (quot (i64 0) (i64 1024))) "simple-iteration-progress infinite x 100ms, active"))
+
+(deftest test-wpt-phases
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "1") 0 3 (i64 -1) (i64 1) (ao-phase)) (ph-before) "simple: -1 before")
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "1") 0 3 (i64 0) (i64 1) (ao-phase)) (ph-active) "simple: 0 active")
+  (assert-eq (field (text-blob "1s") (text-blob "0s") (text-blob "1") 0 3 (i64 1) (i64 1) (ao-phase)) (ph-after) "simple: 1 after")
+  (assert-eq (field (text-blob "1s") (text-blob "1s") (text-blob "1") 0 3 (i64 0) (i64 1) (ao-phase)) (ph-before) "delay 1: 0 before")
+  (assert-eq (field (text-blob "1s") (text-blob "1s") (text-blob "1") 0 3 (i64 1) (i64 1) (ao-phase)) (ph-active) "delay 1: 1 active")
+  (assert-eq (field (text-blob "1s") (text-blob "1s") (text-blob "1") 0 3 (i64 2) (i64 1) (ao-phase)) (ph-after) "delay 1: 2 after")
+  (assert-eq (field (text-blob "1s") (text-blob "-1s") (text-blob "1") 0 3 (i64 -2) (i64 1) (ao-phase)) (ph-before) "delay -1: -2 before")
+  (assert-eq (field (text-blob "1s") (text-blob "-1s") (text-blob "1") 0 3 (i64 -1) (i64 1) (ao-phase)) (ph-before) "delay -1: -1 before")
+  (assert-eq (field (text-blob "1s") (text-blob "-1s") (text-blob "1") 0 3 (i64 0) (i64 1) (ao-phase)) (ph-after) "delay -1: 0 after"))

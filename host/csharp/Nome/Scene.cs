@@ -11,7 +11,7 @@ namespace Nome;
 /// round-trips through floats.</summary>
 public readonly struct Time {
     internal readonly string text;
-    private Time(string text) { this.text = text; }
+    internal Time(string text) { this.text = text; }
 
     /// <summary>Reads a plain time: <c>2.5s</c>, <c>250ms</c>, or the exact <c>N/Ds</c>.</summary>
     public static Time Parse(string s) => NomeException.Guard(() => {
@@ -84,6 +84,9 @@ public sealed class Scene {
     sealed class FrameEngine {
         internal Engine e;
         internal Nome.Medium m;
+        // The animation ledger after each event count (VT3), folded as frames
+        // and facts documents cascade.
+        internal readonly System.Collections.Generic.Dictionary<int, AnimRun.Ledger> ledgers = new();
     }
 
     readonly Engine e;
@@ -106,14 +109,20 @@ public sealed class Scene {
     readonly System.Collections.Generic.List<State> checkpoints = new();
     State work;
     readonly System.Collections.Generic.Dictionary<string, FrameEngine> engines = new();
+    // Each event group's count (`vt-group-ends`), ascending (VT3).
+    readonly System.Collections.Generic.List<int> ends = new();
 
-    internal Scene(Engine e, string source, string timeline) {
+    internal Scene(Engine e, string source, string timeline)
+        : this(e, TreeBuilder.CompileHtml(U(e.RegistryComment() + source)), U(source), timeline,
+               e.RegistryComment() != "") { }
+
+    // A scene of a built, unmorphed tree: the public one's, or the `time`
+    // setting's own (VT3).
+    internal Scene(Engine e, TreeBuilder tb, byte[] source, string timeline, bool prepended) {
         this.e = e;
-        string rc = e.RegistryComment();
-        var tb = TreeBuilder.CompileHtml(U(rc + source));
         doc = tb.doc;
         quirks = tb.quirks;
-        prepended = rc != "";
+        this.prepended = prepended;
         var cfg = e.Cfg;
         if (cfg.VtStrict) strict = 1;
         byte[] explicitTl = System.Array.Empty<byte>();
@@ -124,7 +133,7 @@ public sealed class Scene {
         var refuse = Nome.Port.NewBytes();
         var facts = Nome.Port.NewCells();
         var (pool, loads) = cfg.SceneLoads(tb, explicitTl, hasExplicit);
-        int r = Nome.Morph.VtPrepare(tb.nodes, tb.attrs, tb.text, tb.doc, U(source), explicitTl, hasExplicit,
+        int r = Nome.Morph.VtPrepare(tb.nodes, tb.attrs, tb.text, tb.doc, source, explicitTl, hasExplicit,
             pool, loads, diag, refuse, facts, body, t, hd, marks, cue, order);
         var bs = new State { nodes = tb.nodes, attrs = tb.attrs, text = tb.text, org = Nome.Port.NewCells(),
             undo = Nome.Port.NewCells() };
@@ -140,6 +149,7 @@ public sealed class Scene {
             Nome.Morph.VtGroupEnds(cue, order, groups);
             for (int g = 0; g < Nome.Port.CellsLen(groups); g++) {
                 int to = Nome.Port.CellsAt(groups, g);
+                ends.Add(to);
                 if (!Apply(w, to, diag, refuse)) {
                     r = -1;
                     break;
@@ -247,11 +257,21 @@ public sealed class Scene {
         lock (mu) {
             Refused();
             var se = EngineFor(null, false);
-            var tb = StateAtCount(Due(at));
+            int count = Due(at);
             using var scope = se.e.Scope();
-            var d = se.e.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
-            d.Resolve(se.e);
-            return d;
+            while (true) {
+                var tb = StateAtCount(count);
+                var r = Run(se, count, at, Nome.Dom.NodeCount(tb.nodes), false);
+                tb.anim = r;
+                var d = se.e.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+                if (r.missing) {
+                    LedgersTo(se, PrevCount(count));
+                    continue;
+                }
+                Keep(se, count, r);
+                d.Resolve(se.e);
+                return d;
+            }
         }
     });
 
@@ -292,18 +312,105 @@ public sealed class Scene {
             rest.Sort();
             rest.Insert(0, first);
             foreach (int c in rest) {
-                var frame = Frame(se, c, times[byCount[c][0]]);
-                foreach (int i in byCount[c]) if (each(i, frame)) return 0;
+                // TWO TIMES SHARE A FRAME when their states are the same and
+                // so is every animation's phase, iteration and progress (VT3,
+                // VT-128); the rest of the count's times render again.
+                var left = byCount[c];
+                while (left.Count > 0) {
+                    var at = times[left[0]];
+                    var frame = Frame(se, c, at);
+                    var same = left;
+                    var others = new System.Collections.Generic.List<int>();
+                    if (se.ledgers.TryGetValue(c, out var l)) {
+                        same = new();
+                        var head = AnimRun.Print(l, at);
+                        foreach (int i in left) {
+                            if (Nome.Animate.AmSame(head, AnimRun.Print(l, times[i])) == 1) same.Add(i);
+                            else others.Add(i);
+                        }
+                    }
+                    foreach (int i in same) if (each(i, frame)) return 0;
+                    left = others;
+                }
             }
             return 0;
         }
     });
 
+    // The event count of the group before `count`'s: -1 for the base document
+    // (count 0), 0 for the first group.
+    int PrevCount(int count) {
+        if (count <= 0) return -1;
+        int prev = 0;
+        foreach (int c in ends) if (c < count) prev = c;
+        return prev;
+    }
+
+    // The animation run of the state at `count` rendered at `at` (VT3).
+    AnimRun Run(FrameEngine se, int count, Time at, int fixedNodes, bool facts) {
+        var (tn, td) = AnimRun.Rational(at.text);
+        var gt = Nome.Port.NewCells();
+        Nome.Morph.VtGroupTime(cue, order, count, gt);
+        var r = new AnimRun { tn = tn, td = td, fixedNodes = fixedNodes, gn = Nome.Vtime.VtNum(gt, 0),
+            gd = Nome.Vtime.VtDen(gt, 0), facts = facts };
+        int prev = PrevCount(count);
+        if (prev >= 0) {
+            se.ledgers.TryGetValue(prev, out r.prev);
+            r.want = r.prev == null;
+        }
+        return r;
+    }
+
+    static void Keep(FrameEngine se, int count, AnimRun r) {
+        if (r.folded != null) se.ledgers[count] = r.folded;
+    }
+
+    // Folds every group's ledger up to `count` that no frame has: each state
+    // cascaded for its facts alone, in event order.
+    void LedgersTo(FrameEngine se, int count) {
+        var chain = new System.Collections.Generic.List<int>();
+        for (int c = count; c >= 0 && !se.ledgers.ContainsKey(c); c = PrevCount(c)) chain.Add(c);
+        for (int k = chain.Count - 1; k >= 0; k--) {
+            int c = chain[k];
+            var tb = StateAtCount(c);
+            var r = Run(se, c, new Time("0s"), Nome.Dom.NodeCount(tb.nodes), true);
+            tb.anim = r;
+            using (se.e.Scope()) {
+                se.e.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+            }
+            Keep(se, c, r);
+            // A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
+            se.ledgers.TryAdd(c, new AnimRun.Ledger());
+        }
+    }
+
+    // The `time` setting's run of this scene's document at `at`, or null when
+    // it has no timeline to start animations.
+    internal AnimRun TimeRun(Time at) {
+        if (!has || refusal != "") return null;
+        lock (mu) {
+            var se = EngineFor(null, false);
+            int count = Due(at);
+            LedgersTo(se, PrevCount(count));
+            return Run(se, count, at, 0, false);
+        }
+    }
+
     byte[] Frame(FrameEngine se, int count, Time at) {
-        var tb = StateAtCount(count);
         var fe = se.e;
         using var scope = fe.Scope();
-        var d = fe.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+        Document d;
+        while (true) {
+            var tb = StateAtCount(count);
+            var r = Run(se, count, at, Nome.Dom.NodeCount(tb.nodes), false);
+            tb.anim = r;
+            d = fe.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+            if (!r.missing) {
+                Keep(se, count, r);
+                break;
+            }
+            LedgersTo(se, PrevCount(count));
+        }
         d.RenderOwned = true;
         d.Resolve(fe);
         var p = fe.Project(d, se.m);

@@ -13,6 +13,7 @@ import (
 	"nome/custom"
 	"nome/dom"
 	"nome/grammar"
+	"nome/interp"
 	"nome/kwtable"
 	"nome/pending"
 	"nome/port"
@@ -1489,6 +1490,32 @@ func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames
 	return port.CellsLen(key)
 }
 
+func suIndividual(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, profiles *port.Cells, on int32, node int32, v *port.Bytes, info *port.Cells, marks *port.Cells) int32 {
+	// VT3 (VT-129): a node's `transform` text with its `translate`,
+	// `rotate` and `scale` in front (`ip-individual`), left alone when
+	// any of the four carries a writer suffix.
+	var tr *port.Bytes = port.NewBytes()
+	var ro *port.Bytes = port.NewBytes()
+	var sc *port.Bytes = port.NewBytes()
+	var comb *port.Bytes = port.NewBytes()
+	suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, props.PropTranslate(), node, tr, info, marks)
+	suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, props.PropRotate(), node, ro, info, marks)
+	suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, props.PropScale(), node, sc, info, marks)
+	if (suTextLen(v) != port.BytesLen(v)) || ((suTextLen(tr) != port.BytesLen(tr)) || ((suTextLen(ro) != port.BytesLen(ro)) || (suTextLen(sc) != port.BytesLen(sc)))) {
+		return 0
+	}
+	if interp.IpIndividual(comb, port.BytesBlob(tr), port.BytesBlob(ro), port.BytesBlob(sc), port.BytesBlob(v)) == 1 {
+		port.BytesDrop(v, 0)
+		var k int32 = 0
+		for k < port.BytesLen(comb) {
+			port.BytesPush(v, port.BytesAt(comb, k))
+			k += 1
+		}
+		return 1
+	}
+	return 0
+}
+
 func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
 	// The computed-text table (D1034): every node `sy-fill` (D1091)
 	// cannot copy from an earlier node of its style class gets each
@@ -1591,6 +1618,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		var extra *port.Cells = port.NewCells()
 		var sr int32 = 0
 		var shint int32 = -1
+		var indiv int32 = 0
 		for sr < dom.NodeCount(nodes) {
 			port.CellsPush(borderNodes, 0)
 			sr += 1
@@ -1606,6 +1634,14 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			var prop int32 = computed.SvAtOf(style, sr, se, computed.VfProp())
 			var ef int32 = usedtext.UtExtraField(prop)
 			shint = se
+			// VT3 (VT-129): `translate`, `rotate` and `scale` are
+			// folded into the `transform` slot, which they enable.
+			if (prop == props.PropTranslate()) || ((prop == props.PropRotate()) || (prop == props.PropScale())) {
+				if cascadeloop.CwTextLen(cdx, cdb, computed.SvAtOf(style, sr, se, computed.VfSheet()), computed.SvAtOf(style, sr, se, computed.VfDecl())) > 0 {
+					port.CellsSet(extra, 12, 1)
+					indiv = 1
+				}
+			}
 			if ef >= 0 {
 				if ef < 3 {
 					port.CellsSet(extra, ef, 1)
@@ -1688,6 +1724,9 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 				var xp int32 = usedtext.UtExtraProp(slot)
 				var xw int32 = node
 				xw = suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks)
+				if (indiv == 1) && (slot == 12) {
+					suIndividual(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, v, info, marks)
+				}
 				if suExtraDefault(v, slot) == 0 {
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 133+slot)

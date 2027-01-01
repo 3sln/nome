@@ -25,14 +25,19 @@ pub fn cc_precedence(origin: i32, important: i32) -> i32 {
     // thing important, because the levels a UA cares about enough to
     // shout are accessibility ones and an author must not be able to
     // override them.
+    // 
+    // VT3 (VT-124): THE ANIMATION ORIGIN IS LEVEL 4, between every
+    // normal declaration and every important one (css-cascade-5 6.1):
+    // an animated value beats any normal author rule and loses to any
+    // `!important`. `cc-animation-rank` is its only rank.
     if important == 1 {
         if origin == or_ua() {
-            return 6;
+            return 7;
         }
         if origin == or_user() {
-            return 5;
+            return 6;
         }
-        return 4;
+        return 5;
     }
     if origin == or_author() {
         return 3;
@@ -497,6 +502,14 @@ pub fn cc_rule_slot(ord: &mut crate::port::Cells, owner: &mut crate::port::Cells
     // The layer slot rule `r`'s rank carries: its layer (`owner`) in
     // its origin's order (`ord`) -- `cc-collect-as`'s own reading.
     return ly_slot(ord, crate::port::cells_at(owner, r));
+}
+pub fn cc_animation_rank() -> i32 {
+    // VT3 (VT-124): an animation's declaration's rank -- precedence
+    // 4, above every normal declaration of every origin, context,
+    // tier and layer, and below every important one. One rank for all
+    // of them: an element's animated values come as one block whose
+    // stacking `nome.animate` has already done.
+    return ((4 * 1024) * 2) * cc_layer_span();
 }
 pub fn cc_inline_rank(important: i32) -> i32 {
     // A `style` attribute declaration's rank, `cc-inline`'s: the

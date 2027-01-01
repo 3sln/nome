@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff} .r{height:14px;width:20px;margin:2px 0;background:#124}
+@keyframes go { from { transform: translateX(0px) } to { transform: translateX(200px) } }
+#r1{animation:go 1s linear}
+#r2{animation:go 1s linear 0.5s backwards;background:#a20}
+#r3{animation:go 1s linear -0.5s forwards}
+#r4{animation:go 1s linear 0s 1.5 forwards;background:#a20}
+#r6{animation:go 1s linear 0s 2 reverse both}
+#r7{animation:go 1s linear 0s 2 alternate-reverse forwards;background:#a20}
+#r8{animation:go 0s linear 0.5s both}
+#r9{animation:go 1s linear 0s 0 forwards;background:#a20}
+</style></head><body><div class=r id=r1></div><div class=r id=r2></div><div class=r id=r3></div><div class=r id=r4></div><div class=r id=r6></div><div class=r id=r7></div><div class=r id=r8></div><div class=r id=r9></div></body></html>

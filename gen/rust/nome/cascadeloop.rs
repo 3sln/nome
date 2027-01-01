@@ -1477,6 +1477,34 @@ pub fn cw_inline(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells,
     }
     return which;
 }
+pub fn cw_animated(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
+    // VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s
+    // declaration block for `el` at one time, handed in after its
+    // `style` attribute: `cw-inline`'s match with the animation
+    // origin's rank. Answers its `which`.
+    let which: i32 = cw_decl_facts(cdt, cdx, cdb, cpp, decls, b, toks);
+    let start: i32 = crate::port::cells_len(cdr) / cw_decl_stride();
+    let pos: i32 = cw_pos_of(cel, el);
+    let mut d: i32 = rule_at(rules, at, rf_first_decl());
+    let mut many: i32 = 0;
+    while d >= 0 {
+        crate::port::cells_push(cdr, decl_at(decls, d, df_prop()));
+        crate::port::cells_push(cdr, which);
+        crate::port::cells_push(cdr, d);
+        crate::port::cells_push(cdr, cc_animation_rank());
+        crate::port::cells_push(cdr, or_author());
+        many += 1;
+        d = decl_at(decls, d, df_next());
+    }
+    if (many > 0) && (pos >= 0) {
+        crate::port::cells_push(cmt, pos);
+        crate::port::cells_push(cmt, -1);
+        crate::port::cells_push(cmt, start);
+        crate::port::cells_push(cmt, many);
+        crate::port::cells_push(cmt, 0);
+    }
+    return which;
+}
 pub fn cw_order(cmt: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
     // The matches of positions `lo` to `hi`, grouped by position and
     // in the order they were added within each -- a counting sort,

@@ -144,6 +144,13 @@
       (return 0))
     (return 1)))
 
+(defn ^:pub ^I32 cn-name-at [^Cells names ^I32 i]
+  (comment "Where name `i`'s code points start in the text, and how many:")
+  (comment "for a reader that also sees `nome.dom`'s field names (VT3).")
+  (return (cn-at names i (nf-at))))
+(defn ^:pub ^I32 cn-name-span [^Cells names ^I32 i]
+  (return (cn-at names i (nf-span))))
+
 (defn ^:pub ^I32 cn-find [^Cells names ^Cells text ^Blob b ^I32 from ^I32 to]
   (comment "The index of this name, or -1.")
   (let [^I32 n (cn-count names)

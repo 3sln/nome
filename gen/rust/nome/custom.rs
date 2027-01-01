@@ -77,6 +77,14 @@ pub(crate) fn name_eq(text: &mut crate::port::Cells, at: i32, span: i32, b: &[u8
     }
     return 1;
 }
+pub fn cn_name_at(names: &mut crate::port::Cells, i: i32) -> i32 {
+    // Where name `i`'s code points start in the text, and how many:
+    // for a reader that also sees `nome.dom`'s field names (VT3).
+    return cn_at(names, i, nf_at());
+}
+pub fn cn_name_span(names: &mut crate::port::Cells, i: i32) -> i32 {
+    return cn_at(names, i, nf_span());
+}
 pub fn cn_find(names: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], from: i32, to: i32) -> i32 {
     // The index of this name, or -1.
     let n: i32 = cn_count(names);

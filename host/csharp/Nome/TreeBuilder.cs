@@ -27,6 +27,8 @@ public sealed class TreeBuilder {
     internal int doc;
     internal bool quirks;
     private bool used, finished;
+    // The animations a scene's frame cascades with (VT3).
+    internal AnimRun anim;
 
     /// <summary>A document; <paramref name="xml"/> makes it an XML document.</summary>
     public TreeBuilder(bool xml) {

@@ -1663,6 +1663,18 @@
           (set i (+ i 1)))))
   (return (cells-len out)))
 
+(defn ^:pub ^I32 vt-group-time [^Cells cues ^Cells order ^I32 count ^:mut ^Cells out]
+  (comment "VT3: the time of the event group whose events end at `count` (a")
+  (comment "`vt-group-ends` count), into `out` at 0 -- the cue time an")
+  (comment "animation that group starts is started at (SPEC-VT 3.5); 0 for")
+  (comment "the base document, count 0.")
+  (if (<= count 0)
+    (do (vt-put out 0 (i64 0) (i64 1)) (return 0)))
+  (let [^I32 e (cells-at order (- count 1))
+        ^I32 ea (+ (* (tl-ev-cue e) (tc-stride)) (tl-ev-time e))]
+    (vt-put out 0 (vt-num cues ea) (vt-den cues ea))
+    (return 1)))
+
 (defn ^:pub ^I32 vt-page-one [^Blob f]
   (comment "How many bytes of output file `f` are its first page (SPEC-VT")
   (comment "5: a frame is page 1): a PNG output is one datastream a page, so")

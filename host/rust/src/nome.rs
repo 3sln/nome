@@ -89,6 +89,8 @@ use crate::nome::pull;
 use crate::nome::emitloop;
 use crate::nome::emitfile;
 use crate::nome::cascadeloop;
+use crate::nome::animate;
+use crate::nome::keyframes;
 use crate::nome::substitute;
 use crate::nome::pagectx;
 use crate::nome::cascade;
@@ -2661,6 +2663,12 @@ pub struct Document {
     /// `sheets`. Rebuilt every cascade, because the cascade runs twice and an
     /// attribute that stopped applying must stop existing.
     inline: Vec<Sheet>,
+    /// The render time's animations (VT3), `None` for a print render; and
+    /// the animation blocks the second cascade pass hands in, with their
+    /// elements.
+    anim: Option<AnimRun>,
+    asheets: Vec<Sheet>,
+    aels: Vec<i32>,
     style: port::Cells,
     /// A chain per (element, property) over `style`, built once the arena
     /// is finished. An empty one means "scan".
@@ -2841,6 +2849,9 @@ impl Document {
             quirks: false,
             sheets: Vec::new(),
             inline: Vec::new(),
+            anim: None,
+            asheets: Vec::new(),
+            aels: Vec::new(),
             style: port::Cells::new(),
             style_index: port::Cells::new(),
             pstyle: Vec::new(),
@@ -4083,10 +4094,21 @@ impl Engine {
     /// comment in as the document's first child, which a parsed document has
     /// had prepended to its source instead.
     fn parse_built(&self, mut t: TreeBuilder, prepended: bool, insert: bool) -> Document {
+        // THE `time` SETTING'S ANIMATIONS (VT3): their start times are read
+        // off the unmorphed tree's scene, so it is taken before the morph.
+        let mut run = t.anim.take();
+        let scene_run = run.is_some();
+        if !self.cfg.vt_time.is_empty() {
+            run = Some(self.time_run(&t, prepended));
+        }
         // THE `time` SETTING (VT1): the document's timeline applied to the
         // parsed tree before stage 0, so the morphed tree is what expands.
         self.cfg.morph_for(&mut t);
+        if let Some(r) = run.as_mut() {
+            if !scene_run { r.fixed = dom::node_count(&mut t.nodes); }
+        }
         let mut d = Document::empty(self.cfg.clone());
+        d.anim = run;
         d.nodes = t.nodes;
         d.attrs = t.attrs;
         d.text = t.text;
@@ -4743,6 +4765,23 @@ impl Engine {
     }
 
     fn cascade_once(&self, d: &mut Document) {
+        d.asheets.clear();
+        d.aels.clear();
+        self.cascade_pass(d);
+        // VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
+        // animated element's values at the animation origin; the Go half has
+        // why.
+        if d.anim.is_some() {
+            let (sheets, els) = self.anim_blocks(d);
+            if !sheets.is_empty() {
+                d.asheets = sheets;
+                d.aels = els;
+                self.cascade_pass(d);
+            }
+        }
+    }
+
+    fn cascade_pass(&self, d: &mut Document) {
         d.pstyle.clear();
         d.ut_text.clear();
         port::cells_drop(&mut d.ut_rows, 0);
@@ -4807,6 +4846,11 @@ impl Engine {
                 cascadeloop::cw_inline(cel, cin, cdr, cdx, cdb, cpp, &mut d.cdt,
                                        rules, decls, src, toks, *at, inline_el[k]);
             }
+            for k in 0..d.asheets.len() {
+                let Sheet { src, rules, decls, toks, at, .. } = &mut d.asheets[k];
+                cascadeloop::cw_animated(cel, cin, cdr, cdx, cdb, cpp, &mut d.cdt,
+                                         rules, decls, src, toks, *at, d.aels[k]);
+            }
             let n = cascadeloop::cw_batches_begin(cel, cpp, cin, cph, &mut d.style);
             let mut lo = 0;
             while lo < n {
@@ -4843,6 +4887,11 @@ impl Engine {
             let Sheet { src, rules, decls, toks, at, .. } = &mut d.inline[k];
             cascadeloop::cw_inline(cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt,
                                    rules, decls, src, toks, *at, inline_el[k]);
+        }
+        for k in 0..d.asheets.len() {
+            let Sheet { src, rules, decls, toks, at, .. } = &mut d.asheets[k];
+            cascadeloop::cw_animated(cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt,
+                                     rules, decls, src, toks, *at, d.aels[k]);
         }
         cascadeloop::cw_cascade(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
                                 &mut d.nodes, &mut d.style,
@@ -7515,6 +7564,8 @@ pub struct TreeBuilder {
     /// The HTML the tree was parsed from, for a timeline diagnostic's place
     /// (VT1); empty for a built tree.
     src: Vec<u8>,
+    /// The animations a scene's frame cascades with (VT3).
+    anim: Option<AnimRun>,
 }
 
 impl TreeBuilder {
@@ -7522,7 +7573,7 @@ impl TreeBuilder {
     pub fn new(xml: bool) -> TreeBuilder {
         let mut nodes = port::Cells::new();
         let doc = dombuild::db_document(&mut nodes, if xml { 1 } else { 0 });
-        TreeBuilder { nodes, attrs: port::Cells::new(), text: port::Cells::new(), doc, xml, quirks: false, finished: false, src: Vec::new() }
+        TreeBuilder { nodes, attrs: port::Cells::new(), text: port::Cells::new(), doc, xml, quirks: false, finished: false, src: Vec::new(), anim: None }
     }
     /// The document node, the parent of the root element.
     pub fn document(&self) -> i32 { self.doc }
@@ -7592,7 +7643,7 @@ impl Compiler for HtmlCompiler {
 
 fn compile_html(b: &[u8]) -> TreeBuilder {
     let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
-                              doc: 0, xml: false, quirks: false, finished: true, src: b.to_vec() };
+                              doc: 0, xml: false, quirks: false, finished: true, src: b.to_vec(), anim: None };
     // THE STATE ARENA IS KEPT, not handed over fresh and dropped: the
     // builder decides the document's quirks mode while parsing and writes
     // it into `st-doc-quirks`. D571.
@@ -7638,7 +7689,7 @@ impl Compiler for XhtmlCompiler {
 fn xhtml_compile(source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> {
     {
         let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
-                                  doc: 0, xml: true, quirks: false, finished: true, src: Vec::new() };
+                                  doc: 0, xml: true, quirks: false, finished: true, src: Vec::new(), anim: None };
         let mut err = port::Cells::new();
         if crate::nome::xmlread::xr_document(source, &mut t.nodes, &mut t.attrs, &mut t.text, &mut err) < 0 {
             let mut text = Vec::new();
@@ -8238,9 +8289,142 @@ impl Config {
     }
 }
 
+
+// VT3: CSS ANIMATIONS AT A RENDER TIME (VT-127). The Go half's `animate.go`
+// has the long comments; this half keeps the ledgers and loops.
+
+/// A ledger and its names (`am-fold`).
+#[derive(Clone)]
+struct AnimLedger { cells: port::Cells, b: Vec<u8> }
+
+impl AnimLedger {
+    fn empty() -> AnimLedger { AnimLedger { cells: port::Cells::new(), b: Vec::new() } }
+}
+
+/// A document's animations at one render time: the time, the timeline
+/// tree's node count (the keys), the previous event group's ledger (`None`:
+/// the empty one) and this group's start time; the cascade answers the
+/// ledger it folded, or `missing` when `prev` was wanted and absent. A
+/// `facts` run folds and animates nothing.
+#[derive(Clone)]
+struct AnimRun {
+    tn: i64, td: i64, fixed: i32, gn: i64, gd: i64,
+    prev: Option<AnimLedger>, want: bool, facts: bool,
+    folded: Option<AnimLedger>, missing: bool,
+}
+
+/// A plain time (a `Time`'s text) as an exact rational.
+fn time_rational(text: &str) -> (i64, i64) {
+    use crate::nome::vtime;
+    let mut c = port::Cells::new();
+    if vtime::vt_parse(text.as_bytes(), 0, text.len() as i32, 0, 1, &mut c, 0) != vtime::vr_ok() {
+        panic!("vt-time: `{}` is not a time", text);
+    }
+    (vtime::vt_num(&mut c, 0), vtime::vt_den(&mut c, 0))
+}
+
+/// The run of a document with no timeline at `at`: every animation started
+/// at 0 (SPEC-VT 3.5).
+fn base_run(at: &str) -> AnimRun {
+    let (tn, td) = time_rational(at);
+    AnimRun { tn, td, fixed: 0, gn: 0, gd: 1, prev: None, want: false, facts: false,
+              folded: None, missing: false }
+}
+
+/// Does the text say `keyframes` in any case?
+fn mentions_keyframes(b: &[u8]) -> bool {
+    b.to_ascii_lowercase().windows(9).any(|w| w == b"keyframes")
+}
+
+impl Engine {
+    /// The animation step between the two cascades: the document's
+    /// `@keyframes`, its elements' facts, the ledger its run folds them
+    /// into, and each animated element's block at the run's time, parsed as
+    /// a style attribute is. Nothing without a `@keyframes` rule.
+    fn anim_blocks(&self, d: &mut Document) -> (Vec<Sheet>, Vec<i32>) {
+        let (mut kt, mut kf, mut kd, mut kb) = (port::Cells::new(), port::Cells::new(), port::Cells::new(), Vec::new());
+        for i in 0..d.sheets.len() {
+            let Sheet { src, rules, toks, applies, owner, origin, .. } = &mut d.sheets[i];
+            let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
+            keyframes::kf_sheet(&mut kt, &mut kf, &mut kd, &mut kb, rules, toks, src, applies, owner,
+                &mut d.ords[oi].1, *origin, &mut d.cnames, &mut d.ctext, &mut d.pcseen);
+        }
+        if keyframes::kf_rules(&mut kt) == 0 { return (Vec::new(), Vec::new()); }
+        keyframes::kf_finish(&mut kt, &mut kb);
+        let fixed = d.anim.as_ref().map_or(0, |r| r.fixed);
+        let (mut keys, mut facts, mut fb) = (port::Cells::new(), port::Cells::new(), Vec::new());
+        animate::am_keys(&mut d.nodes, fixed, &mut keys);
+        {
+            let [cel, _, _, cdx, cdb, ..] = &mut d.cw;
+            animate::am_facts(&mut d.style, &mut d.style_index, &mut d.nodes, &mut d.cnames, &mut d.ctext,
+                &mut d.cdt, cdx, cdb, cel, &mut keys, &mut facts, &mut fb);
+        }
+        let r = d.anim.as_mut().unwrap();
+        if r.want {
+            r.missing = true;
+            return (Vec::new(), Vec::new());
+        }
+        let mut old = r.prev.clone().unwrap_or_else(AnimLedger::empty);
+        let mut l = AnimLedger::empty();
+        animate::am_fold(&mut old.cells, &mut old.b, &mut facts, &mut fb, r.gn, r.gd, &mut l.cells, &mut l.b);
+        r.folded = Some(l.clone());
+        if r.facts { return (Vec::new(), Vec::new()); }
+        let (tn, td) = (r.tn, r.td);
+        let (mut out, mut idx) = (Vec::new(), port::Cells::new());
+        let n = {
+            let [_, _, _, cdx, cdb, ..] = &mut d.cw;
+            animate::am_blocks(&mut d.style, &mut d.style_index, &mut d.nodes, &mut d.cnames, &mut d.ctext,
+                &mut d.cdt, cdx, cdb, &mut kt, &mut kf, &mut kd, &mut kb, &mut l.cells, &mut l.b, tn, td,
+                &mut out, &mut idx)
+        };
+        let (mut sheets, mut els) = (Vec::new(), Vec::new());
+        for i in 0..n {
+            let at = port::cells_at(&idx, i * 3 + 1) as usize;
+            let size = port::cells_at(&idx, i * 3 + 2) as usize;
+            let mut is = placeholder();
+            is.loaded = true;
+            is.inline = true;
+            let mut src = Vec::new();
+            is.at = resolvesheet::rb_style_attr(&out[at..at + size], &mut src, &mut is.rules, &mut is.decls,
+                &mut is.sels, &mut is.toks, &mut d.cnames, &mut d.ctext, &mut d.pcseen);
+            if is.at < 0 { continue; }
+            is.src = src;
+            sheets.push(is);
+            els.push(port::cells_at(&idx, i * 3));
+        }
+        (sheets, els)
+    }
+
+    /// The `time` setting's run: a document with a timeline and a
+    /// `@keyframes` rule in its text or its timeline's has its animations
+    /// started as its scene starts them; any other's start at 0.
+    fn time_run(&self, t: &TreeBuilder, prepended: bool) -> AnimRun {
+        let at = Time { text: self.cfg.vt_time.clone() };
+        let tl = self.cfg.vt_timeline.clone();
+        if !mentions_keyframes(&t.src) && !tl.as_ref().map_or(false, |x| mentions_keyframes(x.as_bytes())) {
+            return base_run(&at.text);
+        }
+        let c = TreeBuilder { nodes: t.nodes.clone(), attrs: t.attrs.clone(), text: t.text.clone(), doc: t.doc,
+                              xml: t.xml, quirks: t.quirks, finished: true, src: t.src.clone(), anim: None };
+        let sc = self.scene_of(c, &t.src, tl.as_deref(), prepended);
+        if !sc.has || !sc.refusal.is_empty() { return base_run(&at.text); }
+        let mut g = sc.lock();
+        let se = match sc.engine_for(&mut g, &HashMap::new(), false) {
+            Ok(se) => se,
+            Err(_) => return base_run(&at.text),
+        };
+        let count = sc.due(&mut g, &at);
+        sc.ledgers_to(&mut g, &se, sc.prev_count(count));
+        sc.run(&mut g, &se, count, &at, 0, false)
+    }
+}
+
 struct SceneEngine {
     e: Engine,
     m: Medium,
+    /// The animation ledger after each event count (VT3), folded as frames
+    /// and facts documents cascade.
+    ledgers: RefCell<HashMap<i32, AnimLedger>>,
 }
 
 /// A planned batch of frames (see `Scene::batch`).
@@ -8249,6 +8433,9 @@ pub struct FrameBatch {
     plan: Vec<(i32, Vec<usize>)>,
     times: Vec<Time>,
     next: usize,
+    /// Where the last frame was taken from and the indices it found there,
+    /// for `again` (VT3 splits a count's indices by fingerprint).
+    last: Option<(usize, Vec<usize>)>,
 }
 
 impl FrameBatch {
@@ -8256,7 +8443,10 @@ impl FrameBatch {
     /// the Wasm binding, whose deferring resolver can only fetch what a frame
     /// wanted once the frame has been made without it.
     pub(crate) fn again(&mut self) {
-        if self.next > 0 { self.next -= 1; }
+        if let Some((n, indices)) = self.last.take() {
+            self.next = n;
+            self.plan[n].1 = indices;
+        }
     }
 }
 
@@ -8287,6 +8477,8 @@ pub struct Scene {
     width: i32,
     height: i32,
     refusal: String,
+    /// Each event group's count (`vt-group-ends`), ascending (VT3).
+    ends: Vec<i32>,
     inner: std::sync::Mutex<SceneInner>,
 }
 
@@ -8301,10 +8493,16 @@ impl Engine {
     }
 
     fn scene_unguarded(&self, source: &str, timeline: Option<&str>) -> Scene {
-        use crate::nome::morph as mf;
         let _scope = self.scope();
         let rc = self.registry_comment();
-        let mut t = compile_html(format!("{}{}", rc, source).as_bytes());
+        let t = compile_html(format!("{}{}", rc, source).as_bytes());
+        self.scene_of(t, source.as_bytes(), timeline, !rc.is_empty())
+    }
+
+    /// A scene of a built, unmorphed tree: `scene`'s, or the `time`
+    /// setting's own (VT3).
+    fn scene_of(&self, mut t: TreeBuilder, source: &[u8], timeline: Option<&str>, prepended: bool) -> Scene {
+        use crate::nome::morph as mf;
         let strict = if self.cfg.vt_strict { 1 } else { 0 };
         let (explicit, has): (&[u8], i32) = match (timeline, &self.cfg.vt_timeline) {
             (Some(x), _) => (x.as_bytes(), 1),
@@ -8321,12 +8519,13 @@ impl Engine {
             checkpoints: Vec::new(), work: None, engines: HashMap::new() };
         let mut marks = port::Cells::new();
         let w = &mut inner.walk;
-        let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, doc, source.as_bytes(),
+        let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, doc, source,
             explicit, has, &mut pool, &mut loads, &mut diag, &mut refusal, &mut facts, &mut w.body, &mut w.t,
             &mut w.hd, &mut marks, &mut w.cue, &mut w.order);
         let (mut width, mut height) = (0, 0);
         let mut checkpoints = Vec::new();
         let mut has_tl = false;
+        let mut ends = Vec::new();
         if r == 0 {
             has_tl = true;
             width = port::cells_at(&facts, mf::mf_width());
@@ -8338,6 +8537,7 @@ impl Engine {
             mf::vt_group_ends(&mut inner.walk.cue, &mut inner.walk.order, &mut groups);
             for g in 0..port::cells_len(&groups) {
                 let to = port::cells_at(&groups, g);
+                ends.push(to);
                 if !w.apply(doc, &mut inner.walk, to, strict, &mut diag, &mut refusal) {
                     r = -1;
                     break;
@@ -8354,8 +8554,8 @@ impl Engine {
         if width <= 0 || height <= 0 { width = self.cfg.vt_width; height = self.cfg.vt_height; }
         if width <= 0 || height <= 0 { width = 1920; height = 1080; }
         inner.diags = parse_diagnostics(&diag);
-        Scene { cfg: self.cfg.clone(), doc, quirks: t.quirks, prepended: !rc.is_empty(), strict,
-                has: has_tl, width, height, refusal, inner: std::sync::Mutex::new(inner) }
+        Scene { cfg: self.cfg.clone(), doc, quirks: t.quirks, prepended, strict,
+                has: has_tl, width, height, refusal, ends, inner: std::sync::Mutex::new(inner) }
     }
 }
 
@@ -8384,7 +8584,7 @@ impl SceneInner {
         let c = w.clone_state();
         self.work = Some(w);
         TreeBuilder { nodes: c.nodes, attrs: c.attrs, text: c.text, doc: sc.doc, xml: false,
-                      quirks: sc.quirks, finished: true, src: Vec::new() }
+                      quirks: sc.quirks, finished: true, src: Vec::new(), anim: None }
     }
 }
 
@@ -8450,7 +8650,7 @@ impl Scene {
         c.sheets.push((format!("@page{{size:{}px {}px;margin:0}}", self.width, self.height), 0));
         let se = Rc::new(SceneEngine { e: Engine::new(&c),
             m: Medium { inline: self.width * 64, first_room: self.height * 64, next_room: self.height * 64,
-                        mode: 0, dir: 0 } });
+                        mode: 0, dir: 0 }, ledgers: RefCell::new(HashMap::new()) });
         g.engines.insert(key, se.clone());
         Ok(se)
     }
@@ -8463,11 +8663,21 @@ impl Scene {
             let mut g = self.lock();
             let se = self.engine_for(&mut g, &HashMap::new(), false)?;
             let count = self.due(&mut g, t);
-            let tb = g.state_at(self, count);
             let _scope = se.e.scope();
-            let mut d = se.e.expand_built_with(tb, self.prepended, GenMemo::default());
-            d.resolve_unguarded(&se.e);
-            Ok(d)
+            loop {
+                let mut tb = g.state_at(self, count);
+                let fixed = dom::node_count(&mut tb.nodes);
+                tb.anim = Some(self.run(&mut g, &se, count, t, fixed, false));
+                let mut d = se.e.expand_built_with(tb, self.prepended, GenMemo::default());
+                if d.anim.as_ref().map_or(false, |r| r.missing) {
+                    let prev = self.prev_count(count);
+                    self.ledgers_to(&mut g, &se, prev);
+                    continue;
+                }
+                self.keep(&se, count, &d);
+                d.resolve_unguarded(&se.e);
+                return Ok(d);
+            }
         })?
     }
 
@@ -8512,7 +8722,7 @@ impl Scene {
         guarded(|| {
             let mut g = self.lock();
             if times.is_empty() {
-                return Ok(FrameBatch { se: None, plan: Vec::new(), times: Vec::new(), next: 0 });
+                return Ok(FrameBatch { se: None, plan: Vec::new(), times: Vec::new(), next: 0, last: None });
             }
             let se = self.engine_for(&mut g, settings, true)?;
             let mut by_count: HashMap<i32, Vec<usize>> = HashMap::new();
@@ -8527,7 +8737,7 @@ impl Scene {
             rest.sort();
             let plan = std::iter::once(first).chain(rest)
                 .map(|c| (c, by_count.remove(&c).unwrap_or_default())).collect();
-            Ok(FrameBatch { se: Some(se), plan, times: times.to_vec(), next: 0 })
+            Ok(FrameBatch { se: Some(se), plan, times: times.to_vec(), next: 0, last: None })
         })?
     }
 
@@ -8540,19 +8750,108 @@ impl Scene {
             if b.next >= b.plan.len() { return None; }
             let se = b.se.clone()?;
             let mut g = self.lock();
-            let (count, indices) = (b.plan[b.next].0, b.plan[b.next].1.clone());
+            let (count, mut indices) = (b.plan[b.next].0, b.plan[b.next].1.clone());
+            b.last = Some((b.next, indices.clone()));
             let at = b.times[indices[0]].clone();
             let frame = self.frame(&mut g, &se, count, &at);
+            // TWO TIMES SHARE A FRAME when their states are the same and so
+            // is every animation's phase, iteration and progress (VT3,
+            // VT-128); the rest of the count's times stay planned.
+            let ledger = se.ledgers.borrow().get(&count).cloned();
+            if let Some(l) = ledger {
+                let mut cells = l.cells;
+                let print = |cells: &mut port::Cells, t: &Time| {
+                    let (tn, td) = time_rational(&t.text);
+                    let mut out = port::Cells::new();
+                    animate::am_print(cells, tn, td, &mut out);
+                    out
+                };
+                let mut first = print(&mut cells, &at);
+                let (mut same, mut rest) = (Vec::new(), Vec::new());
+                for i in indices {
+                    let mut p = print(&mut cells, &b.times[i]);
+                    if animate::am_same(&mut first, &mut p) == 1 { same.push(i); } else { rest.push(i); }
+                }
+                if !rest.is_empty() {
+                    b.plan[b.next].1 = rest;
+                    return Some((same, frame));
+                }
+                indices = same;
+            }
             b.next += 1;
             Some((indices, frame))
         })
     }
 
+    /// The event count of the group before `count`'s: -1 for the base
+    /// document (count 0), 0 for the first group.
+    fn prev_count(&self, count: i32) -> i32 {
+        if count <= 0 { return -1; }
+        let mut prev = 0;
+        for &c in &self.ends { if c < count { prev = c; } }
+        prev
+    }
+
+    /// The animation run of the state at `count` rendered at `at` (VT3).
+    fn run(&self, g: &mut SceneInner, se: &SceneEngine, count: i32, at: &Time, fixed: i32, facts: bool) -> AnimRun {
+        use crate::nome::vtime;
+        let (tn, td) = time_rational(&at.text);
+        let mut gt = port::Cells::new();
+        crate::nome::morph::vt_group_time(&mut g.walk.cue, &mut g.walk.order, count, &mut gt);
+        let mut r = AnimRun { tn, td, fixed, gn: vtime::vt_num(&mut gt, 0), gd: vtime::vt_den(&mut gt, 0),
+                              prev: None, want: false, facts, folded: None, missing: false };
+        let prev = self.prev_count(count);
+        if prev >= 0 {
+            r.prev = se.ledgers.borrow().get(&prev).cloned();
+            r.want = r.prev.is_none();
+        }
+        r
+    }
+
+    /// Records the ledger `d`'s cascade folded for `count`.
+    fn keep(&self, se: &SceneEngine, count: i32, d: &Document) {
+        if let Some(l) = d.anim.as_ref().and_then(|r| r.folded.clone()) {
+            se.ledgers.borrow_mut().insert(count, l);
+        }
+    }
+
+    /// Folds every group's ledger up to `count` that no frame has: each
+    /// state cascaded for its facts alone, in event order.
+    fn ledgers_to(&self, g: &mut SceneInner, se: &SceneEngine, count: i32) {
+        let mut chain = Vec::new();
+        let mut c = count;
+        while c >= 0 && !se.ledgers.borrow().contains_key(&c) {
+            chain.push(c);
+            c = self.prev_count(c);
+        }
+        for &c in chain.iter().rev() {
+            let mut tb = g.state_at(self, c);
+            let fixed = dom::node_count(&mut tb.nodes);
+            tb.anim = Some(self.run(g, se, c, &Time { text: "0s".to_string() }, fixed, true));
+            let e = &se.e;
+            let _scope = e.scope();
+            let d = e.expand_built_with(tb, self.prepended, GenMemo::default());
+            self.keep(se, c, &d);
+            // A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
+            se.ledgers.borrow_mut().entry(c).or_insert_with(AnimLedger::empty);
+        }
+    }
+
     fn frame(&self, g: &mut SceneInner, se: &SceneEngine, count: i32, at: &Time) -> Vec<u8> {
-        let tb = g.state_at(self, count);
         let e = &se.e;
         let _scope = e.scope();
-        let mut d = e.expand_built_with(tb, self.prepended, GenMemo::default());
+        let mut d = loop {
+            let mut tb = g.state_at(self, count);
+            let fixed = dom::node_count(&mut tb.nodes);
+            tb.anim = Some(self.run(g, se, count, at, fixed, false));
+            let d = e.expand_built_with(tb, self.prepended, GenMemo::default());
+            if d.anim.as_ref().map_or(false, |r| r.missing) {
+                self.ledgers_to(g, se, self.prev_count(count));
+                continue;
+            }
+            self.keep(se, count, &d);
+            break d;
+        };
         d.render_owned = true;
         d.resolve_unguarded(e);
         let mut p = e.project_unguarded(&mut d, se.m);

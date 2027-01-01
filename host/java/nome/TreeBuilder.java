@@ -29,6 +29,8 @@ public final class TreeBuilder {
     final boolean xml;
     boolean quirks;
     private boolean used, finished;
+    /** The animations a scene's frame cascades with (VT3). */
+    AnimRun anim;
 
     /** A document; {@code xml} makes it an XML document. */
     public TreeBuilder(boolean xml) {

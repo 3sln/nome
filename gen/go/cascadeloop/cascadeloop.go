@@ -1587,6 +1587,35 @@ func CwInline(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells
 	return which
 }
 
+func CwAnimated(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, at int32, el int32) int32 {
+	// VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s
+	// declaration block for `el` at one time, handed in after its
+	// `style` attribute: `cw-inline`'s match with the animation
+	// origin's rank. Answers its `which`.
+	var which int32 = cwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks)
+	var start int32 = port.CellsLen(cdr) / CwDeclStride()
+	var pos int32 = CwPosOf(cel, el)
+	var d int32 = sheet.RuleAt(rules, at, sheet.RfFirstDecl())
+	var many int32 = 0
+	for d >= 0 {
+		port.CellsPush(cdr, sheet.DeclAt(decls, d, sheet.DfProp()))
+		port.CellsPush(cdr, which)
+		port.CellsPush(cdr, d)
+		port.CellsPush(cdr, cascade.CcAnimationRank())
+		port.CellsPush(cdr, cascade.OrAuthor())
+		many += 1
+		d = sheet.DeclAt(decls, d, sheet.DfNext())
+	}
+	if (many > 0) && (pos >= 0) {
+		port.CellsPush(cmt, pos)
+		port.CellsPush(cmt, -1)
+		port.CellsPush(cmt, start)
+		port.CellsPush(cmt, many)
+		port.CellsPush(cmt, 0)
+	}
+	return which
+}
+
 func CwOrder(cmt *port.Cells, cor *port.Cells, lo int32, hi int32) int32 {
 	cmtV := cmt.V
 	// The matches of positions `lo` to `hi`, grouped by position and

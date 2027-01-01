@@ -1,0 +1,91 @@
+;; VT3's interpolation laws (`nome.interp`, VT-123): each animation type's
+;; pairing of two values, as text, against what css-values-4 3.2,
+;; css-color-4 12, css-transforms-2 14-17, filter-effects-1 11,
+;; css-backgrounds-3 and web-animations-1 5.1 say the value at p is --
+;; written out by hand, not read back from the code.
+(ns nome.interptest
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-bytes bytes-len bytes-at]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [blob-len blob-u8]]
+            [nome.interp :refer [ip-mix ip-add ip-individual]]
+            [kin.lang :refer [defn comment return let set while if do and or + - * < <= > >= == != quot]]))
+
+(defn ^I64 q [^I32 num ^I32 den]
+  (return (quot (* (i64 num) (i64 1073741824)) (i64 den))))
+
+(defn ^I32 same [^Bytes got ^Blob want]
+  (if (!= (bytes-len got) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len got))
+      (do (if (!= (bytes-at got i) (blob-u8 want i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 mix [^I32 kind ^Blob a ^Blob b ^I64 p ^Blob want]
+  (let [^Bytes out (new-bytes) ^Blob cc (text-blob "red")]
+    (ip-mix out kind a 0 (blob-len a) b 0 (blob-len b) p cc 0 (blob-len cc))
+    (return (same out want))))
+
+(defn ^I32 add [^I32 kind ^I32 acc ^Blob a ^Blob b ^Blob want]
+  (let [^Bytes out (new-bytes) ^Blob cc (text-blob "red")]
+    (ip-add out kind acc a 0 (blob-len a) b 0 (blob-len b) cc 0 (blob-len cc))
+    (return (same out want))))
+
+(defn ^I32 indiv [^Blob tr ^Blob ro ^Blob sc ^Blob tf ^Blob want]
+  (let [^Bytes out (new-bytes)]
+    (ip-individual out tr ro sc tf)
+    (return (same out want))))
+
+(deftest test-interpolation
+  (assert-eq (mix 2 (text-blob "0") (text-blob "1") (q 1 4) (text-blob "0.25")) 1 "numbers at a quarter")
+  (assert-eq (mix 2 (text-blob "10px") (text-blob "20px") (q 1 2) (text-blob "15px")) 1 "same unit")
+  (assert-eq (mix 2 (text-blob "10px") (text-blob "50%") (q 1 2) (text-blob "calc(10px * 0.5 + 50% * 0.5)")) 1 "length against percentage is calc()")
+  (assert-eq (mix 2 (text-blob "10px") (text-blob "50%") (q 1 4) (text-blob "calc(10px * 0.75 + 50% * 0.25)")) 1 "and its weights are 1 - p and p")
+  (assert-eq (mix 2 (text-blob "0") (text-blob "2em") (q 1 4) (text-blob "0.5em")) 1 "a unitless zero takes the other unit")
+  (assert-eq (mix 2 (text-blob "red") (text-blob "blue") (q 1 4) (text-blob "color-mix(in srgb, red 75%, blue)")) 1 "legacy colours mix in srgb")
+  (assert-eq (mix 2 (text-blob "red") (text-blob "lab(50 20 20)") (q 1 2) (text-blob "color-mix(in oklab, red 50%, lab(50 20 20))")) 1 "other colours in oklab")
+  (assert-eq (mix 2 (text-blob "currentcolor") (text-blob "blue") (q 1 2) (text-blob "color-mix(in srgb, red 50%, blue)")) 1 "currentcolor is the element's colour")
+  (assert-eq (mix 2 (text-blob "1s") (text-blob "500ms") (q 1 2) (text-blob "0.75s")) 1 "times meet in seconds")
+  (assert-eq (mix 2 (text-blob "auto") (text-blob "10px") (q 2 5) (text-blob "auto")) 1 "no common skeleton: the start before 50%")
+  (assert-eq (mix 2 (text-blob "auto") (text-blob "10px") (q 1 2) (text-blob "10px")) 1 "and the end from 50%")
+  (assert-eq (mix 3 (text-blob "1") (text-blob "4") (q 1 2) (text-blob "3")) 1 "integers round half up")
+  (assert-eq (mix 4 (text-blob "hidden") (text-blob "visible") (q 1 10) (text-blob "visible")) 1 "visibility: visible inside the interval")
+  (assert-eq (mix 5 (text-blob "none") (text-blob "rotate(90deg)") (q 1 2) (text-blob "rotate(45deg)")) 1 "none pads with identities")
+  (assert-eq (mix 5 (text-blob "translateX(10px)") (text-blob "translate(20px, 30px)") (q 1 2) (text-blob "translate(15px, 15px)")) 1 "functions raised to a primitive")
+  (assert-eq (mix 5 (text-blob "scale(2)") (text-blob "none") (q 1 2) (text-blob "scale(1.5, 1.5)")) 1 "scale's identity is 1")
+  (assert-eq (mix 5 (text-blob "rotate(1turn)") (text-blob "rotate(0deg)") (q 1 2) (text-blob "rotate(180deg)")) 1 "angles meet in degrees")
+  (assert-eq (mix 5 (text-blob "rotate(10deg)") (text-blob "scale(2)") (q 1 4) (text-blob "rotate(10deg)")) 1 "mismatched functions: discrete")
+  (assert-eq (mix 6 (text-blob "none") (text-blob "blur(10px) brightness(50%)") (q 1 2) (text-blob "blur(5px) brightness(0.75)")) 1 "filters pad with initial values")
+  (assert-eq (mix 7 (text-blob "none") (text-blob "5px 5px 10px red") (q 1 2) (text-blob "color-mix(in srgb, transparent 50%, red) 2.5px 2.5px 5px 0px")) 1 "shadows pad with transparent")
+  (assert-eq (mix 7 (text-blob "inset 1px 1px blue") (text-blob "2px 2px red") (q 1 2) (text-blob "2px 2px red")) 1 "inset against outset: discrete")
+  (assert-eq (mix 8 (text-blob "circle(10px)") (text-blob "circle(20px at left top)") (q 1 2) (text-blob "circle(15px at 25% 25%)")) 1 "shape defaults written out")
+  (assert-eq (mix 8 (text-blob "inset(10px)") (text-blob "inset(20px 30px)") (q 1 2) (text-blob "inset(15px 20px 15px 20px)")) 1 "inset expands to four")
+  (assert-eq (mix 9 (text-blob "left top") (text-blob "right bottom") (q 1 2) (text-blob "50% 50%")) 1 "position keywords as percentages")
+  (assert-eq (mix 10 (text-blob "10px") (text-blob "20px 30px") (q 1 2) (text-blob "20px 30px")) 1 "a size's auto is discrete")
+  (assert-eq (mix 11 (text-blob "none") (text-blob "10px 20px") (q 1 2) (text-blob "5px 10px")) 1 "translate: none is 0px 0px")
+  (assert-eq (mix 12 (text-blob "none") (text-blob "90deg") (q 1 2) (text-blob "45deg")) 1 "rotate")
+  (assert-eq (mix 13 (text-blob "none") (text-blob "2") (q 1 2) (text-blob "1.5 1.5")) 1 "scale: one value is both")
+  (assert-eq (mix 13 (text-blob "50%") (text-blob "2 3") (q 1 2) (text-blob "1.25 1.75")) 1 "scale's percentage is its number")
+  (assert-eq (mix 2 (text-blob "10px") (text-blob "20px") (q -1 2) (text-blob "5px")) 1 "extrapolates below 0")
+  (assert-eq (mix 2 (text-blob "10px") (text-blob "20px") (q 3 2) (text-blob "25px")) 1 "and above 1")
+  (assert-eq (add 2 0 (text-blob "10px") (text-blob "20px") (text-blob "30px")) 1 "add sums")
+  (assert-eq (add 2 0 (text-blob "10px") (text-blob "2em") (text-blob "calc(10px + 2em)")) 1 "mixed units sum in calc()")
+  (assert-eq (add 2 0 (text-blob "red") (text-blob "rgb(0 0 255 / 0.5)") (text-blob "rgb(255 0 255 / 1)")) 1 "colours add channel by channel, clamped")
+  (assert-eq (add 5 0 (text-blob "rotate(10deg)") (text-blob "scale(2)") (text-blob "rotate(10deg) scale(2)")) 1 "transform add concatenates")
+  (assert-eq (add 5 1 (text-blob "rotate(10deg) scale(2)") (text-blob "rotate(20deg) scale(3)") (text-blob "rotate(30deg) scale(4, 4)")) 1 "accumulate: scale is x + y - 1")
+  (assert-eq (add 6 0 (text-blob "blur(1px)") (text-blob "blur(2px)") (text-blob "blur(1px) blur(2px)")) 1 "filter add concatenates")
+  (assert-eq (add 7 0 (text-blob "1px 1px red") (text-blob "2px 2px blue") (text-blob "1px 1px red, 2px 2px blue")) 1 "shadow add concatenates")
+  (assert-eq (add 13 0 (text-blob "2") (text-blob "3") (text-blob "6 6")) 1 "scale add multiplies")
+  (assert-eq (add 13 1 (text-blob "2") (text-blob "3") (text-blob "4 4")) 1 "scale accumulate")
+  (assert-eq (add 1 0 (text-blob "a") (text-blob "b") (text-blob "b")) 1 "discrete replaces"))
+
+(deftest test-individual-transforms
+  (assert-eq (indiv (text-blob "10px 20px") (text-blob "45deg") (text-blob "2") (text-blob "none")
+                    (text-blob "translate(10px, 20px) rotate(45deg) scale(2)")) 1
+             "translate, rotate, scale in that order")
+  (assert-eq (indiv (text-blob "none") (text-blob "x 30deg") (text-blob "none") (text-blob "skewx(5deg)")
+                    (text-blob "rotatex(30deg) skewx(5deg)")) 1 "an axis, then the transform")
+  (assert-eq (indiv (text-blob "none") (text-blob "1 0 0 30deg") (text-blob "1 2 3") (text-blob "none")
+                    (text-blob "rotate3d(1, 0, 0, 30deg) scale3d(1, 2, 3)")) 1 "a vector and three scales")
+  (assert-eq (indiv (text-blob "none") (text-blob "none") (text-blob "none") (text-blob "rotate(3deg)")
+                    (text-blob "rotate(3deg)")) 1 "none of them: the transform alone"))

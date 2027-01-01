@@ -2408,6 +2408,22 @@ func VtGroupEnds(cues *port.Cells, order *port.Cells, out *port.Cells) int32 {
 	return port.CellsLen(out)
 }
 
+func VtGroupTime(cues *port.Cells, order *port.Cells, count int32, out *port.Cells) int32 {
+	orderV := order.V
+	// VT3: the time of the event group whose events end at `count` (a
+	// `vt-group-ends` count), into `out` at 0 -- the cue time an
+	// animation that group starts is started at (SPEC-VT 3.5); 0 for
+	// the base document, count 0.
+	if count <= 0 {
+		vtime.VtPut(out, 0, int64(0), int64(1))
+		return 0
+	}
+	var e int32 = orderV[count-1]
+	var ea int32 = (timeline.TlEvCue(e) * timeline.TcStride()) + timeline.TlEvTime(e)
+	vtime.VtPut(out, 0, vtime.VtNum(cues, ea), vtime.VtDen(cues, ea))
+	return 1
+}
+
 func VtPageOne(f []byte) int32 {
 	// How many bytes of output file `f` are its first page (SPEC-VT
 	// 5: a frame is page 1): a PNG output is one datastream a page, so

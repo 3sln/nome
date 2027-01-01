@@ -10,6 +10,7 @@ use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
 use crate::nome::grammar::*;
+use crate::nome::interp::*;
 use crate::nome::kwtable::*;
 use crate::nome::pending::*;
 use crate::nome::propname::*;
@@ -1417,6 +1418,31 @@ pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::p
     }
     return crate::port::cells_len(key);
 }
+pub(crate) fn su_individual(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells, on: i32, node: i32, mut v: &mut Vec<u8>, mut info: &mut crate::port::Cells, mut marks: &mut crate::port::Cells) -> i32 {
+    // VT3 (VT-129): a node's `transform` text with its `translate`,
+    // `rotate` and `scale` in front (`ip-individual`), left alone when
+    // any of the four carries a writer suffix.
+    let tr: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let ro: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let sc: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let comb: &mut Vec<u8> = &mut Vec::<u8>::new();
+    su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop_translate(), node, tr, info, marks);
+    su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop_rotate(), node, ro, info, marks);
+    su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop_scale(), node, sc, info, marks);
+    if (su_text_len(v) != ((v).len() as i32)) || ((su_text_len(tr) != ((tr).len() as i32)) || ((su_text_len(ro) != ((ro).len() as i32)) || (su_text_len(sc) != ((sc).len() as i32)))) {
+        return 0;
+    }
+    if ip_individual(comb, &(tr)[..], &(ro)[..], &(sc)[..], &(v)[..]) == 1 {
+        crate::port::bytes_drop(v, 0);
+        let mut k: i32 = 0;
+        while k < ((comb).len() as i32) {
+            crate::port::bytes_push(v, (comb)[(k) as usize] as i32);
+            k += 1;
+        }
+        return 1;
+    }
+    return 0;
+}
 pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut table: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut byel: &mut crate::port::Cells, mut share: &mut crate::port::Cells, mut classes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells, mut key: &mut crate::port::Cells) -> i32 {
     // The computed-text table (D1034): every node `sy-fill` (D1091)
     // cannot copy from an earlier node of its style class gets each
@@ -1519,6 +1545,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut sr: i32 = 0;
         let mut shint: i32 = -1;
+        let mut indiv: i32 = 0;
         while sr < node_count(nodes) {
             crate::port::cells_push(border_nodes, 0);
             sr += 1;
@@ -1534,6 +1561,14 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             let prop: i32 = sv_at_of(style, sr, se, vf_prop());
             let ef: i32 = ut_extra_field(prop);
             shint = se;
+            // VT3 (VT-129): `translate`, `rotate` and `scale` are
+            // folded into the `transform` slot, which they enable.
+            if (prop == prop_translate()) || ((prop == prop_rotate()) || (prop == prop_scale())) {
+                if cw_text_len(cdx, cdb, sv_at_of(style, sr, se, vf_sheet()), sv_at_of(style, sr, se, vf_decl())) > 0 {
+                    crate::port::cells_set(extra, 12, 1);
+                    indiv = 1;
+                }
+            }
             if ef >= 0 {
                 if ef < 3 {
                     crate::port::cells_set(extra, ef, 1);
@@ -1616,6 +1651,9 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                 let xp: i32 = ut_extra_prop(slot);
                 let mut xw: i32 = node;
                 xw = su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks);
+                if (indiv == 1) && (slot == 12) {
+                    su_individual(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, v, info, marks);
+                }
                 if su_extra_default(v, slot) == 0 {
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 133 + slot);

@@ -1,0 +1,7 @@
+{
+  "nome-timeline": 1,
+  "size": "240x80",
+  "cues": [
+    {"id": "ins", "at": "1s", "op": "insert", "target": "#box", "position": "prepend", "html": "<section><div class=\"r spin\"></div></section>"}
+  ]
+}

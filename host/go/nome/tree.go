@@ -44,6 +44,9 @@ type TreeBuilder struct {
 	// src is the HTML the tree was parsed from, for a timeline
 	// diagnostic's place (VT1); nil for a built tree.
 	src []byte
+	// anim: the animations a scene's frame cascades with (VT3), handed to
+	// its document before stage 0 cascades it.
+	anim *animRun
 }
 
 // NewTreeBuilder starts a document; xml makes it an XML document.

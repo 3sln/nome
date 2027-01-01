@@ -68,10 +68,15 @@
   (comment "thing important, because the levels a UA cares about enough to")
   (comment "shout are accessibility ones and an author must not be able to")
   (comment "override them.")
+  (comment "")
+  (comment "VT3 (VT-124): THE ANIMATION ORIGIN IS LEVEL 4, between every")
+  (comment "normal declaration and every important one (css-cascade-5 6.1):")
+  (comment "an animated value beats any normal author rule and loses to any")
+  (comment "`!important`. `cc-animation-rank` is its only rank.")
   (if (== important 1)
-    (do (if (== origin (or-ua)) (return 6))
-        (if (== origin (or-user)) (return 5))
-        (return 4)))
+    (do (if (== origin (or-ua)) (return 7))
+        (if (== origin (or-user)) (return 6))
+        (return 5)))
   (if (== origin (or-author)) (return 3))
   (if (== origin (or-user)) (return 2))
   (return 1))
@@ -553,6 +558,14 @@
   (comment "The layer slot rule `r`'s rank carries: its layer (`owner`) in")
   (comment "its origin's order (`ord`) -- `cc-collect-as`'s own reading.")
   (return (ly-slot ord (cells-at owner r))))
+
+(defn ^:pub ^I32 cc-animation-rank []
+  (comment "VT3 (VT-124): an animation's declaration's rank -- precedence")
+  (comment "4, above every normal declaration of every origin, context,")
+  (comment "tier and layer, and below every important one. One rank for all")
+  (comment "of them: an element's animated values come as one block whose")
+  (comment "stacking `nome.animate` has already done.")
+  (return (* (* (* 4 1024) 2) (cc-layer-span))))
 
 (defn ^:pub ^I32 cc-inline-rank [^I32 important]
   (comment "A `style` attribute declaration's rank, `cc-inline`'s: the")

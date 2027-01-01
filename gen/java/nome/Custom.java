@@ -76,6 +76,14 @@ final class Custom {
         }
         return 1;
     }
+    public static int cnNameAt(Port.Cells names, int i) {
+        // Where name `i`'s code points start in the text, and how many:
+        // for a reader that also sees `nome.dom`'s field names (VT3).
+        return cnAt(names, i, nfAt());
+    }
+    public static int cnNameSpan(Port.Cells names, int i) {
+        return cnAt(names, i, nfSpan());
+    }
     public static int cnFind(Port.Cells names, Port.Cells text, byte[] b, int from, int to) {
         // The index of this name, or -1.
         int n = cnCount(names);

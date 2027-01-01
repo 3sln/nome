@@ -45,6 +45,8 @@ public final class Scene {
     private static final class FrameEngine {
         final Engine e;
         final Medium m;
+        /** The animation ledger after each event count (VT3), folded as frames and facts documents cascade. */
+        final Map<Integer, AnimRun.Ledger> ledgers = new java.util.HashMap<>();
         FrameEngine(Engine e, Medium m) { this.e = e; this.m = m; }
     }
 
@@ -68,21 +70,27 @@ public final class Scene {
     private final List<State> checkpoints = new ArrayList<>();
     private State work;
     private final Map<String, FrameEngine> engines = new java.util.HashMap<>();
+    /** Each event group's count ({@code vt-group-ends}), ascending (VT3). */
+    private final List<Integer> ends = new ArrayList<>();
 
     Scene(Engine e, String source, String timeline) {
+        this(e, TreeBuilder.compileHtml((e.registryComment() + source).getBytes(U)), source.getBytes(U),
+            timeline, !e.registryComment().isEmpty());
+    }
+
+    /** A scene of a built, unmorphed tree: the public one's, or the {@code time} setting's own (VT3). */
+    Scene(Engine e, TreeBuilder tb, byte[] source, String timeline, boolean prepended) {
         this.e = e;
-        String rc = e.registryComment();
-        TreeBuilder tb = TreeBuilder.compileHtml((rc + source).getBytes(U));
         this.doc = tb.doc;
         this.quirks = tb.quirks;
-        this.prepended = !rc.isEmpty();
+        this.prepended = prepended;
         this.strict = e.cfg.vtStrict ? 1 : 0;
         String tl = timeline != null ? timeline : e.cfg.vtTimeline;
         byte[] explicit = tl == null ? new byte[0] : tl.getBytes(U);
         Port.Bytes diag = Port.newBytes(), ref = Port.newBytes();
         Port.Cells facts = Port.newCells();
         Object[] loaded = e.cfg.sceneLoads(tb, explicit, tl == null ? 0 : 1);
-        int r = Morph.vtPrepare(tb.nodes, tb.attrs, tb.text, tb.doc, source.getBytes(U), explicit, tl == null ? 0 : 1,
+        int r = Morph.vtPrepare(tb.nodes, tb.attrs, tb.text, tb.doc, source, explicit, tl == null ? 0 : 1,
             (Port.Bytes) loaded[0], (Port.Cells) loaded[1], diag, ref, facts, body, t, hd, marks, cue, order);
         State base = new State();
         base.nodes = tb.nodes; base.attrs = tb.attrs; base.text = tb.text;
@@ -98,6 +106,7 @@ public final class Scene {
             Morph.vtGroupEnds(cue, order, groups);
             for (int g = 0; g < Port.cellsLen(groups); g++) {
                 int to = Port.cellsAt(groups, g);
+                ends.add(to);
                 if (!apply(w, to, diag, ref)) {
                     r = -1;
                     break;
@@ -213,11 +222,21 @@ public final class Scene {
             synchronized (lock) {
                 refused();
                 FrameEngine se = engineFor(null, false);
-                TreeBuilder tb = stateAt(due(at));
+                int count = due(at);
                 try (var scope = se.e.scope()) {
-                    Document d = se.e.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
-                    d.resolve(se.e);
-                    return d;
+                    while (true) {
+                        TreeBuilder tb = stateAt(count);
+                        AnimRun r = run(se, count, at, Dom.nodeCount(tb.nodes), false);
+                        tb.anim = r;
+                        Document d = se.e.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+                        if (r.missing) {
+                            ledgersTo(se, prevCount(count));
+                            continue;
+                        }
+                        keep(se, count, r);
+                        d.resolve(se.e);
+                        return d;
+                    }
                 }
             }
         });
@@ -266,19 +285,109 @@ public final class Scene {
                 all.add(counts.get(0));
                 all.addAll(rest);
                 for (int c : all) {
-                    byte[] frame = frame(se, c, times.get(byCount.get(c).get(0)));
-                    for (int i : byCount.get(c)) if (each.test(i, frame)) return null;
+                    // TWO TIMES SHARE A FRAME when their states are the same
+                    // and so is every animation's phase, iteration and
+                    // progress (VT3, VT-128); the rest of the count's times
+                    // render again.
+                    List<Integer> left = byCount.get(c);
+                    while (!left.isEmpty()) {
+                        Time at = times.get(left.get(0));
+                        byte[] frame = frame(se, c, at);
+                        List<Integer> same = left, others = new ArrayList<>();
+                        AnimRun.Ledger l = se.ledgers.get(c);
+                        if (l != null) {
+                            same = new ArrayList<>();
+                            Port.Cells first = AnimRun.print(l, at);
+                            for (int i : left) {
+                                if (Animate.amSame(first, AnimRun.print(l, times.get(i))) == 1) same.add(i);
+                                else others.add(i);
+                            }
+                        }
+                        for (int i : same) if (each.test(i, frame)) return null;
+                        left = others;
+                    }
                 }
                 return null;
             }
         });
     }
 
+    /** The event count of the group before {@code count}'s: -1 for the base document (count 0), 0 for the first group. */
+    private int prevCount(int count) {
+        if (count <= 0) return -1;
+        int prev = 0;
+        for (int c : ends) if (c < count) prev = c;
+        return prev;
+    }
+
+    /** The animation run of the state at {@code count} rendered at {@code at} (VT3). */
+    private AnimRun run(FrameEngine se, int count, Time at, int fixed, boolean facts) {
+        long[] t = AnimRun.rational(at.text);
+        Port.Cells gt = Port.newCells();
+        Morph.vtGroupTime(cue, order, count, gt);
+        AnimRun r = new AnimRun();
+        r.tn = t[0];
+        r.td = t[1];
+        r.fixed = fixed;
+        r.gn = Vtime.vtNum(gt, 0);
+        r.gd = Vtime.vtDen(gt, 0);
+        r.facts = facts;
+        int prev = prevCount(count);
+        if (prev >= 0) {
+            r.prev = se.ledgers.get(prev);
+            r.want = r.prev == null;
+        }
+        return r;
+    }
+
+    private static void keep(FrameEngine se, int count, AnimRun r) {
+        if (r.folded != null) se.ledgers.put(count, r.folded);
+    }
+
+    /** Folds every group's ledger up to {@code count} that no frame has: each state cascaded for its facts alone, in event order. */
+    private void ledgersTo(FrameEngine se, int count) {
+        List<Integer> chain = new ArrayList<>();
+        for (int c = count; c >= 0 && !se.ledgers.containsKey(c); c = prevCount(c)) chain.add(c);
+        for (int k = chain.size() - 1; k >= 0; k--) {
+            int c = chain.get(k);
+            TreeBuilder tb = stateAt(c);
+            AnimRun r = run(se, c, new Time("0s"), Dom.nodeCount(tb.nodes), true);
+            tb.anim = r;
+            try (var scope = se.e.scope()) {
+                se.e.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+            }
+            keep(se, c, r);
+            // A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
+            se.ledgers.putIfAbsent(c, new AnimRun.Ledger());
+        }
+    }
+
+    /** The {@code time} setting's run of this scene's document at {@code at}, or null when it has no timeline to start animations. */
+    AnimRun timeRun(Time at) {
+        if (!has || !refusal.isEmpty()) return null;
+        synchronized (lock) {
+            FrameEngine se = engineFor(null, false);
+            int count = due(at);
+            ledgersTo(se, prevCount(count));
+            return run(se, count, at, 0, false);
+        }
+    }
+
     private byte[] frame(FrameEngine se, int count, Time at) {
-        TreeBuilder tb = stateAt(count);
         Engine fe = se.e;
         try (var scope = fe.scope()) {
-            Document d = fe.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+            Document d;
+            while (true) {
+                TreeBuilder tb = stateAt(count);
+                AnimRun r = run(se, count, at, Dom.nodeCount(tb.nodes), false);
+                tb.anim = r;
+                d = fe.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+                if (!r.missing) {
+                    keep(se, count, r);
+                    break;
+                }
+                ledgersTo(se, prevCount(count));
+            }
             d.renderOwned = true;
             d.resolve(fe);
             Projection p = fe.project(d, se.m);

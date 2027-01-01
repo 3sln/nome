@@ -1452,6 +1452,34 @@ internal static class Cascadeloop {
         }
         return which;
     }
+    public static int CwAnimated(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells rules, Port.Cells decls, byte[] b, Port.Cells toks, int at, int el) {
+        // VT3 (VT-124): an element's ANIMATED VALUES, `nome.animate`'s
+        // declaration block for `el` at one time, handed in after its
+        // `style` attribute: `cw-inline`'s match with the animation
+        // origin's rank. Answers its `which`.
+        int which = CwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks);
+        int start = Port.CellsLen(cdr) / CwDeclStride();
+        int pos = CwPosOf(cel, el);
+        int d = Sheet.RuleAt(rules, at, Sheet.RfFirstDecl());
+        int many = 0;
+        while (d >= 0) {
+            Port.CellsPush(cdr, Sheet.DeclAt(decls, d, Sheet.DfProp()));
+            Port.CellsPush(cdr, which);
+            Port.CellsPush(cdr, d);
+            Port.CellsPush(cdr, Cascade.CcAnimationRank());
+            Port.CellsPush(cdr, Cascade.OrAuthor());
+            many += 1;
+            d = Sheet.DeclAt(decls, d, Sheet.DfNext());
+        }
+        if ((many > 0) && (pos >= 0)) {
+            Port.CellsPush(cmt, pos);
+            Port.CellsPush(cmt, -1);
+            Port.CellsPush(cmt, start);
+            Port.CellsPush(cmt, many);
+            Port.CellsPush(cmt, 0);
+        }
+        return which;
+    }
     public static int CwOrder(Port.Cells cmt, Port.Cells cor, int lo, int hi) {
         // The matches of positions `lo` to `hi`, grouped by position and
         // in the order they were added within each -- a counting sort,

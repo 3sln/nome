@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff} .r{height:14px;width:20px;margin:2px 0;background:#124}
+@keyframes go { from { transform: translateX(0px) } to { transform: translateX(200px) } }
+#s1{animation:go 1s steps(4) both}
+#s2{animation:go 1s steps(4, jump-start) both}
+#s3{animation:go 1s steps(4, jump-none) both}
+#s4{animation:go 1s steps(4, jump-both) both}
+#s5{animation:go 1s step-start both}
+#s6{animation:go 1s step-end both}
+#s7{animation:go 1s steps(4, start) 0.5s both}
+</style></head><body><div class=r id=s1></div><div class=r id=s2></div><div class=r id=s3></div><div class=r id=s4></div><div class=r id=s5></div><div class=r id=s6></div><div class=r id=s7></div></body></html>

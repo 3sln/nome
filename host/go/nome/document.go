@@ -138,6 +138,8 @@ type Document struct {
 	// the end of `sheets`. Rebuilt every cascade, because the cascade runs
 	// twice and an attribute that stopped applying must stop existing.
 	inline []*Sheet
+	// anim: the render time's animations (VT3), nil for a print render.
+	anim *animRun
 	// style is the cascade's answer per (element, property, origin). One
 	// arena for the whole document, because `computed/cv-specified` reads
 	// across elements.
@@ -578,10 +580,20 @@ func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert, lazily bool, mem
 		panic(treeErr(usedTree))
 	}
 	t.used = true
+	// THE `time` SETTING'S ANIMATIONS (VT3): their start times are read off
+	// the unmorphed tree's scene, so it is taken before the morph.
+	run := t.anim
+	if e.cfg.vtTime != "" {
+		run = e.timeRun(t, prepended)
+	}
 	// THE `time` SETTING (VT1): the document's timeline applied to the
 	// parsed tree before stage 0, so the morphed tree is what expands.
 	e.cfg.morphFor(t)
+	if run != nil && t.anim == nil {
+		run.fixed = treeNodes(t)
+	}
 	d := e.newDocument(t)
+	d.anim = run
 	// A NEW PASS OVER THE RENDER'S GENERATORS (BG3a): this document meets
 	// them from the first, in kin's order.
 	memo.at = 0
@@ -1697,6 +1709,18 @@ func (e *Engine) cascade(d *Document) {
 }
 
 func (e *Engine) cascadeOnce(d *Document) {
+	e.cascadePass(d, nil, nil)
+	// VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
+	// animated element's values at the animation origin, the first pass
+	// being the underlying values the animations read.
+	if d.anim != nil {
+		if sheets, els := e.animBlocks(d); len(sheets) > 0 {
+			e.cascadePass(d, sheets, els)
+		}
+	}
+}
+
+func (e *Engine) cascadePass(d *Document, asheets []*Sheet, aels []int32) {
 	for code := range d.pstyle {
 		delete(d.pstyle, code)
 	}
@@ -1751,7 +1775,7 @@ func (e *Engine) cascadeOnce(d *Document) {
 	// EW10 (D1912): a list longer than one batch is cascaded a batch at a
 	// time, so the matches never hold more than a batch's positions.
 	if batch := cascadeloop.CwBatchSize(port.CascadeBatch()); cascadeloop.CwBatched(c[0], d.cwb[6], batch) == 1 {
-		d.cascadeBatched(c, reg, inlineEl, batch)
+		d.cascadeBatched(c, reg, inlineEl, batch, asheets, aels)
 		return
 	}
 	for _, s := range d.sheets {
@@ -1765,6 +1789,7 @@ func (e *Engine) cascadeOnce(d *Document) {
 		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
 			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
 	}
+	d.animated(c, c[1], asheets, aels)
 	cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
 		d.Nodes, d.style, d.styleIndex)
 }
@@ -1774,7 +1799,7 @@ func (e *Engine) cascadeOnce(d *Document) {
 // attribute handed in first, in the cascade's order, then for each batch of
 // positions every sheet matched over the batch alone and the batch's rows
 // written. The host only loops; kin decides where a batch ends.
-func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl []int32, batch int32) {
+func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl []int32, batch int32, asheets []*Sheet, aels []int32) {
 	b := d.cwb
 	cascadeloop.CwBatchBegin(b[6], b[0], c[9], d.Nodes, batch)
 	for _, s := range d.sheets {
@@ -1786,6 +1811,7 @@ func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl [
 		cascadeloop.CwInline(c[0], b[0], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
 			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
 	}
+	d.animated(c, b[0], asheets, aels)
 	n := cascadeloop.CwBatchesBegin(c[0], c[5], b[0], b[3], d.style)
 	cqt := d.cqTable()
 	for lo := int32(0); lo < n; {

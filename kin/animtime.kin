@@ -1,0 +1,383 @@
+;; VT3: `nome.animtime`, Web Animations' timing model on the render timeline
+;; (web-animations-1 4.5-4.9; css-animations-1's mapping; VT-122).
+;;
+;; EXACT UNTIL PROGRESS. A CSS animation's local time is the render time less
+;; its start time (the cue time of the event group that started it, design
+;; §3.7), held while it is paused; delay, duration and iteration count are the
+;; computed `animation-*` values read as exact rationals (`nome.anum`). The
+;; phase, the active time, the current iteration and whether the simple
+;; iteration progress is exactly 0 or 1 are decided on those rationals, so an
+;; animation that ends on a frame time ends there on every host. Only the
+;; fraction of the current iteration is then rounded, once, to 2^30.
+;;
+;; RATIONALS ARE `nome.vtime`'S (three cells, |t| <= 2^30 s, den <= 2^30). A
+;; sum or a product whose reduced terms leave that range -- a 29.97 frame
+;; time against a nine-place decimal duration times a nine-place iteration
+;; count -- is rounded to a denominator of 2^30 (`rt-round`), the only place
+;; a value here is not exact, and deterministic like the rest.
+;;
+;; CSS ANIMATIONS HAVE A LINEAR EFFECT EASING, a playback rate of 1, no end
+;; delay and an iteration start of 0: the timing function lives on the
+;; keyframes (css-animations-1 3.9), so what this answers -- the directed
+;; progress and the before flag -- is what `nome.keyframes`' intervals read.
+(ns nome.animtime
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+            [nome.csstokens :refer [cs-space]]
+            [nome.kwtable :refer [kw-fold]]
+            [nome.vtime :refer [vt-num vt-den vt-cmp vt-put vt-add vt-gcd vr-ok vt-floor]]
+            [nome.anum :refer [an-one an-scan an-ratio an-put64 an-get64 an-floor an-quot an-abs]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(declarefn rt-put-approx)
+
+;; ------------------------------------------------------------ the params
+;;
+;; ONE ANIMATION'S TIMING, `tp-stride` cells: its duration, delay and
+;; iteration count as rationals (the count's first cell -1 for `infinite`),
+;; its direction and its fill mode.
+
+(defn ^:pub ^I32 tp-stride [] (return 11))
+(defn ^:pub ^I32 tp-duration [] (return 0))
+(defn ^:pub ^I32 tp-delay [] (return 3))
+(defn ^:pub ^I32 tp-infinite [] (return 6))
+(defn ^:pub ^I32 tp-iterations [] (return 7))
+(defn ^:pub ^I32 tp-direction [] (return 10))
+;; The fill mode shares the direction's cell: direction + 4 * fill.
+
+(defn ^:pub ^I32 dr-normal [] (return 0))
+(defn ^:pub ^I32 dr-reverse [] (return 1))
+(defn ^:pub ^I32 dr-alternate [] (return 2))
+(defn ^:pub ^I32 dr-alternate-reverse [] (return 3))
+(defn ^:pub ^I32 fm-none [] (return 0))
+(defn ^:pub ^I32 fm-forwards [] (return 1))
+(defn ^:pub ^I32 fm-backwards [] (return 2))
+(defn ^:pub ^I32 fm-both [] (return 3))
+
+;; The answer, `at-eval`'s `out`: phase, whether the iteration is infinite,
+;; the current iteration (two cells), the directed progress at 2^30 (two
+;; cells) and the before flag.
+(defn ^:pub ^I32 ao-phase [] (return 0))
+(defn ^:pub ^I32 ao-infinite [] (return 1))
+(defn ^:pub ^I32 ao-iteration [] (return 2))
+(defn ^:pub ^I32 ao-progress [] (return 4))
+(defn ^:pub ^I32 ao-before [] (return 6))
+(defn ^:pub ^I32 ao-stride [] (return 7))
+
+(defn ^:pub ^I32 ph-before [] (return 0))
+(defn ^:pub ^I32 ph-active [] (return 1))
+(defn ^:pub ^I32 ph-after [] (return 2))
+
+;; ------------------------------------------------------------ rationals
+
+(defn ^I32 rt-put [^:mut ^Cells c ^I32 at ^I64 n ^I64 d]
+  (comment "n/d (d > 0) into `c`, exactly when its reduced terms are in range,")
+  (comment "else rounded to a denominator of 2^30, else held at +-2^30 s.")
+  (let [^I64 g (vt-gcd n d) ^:mut ^I64 rn n ^:mut ^I64 rd d]
+    (if (> g (i64 1)) (do (set rn (quot rn g)) (set rd (quot rd g))))
+    (if (and (<= rd (an-one)) (<= (an-abs (quot rn rd)) (an-one)))
+      (do (vt-put c at rn rd) (return 1)))
+    (return (rt-put-approx c at (an-quot rn rd)))))
+
+(defn ^I32 rt-put-approx [^:mut ^Cells c ^I32 at ^I64 v]
+  (comment "v / 2^30 seconds, held inside the range.")
+  (let [^I64 lim (* (an-one) (an-one)) ^:mut ^I64 x v]
+    (if (> x lim) (set x lim))
+    (if (< x (- (i64 0) lim)) (set x (- (i64 0) lim)))
+    (vt-put c at x (an-one))
+    (return 0)))
+
+(defn ^I64 fit [^I64 a ^I64 b]
+  (comment "1 when |a b| < 2^62.")
+  (if (or (== a (i64 0)) (== b (i64 0))) (return (i64 1)))
+  (if (> (an-abs a) (quot (- (* (* (an-one) (an-one)) (i64 4)) (i64 1)) (an-abs b))) (return (i64 0)))
+  (return (i64 1)))
+
+(defn ^:pub ^I32 rt-add [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (comment "an/ad + bn/bd into `out` at `at`.")
+  (if (== (vt-add an ad bn bd out at) (vr-ok)) (return 1))
+  (return (rt-put-approx out at (+ (an-quot an ad) (an-quot bn bd)))))
+
+(defn ^:pub ^I32 rt-sub [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (return (rt-add an ad (- (i64 0) bn) bd out at)))
+
+(defn ^:pub ^I32 rt-mul [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (comment "(an/ad)(bn/bd), cross-reduced first so the terms stay small.")
+  (let [^I64 g1 (vt-gcd an bd) ^I64 g2 (vt-gcd bn ad)
+        ^:mut ^I64 a an ^:mut ^I64 b bn ^:mut ^I64 c ad ^:mut ^I64 d bd]
+    (if (> g1 (i64 1)) (do (set a (quot a g1)) (set d (quot d g1))))
+    (if (> g2 (i64 1)) (do (set b (quot b g2)) (set c (quot c g2))))
+    (if (and (== (fit a b) (i64 1)) (== (fit c d) (i64 1)))
+      (return (rt-put out at (* a b) (* c d))))
+    (comment "Out of 64 bits: the product at 2^30, or held when it is huge.")
+    (let [^I64 x (an-quot a c) ^I64 y (an-quot b d)]
+      (if (or (> (an-abs x) (* (an-one) (an-one))) (> (an-abs y) (* (an-one) (an-one))))
+        (return (rt-put-approx out at (* (an-one) (an-one)))))
+      (return (rt-put-approx out at (* (quot x (i64 32768)) (quot y (i64 32768))))))))
+
+(defn ^I32 cmp [^Cells a ^I32 ai ^Cells b ^I32 bi]
+  (return (vt-cmp (vt-num a ai) (vt-den a ai) (vt-num b bi) (vt-den b bi))))
+
+(defn ^I32 cmp-in [^Cells c ^I32 ai ^I32 bi]
+  (comment "`cmp` of two rationals of one arena.")
+  (let [^I64 an (vt-num c ai) ^I64 ad (vt-den c ai) ^I64 bn (vt-num c bi) ^I64 bd (vt-den c bi)]
+    (return (vt-cmp an ad bn bd))))
+
+(defn ^I32 copy-in [^:mut ^Cells c ^I32 to ^I32 from]
+  (comment "Rational `from` of an arena copied to `to`.")
+  (let [^I64 n (vt-num c from) ^I64 d (vt-den c from)]
+    (return (vt-put c to n d))))
+
+(defn ^I32 is-zero [^Cells a ^I32 ai]
+  (if (== (vt-num a ai) (i64 0)) (return 1))
+  (return 0))
+
+(defn ^I64 frac-bits [^I64 r0 ^I64 d]
+  (comment "floor(r0 2^30 / d) for 0 <= r0 < d < 2^61, one bit a step.")
+  (let [^:mut ^I64 r r0 ^:mut ^I64 q (i64 0) ^:mut ^I32 k 0]
+    (while (< k 30)
+      (do (set r (* r (i64 2)))
+          (set q (* q (i64 2)))
+          (if (>= r d) (do (set r (- r d)) (set q (+ q (i64 1)))))
+          (set k (+ k 1))))
+    (return q)))
+
+(defn ^I32 rt-divide [^Cells x ^I32 xi ^Cells y ^I32 yi ^:mut ^Cells out]
+  (comment "x / y for x >= 0, y > 0: the whole part into `out` at 0 (two")
+  (comment "cells) and the fraction at 2^30 at 2 (two cells); exact when the")
+  (comment "cross products fit, else on both rounded to 2^30.")
+  (let [^I64 xn (vt-num x xi) ^I64 xd (vt-den x xi)
+        ^I64 yn (vt-num y yi) ^I64 yd (vt-den y yi)
+        ^:mut ^I64 nn (i64 0) ^:mut ^I64 dd (i64 1)]
+    (if (and (== (fit xn yd) (i64 1)) (== (fit xd yn) (i64 1)))
+      (do (set nn (* xn yd)) (set dd (* xd yn)))
+      (do (set nn (an-quot xn xd)) (set dd (an-quot yn yd))))
+    (if (>= dd (* (* (an-one) (an-one)) (i64 2)))
+      (do (set nn (quot nn (i64 4))) (set dd (quot dd (i64 4)))))
+    (if (<= dd (i64 0)) (set dd (i64 1)))
+    (let [^I64 q (quot nn dd) ^I64 r (- nn (* q dd))]
+      (an-put64 out 0 q)
+      (an-put64 out 2 (frac-bits r dd))
+      (return 0))))
+
+;; ------------------------------------------------------------ the model
+
+(defn ^:pub ^I32 at-eval [^Cells tp ^I32 p ^Cells lt ^I32 li ^:mut ^Cells out]
+  (comment "The animation whose params are at `tp[p..]` at local time")
+  (comment "`lt[li..]` (three cells): answers 1 and fills `out` (`ao-*`) when")
+  (comment "the animation has an effect, 0 when its active time is")
+  (comment "unresolved (web-animations-1 4.8.3).")
+  (let [^Cells w (new-cells)
+        ^I32 dur (+ p (tp-duration))
+        ^I32 del (+ p (tp-delay))
+        ^I32 inf (cells-at tp (+ p (tp-infinite)))
+        ^I32 itr (+ p (tp-iterations))
+        ^I32 dircode (cells-at tp (+ p (tp-direction)))
+        ^I32 dir (rem dircode 4)
+        ^I32 fill (quot dircode 4)
+        ^:mut ^I32 ad-inf 0
+        ^:mut ^I32 phase (ph-active)]
+    (cells-drop w 0)
+    (comment "w: 0 active duration, 3 delay + AD, 6 end time, 9 BA, 12 AA,")
+    (comment "15 active time, 18 zero, 21 scratch.")
+    (while (< (cells-len w) 24) (cells-push w 0))
+    (vt-put w 18 (i64 0) (i64 1))
+    (comment "The active duration: duration times iterations; zero if")
+    (comment "either is, infinite only for infinite iterations of a")
+    (comment "non-zero duration.")
+    (if (== (is-zero tp dur) 1)
+      (vt-put w 0 (i64 0) (i64 1))
+      (if (== inf 1)
+        (do (set ad-inf 1) (vt-put w 0 (i64 0) (i64 1)))
+        (rt-mul (vt-num tp dur) (vt-den tp dur) (vt-num tp itr) (vt-den tp itr) w 0)))
+    (comment "End time max(delay + AD, 0); the boundaries (4.6.6).")
+    (rt-add (vt-num tp del) (vt-den tp del) (vt-num w 0) (vt-den w 0) w 3)
+    (if (< (cmp-in w 3 18) 0) (vt-put w 6 (i64 0) (i64 1))
+      (copy-in w 6 3))
+    (comment "BA = max(min(delay, end), 0); AA = max(min(delay + AD, end), 0).")
+    (vt-put w 9 (vt-num tp del) (vt-den tp del))
+    (if (and (== ad-inf 0) (> (cmp-in w 9 6) 0)) (copy-in w 9 6))
+    (if (< (cmp-in w 9 18) 0) (vt-put w 9 (i64 0) (i64 1)))
+    (copy-in w 12 3)
+    (if (< (cmp-in w 12 18) 0) (vt-put w 12 (i64 0) (i64 1)))
+    (comment "The phase, for a playback rate of 1.")
+    (if (< (cmp lt li w 9) 0)
+      (set phase (ph-before))
+      (if (and (== ad-inf 0) (>= (cmp lt li w 12) 0))
+        (set phase (ph-after))))
+    (comment "The active time (4.8.3), or no effect.")
+    (rt-sub (vt-num lt li) (vt-den lt li) (vt-num tp del) (vt-den tp del) w 15)
+    (if (== phase (ph-before))
+      (do (if (or (== fill (fm-backwards)) (== fill (fm-both)))
+            (if (< (cmp-in w 15 18) 0) (vt-put w 15 (i64 0) (i64 1)))
+            (return 0))))
+    (if (== phase (ph-after))
+      (do (if (or (== fill (fm-forwards)) (== fill (fm-both)))
+            (do (if (> (cmp-in w 15 0) 0) (copy-in w 15 0))
+                (if (< (cmp-in w 15 18) 0) (vt-put w 15 (i64 0) (i64 1))))
+            (return 0))))
+    (comment "The overall progress as a whole part and a fraction.")
+    (let [^Cells q (new-cells)
+          ^:mut ^I32 overall-inf 0]
+      (cells-drop q 0)
+      (while (< (cells-len q) 4) (cells-push q 0))
+      (comment "A zero duration's overall progress is 0 before its delay")
+      (comment "and its iteration count after it (4.8.4).")
+      (vt-put w 21 (i64 1) (i64 1))
+      (if (== (is-zero tp dur) 1)
+        (if (== phase (ph-before))
+          (do (an-put64 q 0 (i64 0)) (an-put64 q 2 (i64 0)))
+          (if (== inf 1)
+            (set overall-inf 1)
+            (rt-divide tp itr w 21 q)))
+        (rt-divide w 15 tp dur q))
+      (let [^:mut ^I64 whole (an-get64 q 0)
+            ^:mut ^I64 simple (an-get64 q 2)
+            ^:mut ^I32 it-inf 0]
+        (if (== overall-inf 1) (do (set whole (i64 0)) (set simple (i64 0))))
+        (comment "A whole number at the end of the active interval is the end")
+        (comment "of the last iteration, not the start of another.")
+        (if (and (== simple (i64 0)) (and (!= phase (ph-before))
+                 (and (== ad-inf 0) (and (== (cmp-in w 15 0) 0)
+                      (or (== inf 1) (!= (is-zero tp itr) 1))))))
+          (set simple (an-one)))
+        (if (and (== phase (ph-after)) (== inf 1)) (set it-inf 1))
+        (if (and (== overall-inf 1) (!= phase (ph-before))) (set it-inf 1))
+        (let [^:mut ^I64 iter whole]
+          (if (and (== simple (an-one)) (> whole (i64 0))) (set iter (- whole (i64 1))))
+          (comment "The direction (4.9.1): alternate reads the iteration's parity.")
+          (let [^:mut ^I32 forwards 1
+                ^:mut ^I64 d iter]
+            (if (== dir (dr-reverse)) (set forwards 0))
+            (if (== dir (dr-alternate-reverse)) (set d (+ d (i64 1))))
+            (if (or (== dir (dr-alternate)) (== dir (dr-alternate-reverse)))
+              (if (and (== it-inf 0) (== (rem d (i64 2)) (i64 1))) (set forwards 0)))
+            (let [^:mut ^I64 directed simple ^:mut ^I32 before 0]
+              (if (== forwards 0) (set directed (- (an-one) simple)))
+              (if (and (== phase (ph-before)) (== forwards 1)) (set before 1))
+              (if (and (== phase (ph-after)) (== forwards 0)) (set before 1))
+              (cells-drop out 0)
+              (while (< (cells-len out) (ao-stride)) (cells-push out 0))
+              (cells-set out (ao-phase) phase)
+              (cells-set out (ao-infinite) it-inf)
+              (an-put64 out (ao-iteration) iter)
+              (an-put64 out (ao-progress) directed)
+              (cells-set out (ao-before) before)
+              (return 1))))))))
+
+;; ------------------------------------------------------------ reading params
+
+(defdata at-words
+  :emitter nome.lang/phrases
+  :data ["s" "ms" "infinite" "normal" "reverse" "alternate" "alternate-reverse"
+         "none" "forwards" "backwards" "both" "running" "paused" "replace" "add"
+         "accumulate" "auto"]
+  :accessors {^I32 at-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 w-len [^I32 k] (return (at-phrase-at 0 (+ 2 (* k 2)))))
+(defn ^I32 w-byte [^I32 k ^I32 i] (return (at-phrase-at 0 (+ (at-phrase-at 0 (+ 1 (* k 2))) i))))
+
+(defn ^:pub ^I32 at-word [^Blob b ^I32 from ^I32 to ^I32 k]
+  (comment "1 when `b[from..to)` is word `k`, ASCII case folded.")
+  (if (!= (- to from) (w-len k)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (w-len k))
+      (do (if (!= (kw-fold (blob-u8 b (+ from i))) (w-byte k i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 trim-from [^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 j from]
+    (while (and (< j to) (== (cs-space (blob-u8 b j)) 1)) (set j (+ j 1)))
+    (return j)))
+
+(defn ^I32 trim-to [^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 j to]
+    (while (and (> j from) (== (cs-space (blob-u8 b (- j 1))) 1)) (set j (- j 1)))
+    (return j)))
+
+(defn ^:pub ^I32 at-time [^Blob b ^I32 from0 ^I32 to0 ^:mut ^Cells out ^I32 at]
+  (comment "A CSS <time> (`s` or `ms`, any case) as exact seconds into `out`")
+  (comment "at `at`; `auto` (a duration's) is 0s. Answers 1, or 0.")
+  (let [^I32 from (trim-from b from0 to0) ^I32 to (trim-to b from to0)
+        ^Cells n (new-cells)]
+    (if (== (at-word b from to 16) 1) (do (vt-put out at (i64 0) (i64 1)) (return 1)))
+    (let [^I32 e (an-scan b from to n)]
+      (if (< e 0) (return 0))
+      (if (== (an-ratio n out at) 0) (return 0))
+      (if (== (at-word b e to 0) 1) (return 1))
+      (if (== (at-word b e to 1) 1)
+        (let [^I64 n0 (vt-num out at) ^I64 d0 (vt-den out at)]
+          (rt-put out at n0 (* d0 (i64 1000)))
+          (return 1)))
+      (comment "A bare 0 is not a <time>, but a computed list may say it.")
+      (if (and (== e to) (== (vt-num out at) (i64 0))) (return 1))
+      (return 0))))
+
+(defn ^:pub ^I32 at-iterations [^Blob b ^I32 from0 ^I32 to0 ^:mut ^Cells out ^I32 at]
+  (comment "An iteration count into `out` at `at`: answers 0 for a number,")
+  (comment "1 for `infinite`, -1 for neither.")
+  (let [^I32 from (trim-from b from0 to0) ^I32 to (trim-to b from to0)
+        ^Cells n (new-cells)]
+    (if (== (at-word b from to 2) 1) (do (vt-put out at (i64 1) (i64 1)) (return 1)))
+    (let [^I32 e (an-scan b from to n)]
+      (if (or (< e 0) (!= e to)) (return -1))
+      (if (< (cells-at n 0) 0) (return -1))
+      (if (== (an-ratio n out at) 0) (return -1))
+      (return 0))))
+
+(defn ^:pub ^I32 at-keyword [^Blob b ^I32 from0 ^I32 to0 ^I32 first ^I32 count]
+  (comment "Which of the `count` words from `first` the text is, or -1.")
+  (let [^I32 from (trim-from b from0 to0) ^I32 to (trim-to b from to0)
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (== (at-word b from to (+ first k)) 1) (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 at-direction [^Blob b ^I32 from ^I32 to]
+  (return (at-keyword b from to 3 4)))
+
+(defn ^:pub ^I32 at-fill [^Blob b ^I32 from ^I32 to]
+  (return (at-keyword b from to 7 4)))
+
+(defn ^:pub ^I32 at-play-state [^Blob b ^I32 from ^I32 to]
+  (return (at-keyword b from to 11 2)))
+
+(defn ^:pub ^I32 at-composition [^Blob b ^I32 from ^I32 to]
+  (return (at-keyword b from to 13 3)))
+
+(defn ^:pub ^I32 at-item [^Blob b ^I32 from ^I32 to ^I32 k ^:mut ^Cells out]
+  (comment "Item `k` of the top-level comma list `b[from..to)`, repeated")
+  (comment "cyclically when the list is shorter (css-animations-1 4.2):")
+  (comment "its range into `out` at 0 and 1. Answers how many items the")
+  (comment "list has.")
+  (let [^:mut ^I32 n 1 ^:mut ^I32 depth 0 ^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 40) (set depth (+ depth 1)))
+        (if (and (== c 41) (> depth 0)) (set depth (- depth 1)))
+        (if (and (== c 44) (== depth 0)) (set n (+ n 1)))
+        (set i (+ i 1))))
+    (let [^I32 want (rem k n)
+          ^:mut ^I32 seen 0
+          ^:mut ^I32 start from]
+      (set depth 0)
+      (set i from)
+      (cells-drop out 0)
+      (cells-push out from)
+      (cells-push out to)
+      (while (< i to)
+        (let [^I32 c (blob-u8 b i)]
+          (if (== c 40) (set depth (+ depth 1)))
+          (if (and (== c 41) (> depth 0)) (set depth (- depth 1)))
+          (if (and (== c 44) (== depth 0))
+            (do (if (== seen want)
+                  (do (cells-set out 0 start) (cells-set out 1 i) (return n)))
+                (set seen (+ seen 1))
+                (set start (+ i 1))))
+          (set i (+ i 1))))
+      (cells-set out 0 start)
+      (cells-set out 1 to)
+      (return n))))

@@ -34,7 +34,9 @@ MiB = 1024 * 1024
 # Raw sizes (before the server's compression). The module is most of the first load; the faces load only when a document's font-family reaches them.
 # The site's was 24 MiB until VT2 (2026-12-31): CI's stable-toolchain module is 16.6 MB where a local nightly
 # one is 11.8 MB, which put the whole site at 24.00 MiB there once scenes joined the module and the SDK.
-BUDGETS = {'first': 16 * MiB, 'site': 25 * MiB}
+# The first load's was 16 MiB until VT3 (2026-12-31): CSS animations (keyframes, timing, easing, interpolation)
+# put CI's module at 16.22 MiB.
+BUDGETS = {'first': 17 * MiB, 'site': 25 * MiB}
 # The script packs staged; the CJK ones are 16 MB each, and one of them would leave no room under the site's budget.
 PACKS = ['arabic', 'hebrew', 'devanagari', 'bengali', 'thai']
 

@@ -1,0 +1,264 @@
+;; VT3: `nome.anum`, the numbers an animation reads and writes (VT-120).
+;;
+;; A CSS NUMBER IS READ ONCE, EXACTLY, AS A DECIMAL: a sign, at most seventeen
+;; significant digits and a power of ten (`an-scan`). Everything an animation
+;; does with it is then integer arithmetic at a scale the caller names:
+;;
+;;   * an easing function's control points and a progress at 2^30
+;;     (`an-fixed` with `an-one`), the design's "fixed point once" (§3.7);
+;;   * an interpolated value at a millionth (`an-micro`), which is the value
+;;     layer's own `one` and what `an-put` writes back as text;
+;;   * a time or an iteration count as an exact rational (`an-ratio`), which
+;;     `nome.vtime` holds, so a delay of `-0.25s` meets a frame time of
+;;     `1001/30000s` with nothing rounded.
+;;
+;; No float is anywhere in the path from text to value to text, so the four
+;; hosts and Wasm write the same bytes (SPEC 7.1 rule 1).
+(ns nome.anum
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 bytes-push bytes-len]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push]]
+            [nome.vtime :refer [vt-put vt-gcd]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+;; ------------------------------------------------------------ the scales
+
+(defn ^:pub ^I64 an-one [] (return (i64 1073741824)))
+(defn ^:pub ^I64 an-micro [] (return (i64 1000000)))
+(defn ^:pub ^I64 an-big [] (return (* (* (i64 1073741824) (i64 1073741824)) (i64 2))))
+
+(defn ^:pub ^I64 an-pow10 [^I32 k]
+  (comment "10^k for k from 0 to 18.")
+  (let [^:mut ^I64 v (i64 1) ^:mut ^I32 i 0]
+    (while (< i k)
+      (do (set v (* v (i64 10)))
+          (set i (+ i 1))))
+    (return v)))
+
+;; ------------------------------------------------------- 64 bits in cells
+
+(defn ^:pub ^I32 an-put64 [^:mut ^Cells c ^I32 at ^I64 v]
+  (comment "`v` (|v| < 2^60) into two cells at `at`: floor(v / 2^30), v mod 2^30.")
+  (while (< (cells-len c) (+ at 2)) (cells-push c 0))
+  (let [^I64 q (quot v (an-one))
+        ^:mut ^I64 hi q]
+    (if (and (< v (i64 0)) (!= (* q (an-one)) v)) (set hi (- q (i64 1))))
+    (cells-set c at (i32 hi))
+    (cells-set c (+ at 1) (i32 (- v (* hi (an-one)))))
+    (return 0)))
+
+(defn ^:pub ^I64 an-get64 [^Cells c ^I32 at]
+  (return (+ (* (i64 (cells-at c at)) (an-one)) (i64 (cells-at c (+ at 1))))))
+
+(defn ^:pub ^I64 an-floor [^I64 n ^I64 d]
+  (comment "floor(n / d) for d > 0.")
+  (let [^I64 q (quot n d)]
+    (if (and (< n (i64 0)) (!= (* q d) n)) (return (- q (i64 1))))
+    (return q)))
+
+(defn ^:pub ^I64 an-abs [^I64 v]
+  (if (< v (i64 0)) (return (- (i64 0) v)))
+  (return v))
+
+(defn ^:pub ^I64 an-mul [^I64 a ^I64 b]
+  (comment "floor(a * b / 2^30) for |a| < 2^46 and 0 <= b < 2^31: the")
+  (comment "fixed-point product, split so no partial product leaves 64 bits.")
+  (comment "floor((x + floor(y / 2^15)) / 2^15) is floor((x 2^15 + y) / 2^30).")
+  (let [^I64 bh (quot b (i64 32768))
+        ^I64 bl (- b (* bh (i64 32768)))
+        ^I64 q1 (* a bh)
+        ^I64 q0 (* a bl)]
+    (return (an-floor (+ q1 (an-floor q0 (i64 32768))) (i64 32768)))))
+
+(defn ^:pub ^I64 an-mul-s [^I64 a ^I64 b]
+  (comment "`an-mul` for a signed `b` (|b| < 2^31).")
+  (if (< b (i64 0)) (return (- (i64 0) (an-mul a (- (i64 0) b)))))
+  (return (an-mul a b)))
+
+(defn ^:pub ^I64 an-quot [^I64 v ^I64 d]
+  (comment "floor(v * 2^30 / d) for d > 0 and any v, held inside +-2^61:")
+  (comment "the whole part and the remainder divided apart.")
+  (let [^I64 q (an-floor v d)
+        ^I64 r (- v (* q d))]
+    (if (> q (i64 2147483647)) (return (an-big)))
+    (if (< q (i64 -2147483647)) (return (- (i64 0) (an-big))))
+    (if (> d (an-one))
+      (let [^:mut ^I64 rr r ^:mut ^I64 dd d]
+        (comment "r < d, so r 2^30 may not fit: shave d and r together.")
+        (while (> dd (an-one))
+          (do (set rr (quot rr (i64 2)))
+              (set dd (quot dd (i64 2)))))
+        (return (+ (* q (an-one)) (an-floor (* rr (an-one)) dd)))))
+    (return (+ (* q (an-one)) (an-floor (* r (an-one)) d)))))
+
+(defn ^:pub ^I64 an-clamp31 [^I64 v]
+  (if (> v (i64 2147483647)) (return (i64 2147483647)))
+  (if (< v (i64 -2147483647)) (return (i64 -2147483647)))
+  (return v))
+
+(defn ^:pub ^I64 an-div [^I64 a ^I64 b]
+  (comment "floor(a * 2^30 / b) for b > 0, |a| < 2^32: the fixed-point quotient.")
+  (return (an-floor (* a (an-one)) b)))
+
+;; ------------------------------------------------------------ reading
+
+(defn ^:pub ^I32 an-sign [] (return 0))
+(defn ^:pub ^I32 an-mant [] (return 1))
+(defn ^:pub ^I32 an-exp [] (return 3))
+
+(defn ^I32 digit [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return (- c 48)))
+  (return -1))
+
+(defn ^:pub ^I32 an-scan [^Blob b ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "A CSS number at `b[from..to)`: `[+-]? digits [. digits]? [eE [+-]? digits]?`")
+  (comment "with at least one digit before the exponent. Writes four cells")
+  (comment "at 0 (the sign, 1 or -1; the mantissa, two cells; the power of")
+  (comment "ten) and answers where the number ends, or -1 when there is none.")
+  (comment "Digits past the seventeenth significant one are dropped (the")
+  (comment "number is read towards zero there), so a mantissa stays below")
+  (comment "10^17 whatever the text says.")
+  (while (< (cells-len out) 4) (cells-push out 0))
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 sign 1
+        ^:mut ^I64 m (i64 0)
+        ^:mut ^I32 sig 0
+        ^:mut ^I32 ex 0
+        ^:mut ^I32 any 0]
+    (if (< i to)
+      (do (if (== (blob-u8 b i) 43) (set i (+ i 1)))
+          (if (and (< i to) (== (blob-u8 b i) 45))
+            (if (== i from) (do (set sign -1) (set i (+ i 1)))))))
+    (while (and (< i to) (>= (digit (blob-u8 b i)) 0))
+      (do (set any 1)
+          (if (or (> sig 0) (> (digit (blob-u8 b i)) 0))
+            (if (< sig 17)
+              (do (set m (+ (* m (i64 10)) (i64 (digit (blob-u8 b i)))))
+                  (set sig (+ sig 1)))
+              (set ex (+ ex 1))))
+          (set i (+ i 1))))
+    (if (and (< (+ i 1) to) (== (blob-u8 b i) 46))
+      (if (>= (digit (blob-u8 b (+ i 1))) 0)
+        (do (set i (+ i 1))
+            (while (and (< i to) (>= (digit (blob-u8 b i)) 0))
+              (do (set any 1)
+                  (if (or (> sig 0) (> (digit (blob-u8 b i)) 0))
+                    (if (< sig 17)
+                      (do (set m (+ (* m (i64 10)) (i64 (digit (blob-u8 b i)))))
+                          (set sig (+ sig 1))
+                          (set ex (- ex 1))))
+                    (set ex (- ex 1)))
+                  (set i (+ i 1)))))))
+    (if (== any 0) (return -1))
+    (comment "The exponent, only when a digit follows it.")
+    (if (and (< i to) (or (== (blob-u8 b i) 101) (== (blob-u8 b i) 69)))
+      (let [^:mut ^I32 j (+ i 1) ^:mut ^I32 es 1 ^:mut ^I32 ev 0]
+        (if (and (< j to) (or (== (blob-u8 b j) 43) (== (blob-u8 b j) 45)))
+          (do (if (== (blob-u8 b j) 45) (set es -1))
+              (set j (+ j 1))))
+        (if (and (< j to) (>= (digit (blob-u8 b j)) 0))
+          (do (while (and (< j to) (>= (digit (blob-u8 b j)) 0))
+                (do (if (< ev 100000) (set ev (+ (* ev 10) (digit (blob-u8 b j)))))
+                    (set j (+ j 1))))
+              (set ex (+ ex (* es ev)))
+              (set i j)))))
+    (if (== m (i64 0)) (set ex 0))
+    (cells-set out 0 sign)
+    (an-put64 out 1 m)
+    (cells-set out 3 ex)
+    (return i)))
+
+(defn ^:pub ^I64 an-scaled [^Cells n ^I64 scale]
+  (comment "The scanned number times `scale` (at most 2^30), rounded half")
+  (comment "away from zero and held inside +-2^61.")
+  (let [^:mut ^I64 m (an-get64 n 1)
+        ^:mut ^I32 ex (cells-at n 3)
+        ^I32 sign (cells-at n 0)
+        ^:mut ^I64 v (i64 0)]
+    (if (== m (i64 0)) (return (i64 0)))
+    (if (>= ex 0)
+      (do (while (and (> ex 0) (< m (quot (an-big) (* scale (i64 10)))))
+            (do (set m (* m (i64 10)))
+                (set ex (- ex 1))))
+          (if (or (> ex 0) (> m (quot (an-big) scale)))
+            (set v (an-big))
+            (set v (* m scale))))
+      (do (comment "At most nine places survive: the rest rounds into the ninth.")
+          (while (< ex -9)
+            (do (set m (quot (+ m (i64 5)) (i64 10)))
+                (set ex (+ ex 1))))
+          (let [^I64 p (an-pow10 (- 0 ex))
+                ^I64 q (quot m p)
+                ^I64 r (- m (* q p))]
+            (if (> q (quot (an-big) scale))
+              (set v (an-big))
+              (set v (+ (* q scale) (quot (+ (* r scale) (quot p (i64 2))) p)))))))
+    (if (< sign 0) (return (- (i64 0) v)))
+    (return v)))
+
+(defn ^:pub ^I32 an-ratio [^Cells n ^:mut ^Cells out ^I32 at]
+  (comment "The scanned number as an exact rational into `out` at `at`")
+  (comment "(`vt-put`'s three cells), when it is at most 2^30 in size with")
+  (comment "at most nine places; answers 1, or 0 when it is not.")
+  (let [^:mut ^I64 m (an-get64 n 1)
+        ^:mut ^I32 ex (cells-at n 3)
+        ^I32 sign (cells-at n 0)]
+    (while (< ex -9)
+      (do (set m (quot (+ m (i64 5)) (i64 10)))
+          (set ex (+ ex 1))))
+    (while (and (> ex 0) (< m (an-one)))
+      (do (set m (* m (i64 10)))
+          (set ex (- ex 1))))
+    (if (> ex 0) (return 0))
+    (let [^I64 d (an-pow10 (- 0 ex))]
+      (if (> (quot m d) (an-one)) (return 0))
+      (if (< sign 0) (set m (- (i64 0) m)))
+      (let [^I64 g (vt-gcd m d) ^:mut ^I64 rn m ^:mut ^I64 rd d]
+        (if (> g (i64 1)) (do (set rn (quot rn g)) (set rd (quot rd g))))
+        (vt-put out at rn rd)
+        (return 1)))))
+
+;; ------------------------------------------------------------ writing
+
+(defn ^:pub ^I32 an-put-int [^:mut ^Bytes out ^I64 v]
+  (comment "The decimal digits of `v`.")
+  (let [^:mut ^I64 x v ^:mut ^I64 p (i64 1)]
+    (if (< x (i64 0))
+      (do (bytes-push out 45)
+          (set x (- (i64 0) x))))
+    (while (>= (quot x p) (i64 10)) (set p (* p (i64 10))))
+    (while (> p (i64 0))
+      (do (bytes-push out (+ 48 (i32 (quot x p))))
+          (set x (- x (* (quot x p) p)))
+          (set p (quot p (i64 10)))))
+    (return 0)))
+
+(defn ^:pub ^I32 an-put [^:mut ^Bytes out ^I64 v ^I64 scale ^I32 places]
+  (comment "`v / scale` as CSS text with at most `places` (<= 9) places,")
+  (comment "rounded half away from zero, without trailing zeros, and never")
+  (comment "`-0`. Answers 1 when the text is zero.")
+  (let [^I64 p (an-pow10 places)
+        ^I64 mag (an-abs v)
+        ^I64 whole (quot mag scale)
+        ^I64 frac (- mag (* whole scale))
+        ^:mut ^I64 f (i64 0)
+        ^:mut ^I64 w whole]
+    (comment "frac < scale <= 2^30 and p <= 10^9: the product fits.")
+    (set f (quot (+ (* frac p) (quot scale (i64 2))) scale))
+    (if (>= f p) (do (set f (- f p)) (set w (+ w (i64 1)))))
+    (if (and (== w (i64 0)) (== f (i64 0)))
+      (do (bytes-push out 48) (return 1)))
+    (if (< v (i64 0)) (bytes-push out 45))
+    (an-put-int out w)
+    (if (> f (i64 0))
+      (let [^:mut ^I32 k places ^:mut ^I64 g f]
+        (while (== (rem g (i64 10)) (i64 0))
+          (do (set g (quot g (i64 10)))
+              (set k (- k 1))))
+        (bytes-push out 46)
+        (let [^:mut ^I64 d (an-pow10 (- k 1))]
+          (while (> d (i64 0))
+            (do (bytes-push out (+ 48 (i32 (quot g d))))
+                (set g (- g (* (quot g d) d)))
+                (set d (quot d (i64 10))))))))
+    (return 0)))

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff}
+.r{height:14px;width:20px;margin:3px 0;background:#124;transform:translateX(20px);margin-left:10px}
+@keyframes mv { from { transform: translateX(0px) } to { transform: translateX(100px) } }
+@keyframes ml { from { margin-left: 0px } to { margin-left: 100px } }
+@keyframes rot { to { transform: rotate(45deg) } }
+@keyframes kadd { from { margin-left: 0px; animation-composition: add } to { margin-left: 50px } }
+#c1{animation:mv 1s linear}
+#c2{animation:mv 1s linear;animation-composition:add}
+#c3{animation:mv 1s linear;animation-composition:accumulate}
+#c4{animation:ml 1s linear;animation-composition:add}
+#c5{animation:mv 1s linear, rot 1s linear;animation-composition:replace, add}
+#c6{animation:mv 1s linear, rot 1s linear}
+#c7{animation:kadd 1s linear}
+#c8{animation:ml 1s linear, ml 2s linear;animation-composition:replace, accumulate}
+</style></head><body><div class=r id=c1></div><div class=r id=c2></div><div class=r id=c3></div><div class=r id=c4></div><div class=r id=c5></div><div class=r id=c6></div><div class=r id=c7></div><div class=r id=c8></div></body></html>

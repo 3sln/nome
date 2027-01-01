@@ -1475,7 +1475,75 @@ public sealed class Document {
         }
     }
 
+    // The render time's animations (VT3), null for a print render; and the
+    // animation blocks the second cascade pass hands in, with their elements.
+    internal AnimRun Anim;
+    readonly System.Collections.Generic.List<Nome.StyleSheet> asheets = new();
+    readonly System.Collections.Generic.List<int> aels = new();
+
     internal void CascadeOnce(Nome.Engine e) {
+        asheets.Clear();
+        aels.Clear();
+        CascadePass(e);
+        // VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
+        // animated element's values at the animation origin; the Go half has
+        // why.
+        if (Anim != null && AnimBlocks()) CascadePass(e);
+    }
+
+    // The animation step between the two cascades: the document's
+    // `@keyframes`, its elements' facts, the ledger its run folds them into,
+    // and each animated element's block at the run's time, parsed as a style
+    // attribute is. False without a `@keyframes` rule.
+    bool AnimBlocks() {
+        var kt = Nome.Port.NewCells();
+        var kf = Nome.Port.NewCells();
+        var kd = Nome.Port.NewCells();
+        var kb = Nome.Port.NewBytes();
+        foreach (Nome.StyleSheet sh in Sheets) {
+            LayerArenas(sh.Origin);
+            Nome.Keyframes.KfSheet(kt, kf, kd, kb, sh.Rules, sh.Toks, sh.Src, sh.Applies, sh.Owner,
+                Ords[sh.Origin], sh.Origin, Cnames, Ctext, Pcseen);
+        }
+        if (Nome.Keyframes.KfRules(kt) == 0) return false;
+        Nome.Keyframes.KfFinish(kt, kb);
+        var keys = Nome.Port.NewCells();
+        var facts = Nome.Port.NewCells();
+        var fb = Nome.Port.NewBytes();
+        Nome.Animate.AmKeys(Nodes, Anim.fixedNodes, keys);
+        Nome.Animate.AmFacts(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4], cw[0], keys, facts, fb);
+        var r = Anim;
+        if (r.want) {
+            r.missing = true;
+            return false;
+        }
+        var old = r.prev ?? new AnimRun.Ledger();
+        var l = new AnimRun.Ledger();
+        Nome.Animate.AmFold(old.cells, old.b, facts, fb, r.gn, r.gd, l.cells, l.b);
+        r.folded = l;
+        if (r.facts) return false;
+        var outb = Nome.Port.NewBytes();
+        var idx = Nome.Port.NewCells();
+        int n = Nome.Animate.AmBlocks(Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4],
+            kt, kf, kd, kb, l.cells, l.b, r.tn, r.td, outb, idx);
+        byte[] all = Nome.Port.BytesBlob(outb);
+        for (int i = 0; i < n; i++) {
+            int at = Nome.Port.CellsAt(idx, i * 3 + 1), size = Nome.Port.CellsAt(idx, i * 3 + 2);
+            var istyle = new Nome.StyleSheet(new byte[0], Nome.Cascade.OrAuthor(), 0, true);
+            var src = Nome.Port.NewBytes();
+            var block = new byte[size];
+            System.Array.Copy(all, at, block, 0, size);
+            istyle.At = Nome.Resolvesheet.RbStyleAttr(block, src, istyle.Rules, istyle.Decls, istyle.Sels,
+                istyle.Toks, Cnames, Ctext, Pcseen);
+            if (istyle.At < 0) continue;
+            istyle.Src = Nome.Port.BytesBlob(src);
+            asheets.Add(istyle);
+            aels.Add(Nome.Port.CellsAt(idx, i * 3));
+        }
+        return asheets.Count > 0;
+    }
+
+    void CascadePass(Nome.Engine e) {
         pstyle.Clear();
         Nome.Port.BytesDrop(utb, 0);
         utText = new byte[0];
@@ -1537,6 +1605,11 @@ public sealed class Document {
                     istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
                     inlineEl[k]);
             }
+            for (int k = 0; k < asheets.Count; k++) {
+                Nome.StyleSheet a = asheets[k];
+                Nome.Cascadeloop.CwAnimated(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
+                    a.Rules, a.Decls, a.Src, a.Toks, a.At, aels[k]);
+            }
             int n2 = Nome.Cascadeloop.CwBatchesBegin(c[0], c[5], b[0], b[3], Style);
             int lo = 0;
             while (lo < n2) {
@@ -1568,6 +1641,11 @@ public sealed class Document {
             Nome.Cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
                 inlineEl[k]);
+        }
+        for (int k = 0; k < asheets.Count; k++) {
+            Nome.StyleSheet a = asheets[k];
+            Nome.Cascadeloop.CwAnimated(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
+                a.Rules, a.Decls, a.Src, a.Toks, a.At, aels[k]);
         }
         Nome.Cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], Nodes, Style, StyleIndex);

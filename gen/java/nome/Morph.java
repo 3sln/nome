@@ -2255,6 +2255,20 @@ final class Morph {
         }
         return Port.cellsLen(out);
     }
+    public static int vtGroupTime(Port.Cells cues, Port.Cells order, int count, Port.Cells out) {
+        // VT3: the time of the event group whose events end at `count` (a
+        // `vt-group-ends` count), into `out` at 0 -- the cue time an
+        // animation that group starts is started at (SPEC-VT 3.5); 0 for
+        // the base document, count 0.
+        if (count <= 0) {
+            Vtime.vtPut(out, 0, (long) 0, (long) 1);
+            return 0;
+        }
+        int e = Port.cellsAt(order, count - 1);
+        int ea = (Timeline.tlEvCue(e) * Timeline.tcStride()) + Timeline.tlEvTime(e);
+        Vtime.vtPut(out, 0, Vtime.vtNum(cues, ea), Vtime.vtDen(cues, ea));
+        return 1;
+    }
     public static int vtPageOne(byte[] f) {
         // How many bytes of output file `f` are its first page (SPEC-VT
         // 5: a frame is page 1): a PNG output is one datastream a page, so

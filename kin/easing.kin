@@ -1,0 +1,393 @@
+;; VT3: `nome.easing`, css-easing-1/2 at 2^30 (VT-121).
+;;
+;; AN EASING FUNCTION IS A RECORD, read once from its text (`ea-parse`) and
+;; evaluated at a fixed-point progress (`ea-eval`, 2^30 is one). Every step is
+;; integer arithmetic on 64-bit values, so a frame's progress is the same
+;; bits on every host:
+;;
+;;   * `cubic-bezier(x1, y1, x2, y2)` (and `ease`, `ease-in`, `ease-out`,
+;;     `ease-in-out`) is SOLVED BY BISECTION, not Newton's method: x(t) is
+;;     monotonic for x1, x2 in [0, 1], and thirty halvings of [0, 2^30] find
+;;     the greatest t with x(t) <= x exactly -- one answer, no tolerance, no
+;;     iteration count that a host's float could change. Inputs outside
+;;     [0, 1] extrapolate along the end tangents (css-easing-1 2.2).
+;;   * `steps(n, <step-position>)` (and `step-start`, `step-end`) is
+;;     css-easing-1 2.3's algorithm, before flag included: the current step
+;;     is floor(x n), plus one for `jump-start`/`jump-both`, minus one when
+;;     the before flag is set and x n is whole, clamped to [0, jumps].
+;;   * `linear(...)` (css-easing-2) keeps its points after the spec's
+;;     canonicalisation -- a missing first input is 0, a missing last 1,
+;;     each input at least every earlier one, runs of missing inputs spread
+;;     evenly -- and interpolates between the two points around x, the
+;;     first two or last two outside them.
+;;
+;; THE RECORD (`Cells`): kind, then the kind's values, every number two cells
+;; (`an-put64`):
+;;
+;;     0 identity                    `linear` (the keyword)
+;;     1 cubic   x1 y1 x2 y2          y unbounded, |y| <= 64
+;;     2 steps   n position           position 0 jump-start 1 jump-end
+;;                                    2 jump-none 3 jump-both
+;;     3 points  count, then output input per point
+(ns nome.easing
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+            [nome.csstokens :refer [cs-space name-cp name-next]]
+            [nome.kwtable :refer [kw-fold]]
+            [nome.anum :refer [an-one an-scan an-scaled an-put64 an-get64 an-floor an-mul-s
+                               an-mul an-div an-abs an-quot an-clamp31]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(declarefn ea-word)
+(declarefn if-fn)
+
+(defdata ea-words
+  :emitter nome.lang/phrases
+  :data ["linear" "ease" "ease-in" "ease-out" "ease-in-out" "step-start" "step-end"
+         "cubic-bezier" "steps" "jump-start" "jump-end" "jump-none" "jump-both" "start" "end"]
+  :accessors {^I32 ea-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^:pub ^I32 ek-identity [] (return 0))
+(defn ^:pub ^I32 ek-cubic [] (return 1))
+(defn ^:pub ^I32 ek-steps [] (return 2))
+(defn ^:pub ^I32 ek-points [] (return 3))
+
+(defn ^:pub ^I32 ep-jump-start [] (return 0))
+(defn ^:pub ^I32 ep-jump-end [] (return 1))
+(defn ^:pub ^I32 ep-jump-none [] (return 2))
+(defn ^:pub ^I32 ep-jump-both [] (return 3))
+
+(defn ^I32 w-len [^I32 k] (return (ea-phrase-at 0 (+ 2 (* k 2)))))
+(defn ^I32 w-byte [^I32 k ^I32 i] (return (ea-phrase-at 0 (+ (ea-phrase-at 0 (+ 1 (* k 2))) i))))
+
+(defn ^:pub ^I32 ea-word [^Blob b ^I32 from ^I32 to ^I32 k]
+  (comment "1 when `b[from..to)` is phrase `k`, ASCII case folded.")
+  (let [^:mut ^I32 p from ^:mut ^I32 i 0]
+    (while (< p to)
+      (do (if (>= i (w-len k)) (return 0))
+          (if (!= (kw-fold (name-cp b p to)) (w-byte k i)) (return 0))
+          (set p (name-next b p to))
+          (set i (+ i 1))))
+    (if (== i (w-len k)) (return 1))
+    (return 0)))
+
+(defn ^I32 skip [^Blob b ^I32 i ^I32 to]
+  (let [^:mut ^I32 j i]
+    (while (and (< j to) (== (cs-space (blob-u8 b j)) 1)) (set j (+ j 1)))
+    (return j)))
+
+(defn ^I32 back [^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 j to]
+    (while (and (> j from) (== (cs-space (blob-u8 b (- j 1))) 1)) (set j (- j 1)))
+    (return j)))
+
+(defn ^I32 name-end [^Blob b ^I32 i ^I32 to]
+  (let [^:mut ^I32 j i]
+    (while (< j to)
+      (let [^I32 c (blob-u8 b j)]
+        (if (or (and (>= c 97) (<= c 122)) (or (and (>= c 65) (<= c 90))
+                (or (and (>= c 48) (<= c 57)) (== c 45))))
+          (set j (+ j 1))
+          (return j))))
+    (return j)))
+
+(defn ^I32 put-cubic [^:mut ^Cells out ^I64 x1 ^I64 y1 ^I64 x2 ^I64 y2]
+  (cells-drop out 0)
+  (cells-push out (ek-cubic))
+  (an-put64 out 1 x1)
+  (an-put64 out 3 y1)
+  (an-put64 out 5 x2)
+  (an-put64 out 7 y2)
+  (return 1))
+
+(defn ^I32 put-steps [^:mut ^Cells out ^I32 n ^I32 pos]
+  (cells-drop out 0)
+  (cells-push out (ek-steps))
+  (cells-push out n)
+  (cells-push out pos)
+  (return 1))
+
+(defn ^I64 milli [^I32 v]
+  (comment "v thousandths at 2^30, exactly as `an-scaled` reads `0.v`.")
+  (return (quot (+ (* (i64 v) (an-one)) (i64 500)) (i64 1000))))
+
+(defn ^I32 number-at [^Blob b ^I32 i ^I32 to ^:mut ^Cells n]
+  (comment "A number at `i` (after space); answers its end, -1 for none.")
+  (let [^I32 s (skip b i to)]
+    (return (an-scan b s to n))))
+
+(defn ^I32 comma-at [^Blob b ^I32 i ^I32 to]
+  (comment "The position after a comma at `i` (after space), or -1.")
+  (let [^I32 s (skip b i to)]
+    (if (and (< s to) (== (blob-u8 b s) 44)) (return (+ s 1)))
+    (return -1)))
+
+(defn ^I32 parse-cubic [^Blob b ^I32 i0 ^I32 to ^:mut ^Cells out]
+  (comment "The four numbers of `cubic-bezier(` from `i0` to the `)` at `to`.")
+  (let [^Cells n (new-cells)
+        ^:mut ^I32 i i0
+        ^:mut ^I32 k 0
+        ^:mut ^I64 x1 (i64 0) ^:mut ^I64 y1 (i64 0)
+        ^:mut ^I64 x2 (i64 0) ^:mut ^I64 y2 (i64 0)]
+    (while (< k 4)
+      (do (if (> k 0)
+            (do (set i (comma-at b i to))
+                (if (< i 0) (return 0))))
+          (set i (number-at b i to n))
+          (if (< i 0) (return 0))
+          (let [^I64 v (an-scaled n (an-one))]
+            (if (== k 0) (set x1 v))
+            (if (== k 1) (set y1 v))
+            (if (== k 2) (set x2 v))
+            (if (== k 3) (set y2 v)))
+          (set k (+ k 1))))
+    (if (!= (skip b i to) to) (return 0))
+    (comment "x1 and x2 must be in [0, 1] (css-easing-1 2.2); y is clamped")
+    (comment "to +-64 so every product of the solver stays in 64 bits.")
+    (if (or (< x1 (i64 0)) (> x1 (an-one))) (return 0))
+    (if (or (< x2 (i64 0)) (> x2 (an-one))) (return 0))
+    (let [^I64 lim (* (i64 64) (an-one))]
+      (if (> y1 lim) (set y1 lim))
+      (if (< y1 (- (i64 0) lim)) (set y1 (- (i64 0) lim)))
+      (if (> y2 lim) (set y2 lim))
+      (if (< y2 (- (i64 0) lim)) (set y2 (- (i64 0) lim))))
+    (return (put-cubic out x1 y1 x2 y2))))
+
+(defn ^I32 parse-steps [^Blob b ^I32 i0 ^I32 to ^:mut ^Cells out]
+  (comment "`steps(` <integer> [, <step-position>]? `)`.")
+  (let [^Cells n (new-cells)
+        ^:mut ^I32 i (number-at b i0 to n)]
+    (if (< i 0) (return 0))
+    (if (or (!= (cells-at n 3) 0) (< (cells-at n 0) 0)) (return 0))
+    (let [^I64 m (an-get64 n 1)
+          ^:mut ^I32 pos (ep-jump-end)]
+      (if (or (< m (i64 1)) (> m (i64 1000000))) (return 0))
+      (let [^I32 c (comma-at b i to)]
+        (if (>= c 0)
+          (let [^I32 ws (skip b c to) ^I32 we (name-end b ws to)]
+            (set pos -1)
+            (if (== (ea-word b ws we 9) 1) (set pos (ep-jump-start)))
+            (if (== (ea-word b ws we 13) 1) (set pos (ep-jump-start)))
+            (if (== (ea-word b ws we 10) 1) (set pos (ep-jump-end)))
+            (if (== (ea-word b ws we 14) 1) (set pos (ep-jump-end)))
+            (if (== (ea-word b ws we 11) 1) (set pos (ep-jump-none)))
+            (if (== (ea-word b ws we 12) 1) (set pos (ep-jump-both)))
+            (if (< pos 0) (return 0))
+            (set i we))))
+      (if (!= (skip b i to) to) (return 0))
+      (comment "jump-none needs two steps at least: its jumps are n - 1.")
+      (if (and (== pos (ep-jump-none)) (< m (i64 2))) (return 0))
+      (return (put-steps out (i32 m) pos)))))
+
+(defn ^I32 pct-at [^Blob b ^I32 i ^I32 to ^:mut ^Cells n ^:mut ^Cells got]
+  (comment "A percentage at `i` (after space) into `got` at 2^30 per one;")
+  (comment "answers its end, or -1 when there is none.")
+  (let [^I32 s (skip b i to)
+        ^I32 e (an-scan b s to n)]
+    (if (< e 0) (return -1))
+    (if (or (>= e to) (!= (blob-u8 b e) 37)) (return -1))
+    (cells-drop got 0)
+    (an-put64 got 0 (quot (an-scaled n (an-one)) (i64 100)))
+    (return (+ e 1))))
+
+(defn ^I64 lim64 [^I64 v]
+  (comment "An output held to +-64, so its products stay in 64 bits.")
+  (let [^I64 lim (* (i64 64) (an-one))]
+    (if (> v lim) (return lim))
+    (if (< v (- (i64 0) lim)) (return (- (i64 0) lim)))
+    (return v)))
+
+(defn ^I32 parse-linear [^Blob b ^I32 i0 ^I32 to ^:mut ^Cells out]
+  (comment "`linear(` <linear-stop-list> `)`: each stop a number and up to")
+  (comment "two percentages, canonicalised by css-easing-2's rules. An")
+  (comment "input is -2^61 when the stop gave none.")
+  (let [^Cells n (new-cells)
+        ^Cells got (new-cells)
+        ^Cells raw (new-cells)
+        ^:mut ^I32 i i0
+        ^:mut ^I32 count 0
+        ^I64 none (- (i64 0) (* (an-one) (an-one)))]
+    (cells-drop raw 0)
+    (while (< (skip b i to) to)
+      (do (if (> count 0)
+            (do (set i (comma-at b i to))
+                (if (< i 0) (return 0))))
+          (set i (number-at b i to n))
+          (if (< i 0) (return 0))
+          (if (and (< i to) (== (blob-u8 b i) 37)) (return 0))
+          (let [^I64 v (lim64 (an-scaled n (an-one)))
+                ^I32 p1 (pct-at b i to n got)]
+            (if (< p1 0)
+              (do (an-put64 raw (* count 4) v)
+                  (an-put64 raw (+ (* count 4) 2) none)
+                  (set count (+ count 1)))
+              (let [^I64 in1 (an-get64 got 0)
+                    ^I32 p2 (pct-at b p1 to n got)]
+                (an-put64 raw (* count 4) v)
+                (an-put64 raw (+ (* count 4) 2) in1)
+                (set count (+ count 1))
+                (set i p1)
+                (if (>= p2 0)
+                  (do (an-put64 raw (* count 4) v)
+                      (an-put64 raw (+ (* count 4) 2) (an-get64 got 0))
+                      (set count (+ count 1))
+                      (set i p2))))))))
+    (if (< count 2) (return 0))
+    (comment "Canonicalise: the first input 0, the last 1, then monotonic.")
+    (if (== (an-get64 raw 2) none) (an-put64 raw 2 (i64 0)))
+    (if (== (an-get64 raw (+ (* (- count 1) 4) 2)) none)
+      (an-put64 raw (+ (* (- count 1) 4) 2) (an-one)))
+    (let [^:mut ^I32 k1 1 ^:mut ^I64 most (an-get64 raw 2)]
+      (while (< k1 count)
+        (let [^I64 v (an-get64 raw (+ (* k1 4) 2))]
+          (if (!= v none)
+            (do (if (< v most) (an-put64 raw (+ (* k1 4) 2) most))
+                (if (> v most) (set most v))))
+          (set k1 (+ k1 1)))))
+    (comment "Runs of missing inputs spread evenly between their neighbours.")
+    (let [^:mut ^I32 k2 1]
+      (while (< k2 count)
+        (do (if (== (an-get64 raw (+ (* k2 4) 2)) none)
+              (let [^:mut ^I32 e k2]
+                (while (== (an-get64 raw (+ (* e 4) 2)) none) (set e (+ e 1)))
+                (let [^I64 a (an-get64 raw (+ (* (- k2 1) 4) 2))
+                      ^I64 z (an-get64 raw (+ (* e 4) 2))
+                      ^I32 gaps (+ (- e k2) 1)
+                      ^:mut ^I32 j k2]
+                  (while (< j e)
+                    (do (an-put64 raw (+ (* j 4) 2)
+                                  (+ a (quot (* (- z a) (i64 (+ (- j k2) 1))) (i64 gaps))))
+                        (set j (+ j 1)))))
+                (set k2 e)))
+            (set k2 (+ k2 1)))))
+    (cells-drop out 0)
+    (cells-push out (ek-points))
+    (cells-push out count)
+    (let [^:mut ^I32 k3 0]
+      (while (< k3 (* count 4))
+        (do (cells-push out (cells-at raw k3))
+            (set k3 (+ k3 1)))))
+    (return 1)))
+
+
+(defn ^:pub ^I32 ea-parse [^Blob b ^I32 from0 ^I32 to0 ^:mut ^Cells out]
+  (comment "One <easing-function> at `b[from0..to0)` into `out`; answers 1,")
+  (comment "or 0 (and `out` the identity) when the text is not one.")
+  (let [^I32 from (skip b from0 to0)
+        ^I32 to (back b from to0)
+        ^I32 we (name-end b from to)]
+    (cells-drop out 0)
+    (cells-push out (ek-identity))
+    (if (== we to)
+      (do (if (== (ea-word b from to 0) 1) (return 1))
+          (if (== (ea-word b from to 1) 1)
+            (return (put-cubic out (milli 250) (milli 100) (milli 250) (an-one))))
+          (if (== (ea-word b from to 2) 1)
+            (return (put-cubic out (milli 420) (i64 0) (an-one) (an-one))))
+          (if (== (ea-word b from to 3) 1)
+            (return (put-cubic out (i64 0) (i64 0) (milli 580) (an-one))))
+          (if (== (ea-word b from to 4) 1)
+            (return (put-cubic out (milli 420) (i64 0) (milli 580) (an-one))))
+          (if (== (ea-word b from to 5) 1) (return (put-steps out 1 (ep-jump-start))))
+          (if (== (ea-word b from to 6) 1) (return (put-steps out 1 (ep-jump-end))))
+          (return 0)))
+    (if (or (>= we to) (!= (blob-u8 b we) 40)) (return 0))
+    (if (!= (blob-u8 b (- to 1)) 41) (return 0))
+    (let [^I32 r (if-fn b from we to out)]
+      (if (== r 0)
+        (do (cells-drop out 0) (cells-push out (ek-identity))))
+      (return r))))
+
+(defn ^I32 if-fn [^Blob b ^I32 from ^I32 we ^I32 to ^:mut ^Cells out]
+  (if (== (ea-word b from we 7) 1) (return (parse-cubic b (+ we 1) (- to 1) out)))
+  (if (== (ea-word b from we 8) 1) (return (parse-steps b (+ we 1) (- to 1) out)))
+  (if (== (ea-word b from we 0) 1) (return (parse-linear b (+ we 1) (- to 1) out)))
+  (return 0))
+
+;; ------------------------------------------------------------ evaluation
+
+(defn ^I64 poly [^I64 a ^I64 bb ^I64 c ^I64 t]
+  (comment "((a t + b) t + c) t at 2^30, t in [0, 2^30].")
+  (return (an-mul (+ (an-mul (+ (an-mul a t) bb) t) c) t)))
+
+(defn ^I64 bez-x [^I64 x1 ^I64 x2 ^I64 t]
+  (let [^I64 c (* (i64 3) x1)
+        ^I64 bb (- (* (i64 3) (- x2 x1)) c)
+        ^I64 a (- (- (an-one) c) bb)]
+    (return (poly a bb c t))))
+
+(defn ^I64 bez-y [^I64 y1 ^I64 y2 ^I64 t]
+  (let [^I64 c (* (i64 3) y1)
+        ^I64 bb (- (* (i64 3) (- y2 y1)) c)
+        ^I64 a (- (- (an-one) c) bb)]
+    (return (poly a bb c t))))
+
+(defn ^:pub ^I64 ea-cubic [^I64 x1 ^I64 y1 ^I64 x2 ^I64 y2 ^I64 x]
+  (comment "cubic-bezier(x1, y1, x2, y2) at `x` (all at 2^30).")
+  (if (< x (i64 0))
+    (let [^I64 u (an-clamp31 x)]
+      (comment "The start tangent: P1 when it is not P0, else P2.")
+      (if (> x1 (i64 0)) (return (an-quot (an-mul-s y1 u) x1)))
+      (if (and (== y1 (i64 0)) (> x2 (i64 0))) (return (an-quot (an-mul-s y2 u) x2)))
+      (return (i64 0))))
+  (if (> x (an-one))
+    (let [^I64 u (an-clamp31 (- x (an-one)))]
+      (comment "The end tangent: P2 when it is not P3, else P1.")
+      (if (< x2 (an-one))
+        (return (+ (an-one) (an-quot (an-mul-s (- y2 (an-one)) u) (- (an-one) x2)))))
+      (if (and (== y2 (an-one)) (< x1 (an-one)))
+        (return (+ (an-one) (an-quot (an-mul-s (- y1 (an-one)) u) (- (an-one) x1)))))
+      (return (an-one))))
+  (comment "The greatest t in [0, 2^30] with x(t) <= x, by bisection.")
+  (let [^:mut ^I64 lo (i64 0) ^:mut ^I64 hi (an-one)]
+    (while (< lo hi)
+      (let [^I64 mid (quot (+ (+ lo hi) (i64 1)) (i64 2))]
+        (if (<= (bez-x x1 x2 mid) x)
+          (set lo mid)
+          (set hi (- mid (i64 1))))))
+    (return (bez-y y1 y2 lo))))
+
+(defn ^:pub ^I64 ea-steps [^I32 n ^I32 pos ^I64 x ^I32 before]
+  (comment "steps(n, pos) at `x`, css-easing-1 2.3 with the before flag.")
+  (let [^I64 nx (* x (i64 n))
+        ^:mut ^I64 step (an-floor nx (an-one))
+        ^:mut ^I64 jumps (i64 n)]
+    (if (or (== pos (ep-jump-start)) (== pos (ep-jump-both))) (set step (+ step (i64 1))))
+    (if (and (== before 1) (== (- nx (* (an-floor nx (an-one)) (an-one))) (i64 0)))
+      (set step (- step (i64 1))))
+    (if (and (>= x (i64 0)) (< step (i64 0))) (set step (i64 0)))
+    (if (== pos (ep-jump-both)) (set jumps (+ jumps (i64 1))))
+    (if (== pos (ep-jump-none)) (set jumps (- jumps (i64 1))))
+    (if (and (<= x (an-one)) (> step jumps)) (set step jumps))
+    (return (an-floor (* step (an-one)) jumps))))
+
+(defn ^:pub ^I64 ea-points [^Cells rec ^I64 x]
+  (comment "linear(...) at `x`: css-easing-2's interpolation, the first two")
+  (comment "or last two points extrapolated outside them.")
+  (let [^I32 count (cells-at rec 1)
+        ^:mut ^I32 a 0
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (<= (an-get64 rec (+ 4 (* k 4))) x) (set a k))
+          (set k (+ k 1))))
+    (if (== a (- count 1)) (set a (- a 1)))
+    (let [^I64 ao (an-get64 rec (+ 2 (* a 4)))
+          ^I64 ai (an-get64 rec (+ 4 (* a 4)))
+          ^I64 bo (an-get64 rec (+ 2 (* (+ a 1) 4)))
+          ^I64 bi (an-get64 rec (+ 4 (* (+ a 1) 4)))]
+      (if (== ai bi) (return bo))
+      (let [^I64 f (an-clamp31 (an-quot (- x ai) (- bi ai)))]
+        (return (+ ao (an-mul-s (- bo ao) f)))))))
+
+(defn ^:pub ^I64 ea-eval [^Cells rec ^I64 x ^I32 before]
+  (comment "The easing record `rec` at progress `x` (2^30 is one), with")
+  (comment "the before flag a step function reads.")
+  (let [^I32 kind (cells-at rec 0)]
+    (if (== kind (ek-cubic))
+      (return (ea-cubic (an-get64 rec 1) (an-get64 rec 3) (an-get64 rec 5) (an-get64 rec 7) x)))
+    (if (== kind (ek-steps))
+      (return (ea-steps (cells-at rec 1) (cells-at rec 2) x before)))
+    (if (== kind (ek-points))
+      (return (ea-points rec x)))
+    (return x)))

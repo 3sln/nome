@@ -2123,13 +2123,39 @@ public sealed partial class Engine {
         return result;
     }
 
+    // The `time` setting's run (VT3): a document with a timeline and a
+    // `@keyframes` rule in its text or its timeline's has its animations
+    // started as its scene starts them; any other's start at 0.
+    AnimRun TimeRun(TreeBuilder t, bool prepended) {
+        string at = cfg.VtTime;
+        if (!AnimRun.MentionsKeyframes(t.src) && (cfg.VtTimeline == null
+                || !AnimRun.MentionsKeyframes(System.Text.Encoding.UTF8.GetBytes(cfg.VtTimeline))))
+            return AnimRun.Base(at);
+        var n = Nome.Port.NewCells();
+        var a = Nome.Port.NewCells();
+        var x = Nome.Port.NewCells();
+        Nome.Morph.VtCopy(t.nodes, n);
+        Nome.Morph.VtCopy(t.attrs, a);
+        Nome.Morph.VtCopy(t.text, x);
+        var c = TreeBuilder.Over(n, a, x, t.doc, t.quirks);
+        c.src = t.src;
+        var s = new Nome.Scene(this, c, t.src ?? System.Array.Empty<byte>(), cfg.VtTimeline, prepended);
+        return s.TimeRun(new Time(at)) ?? AnimRun.Base(at);
+    }
+
     internal Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert, bool lazily, GenMemo memo) {
         t.Take();
+        // THE `time` SETTING'S ANIMATIONS (VT3): their start times are read
+        // off the unmorphed tree's scene, so it is taken before the morph.
+        var run = t.anim;
+        if (cfg.VtTime != "") run = TimeRun(t, prepended);
         // THE `time` SETTING (VT1): the document's timeline applied to the
         // parsed tree before stage 0, so the morphed tree is what expands.
         cfg.MorphFor(t);
+        if (run != null && t.anim == null) run.fixedNodes = Nome.Dom.NodeCount(t.nodes);
         var slotOf = Nome.Port.NewCells();
         var d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc, t.quirks, cfg);
+        d.Anim = run;
         // A NEW PASS OVER THE RENDER'S GENERATORS (BG3a), from the first.
         memo.At = 0;
         d.Gens = memo;

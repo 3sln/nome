@@ -1644,6 +1644,13 @@ WELL_KNOWN += ["contain", "will-change", "perspective", "transform-style"]
 # D1555: css-flexbox-1 5.4's `order`, the order-modified document order
 # `nome.layoutfill` sorts each flex and grid container's items by.
 WELL_KNOWN += ["order"]
+# VT3 (VT-125): the animation longhands `nome.animate` reads, and the
+# individual transforms `nome.usedtext` folds into `transform`.
+WELL_KNOWN += ["animation-name", "animation-timing-function",
+               "animation-iteration-count", "animation-direction",
+               "animation-fill-mode", "animation-play-state",
+               "animation-composition", "translate", "rotate",
+               "scale"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
@@ -1660,6 +1667,43 @@ known += "\n" + "\n".join(
 known += "\n(defn ^:pub ^I32 prop-legacy-start [] (return %d))" % index[sorted(LEGACY)[0]]
 known += "\n" + "\n".join(
     f"(defn ^:pub ^I32 prop{n} [] (return {index[n]}))" for n in sorted(LEGACY))
+
+# VT3 (VT-125): EACH ROW'S ANIMATION TYPE, mdn's `animationType` mapped to
+# `nome.interp`'s `ak-` kinds: 0 not animatable, 1 discrete, 2 by computed
+# value (numbers, lengths, percentages, calc(), colours -- the generic token
+# walk), 3 integer, 4 visibility, 5 transform list, 6 filter list, 7 box
+# shadow list, 8 basic shape, 9 position list, 10 background-size list,
+# 11 translate, 12 rotate, 13 scale, 14 text shadow list, 16 a number whose
+# percentage is that number hundredths (the opacities). A shorthand is 0: a
+# keyframe's shorthand is expanded before anything animates it.
+ANIM_TYPES = {"notAnimatable": 0, "discrete": 1, "superellipseInterpolation": 1,
+              "discreteButVisibleForDurationWhenAnimatedNone": 1,
+              "byComputedValueType": 2, "byComputedValue": 2, "lpc": 2,
+              "length": 2, "color": 2, "number": 2, "simpleListOfLpc": 2,
+              "simpleListOfLpcDifferenceLpc": 2, "rectangle": 2,
+              "numberOrLength": 2, "asIfPossibleOtherwiseDiscrete": 2,
+              "byComputedValueTypeNormalAnimatesAsObliqueZeroDeg": 2,
+              "integer": 3, "filterList": 6,
+              "basicShapeOtherwiseNo": 8, "position": 9}
+ANIM_BY_NAME = {"visibility": 4, "transform": 5, "translate": 11, "rotate": 12, "scale": 13,
+                "font-variation-settings": 2, "box-shadow": 7,
+                "text-shadow": 14, "background-position": 9,
+                "mask-position": 9, "object-position": 9,
+                "background-size": 10, "mask-size": 10,
+                "background-position-x": 2, "background-position-y": 2,
+                "stroke-dasharray": 2, "background-clip": 1,
+                "background-origin": 1, "opacity": 16, "fill-opacity": 16,
+                "stroke-opacity": 16, "flood-opacity": 16,
+                "stop-opacity": 16}
+anims = []
+for n in order:
+    if longhands(n):
+        anims.append(0)
+    elif n in ANIM_BY_NAME:
+        anims.append(ANIM_BY_NAME[n])
+    else:
+        t = raw[n].get("animationType")
+        anims.append(ANIM_TYPES.get(t, 1) if isinstance(t, str) else 1)
 
 shorthands = sum(1 for n in order if longhands(n))
 inheriting = sum(1 for n in order if raw[n].get("inherited"))
@@ -1750,6 +1794,11 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
   :data [{flat(initials)}]
   :accessors {{^I32 initial-byte-count [^I32 ignored]
               ^I32 initial-byte [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub anim-types
+  :emitter kin.lang/flat-array
+  :data [{flat(anims)}]
+  :accessors {{^I32 prop-anim [^I32 ignored ^I32 i]}})
 
 (defdata ^:pub longhand-rows
   :emitter kin.lang/flat-array

@@ -38,7 +38,9 @@
             [nome.tags :refer [tag-th]]
             [nome.cascade :refer [or-ua]]
             [nome.kwtable :refer [kw-index kw-id-bytes kwt-text-align]]
-            [nome.props :refer [prop-font-size prop-line-height prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.props :refer [prop-font-size prop-line-height prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat
+                                prop-translate prop-rotate prop-scale]]
+            [nome.interp :refer [ip-individual]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace ct-dimension]]
             [nome.cssvalues :refer [dim-kind-of is-cq lk-em lk-ex lk-ch lk-cap lk-ic lk-lh lk-rem lk-rlh]]
             [nome.computed :refer [sv-el-near sv-at-of cv-specified sv-at sv-find vf-el vf-sheet vf-origin
@@ -1227,6 +1229,32 @@
               (set i (+ i 1))))))
     (return (cells-len key))))
 
+(defn ^I32 su-individual [^Cells style ^Cells index ^Cells nodes ^Cells cnames
+                          ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^:mut ^Cells profiles ^I32 on ^I32 node ^:mut ^Bytes v
+                          ^:mut ^Cells info ^:mut ^Cells marks]
+  (comment "VT3 (VT-129): a node's `transform` text with its `translate`,")
+  (comment "`rotate` and `scale` in front (`ip-individual`), left alone when")
+  (comment "any of the four carries a writer suffix.")
+  (let [^Bytes tr (new-bytes) ^Bytes ro (new-bytes) ^Bytes sc (new-bytes) ^Bytes comb (new-bytes)]
+    (su-row-text style index nodes cnames ctext cdt cdx cdb profiles on node (prop-translate) node
+                 tr info marks)
+    (su-row-text style index nodes cnames ctext cdt cdx cdb profiles on node (prop-rotate) node
+                 ro info marks)
+    (su-row-text style index nodes cnames ctext cdt cdx cdb profiles on node (prop-scale) node
+                 sc info marks)
+    (if (or (!= (su-text-len v) (bytes-len v)) (or (!= (su-text-len tr) (bytes-len tr))
+            (or (!= (su-text-len ro) (bytes-len ro)) (!= (su-text-len sc) (bytes-len sc)))))
+      (return 0))
+    (if (== (ip-individual comb (bytes-blob tr) (bytes-blob ro) (bytes-blob sc) (bytes-blob v)) 1)
+      (do (bytes-drop v 0)
+          (let [^:mut ^I32 k 0]
+            (while (< k (bytes-len comb))
+              (do (bytes-push v (bytes-at comb k))
+                  (set k (+ k 1)))))
+          (return 1)))
+    (return 0)))
+
 (defn ^:pub ^I32 su-fill [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^:mut ^Bytes table ^:mut ^Cells rows ^:mut ^Cells seen
@@ -1315,7 +1343,7 @@
     (if (== (su-dense-complete rows nodes) 1)
       (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
             ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0
-            ^:mut ^I32 shint -1]
+            ^:mut ^I32 shint -1 ^:mut ^I32 indiv 0]
         ;; Sparse extension: only nodes with a border image declaration pay
         ;; for these five computed values. Dense HTML tables stay unchanged.
         (while (< sr (node-count nodes)) (do (cells-push border-nodes 0) (set sr (+ sr 1))))
@@ -1326,6 +1354,11 @@
           (do (let [^I32 se (sv-el-near style sr shint)
                     ^I32 prop (sv-at-of style sr se (vf-prop)) ^I32 ef (ut-extra-field prop)]
                 (set shint se)
+                (comment "VT3 (VT-129): `translate`, `rotate` and `scale` are")
+                (comment "folded into the `transform` slot, which they enable.")
+                (if (or (== prop (prop-translate)) (or (== prop (prop-rotate)) (== prop (prop-scale))))
+                  (if (> (cw-text-len cdx cdb (sv-at-of style sr se (vf-sheet)) (sv-at-of style sr se (vf-decl))) 0)
+                    (do (cells-set extra 12 1) (set indiv 1))))
                 (if (>= ef 0)
                   (if (< ef 3) (cells-set extra ef 1)
                     (if (> (cw-text-len cdx cdb (sv-at-of style sr se (vf-sheet)) (sv-at-of style sr se (vf-decl))) 0)
@@ -1376,6 +1409,9 @@
                         (let [^I32 xp (ut-extra-prop slot) ^:mut ^I32 xw node]
                           (set xw (su-row-text style index nodes cnames ctext cdt cdx cdb
                                                profiles on node xp node v info marks))
+                          (if (and (== indiv 1) (== slot 12))
+                            (su-individual style index nodes cnames ctext cdt cdx cdb profiles on
+                                           node v info marks))
                           (if (== (su-extra-default v slot) 0)
                             (do (cells-push rows node) (cells-push rows (+ 133 slot))
                                 (cells-push rows (su-intern table seen v)) (cells-push rows (su-text-len v))

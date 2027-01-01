@@ -2255,6 +2255,20 @@ internal static class Morph {
         }
         return Port.CellsLen(@out);
     }
+    public static int VtGroupTime(Port.Cells cues, Port.Cells order, int count, Port.Cells @out) {
+        // VT3: the time of the event group whose events end at `count` (a
+        // `vt-group-ends` count), into `out` at 0 -- the cue time an
+        // animation that group starts is started at (SPEC-VT 3.5); 0 for
+        // the base document, count 0.
+        if (count <= 0) {
+            Vtime.VtPut(@out, 0, (long) 0, (long) 1);
+            return 0;
+        }
+        int e = Port.CellsAt(order, count - 1);
+        int ea = (Timeline.TlEvCue(e) * Timeline.TcStride()) + Timeline.TlEvTime(e);
+        Vtime.VtPut(@out, 0, Vtime.VtNum(cues, ea), Vtime.VtDen(cues, ea));
+        return 1;
+    }
     public static int VtPageOne(byte[] f) {
         // How many bytes of output file `f` are its first page (SPEC-VT
         // 5: a frame is page 1): a PNG output is one datastream a page, so

@@ -1,0 +1,4 @@
+canonical 60 f005f7a2eb4bba4c
+frame 0s 1836 8ecfbef0a457dc21
+frame 0.5s 2591 b5ed5336cb428cac
+frame 0.9s 2670 4037e0161dc3e25a

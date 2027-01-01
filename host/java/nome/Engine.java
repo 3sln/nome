@@ -2167,15 +2167,42 @@ public final class Engine {
         return result;
     }
 
+    /**
+     * The {@code time} setting's run (VT3): a document with a timeline and a
+     * {@code @keyframes} rule in its text or its timeline's has its animations
+     * started as its scene starts them; any other's start at 0.
+     */
+    private AnimRun timeRun(TreeBuilder t, boolean prepended) {
+        String at = cfg.vtTime;
+        if (!AnimRun.mentionsKeyframes(t.src) && (cfg.vtTimeline == null
+                || !AnimRun.mentionsKeyframes(cfg.vtTimeline.getBytes(java.nio.charset.StandardCharsets.UTF_8))))
+            return AnimRun.base(at);
+        Port.Cells n = Port.newCells(), a = Port.newCells(), x = Port.newCells();
+        Morph.vtCopy(t.nodes, n);
+        Morph.vtCopy(t.attrs, a);
+        Morph.vtCopy(t.text, x);
+        TreeBuilder c = new TreeBuilder(n, a, x, t.doc, t.quirks);
+        c.src = t.src;
+        Scene s = new Scene(this, c, t.src, cfg.vtTimeline, prepended);
+        AnimRun r = s.timeRun(new Time(at));
+        return r != null ? r : AnimRun.base(at);
+    }
+
     Document expandBuilt(TreeBuilder t, boolean prepended,
                                  boolean insert, boolean lazily, GenMemo memo) {
         t.take();
+        // THE `time` SETTING'S ANIMATIONS (VT3): their start times are read
+        // off the unmorphed tree's scene, so it is taken before the morph.
+        AnimRun run = t.anim;
+        if (!cfg.vtTime.isEmpty()) run = timeRun(t, prepended);
         // THE `time` SETTING (VT1): the document's timeline applied to the
         // parsed tree before stage 0, so the morphed tree is what expands.
         cfg.morphFor(t);
+        if (run != null && t.anim == null) run.fixed = Dom.nodeCount(t.nodes);
         Port.Cells slotOf = Port.newCells();
         Document d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc,
                                   t.quirks, cfg);
+        d.anim = run;
         // A NEW PASS OVER THE RENDER'S GENERATORS (BG3a), from the first.
         memo.at = 0;
         d.gens = memo;

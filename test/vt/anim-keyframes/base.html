@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#fff}
+.r{height:14px;width:20px;margin:3px 0;background:#124}
+@layer base, top;
+@keyframes dup { to { transform: translateX(40px) } }
+@keyframes dup { to { transform: translateX(160px) } }
+@keyframes lay { to { transform: translateX(160px) } }
+@layer top { @keyframes lay { to { transform: translateX(40px) } } }
+@layer base { @keyframes lay2 { to { transform: translateX(40px) } } }
+@layer top { @keyframes lay2 { to { transform: translateX(160px) } } }
+@keyframes imp { to { transform: translateX(160px); background-color: red !important } }
+@keyframes multi { 0%, 100% { transform: translateX(0px) } 50% { transform: translateX(160px) } }
+@keyframes order { to { transform: translateX(160px) } from { transform: translateX(80px) } }
+@keyframes part { 50% { transform: translateX(160px) } }
+@keyframes same { 50% { transform: translateX(160px); animation-timing-function: steps(1) } 50% { transform: translateX(40px) } }
+@media print { @keyframes med { to { transform: translateX(160px) } } }
+@keyframes med { to { transform: translateX(40px) } }
+@keyframes "quoted" { to { transform: translateX(100px) } }
+@keyframes bad { 120% { transform: translateX(160px) } to { transform: translateX(40px) } }
+#k1{animation:dup 1s linear}
+#k2{animation:lay 1s linear}
+#k3{animation:lay2 1s linear}
+#k4{animation:imp 1s linear}
+#k5{animation:multi 1s linear}
+#k6{animation:order 1s linear}
+#k7{animation:part 1s linear;transform:translateX(20px)}
+#k8{animation:same 1s linear}
+#k9{animation:med 1s linear}
+#k10{animation:quoted 1s linear}
+#k11{animation:bad 1s linear}
+#k12{animation:nonesuch 1s linear;transform:translateX(60px)}
+</style></head><body><div class=r id=k1></div><div class=r id=k2></div><div class=r id=k3></div><div class=r id=k4></div><div class=r id=k5></div><div class=r id=k6></div><div class=r id=k7></div><div class=r id=k8></div><div class=r id=k9></div><div class=r id=k10></div><div class=r id=k11></div><div class=r id=k12></div></body></html>

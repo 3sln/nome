@@ -2262,6 +2262,20 @@ pub fn vt_group_ends(cues: &mut crate::port::Cells, order: &mut crate::port::Cel
     }
     return crate::port::cells_len(out);
 }
+pub fn vt_group_time(cues: &mut crate::port::Cells, order: &mut crate::port::Cells, count: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // VT3: the time of the event group whose events end at `count` (a
+    // `vt-group-ends` count), into `out` at 0 -- the cue time an
+    // animation that group starts is started at (SPEC-VT 3.5); 0 for
+    // the base document, count 0.
+    if count <= 0 {
+        vt_put(out, 0, 0 as i64, 1 as i64);
+        return 0;
+    }
+    let e: i32 = crate::port::cells_at(order, count - 1);
+    let ea: i32 = (tl_ev_cue(e) * tc_stride()) + tl_ev_time(e);
+    vt_put(out, 0, vt_num(cues, ea), vt_den(cues, ea));
+    return 1;
+}
 pub fn vt_page_one(f: &[u8]) -> i32 {
     // How many bytes of output file `f` are its first page (SPEC-VT
     // 5: a frame is page 1): a PNG output is one datastream a page, so

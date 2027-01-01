@@ -1,0 +1,305 @@
+;; VT3: `nome.keyframes`, the `@keyframes` rules of a document (VT-126).
+;;
+;; css-animations-1 §3: a `@keyframes` rule names a list of keyframe blocks,
+;; each with one or more selectors (`from`, `to`, percentages) and a
+;; declaration list. The sheet parser reads a `@keyframes` body as a
+;; declaration body it keeps nothing of, so this module reads the rule's own
+;; tokens again: the prelude's name, then each block's selectors, then each
+;; block's declarations through `rb-style-attr` -- the `style` attribute's
+;; door, so a keyframe's shorthands expand and its invalid declarations drop
+;; exactly as an inline style's do.
+;;
+;; WHAT IS KEPT is the text, in `kb`: each rule's name, each keyframe's
+;; `animation-timing-function` and `animation-composition`, and each
+;; declaration's value. Declarations with `!important` are ignored (3.3), and
+;; so is every animation longhand but those two.
+;;
+;; WHICH RULE A NAME MEANS (3.1 and css-cascade-5 6.4.3): of the rules with
+;; the same name, the one in the higher origin, then the higher layer, then
+;; the later in document order. A rule inside a condition that does not
+;; apply is not a rule at all.
+;;
+;; THE ARENAS:
+;;   kt  rules, `kt-stride` cells: name at, name length (in `kb`), origin's
+;;       precedence, layer slot, first keyframe, keyframe count, winner (1/0)
+;;   kf  keyframes, `kf-stride` cells: offset (at a millionth, 0..10^6),
+;;       timing function at, length, composition at, length, first
+;;       declaration, declaration count
+;;   kd  declarations, `kd-stride` cells: property, value at, length
+(ns nome.keyframes
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes bytes-len bytes-at
+                               bytes-push bytes-drop bytes-blob]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-string ct-percentage ct-comma ct-lbrace ct-rbrace
+                                    ct-whitespace ct-comment ct-at-keyword]]
+            [nome.sheet :refer [rule-at rf-kind rf-name rf-prelude rf-prelude-end rf-first-decl
+                                rk-at block-end next-in-tree rule-count decl-at df-next df-prop
+                                df-important df-value df-value-end]]
+            [nome.conds :refer [cd-applies]]
+            [nome.layers :refer [ly-slot]]
+            [nome.cascade :refer [cc-precedence]]
+            [nome.cascadeloop :refer [cw-text-of]]
+            [nome.resolvesheet :refer [rb-style-attr]]
+            [nome.props :refer [prop-anim prop-animation-timing-function
+                                prop-animation-composition]]
+            [nome.custom :refer [cp-is-custom]]
+            [nome.anum :refer [an-scan an-scaled]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(defn ^:pub ^I32 kt-stride [] (return 7))
+(defn ^:pub ^I32 kf-stride [] (return 7))
+(defn ^:pub ^I32 kd-stride [] (return 3))
+
+(defn ^:pub ^I32 kf-clear [^:mut ^Cells kt ^:mut ^Cells kf ^:mut ^Cells kd ^:mut ^Bytes kb]
+  (cells-drop kt 0)
+  (cells-drop kf 0)
+  (cells-drop kd 0)
+  (bytes-drop kb 0)
+  (return 0))
+
+(defn ^:pub ^I32 kf-rules [^Cells kt] (return (quot (cells-len kt) (kt-stride))))
+(defn ^:pub ^I32 kt-at [^Cells kt ^I32 r ^I32 f] (return (cells-at kt (+ (* r (kt-stride)) f))))
+(defn ^:pub ^I32 kf-at [^Cells kf ^I32 k ^I32 f] (return (cells-at kf (+ (* k (kf-stride)) f))))
+(defn ^:pub ^I32 kd-at [^Cells kd ^I32 d ^I32 f] (return (cells-at kd (+ (* d (kd-stride)) f))))
+
+(defdata kf-words
+  :emitter nome.lang/phrases
+  :data ["keyframes" "-webkit-keyframes" "from" "to" "none" "initial" "inherit" "unset"
+         "default" "revert" "revert-layer"]
+  :accessors {^I32 kf-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 w-len [^I32 k] (return (kf-phrase-at 0 (+ 2 (* k 2)))))
+(defn ^I32 w-byte [^I32 k ^I32 i] (return (kf-phrase-at 0 (+ (kf-phrase-at 0 (+ 1 (* k 2))) i))))
+
+(defn ^I32 fold [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defn ^I32 word-is [^Blob b ^I32 from ^I32 to ^I32 k]
+  (if (!= (- to from) (w-len k)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (w-len k))
+      (do (if (!= (fold (blob-u8 b (+ from i))) (w-byte k i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 tok-kind [^Cells toks ^I32 i] (return (cells-at toks i)))
+(defn ^I32 tok-from [^Cells toks ^I32 i] (return (cells-at toks (+ i 1))))
+(defn ^I32 tok-to [^Cells toks ^I32 i] (return (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))))
+
+(defn ^I32 solid [^Cells toks ^I32 i ^I32 n]
+  (comment "The next token at or after `i` that is not white space, a")
+  (comment "comment or an annotation.")
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (let [^I32 k (tok-kind toks j)]
+        (if (and (!= k (ct-whitespace)) (and (!= k (ct-comment)) (< k 25)))
+          (return j))
+        (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 is-keyframes [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@keyframes`?")
+  (let [^I32 f (+ (tok-from toks i) 1) ^I32 e (tok-to toks i)]
+    (if (== (word-is b f e 0) 1) (return 1))
+    (return (word-is b f e 1))))
+
+(defn ^I32 push-range [^:mut ^Bytes kb ^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (bytes-push kb (blob-u8 b i))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 name-of [^:mut ^Bytes kb ^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "The rule's name -- one identifier that is not a CSS-wide keyword")
+  (comment "or `none`, or one string -- appended to `kb`: 1, or 0 when the")
+  (comment "prelude is not a name.")
+  (let [^I32 i (solid toks from to)]
+    (if (>= i to) (return 0))
+    (if (< (solid toks (+ i 3) to) to) (return 0))
+    (let [^I32 k (tok-kind toks i) ^I32 f (tok-from toks i) ^I32 e (tok-to toks i)]
+      (if (== k (ct-string))
+        (do (push-range kb b (+ f 1) (- e 1)) (return 1)))
+      (if (!= k (ct-ident)) (return 0))
+      (let [^:mut ^I32 w 4]
+        (while (<= w 10)
+          (do (if (== (word-is b f e w) 1) (return 0))
+              (set w (+ w 1)))))
+      (push-range kb b f e)
+      (return 1))))
+
+(defn ^I32 selector-offsets [^Blob b ^Cells toks ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "A keyframe block's selector list as offsets at a millionth: 1,")
+  (comment "or 0 when any selector is invalid and the block is ignored (3.3).")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i (solid toks from to) ^Cells n (new-cells)]
+    (while (< i to)
+      (let [^I32 k (tok-kind toks i) ^I32 f (tok-from toks i) ^I32 e (tok-to toks i)]
+        (if (== k (ct-ident))
+          (if (== (word-is b f e 2) 1)
+            (cells-push out 0)
+            (if (== (word-is b f e 3) 1)
+              (cells-push out 1000000)
+              (return 0)))
+          (if (== k (ct-percentage))
+            (do (an-scan b f (- e 1) n)
+                (let [^I64 v (an-scaled n (i64 10000))]
+                  (if (or (< v (i64 0)) (> v (i64 1000000))) (return 0))
+                  (cells-push out (i32 v))))
+            (return 0)))
+        (let [^I32 j (solid toks (+ i 3) to)]
+          (if (>= j to)
+            (do (if (> (cells-len out) 0) (return 1))
+                (return 0)))
+          (if (!= (tok-kind toks j) (ct-comma)) (return 0))
+          (set i (solid toks (+ j 3) to)))))
+    (return 0)))
+
+(defn ^I32 add-block [^:mut ^Cells kf ^:mut ^Cells kd ^:mut ^Bytes kb ^Blob body
+                      ^Cells offsets ^:mut ^Cells cnames ^:mut ^Cells ctext
+                      ^:mut ^Cells pcseen]
+  (comment "One keyframe block's declarations, once for each of its offsets.")
+  (let [^Bytes src (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^Cells sels (new-cells) ^Cells toks (new-cells)
+        ^I32 at (rb-style-attr body src rules decls sels toks cnames ctext pcseen)
+        ^:mut ^I32 ea 0 ^:mut ^I32 el 0 ^:mut ^I32 ca 0 ^:mut ^I32 cl 0
+        ^I32 first (quot (cells-len kd) (kd-stride))
+        ^:mut ^I32 count 0]
+    (if (>= at 0)
+      (let [^:mut ^I32 d (rule-at rules at (rf-first-decl))]
+        (while (>= d 0)
+          (let [^I32 p (decl-at decls d (df-prop))]
+            (if (and (or (>= p 0) (== (cp-is-custom p) 1)) (== (decl-at decls d (df-important)) 0))
+              (let [^I32 vat (cw-text-of kb toks (bytes-blob src) (decl-at decls d (df-value))
+                                         (decl-at decls d (df-value-end)))
+                    ^I32 vlen (- (bytes-len kb) vat)]
+                (if (== p (prop-animation-timing-function))
+                  (do (set ea vat) (set el vlen))
+                  (if (== p (prop-animation-composition))
+                    (do (set ca vat) (set cl vlen))
+                    (if (or (== (cp-is-custom p) 1) (> (prop-anim 0 p) 0))
+                      (do (cells-push kd p)
+                          (cells-push kd vat)
+                          (cells-push kd vlen)
+                          (set count (+ count 1))))))))
+            (set d (decl-at decls d (df-next)))))))
+    (let [^:mut ^I32 o 0]
+      (while (< o (cells-len offsets))
+        (do (cells-push kf (cells-at offsets o))
+            (cells-push kf ea)
+            (cells-push kf el)
+            (cells-push kf ca)
+            (cells-push kf cl)
+            (cells-push kf first)
+            (cells-push kf count)
+            (set o (+ o 1)))))
+    (return (cells-len offsets))))
+
+(defn ^I32 read-rule [^:mut ^Cells kt ^:mut ^Cells kf ^:mut ^Cells kd ^:mut ^Bytes kb
+                      ^Cells rules ^Cells toks ^Blob b ^I32 r ^I32 prec ^I32 slot
+                      ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells pcseen]
+  (let [^I32 n (cells-len toks)
+        ^I32 pre (rule-at rules r (rf-prelude))
+        ^I32 open (rule-at rules r (rf-prelude-end))
+        ^I32 nat (bytes-len kb)]
+    (if (or (< open 0) (>= open n)) (return 0))
+    (if (!= (tok-kind toks open) (ct-lbrace)) (return 0))
+    (if (== (name-of kb b toks pre open) 0) (return 0))
+    (let [^I32 nlen (- (bytes-len kb) nat)
+          ^I32 shut (block-end toks open n)
+          ^I32 first (quot (cells-len kf) (kf-stride))
+          ^Cells offs (new-cells)
+          ^:mut ^I32 frames 0
+          ^:mut ^I32 i (solid toks (+ open 3) shut)]
+      (while (< i shut)
+        (let [^:mut ^I32 lb i]
+          (comment "A block's selectors run to its `{`.")
+          (while (and (< lb shut) (!= (tok-kind toks lb) (ct-lbrace)))
+            (set lb (+ lb 3)))
+          (if (>= lb shut)
+            (set i shut)
+            (let [^I32 rb (block-end toks lb shut)
+                  ^I32 bf (tok-to toks lb)
+                  ^:mut ^I32 be (tok-from toks (- rb 0))]
+              (if (>= rb shut) (set be (tok-to toks (- shut 3))))
+              (if (== (selector-offsets b toks i lb offs) 1)
+                (let [^Bytes body (new-bytes)]
+                  (push-range body b bf be)
+                  (set frames (+ frames (add-block kf kd kb (bytes-blob body) offs cnames ctext
+                                                   pcseen)))))
+              (set i (solid toks (+ rb 3) shut))))))
+      (cells-push kt nat)
+      (cells-push kt nlen)
+      (cells-push kt prec)
+      (cells-push kt slot)
+      (cells-push kt first)
+      (cells-push kt frames)
+      (cells-push kt 0)
+      (return 1))))
+
+(defn ^:pub ^I32 kf-sheet [^:mut ^Cells kt ^:mut ^Cells kf ^:mut ^Cells kd ^:mut ^Bytes kb
+                           ^Cells rules ^Cells toks ^Blob b ^Cells applies ^Cells owner
+                           ^Cells ord ^I32 origin
+                           ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells pcseen]
+  (comment "One sheet's `@keyframes` rules, in document order, after the")
+  (comment "sheets before it in the cascade's order. Answers how many.")
+  (let [^:mut ^I32 added 0]
+    (if (<= (rule-count rules) 0) (return 0))
+    (let [^:mut ^I32 r (next-in-tree rules 0)]
+      (while (>= r 0)
+        (do (if (and (== (rule-at rules r (rf-kind)) (rk-at)) (== (cd-applies applies r) 1))
+              (if (== (is-keyframes b toks (rule-at rules r (rf-name))) 1)
+                (set added (+ added (read-rule kt kf kd kb rules toks b r
+                                               (cc-precedence origin 0)
+                                               (ly-slot ord (cells-at owner r))
+                                               cnames ctext pcseen)))))
+            (set r (next-in-tree rules r)))))
+    (return added)))
+
+(defn ^I32 same-name [^Bytes kb ^Cells kt ^I32 x ^I32 y]
+  (let [^I32 xa (kt-at kt x 0) ^I32 xl (kt-at kt x 1)
+        ^I32 ya (kt-at kt y 0) ^I32 yl (kt-at kt y 1)]
+    (if (!= xl yl) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i xl)
+        (do (if (!= (bytes-at kb (+ xa i)) (bytes-at kb (+ ya i))) (return 0))
+            (set i (+ i 1))))
+      (return 1))))
+
+(defn ^I32 beats [^Cells kt ^I32 x ^I32 y]
+  (comment "1 when rule `x` wins its name over rule `y`: the higher origin,")
+  (comment "then the later layer, then the later rule.")
+  (if (!= (kt-at kt x 2) (kt-at kt y 2)) (if (> (kt-at kt x 2) (kt-at kt y 2)) (return 1) (return 0)))
+  (if (!= (kt-at kt x 3) (kt-at kt y 3)) (if (> (kt-at kt x 3) (kt-at kt y 3)) (return 1) (return 0)))
+  (if (> x y) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 kf-finish [^:mut ^Cells kt ^Bytes kb]
+  (comment "Marks each name's winning rule. Answers how many names.")
+  (let [^I32 n (kf-rules kt) ^:mut ^I32 x 0 ^:mut ^I32 names 0]
+    (while (< x n)
+      (let [^:mut ^I32 win 1 ^:mut ^I32 y 0]
+        (while (< y n)
+          (do (if (and (!= x y) (== (same-name kb kt x y) 1))
+                (if (== (beats kt y x) 1) (set win 0)))
+              (set y (+ y 1))))
+        (cells-set kt (+ (* x (kt-stride)) 6) win)
+        (set names (+ names win))
+        (set x (+ x 1))))
+    (return names)))
+
+(defn ^:pub ^I32 kf-find [^Cells kt ^Bytes kb ^Blob name ^I32 from ^I32 to]
+  (comment "The winning rule named `name[from..to)` (case-sensitive, 3.1),")
+  (comment "or -1.")
+  (let [^I32 n (kf-rules kt) ^:mut ^I32 x 0]
+    (while (< x n)
+      (do (if (and (== (kt-at kt x 6) 1) (== (kt-at kt x 1) (- to from)))
+            (let [^:mut ^I32 i 0 ^I32 a (kt-at kt x 0) ^:mut ^I32 same 1]
+              (while (and (< i (- to from)) (== same 1))
+                (do (if (!= (bytes-at kb (+ a i)) (blob-u8 name (+ from i))) (set same 0))
+                    (set i (+ i 1))))
+              (if (== same 1) (return x))))
+          (set x (+ x 1))))
+    (return -1)))

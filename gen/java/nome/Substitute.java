@@ -1403,6 +1403,31 @@ final class Substitute {
         }
         return Port.cellsLen(key);
     }
+    public static int suIndividual(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells profiles, int on, int node, Port.Bytes v, Port.Cells info, Port.Cells marks) {
+        // VT3 (VT-129): a node's `transform` text with its `translate`,
+        // `rotate` and `scale` in front (`ip-individual`), left alone when
+        // any of the four carries a writer suffix.
+        Port.Bytes tr = Port.newBytes();
+        Port.Bytes ro = Port.newBytes();
+        Port.Bytes sc = Port.newBytes();
+        Port.Bytes comb = Port.newBytes();
+        suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, Props.propTranslate(), node, tr, info, marks);
+        suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, Props.propRotate(), node, ro, info, marks);
+        suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, Props.propScale(), node, sc, info, marks);
+        if ((suTextLen(v) != Port.bytesLen(v)) || ((suTextLen(tr) != Port.bytesLen(tr)) || ((suTextLen(ro) != Port.bytesLen(ro)) || (suTextLen(sc) != Port.bytesLen(sc))))) {
+            return 0;
+        }
+        if (Interp.ipIndividual(comb, Port.bytesBlob(tr), Port.bytesBlob(ro), Port.bytesBlob(sc), Port.bytesBlob(v)) == 1) {
+            Port.bytesDrop(v, 0);
+            int k = 0;
+            while (k < Port.bytesLen(comb)) {
+                Port.bytesPush(v, Port.bytesAt(comb, k));
+                k += 1;
+            }
+            return 1;
+        }
+        return 0;
+    }
     public static int suFill(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Bytes table, Port.Cells rows, Port.Cells seen, Port.Cells byel, Port.Cells share, Port.Cells classes, Port.Cells buckets, Port.Cells profiles, Port.Cells key) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
         // cannot copy from an earlier node of its style class gets each
@@ -1505,6 +1530,7 @@ final class Substitute {
             Port.Cells extra = Port.newCells();
             int sr = 0;
             int shint = -1;
+            int indiv = 0;
             while (sr < Dom.nodeCount(nodes)) {
                 Port.cellsPush(borderNodes, 0);
                 sr += 1;
@@ -1520,6 +1546,14 @@ final class Substitute {
                 int prop = Computed.svAtOf(style, sr, se, Computed.vfProp());
                 int ef = Usedtext.utExtraField(prop);
                 shint = se;
+                // VT3 (VT-129): `translate`, `rotate` and `scale` are
+                // folded into the `transform` slot, which they enable.
+                if ((prop == Props.propTranslate()) || ((prop == Props.propRotate()) || (prop == Props.propScale()))) {
+                    if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAtOf(style, sr, se, Computed.vfSheet()), Computed.svAtOf(style, sr, se, Computed.vfDecl())) > 0) {
+                        Port.cellsSet(extra, 12, 1);
+                        indiv = 1;
+                    }
+                }
                 if (ef >= 0) {
                     if (ef < 3) {
                         Port.cellsSet(extra, ef, 1);
@@ -1602,6 +1636,9 @@ final class Substitute {
                     int xp = Usedtext.utExtraProp(slot);
                     int xw = node;
                     xw = suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks);
+                    if ((indiv == 1) && (slot == 12)) {
+                        suIndividual(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, v, info, marks);
+                    }
                     if (suExtraDefault(v, slot) == 0) {
                         Port.cellsPush(rows, node);
                         Port.cellsPush(rows, 133 + slot);

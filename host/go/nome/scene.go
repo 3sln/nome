@@ -9,10 +9,12 @@ import (
 	"strings"
 	"sync"
 
+	"nome/animate"
 	"nome/morph"
 	"nome/port"
 	"nome/resources"
 	"nome/settings"
+	"nome/vtime"
 )
 
 // VT1: A SCENE IS A DOCUMENT AND A TIMELINE (SPEC-VT; docs/research/
@@ -155,11 +157,16 @@ type Scene struct {
 	checkpoints []*sceneState
 	work        *sceneState
 	engines     map[string]*sceneEngine
+	// ends: each event group's count (`vt-group-ends`), ascending (VT3).
+	ends []int32
 }
 
 type sceneEngine struct {
 	e *Engine
 	m Medium
+	// ledgers: the animation ledger after each event count (VT3, VT-127),
+	// folded as frames and facts documents cascade.
+	ledgers map[int32]*animLedger
 }
 
 // Scene reads source and its timeline: timeline, when not nil, or the
@@ -172,7 +179,13 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 	defer leave()
 	rc := e.registryComment()
 	t := compileHTML([]byte(rc + source))
-	s = &Scene{e: e, doc: t.doc, quirks: t.quirks, prepended: rc != "",
+	return e.sceneOf(t, []byte(source), timeline, rc != ""), nil
+}
+
+// sceneOf is a scene of a built, unmorphed tree: Scene's, or the `time`
+// setting's own (VT3), whose animations' start times are the scene's.
+func (e *Engine) sceneOf(t *TreeBuilder, source []byte, timeline *string, prepended bool) (s *Scene) {
+	s = &Scene{e: e, doc: t.doc, quirks: t.quirks, prepended: prepended,
 		body: port.NewBytes(), t: port.NewCells(), hd: port.NewCells(), cue: port.NewCells(),
 		order: port.NewCells(), marks: port.NewCells(), engines: map[string]*sceneEngine{}}
 	if e.cfg.vtStrict {
@@ -187,7 +200,7 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 	}
 	diag, refusal, facts := port.NewBytes(), port.NewBytes(), port.NewCells()
 	pool, loads := e.cfg.sceneLoads(t, explicit, has)
-	r := morph.VtPrepare(t.nodes, t.attrs, t.text, t.doc, []byte(source), explicit, has,
+	r := morph.VtPrepare(t.nodes, t.attrs, t.text, t.doc, source, explicit, has,
 		pool, loads, diag, refusal, facts, s.body, s.t, s.hd, s.marks, s.cue, s.order)
 	base := &sceneState{nodes: t.nodes, attrs: t.attrs, text: t.text, org: port.NewCells(),
 		undo: port.NewCells()}
@@ -203,6 +216,7 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 		morph.VtGroupEnds(s.cue, s.order, groups)
 		for g := int32(0); g < port.CellsLen(groups); g++ {
 			to := port.CellsAt(groups, g)
+			s.ends = append(s.ends, to)
 			if !w.apply(s, to, diag, refusal) {
 				r = -1
 				break
@@ -223,7 +237,7 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 	if s.width <= 0 || s.height <= 0 {
 		s.width, s.height = 1920, 1080
 	}
-	return s, nil
+	return s
 }
 
 // Diagnostics is every timeline diagnostic, errors first in file order, and
@@ -337,7 +351,7 @@ func (s *Scene) engineFor(set map[string]string, format bool) *sceneEngine {
 	c.sheets = append(slices.Clone(c.sheets), cfgSheet{
 		css: fmt.Sprintf("@page{size:%dpx %dpx;margin:0}", s.width, s.height), origin: 0})
 	se := &sceneEngine{e: newEngine(&c), m: Medium{Inline: s.width * 64,
-		FirstRoom: s.height * 64, NextRoom: s.height * 64}}
+		FirstRoom: s.height * 64, NextRoom: s.height * 64}, ledgers: map[int32]*animLedger{}}
 	s.engines[key] = se
 	return se
 }
@@ -350,12 +364,21 @@ func (s *Scene) StateAt(t Time) (d *Document, err error) {
 	defer s.mu.Unlock()
 	s.refused()
 	se := s.engineFor(nil, false)
-	tb := s.stateAt(s.due(t))
+	count := s.due(t)
 	leave := se.e.cfg.execution.Enter()
 	defer leave()
-	d = se.e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
-	d.resolve(se.e)
-	return d, nil
+	for {
+		tb := s.stateAt(count)
+		r := s.run(se, count, t, treeNodes(tb), false)
+		tb.anim = r
+		d = se.e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
+		d.resolve(se.e)
+		if !r.missing {
+			se.keep(count, r)
+			return d, nil
+		}
+		s.ledgersTo(se, s.prevCount(count))
+	}
 }
 
 // RenderFrame is frame t: page 1 of the state at t on the frame medium.
@@ -402,8 +425,39 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 	rest := slices.Clone(counts[1:])
 	sort.Slice(rest, func(a, b int) bool { return rest[a] < rest[b] })
 	for _, c := range append([]int32{first}, rest...) {
-		frame := s.frame(se, c, times[byCount[c][0]])
+		// TWO TIMES SHARE A FRAME when their states are the same and so is
+		// every animation's phase, iteration and progress (VT3, VT-128): the
+		// fingerprint, read off the count's ledger once a frame has folded it.
+		type shared struct {
+			print *port.Cells
+			frame []byte
+		}
+		var done []shared
 		for _, i := range byCount[c] {
+			var frame []byte
+			var print *port.Cells
+			if l := se.ledgers[c]; l != nil {
+				print = port.NewCells()
+				tn, td := timeRational(times[i].text)
+				animate.AmPrint(l.cells, tn, td, print)
+				for _, f := range done {
+					if animate.AmSame(f.print, print) == 1 {
+						frame = f.frame
+						break
+					}
+				}
+			} else if len(done) > 0 {
+				frame = done[0].frame
+			}
+			if frame == nil {
+				frame = s.frame(se, c, times[i])
+				if l := se.ledgers[c]; l != nil && print == nil {
+					print = port.NewCells()
+					tn, td := timeRational(times[i].text)
+					animate.AmPrint(l.cells, tn, td, print)
+				}
+				done = append(done, shared{print, frame})
+			}
 			if each(i, frame) {
 				return nil
 			}
@@ -412,12 +466,86 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 	return nil
 }
 
+// prevCount is the event count of the group before count's: -1 for the
+// base document (count 0), 0 for the first group.
+func (s *Scene) prevCount(count int32) int32 {
+	if count <= 0 {
+		return -1
+	}
+	prev := int32(0)
+	for _, c := range s.ends {
+		if c < count {
+			prev = c
+		}
+	}
+	return prev
+}
+
+// run is the animation run of the state at count rendered at time at: the
+// previous group's ledger folded with this state's facts at the group's
+// cue time; facts says to animate nothing, for a document cascaded only for
+// its facts. keep stores what the cascade folded.
+func (s *Scene) run(se *sceneEngine, count int32, at Time, fixed int32, facts bool) *animRun {
+	tn, td := timeRational(at.text)
+	gt := port.NewCells()
+	morph.VtGroupTime(s.cue, s.order, count, gt)
+	r := &animRun{tn: tn, td: td, fixed: fixed, gn: vtime.VtNum(gt, 0), gd: vtime.VtDen(gt, 0),
+		facts: facts}
+	if prev := s.prevCount(count); prev >= 0 {
+		r.prev = se.ledgers[prev]
+		r.want = r.prev == nil
+	}
+	return r
+}
+
+// keep records the ledger a cascade folded for count.
+func (se *sceneEngine) keep(count int32, r *animRun) {
+	if r.folded != nil {
+		se.ledgers[count] = r.folded
+	}
+}
+
+// ledgersTo folds every group's ledger up to count that no frame has: each
+// state cascaded for its facts alone, in event order (VT3).
+func (s *Scene) ledgersTo(se *sceneEngine, count int32) {
+	chain := []int32{}
+	for c := count; c >= 0 && se.ledgers[c] == nil; c = s.prevCount(c) {
+		chain = append(chain, c)
+	}
+	for k := len(chain) - 1; k >= 0; k-- {
+		c := chain[k]
+		tb := s.stateAt(c)
+		fixed := treeNodes(tb)
+		e := se.e
+		func() {
+			leave := e.cfg.execution.Enter()
+			defer leave()
+			r := s.run(se, c, Time{"0s"}, fixed, true)
+			tb.anim = r
+			e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
+			se.keep(c, r)
+		}()
+		if se.ledgers[c] == nil {
+			// A STATE WITH NO `@keyframes` folds nothing: its ledger is empty.
+			se.ledgers[c] = &animLedger{port.NewCells(), port.NewBytes()}
+		}
+	}
+}
+
 func (s *Scene) frame(se *sceneEngine, count int32, at Time) []byte {
 	tb := s.stateAt(count)
+	fixed := treeNodes(tb)
 	e := se.e
 	leave := e.cfg.execution.Enter()
 	defer leave()
+	r := s.run(se, count, at, fixed, false)
+	tb.anim = r
 	d := e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
+	if r.missing {
+		s.ledgersTo(se, s.prevCount(count))
+		return s.frame(se, count, at)
+	}
+	se.keep(count, r)
 	d.renderOwned = true
 	d.resolve(e)
 	p := e.project(d, se.m)

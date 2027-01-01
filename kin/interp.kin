@@ -1,0 +1,1404 @@
+;; VT3: `nome.interp`, interpolating and adding CSS values as text (VT-123).
+;;
+;; AN ANIMATED VALUE IS WRITTEN BACK AS CSS TEXT and handed to the cascade as
+;; the animation origin's declaration (design §3.7), so everything the value
+;; layer already knows -- units, `calc()`, colour spaces, `color-mix()`,
+;; relative lengths resolved at the element -- is reused, not re-implemented.
+;; What this module adds is the pairing css-values-4 and web-animations-1 call
+;; interpolation, done on the two endpoints' token streams:
+;;
+;;   * THE SKELETONS MUST MATCH. The two values are walked in lockstep, and
+;;     every identifier, function name, comma and slash must be the same in
+;;     both; where they differ the pair is not interpolable and the caller
+;;     flips discretely at 50% (web-animations-1 5.1.1).
+;;   * NUMBERS MEET NUMBERS. Two numbers, percentages or dimensions in the
+;;     same unit interpolate as exact micro-unit integers; a unitless zero
+;;     takes the other side's unit; two angles meet in degrees and two times
+;;     in seconds; two lengths in different units, a length and a
+;;     percentage, or anything against a math function become
+;;     `calc(A * (1 - p) + B * p)` -- which is exactly css-values-4's
+;;     interpolation of <length-percentage>, resolved where the value is used.
+;;   * COLOURS MEET COLOURS as `color-mix(in SPACE, A (1-p)%, B)`: css-color-4
+;;     12's interpolation is color-mix's, premultiplied, with sRGB when both
+;;     are legacy colours and Oklab otherwise. `currentcolor` is the element's
+;;     colour, handed in by the caller.
+;;
+;; BEFORE THE WALK, A VALUE IS NORMALISED by its property's animation type
+;; (the property table's, `kin/scripts/properties.py`): transform lists are
+;; padded with identity functions and their functions raised to a common
+;; primitive (css-transforms-2 §interpolation), shadow lists are padded with
+;; transparent zero shadows and written in one component order, filter lists
+;; are padded with each function's initial value, positions are written as two
+;; length-percentages, and so on. Then the walk above does the arithmetic.
+;;
+;; ADDITION (`animation-composition: add`, `accumulate`) is the same walk with
+;; a sum for a lerp, except for the lists whose addition is concatenation
+;; (transforms, shadows, filters: web-animations-1 5.1's "addition" lines).
+(ns nome.interp
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes bytes-len
+                               bytes-at bytes-push bytes-drop bytes-blob]]
+            [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-set cells-push cells-drop]]
+            [nome.csstokens :refer [cs-space starts-number number-end starts-ident name-end
+                                    css-tokenize]]
+            [nome.cssvalues :refer [unit-kind is-angle is-time lk-px lk-em lk-vmax lk-cqw lk-cqmax
+                                    lk-deg lk-grad lk-rad lk-turn lk-ms color-keyword
+                                    system-keyword parse-color ck-rgba]]
+            [nome.anum :refer [an-one an-micro an-scan an-scaled an-put an-mul-s an-abs an-floor
+                               an-put-int]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(declarefn walk)
+(declarefn span-end)
+(declarefn emit-text)
+(declarefn same-word)
+(declarefn pad-one)
+(declarefn accumulate-fns)
+
+(defn ^I32 if-i [^I32 test ^I32 a ^I32 c]
+  (comment "`a` when `test` is not 0, else `c`: kin has no conditional")
+  (comment "expression.")
+  (if (!= test 0) (return a))
+  (return c))
+
+(defn ^I32 eqi [^I32 x ^I32 y]
+  (if (== x y) (return 1))
+  (return 0))
+
+(defn ^I32 inset-src [^I32 q ^I32 n]
+  (comment "Which of an inset()'s n given offsets side q takes, the way")
+  (comment "margin's one to four values are read.")
+  (if (< q n) (return q))
+  (if (== q 3) (if (>= n 2) (return 1)))
+  (if (== q 2) (return 0))
+  (if (== q 3) (return 0))
+  (return 0))
+
+;; ------------------------------------------------------------ the kinds
+;;
+;; A PROPERTY'S ANIMATION TYPE, as the property table's `anim` column holds it
+;; (mdn/data's `animationType`, mapped by `kin/scripts/properties.py`).
+
+(defn ^:pub ^I32 ak-none [] (return 0))
+(defn ^:pub ^I32 ak-discrete [] (return 1))
+(defn ^:pub ^I32 ak-value [] (return 2))
+(defn ^:pub ^I32 ak-integer [] (return 3))
+(defn ^:pub ^I32 ak-visibility [] (return 4))
+(defn ^:pub ^I32 ak-transform [] (return 5))
+(defn ^:pub ^I32 ak-filter [] (return 6))
+(defn ^:pub ^I32 ak-shadow [] (return 7))
+(defn ^:pub ^I32 ak-shape [] (return 8))
+(defn ^:pub ^I32 ak-position [] (return 9))
+(defn ^:pub ^I32 ak-size [] (return 10))
+(defn ^:pub ^I32 ak-translate [] (return 11))
+(defn ^:pub ^I32 ak-rotate [] (return 12))
+(defn ^:pub ^I32 ak-scale [] (return 13))
+(defn ^:pub ^I32 ak-text-shadow [] (return 14))
+(defn ^:pub ^I32 ak-length [] (return 15))
+
+;; ------------------------------------------------------------ words
+
+(defn ^I32 kw-fold [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defdata ip-words
+  :emitter nome.lang/phrases
+  :data ["currentcolor" "transparent" "rgb" "rgba" "hsl" "hsla" "hwb" "lab" "lch" "oklab"
+         "oklch" "color" "color-mix" "light-dark" "calc" "min" "max" "clamp" "round" "mod"
+         "rem" "abs" "sign" "url" "none" "inset" "visible" "translate" "translatex"
+         "translatey" "translatez" "translate3d" "scale" "scalex" "scaley" "scalez"
+         "scale3d" "rotate" "rotatex" "rotatey" "rotatez" "rotate3d" "skew" "skewx" "skewy"
+         "matrix" "matrix3d" "perspective" "blur" "brightness" "contrast" "drop-shadow"
+         "grayscale" "hue-rotate" "invert" "opacity" "saturate" "sepia" "left" "center"
+         "right" "top" "bottom" "auto" "at" "circle" "ellipse" "polygon" "x" "y" "z"
+         "thin" "medium" "thick" "normal" "closest-side" "farthest-side" "round" "xywh"
+         "rect" "cover" "contain" "evenodd" "nonzero"]
+  :accessors {^I32 ip-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 w-len [^I32 k] (return (ip-phrase-at 0 (+ 2 (* k 2)))))
+(defn ^I32 w-byte [^I32 k ^I32 i] (return (ip-phrase-at 0 (+ (ip-phrase-at 0 (+ 1 (* k 2))) i))))
+
+(defn ^:pub ^I32 ip-word [^Blob b ^I32 from ^I32 to ^I32 k]
+  (comment "1 when `b[from..to)` is word `k`, ASCII case folded.")
+  (if (!= (- to from) (w-len k)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (w-len k))
+      (do (if (!= (kw-fold (blob-u8 b (+ from i))) (w-byte k i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 say [^:mut ^Bytes out ^I32 k]
+  (let [^:mut ^I32 i 0]
+    (while (< i (w-len k))
+      (do (bytes-push out (w-byte k i))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 w-currentcolor [] (return 0))
+(defn ^I32 w-transparent [] (return 1))
+(defn ^I32 w-calc [] (return 14))
+(defn ^I32 w-url [] (return 23))
+(defn ^I32 w-none [] (return 24))
+(defn ^I32 w-inset [] (return 25))
+(defn ^I32 w-visible [] (return 26))
+
+;; ------------------------------------------------------------ tokens
+;;
+;; `tk-stride` cells a token: kind, start, end, and for a dimension where its
+;; unit starts (a function's end is its `(`).
+
+(defn ^:pub ^I32 tk-stride [] (return 4))
+(defn ^:pub ^I32 tk-num [] (return 0))
+(defn ^:pub ^I32 tk-pct [] (return 1))
+(defn ^:pub ^I32 tk-dim [] (return 2))
+(defn ^:pub ^I32 tk-ident [] (return 3))
+(defn ^:pub ^I32 tk-func [] (return 4))
+(defn ^:pub ^I32 tk-open [] (return 5))
+(defn ^:pub ^I32 tk-close [] (return 6))
+(defn ^:pub ^I32 tk-comma [] (return 7))
+(defn ^:pub ^I32 tk-slash [] (return 8))
+(defn ^:pub ^I32 tk-hash [] (return 9))
+(defn ^:pub ^I32 tk-string [] (return 10))
+(defn ^:pub ^I32 tk-other [] (return 11))
+
+(defn ^:pub ^I32 tk-count [^Cells t] (return (quot (cells-len t) (tk-stride))))
+(defn ^:pub ^I32 tk-kind [^Cells t ^I32 i] (return (cells-at t (* i (tk-stride)))))
+(defn ^:pub ^I32 tk-from [^Cells t ^I32 i] (return (cells-at t (+ (* i (tk-stride)) 1))))
+(defn ^:pub ^I32 tk-to [^Cells t ^I32 i] (return (cells-at t (+ (* i (tk-stride)) 2))))
+(defn ^:pub ^I32 tk-unit [^Cells t ^I32 i] (return (cells-at t (+ (* i (tk-stride)) 3))))
+
+(defn ^I32 push-tok [^:mut ^Cells t ^I32 kind ^I32 from ^I32 to ^I32 unit]
+  (cells-push t kind)
+  (cells-push t from)
+  (cells-push t to)
+  (cells-push t unit)
+  (return 0))
+
+(defn ^I32 quote-end [^Blob b ^I32 i ^I32 n]
+  (comment "The position after the string starting at `i`.")
+  (let [^I32 q (blob-u8 b i) ^:mut ^I32 j (+ i 1)]
+    (while (< j n)
+      (do (if (== (blob-u8 b j) 92)
+            (set j (+ j 2))
+            (do (if (== (blob-u8 b j) q) (return (+ j 1)))
+                (set j (+ j 1))))))
+    (return n)))
+
+(defn ^I32 paren-end [^Blob b ^I32 i ^I32 n]
+  (comment "The position after the `)` closing the `(` before `i`.")
+  (let [^:mut ^I32 j i ^:mut ^I32 depth 1]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (or (== c 34) (== c 39))
+          (set j (quote-end b j n))
+          (do (if (== c 40) (set depth (+ depth 1)))
+              (if (== c 41)
+                (do (set depth (- depth 1))
+                    (if (== depth 0) (return (+ j 1)))))
+              (set j (+ j 1))))))
+    (return n)))
+
+(defn ^:pub ^I32 ip-lex [^Blob b ^I32 from ^I32 to ^:mut ^Cells t]
+  (comment "The value `b[from..to)` as tokens, without white space or")
+  (comment "comments. Answers how many.")
+  (cells-drop t 0)
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== (cs-space c) 1)
+          (set i (+ i 1))
+          (if (and (== c 47) (and (< (+ i 1) to) (== (blob-u8 b (+ i 1)) 42)))
+            (let [^:mut ^I32 j (+ i 2)]
+              (while (and (< (+ j 1) to) (or (!= (blob-u8 b j) 42) (!= (blob-u8 b (+ j 1)) 47)))
+                (set j (+ j 1)))
+              (set i (+ j 2)))
+            (if (== (starts-number b i to) 1)
+              (let [^I32 e (number-end b i to)]
+                (if (== (starts-ident b e to) 1)
+                  (let [^I32 u (name-end b e to)]
+                    (push-tok t (tk-dim) i u e)
+                    (set i u))
+                  (if (and (< e to) (== (blob-u8 b e) 37))
+                    (do (push-tok t (tk-pct) i (+ e 1) e) (set i (+ e 1)))
+                    (do (push-tok t (tk-num) i e e) (set i e)))))
+              (if (== c 35)
+                (let [^I32 e (name-end b (+ i 1) to)]
+                  (push-tok t (tk-hash) i e e)
+                  (set i e))
+                (if (or (== c 34) (== c 39))
+                  (let [^I32 e (quote-end b i to)]
+                    (push-tok t (tk-string) i e e)
+                    (set i e))
+                  (if (== c 40)
+                    (do (push-tok t (tk-open) i (+ i 1) i) (set i (+ i 1)))
+                    (if (== c 41)
+                      (do (push-tok t (tk-close) i (+ i 1) i) (set i (+ i 1)))
+                      (if (== c 44)
+                        (do (push-tok t (tk-comma) i (+ i 1) i) (set i (+ i 1)))
+                        (if (== c 47)
+                          (do (push-tok t (tk-slash) i (+ i 1) i) (set i (+ i 1)))
+                          (if (== (starts-ident b i to) 1)
+                            (let [^I32 e (name-end b i to)]
+                              (if (and (< e to) (== (blob-u8 b e) 40))
+                                (if (== (ip-word b i e (w-url)) 1)
+                                  (let [^I32 z (paren-end b (+ e 1) to)]
+                                    (push-tok t (tk-string) i z z)
+                                    (set i z))
+                                  (do (push-tok t (tk-func) i e e) (set i (+ e 1))))
+                                (do (push-tok t (tk-ident) i e e) (set i e))))
+                            (do (push-tok t (tk-other) i (+ i 1) i) (set i (+ i 1)))))))))))))))
+    (return (tk-count t))))
+
+(defn ^:pub ^I32 span-end [^Cells t ^I32 i ^I32 n]
+  (comment "The token after the one at `i`, or after the `)` closing it.")
+  (let [^I32 k (tk-kind t i)]
+    (if (or (== k (tk-func)) (== k (tk-open)))
+      (let [^:mut ^I32 j (+ i 1) ^:mut ^I32 depth 1]
+        (while (< j n)
+          (let [^I32 kj (tk-kind t j)]
+            (if (or (== kj (tk-func)) (== kj (tk-open))) (set depth (+ depth 1)))
+            (if (== kj (tk-close))
+              (do (set depth (- depth 1))
+                  (if (== depth 0) (return (+ j 1)))))
+            (set j (+ j 1))))
+        (return n)))
+    (return (+ i 1))))
+
+;; ------------------------------------------------------------ emitting
+;;
+;; ONE SPACE BETWEEN TOKENS, none after a function's `(` or before a `)` or
+;; a comma: `st[0]` is the kind last written, -1 at the start.
+
+(defn ^I32 sep [^:mut ^Bytes out ^:mut ^Cells st ^I32 kind]
+  (let [^I32 last (cells-at st 0)]
+    (cells-set st 0 kind)
+    (if (< last 0) (return 0))
+    (if (or (== last (tk-func)) (== last (tk-open))) (return 0))
+    (if (or (== kind (tk-close)) (== kind (tk-comma))) (return 0))
+    (bytes-push out 32)
+    (return 0)))
+
+(defn ^I32 copy-range [^:mut ^Bytes out ^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (bytes-push out (blob-u8 b i))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 emit-tok [^:mut ^Bytes out ^:mut ^Cells st ^Blob b ^Cells t ^I32 i]
+  (comment "Token `i` as it was written (a function with its `(`).")
+  (let [^I32 k (tk-kind t i)]
+    (sep out st k)
+    (copy-range out b (tk-from t i) (tk-to t i))
+    (if (== k (tk-func)) (bytes-push out 40))
+    (return 0)))
+
+(defn ^I32 emit-span [^:mut ^Bytes out ^:mut ^Cells st ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "Tokens `i` to `e` as written, spaced as this module spaces.")
+  (let [^:mut ^I32 k i]
+    (while (< k e)
+      (do (emit-tok out st b t k)
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 emit-num [^:mut ^Bytes out ^:mut ^Cells st ^I64 v ^Blob ub ^I32 uf ^I32 ut ^I32 kind]
+  (comment "A micro-unit value and its unit text.")
+  (sep out st kind)
+  (an-put out v (an-micro) 6)
+  (copy-range out ub uf ut)
+  (return 0))
+
+;; ------------------------------------------------------------ numbers
+
+(defn ^I64 value-of [^Blob b ^Cells t ^I32 i ^:mut ^Cells n]
+  (comment "Token `i`'s number at a millionth, held inside +-2^45.")
+  (an-scan b (tk-from t i) (tk-to t i) n)
+  (let [^I64 v (an-scaled n (an-micro))
+        ^I64 lim (* (i64 16777216) (i64 1048576))]
+    (if (> v lim) (return lim))
+    (if (< v (- (i64 0) lim)) (return (- (i64 0) lim)))
+    (return v)))
+
+(defn ^:pub ^I32 uc-number [] (return 0))
+(defn ^:pub ^I32 uc-percent [] (return 1))
+(defn ^:pub ^I32 uc-length [] (return 2))
+(defn ^:pub ^I32 uc-angle [] (return 3))
+(defn ^:pub ^I32 uc-time [] (return 4))
+(defn ^:pub ^I32 uc-other [] (return 5))
+
+(defn ^:pub ^I32 ip-class [^Blob b ^Cells t ^I32 i]
+  (comment "What a numeric token is: a number, a percentage, a length, an")
+  (comment "angle, a time, or another dimension; -1 for no number.")
+  (let [^I32 k (tk-kind t i)]
+    (if (== k (tk-num)) (return (uc-number)))
+    (if (== k (tk-pct)) (return (uc-percent)))
+    (if (!= k (tk-dim)) (return -1))
+    (let [^I32 u (unit-kind b (tk-unit t i) (tk-to t i))]
+      (if (== (is-angle u) 1) (return (uc-angle)))
+      (if (== (is-time u) 1) (return (uc-time)))
+      (if (== u (lk-px)) (return (uc-length)))
+      (if (and (>= u (lk-em)) (<= u (lk-vmax))) (return (uc-length)))
+      (if (and (>= u (lk-cqw)) (<= u (lk-cqmax))) (return (uc-length)))
+      (return (uc-other)))))
+
+(defn ^I32 same-unit [^Blob a ^Cells ta ^I32 i ^Blob b ^Cells tb ^I32 j]
+  (let [^I32 af (tk-unit ta i) ^I32 at (tk-to ta i)
+        ^I32 bf (tk-unit tb j) ^I32 bt (tk-to tb j)]
+    (if (!= (- at af) (- bt bf)) (return 0))
+    (let [^:mut ^I32 k 0]
+      (while (< k (- at af))
+        (do (if (!= (kw-fold (blob-u8 a (+ af k))) (kw-fold (blob-u8 b (+ bf k)))) (return 0))
+            (set k (+ k 1))))
+      (return 1))))
+
+(defn ^I64 in-canonical [^Blob b ^Cells t ^I32 i ^I64 v]
+  (comment "An angle in degrees or a time in seconds, at a millionth.")
+  (let [^I32 u (unit-kind b (tk-unit t i) (tk-to t i))]
+    (if (== u (lk-grad)) (return (quot (* v (i64 9)) (i64 10))))
+    (if (== u (lk-turn)) (return (* v (i64 360))))
+    (if (== u (lk-rad))
+      (let [^I64 vh (quot v (an-micro)) ^I64 vl (- v (* vh (an-micro)))]
+        (comment "180/pi at a millionth, split so no product leaves 64 bits.")
+        (return (+ (* vh (i64 57295779)) (quot (* vl (i64 57295779)) (an-micro))))))
+    (if (== u (lk-ms)) (return (quot v (i64 1000))))
+    (return v)))
+
+(defn ^I64 lerp [^I64 a ^I64 b ^I64 p]
+  (return (+ a (an-mul-s (- b a) p))))
+
+(defn ^I64 round-int [^I64 v]
+  (comment "To a whole number, halves towards positive infinity (css-values-4 3.2).")
+  (return (* (an-floor (+ v (i64 500000)) (an-micro)) (an-micro))))
+
+(defn ^I32 weight [^:mut ^Bytes out ^I64 w]
+  (an-put out w (an-one) 6)
+  (return 0))
+
+(defn ^I32 calc-pair [^:mut ^Bytes out ^:mut ^Cells st ^Blob a ^Cells ta ^I32 i ^I32 ie
+                      ^Blob b ^Cells tb ^I32 j ^I32 je ^I64 p ^I32 op]
+  (comment "`calc(A * (1 - p) + B * p)`, or `calc(A + B)` for a sum.")
+  (sep out st (tk-num))
+  (say out (w-calc))
+  (bytes-push out 40)
+  (let [^Cells s2 (new-cells)]
+    (cells-push s2 -1)
+    (emit-span out s2 a ta i ie)
+    (if (== op 0)
+      (do (bytes-push out 32) (bytes-push out 42) (bytes-push out 32)
+          (weight out (- (an-one) p))))
+    (bytes-push out 32) (bytes-push out 43) (bytes-push out 32)
+    (cells-set s2 0 -1)
+    (emit-span out s2 b tb j je)
+    (if (== op 0)
+      (do (bytes-push out 32) (bytes-push out 42) (bytes-push out 32)
+          (weight out p))))
+  (bytes-push out 41)
+  (return 1))
+
+(defn ^I32 is-math [^Blob b ^Cells t ^I32 i]
+  (comment "1 when token `i` is a math function (css-values-4 10).")
+  (if (!= (tk-kind t i) (tk-func)) (return 0))
+  (let [^I32 f (tk-from t i) ^I32 e (tk-to t i) ^:mut ^I32 k 14]
+    (while (<= k 22)
+      (do (if (== (ip-word b f e k) 1) (return 1))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 num-pair [^:mut ^Bytes out ^:mut ^Cells st ^Blob a ^Cells ta ^I32 i
+                     ^Blob b ^Cells tb ^I32 j ^I64 p ^I32 op ^I32 whole]
+  (comment "Two numeric tokens: 1 when written, 0 when they do not meet.")
+  (let [^I32 ca (ip-class a ta i) ^I32 cb (ip-class b tb j)
+        ^Cells n (new-cells)
+        ^I64 va (value-of a ta i n) ^I64 vb (value-of b tb j n)
+        ^:mut ^I64 r (i64 0)]
+    (comment "A unitless zero takes the other side's unit.")
+    (if (and (== ca (uc-number)) (and (== va (i64 0)) (>= cb (uc-length))))
+      (do (if (== op 0) (set r (lerp (i64 0) vb p)) (set r vb))
+          (emit-num out st r b (tk-unit tb j) (tk-to tb j) (tk-dim))
+          (return 1)))
+    (if (and (== cb (uc-number)) (and (== vb (i64 0)) (>= ca (uc-length))))
+      (do (if (== op 0) (set r (lerp va (i64 0) p)) (set r va))
+          (emit-num out st r a (tk-unit ta i) (tk-to ta i) (tk-dim))
+          (return 1)))
+    (if (or (and (== ca (uc-number)) (== cb (uc-number)))
+            (or (and (== ca (uc-percent)) (== cb (uc-percent)))
+                (and (== (tk-kind ta i) (tk-dim))
+                     (and (== (tk-kind tb j) (tk-dim)) (== (same-unit a ta i b tb j) 1)))))
+      (do (if (== op 0) (set r (lerp va vb p)) (set r (+ va vb)))
+          (if (== op 2) (set r (- r (an-micro))))
+          (if (== op 3)
+            (do (comment "A product, for `scale`'s addition: both small.")
+                (if (or (> (an-abs va) (i64 2147483647)) (> (an-abs vb) (i64 2147483647)))
+                  (return 0))
+                (set r (quot (* va vb) (an-micro)))))
+          (if (== whole 1) (set r (round-int r)))
+          (emit-num out st r a (tk-unit ta i) (tk-to ta i) (tk-kind ta i))
+          (return 1)))
+    (if (or (and (== ca (uc-angle)) (== cb (uc-angle))) (and (== ca (uc-time)) (== cb (uc-time))))
+      (let [^I64 xa (in-canonical a ta i va) ^I64 xb (in-canonical b tb j vb)
+            ^Bytes unit (new-bytes)]
+        (if (== op 0) (set r (lerp xa xb p)) (set r (+ xa xb)))
+        (if (== ca (uc-angle))
+          (do (bytes-push unit 100) (bytes-push unit 101) (bytes-push unit 103))
+          (bytes-push unit 115))
+        (emit-num out st r (bytes-blob unit) 0 (bytes-len unit) (tk-dim))
+        (return 1)))
+    (if (and (or (== ca (uc-length)) (== ca (uc-percent)))
+             (or (== cb (uc-length)) (== cb (uc-percent))))
+      (return (calc-pair out st a ta i (+ i 1) b tb j (+ j 1) p op)))
+    (return 0)))
+
+;; ------------------------------------------------------------ colours
+
+(defn ^:pub ^I32 ip-is-color [^Blob b ^Cells t ^I32 i]
+  (comment "1 when the span at token `i` is a colour.")
+  (let [^I32 k (tk-kind t i) ^I32 f (tk-from t i) ^I32 e (tk-to t i)]
+    (if (== k (tk-hash)) (return 1))
+    (if (== k (tk-ident))
+      (do (if (== (ip-word b f e (w-currentcolor)) 1) (return 1))
+          (if (== (ip-word b f e (w-transparent)) 1) (return 1))
+          (if (>= (color-keyword b f e) 0) (return 1))
+          (if (>= (system-keyword b f e) 0) (return 1))
+          (return 0)))
+    (if (== k (tk-func))
+      (let [^:mut ^I32 w 2]
+        (while (<= w 13)
+          (do (if (== (ip-word b f e w) 1) (return 1))
+              (set w (+ w 1))))))
+    (return 0)))
+
+(defn ^I32 legacy [^Blob b ^Cells t ^I32 i]
+  (comment "1 for a legacy sRGB colour (css-color-4 12.1): a hex colour, a")
+  (comment "named one, or rgb(), rgba(), hsl(), hsla(), hwb().")
+  (let [^I32 k (tk-kind t i) ^I32 f (tk-from t i) ^I32 e (tk-to t i)]
+    (if (or (== k (tk-hash)) (== k (tk-ident))) (return 1))
+    (let [^:mut ^I32 w 2]
+      (while (<= w 6)
+        (do (if (== (ip-word b f e w) 1) (return 1))
+            (set w (+ w 1)))))
+    (return 0)))
+
+(defn ^I32 color-text [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e
+                       ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "The colour span's text, `currentcolor` replaced by the caller's.")
+  (if (and (== (tk-kind t i) (tk-ident)) (and (> cct ccf)
+           (== (ip-word b (tk-from t i) (tk-to t i) (w-currentcolor)) 1)))
+    (return (copy-range out cc ccf cct)))
+  (let [^Cells st (new-cells)]
+    (cells-push st -1)
+    (return (emit-span out st b t i e))))
+
+(defn ^I32 same-span [^Blob a ^Cells ta ^I32 i ^I32 ie ^Blob b ^Cells tb ^I32 j ^I32 je]
+  (comment "1 when two spans are the same bytes, token for token.")
+  (if (!= (- ie i) (- je j)) (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k (- ie i))
+      (let [^I32 af (tk-from ta (+ i k)) ^I32 at (tk-to ta (+ i k))
+            ^I32 bf (tk-from tb (+ j k)) ^I32 bt (tk-to tb (+ j k))]
+        (if (!= (tk-kind ta (+ i k)) (tk-kind tb (+ j k))) (return 0))
+        (if (!= (- at af) (- bt bf)) (return 0))
+        (let [^:mut ^I32 m 0]
+          (while (< m (- at af))
+            (do (if (!= (blob-u8 a (+ af m)) (blob-u8 b (+ bf m))) (return 0))
+                (set m (+ m 1)))))
+        (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 rgba-of [^Bytes text ^:mut ^Cells out]
+  (comment "An sRGB colour text's r g b (0..255) and alpha (at 10^5) into")
+  (comment "`out`; 1, or 0 when it is not one.")
+  (let [^Cells toks (new-cells) ^Cells m1 (new-cells) ^Cells m2 (new-cells)
+        ^Cells m3 (new-cells) ^Cells m4 (new-cells)]
+    (cells-drop out 0)
+    (css-tokenize toks (bytes-blob text))
+    (if (== (parse-color out m1 m2 m3 m4 (bytes-blob text) toks) (ck-rgba))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 color-pair [^:mut ^Bytes out ^:mut ^Cells st ^Blob a ^Cells ta ^I32 i ^I32 ie
+                       ^Blob b ^Cells tb ^I32 j ^I32 je ^I64 p ^I32 op
+                       ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "Two colour spans: `color-mix()` at p, or their sum.")
+  (if (== (same-span a ta i ie b tb j je) 1)
+    (if (== op 0) (return (emit-span out st a ta i ie))))
+  (let [^Bytes xa (new-bytes) ^Bytes xb (new-bytes)]
+    (color-text xa a ta i ie cc ccf cct)
+    (color-text xb b tb j je cc ccf cct)
+    (sep out st (tk-hash))
+    (if (== op 1)
+      (let [^Cells ra (new-cells) ^Cells rb (new-cells)]
+        (comment "The sum of two sRGB colours, channel by channel, clamped;")
+        (comment "anything else is the added colour itself (VT-123).")
+        (if (and (== (rgba-of xa ra) 1) (== (rgba-of xb rb) 1))
+          (let [^:mut ^I32 k 0 ^:mut ^I32 v 0]
+            (say out 2)
+            (bytes-push out 40)
+            (while (< k 4)
+              (do (set v (+ (cells-at ra k) (cells-at rb k)))
+                  (if (and (< k 3) (> v 255)) (set v 255))
+                  (if (and (== k 3) (> v 100000)) (set v 100000))
+                  (if (== k 3) (do (bytes-push out 32) (bytes-push out 47) (bytes-push out 32)))
+                  (if (and (> k 0) (< k 3)) (bytes-push out 32))
+                  (if (== k 3)
+                    (an-put out (i64 v) (i64 100000) 5)
+                    (an-put-int out (i64 v)))
+                  (set k (+ k 1))))
+            (bytes-push out 41)
+            (return 1)))
+        (return (copy-range out (bytes-blob xb) 0 (bytes-len xb)))))
+    (let [^:mut ^I64 q p]
+      (comment "color-mix() takes no extrapolation: progress is held to [0, 1].")
+      (if (< q (i64 0)) (set q (i64 0)))
+      (if (> q (an-one)) (set q (an-one)))
+      (say out 12)
+      (bytes-push out 40)
+      (bytes-push out 105) (bytes-push out 110) (bytes-push out 32)
+      (if (and (== (legacy a ta i) 1) (== (legacy b tb j) 1))
+        (do (bytes-push out 115) (bytes-push out 114) (bytes-push out 103) (bytes-push out 98))
+        (say out 9))
+      (bytes-push out 44) (bytes-push out 32)
+      (copy-range out (bytes-blob xa) 0 (bytes-len xa))
+      (bytes-push out 32)
+      (an-put out (* (- (an-one) q) (i64 100)) (an-one) 6)
+      (bytes-push out 37)
+      (bytes-push out 44) (bytes-push out 32)
+      (copy-range out (bytes-blob xb) 0 (bytes-len xb))
+      (bytes-push out 41)
+      (return 1))))
+
+;; ------------------------------------------------------------ the walk
+
+(defn ^:pub ^I32 walk [^:mut ^Bytes out ^:mut ^Cells st
+                       ^Blob a ^Cells ta ^I32 i0 ^I32 i1
+                       ^Blob b ^Cells tb ^I32 j0 ^I32 j1
+                       ^I64 p ^I32 op ^I32 whole
+                       ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "Tokens `i0..i1` of `a` against `j0..j1` of `b`, in lockstep:")
+  (comment "1 with the interpolated (op 0) or summed (op 1) text appended")
+  (comment "to `out`, 0 when the skeletons differ.")
+  (let [^:mut ^I32 i i0 ^:mut ^I32 j j0]
+    (while (and (< i i1) (< j j1))
+      (let [^I32 ka (tk-kind ta i) ^I32 kb (tk-kind tb j)
+            ^I32 ea (span-end ta i i1) ^I32 eb (span-end tb j j1)]
+        (if (or (== (ip-is-color a ta i) 1) (== (ip-is-color b tb j) 1))
+          (do (if (or (== (ip-is-color a ta i) 0) (== (ip-is-color b tb j) 0)) (return 0))
+              (color-pair out st a ta i ea b tb j eb p op cc ccf cct)
+              (set i ea)
+              (set j eb))
+          (if (or (== (is-math a ta i) 1) (== (is-math b tb j) 1))
+            (do (if (and (== (is-math a ta i) 0) (< (ip-class a ta i) 0)) (return 0))
+                (if (and (== (is-math b tb j) 0) (< (ip-class b tb j) 0)) (return 0))
+                (calc-pair out st a ta i ea b tb j eb p op)
+                (set i ea)
+                (set j eb))
+            (if (and (>= (ip-class a ta i) 0) (>= (ip-class b tb j) 0))
+              (do (if (== (num-pair out st a ta i b tb j p op whole) 0) (return 0))
+                  (set i (+ i 1))
+                  (set j (+ j 1)))
+              (do (if (!= ka kb) (return 0))
+                  (if (or (== ka (tk-ident)) (== ka (tk-func)))
+                    (if (== (same-word a (tk-from ta i) (tk-to ta i) b (tk-from tb j) (tk-to tb j)) 0)
+                      (return 0)))
+                  (if (or (== ka (tk-hash)) (or (== ka (tk-string)) (== ka (tk-other))))
+                    (if (== (same-span a ta i (+ i 1) b tb j (+ j 1)) 0) (return 0)))
+                  (emit-tok out st a ta i)
+                  (set i (+ i 1))
+                  (set j (+ j 1))))))))
+    (if (or (< i i1) (< j j1)) (return 0))
+    (return 1)))
+
+(defn ^I32 same-word [^Blob a ^I32 af ^I32 at ^Blob b ^I32 bf ^I32 bt]
+  (if (!= (- at af) (- bt bf)) (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k (- at af))
+      (do (if (!= (kw-fold (blob-u8 a (+ af k))) (kw-fold (blob-u8 b (+ bf k)))) (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+;; ------------------------------------------------------------ lists
+;;
+;; A VALUE'S TOP-LEVEL ITEMS: `cuts` gets each item's first token and, last,
+;; the end; commas between items are not in any item.
+
+(defn ^:pub ^I32 ip-items [^Cells t ^I32 i0 ^I32 i1 ^:mut ^Cells cuts]
+  (comment "Split tokens at top-level commas; answers the item count.")
+  (cells-drop cuts 0)
+  (cells-push cuts i0)
+  (let [^:mut ^I32 i i0]
+    (while (< i i1)
+      (if (== (tk-kind t i) (tk-comma))
+        (do (cells-push cuts (- 0 (+ i 1)))
+            (set i (+ i 1)))
+        (set i (span-end t i i1))))
+    (cells-push cuts (- 0 (+ i1 1)))
+    (return (- (cells-len cuts) 1))))
+
+(defn ^:pub ^I32 ip-item-from [^Cells cuts ^I32 k]
+  (if (== k 0) (return (cells-at cuts 0)))
+  (return (- 0 (cells-at cuts k))))
+
+(defn ^:pub ^I32 ip-item-to [^Cells cuts ^I32 k]
+  (comment "The item's end: its comma, or the value's end.")
+  (return (- (- 0 (cells-at cuts (+ k 1))) 1)))
+
+(defn ^I32 word-at [^Blob b ^Cells t ^I32 i ^I32 k]
+  (if (and (!= (tk-kind t i) (tk-ident)) (!= (tk-kind t i) (tk-func))) (return 0))
+  (return (ip-word b (tk-from t i) (tk-to t i) k)))
+
+(defn ^I32 first-word [^Blob b ^Cells t ^I32 i ^I32 from ^I32 to]
+  (comment "Which of words `from..to` token `i` is, or -1.")
+  (let [^:mut ^I32 k from]
+    (while (<= k to)
+      (do (if (== (word-at b t i k) 1) (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 put-span [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e]
+  (let [^Cells st (new-cells)]
+    (cells-push st -1)
+    (return (emit-span out st b t i e))))
+
+(defn ^I32 put-text [^:mut ^Bytes out ^I32 c0 ^I32 c1 ^I32 c2 ^I32 c3]
+  (comment "Up to four bytes (a negative one ends the text).")
+  (if (>= c0 0) (bytes-push out c0))
+  (if (>= c1 0) (bytes-push out c1))
+  (if (>= c2 0) (bytes-push out c2))
+  (if (>= c3 0) (bytes-push out c3))
+  (return 0))
+
+(defn ^I32 put-args-sep [^:mut ^Bytes out]
+  (bytes-push out 44)
+  (bytes-push out 32)
+  (return 0))
+
+(defn ^I32 put-zero [^:mut ^Bytes out ^I32 unit]
+  (comment "An identity argument: 0 (px), 0 (deg) or 1 by `unit` 0, 1, 2.")
+  (if (== unit 0) (put-text out 48 112 120 -1))
+  (if (== unit 1) (put-text out 48 100 101 103))
+  (if (== unit 2) (bytes-push out 49))
+  (return 0))
+
+(defn ^I32 put-pct-number [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "A span, with a lone percentage written as the number it means.")
+  (if (and (== (- e i) 1) (== (tk-kind t i) (tk-pct)))
+    (let [^Cells n (new-cells) ^I64 v (value-of b t i n)]
+      (return (an-put out v (* (an-micro) (i64 100)) 8))))
+  (return (put-span out b t i e)))
+
+;; ------------------------------------------------------------ transforms
+;;
+;; css-transforms-2 §interpolation: each function is raised to its 2D
+;; primitive (`translate(x, y)`, `scale(x, y)`, `rotate(a)`, `skew(x, y)`);
+;; the shorter list is padded with the longer list's identity functions; two
+;; lists whose functions then agree interpolate function by function.
+
+(defn ^:pub ^I32 ip-tf-family [^Blob b ^Cells t ^I32 i]
+  (comment "The primitive word a transform function is raised to.")
+  (let [^I32 k (first-word b t i 27 47)]
+    (if (and (>= k 27) (<= k 29)) (return 27))
+    (if (and (>= k 32) (<= k 34)) (return 32))
+    (if (or (== k 37) (== k 40)) (return 37))
+    (if (and (>= k 42) (<= k 44)) (return 42))
+    (return k)))
+
+(defn ^I32 args-of [^Cells t ^I32 i ^I32 e ^:mut ^Cells cuts]
+  (comment "A function's comma-separated arguments.")
+  (return (ip-items t (+ i 1) (- e 1) cuts)))
+
+(defn ^I32 put-arg [^:mut ^Bytes out ^Blob b ^Cells t ^Cells cuts ^I32 k ^I32 pct]
+  (let [^I32 f (ip-item-from cuts k) ^I32 e (ip-item-to cuts k)]
+    (if (== pct 1) (return (put-pct-number out b t f e)))
+    (return (put-span out b t f e))))
+
+(defn ^I32 tf-primitive [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "Transform function `t[i..e)` in its primitive form.")
+  (let [^I32 k (first-word b t i 27 47) ^Cells cuts (new-cells)
+        ^I32 n (args-of t i e cuts) ^I32 fam (ip-tf-family b t i)]
+    (if (or (< fam 0) (and (!= fam 27) (and (!= fam 32) (and (!= fam 37) (!= fam 42)))))
+      (return (put-span out b t i e)))
+    (say out fam)
+    (bytes-push out 40)
+    (if (== fam 37)
+      (put-arg out b t cuts 0 0)
+      (let [^I32 pct (if-i (eqi fam 32) 1 0)
+            ^I32 unit (if-i (eqi fam 27) 0 (if-i (eqi fam 32) 2 1))]
+        (if (or (== k 29) (or (== k 34) (== k 44)))
+          (do (put-zero out unit)
+              (put-args-sep out)
+              (put-arg out b t cuts 0 pct))
+          (do (put-arg out b t cuts 0 pct)
+              (put-args-sep out)
+              (if (and (== n 2) (or (== k 27) (or (== k 32) (== k 42))))
+                (put-arg out b t cuts 1 pct)
+                (if (== k 32)
+                  (put-arg out b t cuts 0 pct)
+                  (put-zero out unit)))))))
+    (bytes-push out 41)
+    (return 0)))
+
+
+(defn ^I32 tf-identity [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "The identity function of primitive function `t[i..e)`, or -1.")
+  (let [^I32 k (first-word b t i 27 47)]
+    (if (== k 27) (do (say out 27) (bytes-push out 40) (put-zero out 0) (put-args-sep out)
+                      (put-zero out 0) (bytes-push out 41) (return 0)))
+    (if (== k 32) (do (say out 32) (bytes-push out 40) (put-zero out 2) (put-args-sep out)
+                      (put-zero out 2) (bytes-push out 41) (return 0)))
+    (if (== k 37) (do (say out 37) (bytes-push out 40) (put-zero out 1) (bytes-push out 41)
+                      (return 0)))
+    (if (== k 42) (do (say out 42) (bytes-push out 40) (put-zero out 1) (put-args-sep out)
+                      (put-zero out 1) (bytes-push out 41) (return 0)))
+    (if (or (== k 30) (or (== k 38) (== k 39)))
+      (do (say out k) (bytes-push out 40) (put-zero out (if-i (eqi k 30) 0 1)) (bytes-push out 41)
+          (return 0)))
+    (if (== k 35) (do (say out k) (bytes-push out 40) (put-zero out 2) (bytes-push out 41) (return 0)))
+    (if (or (== k 31) (== k 36))
+      (let [^I32 u (if-i (eqi k 31) 0 2)]
+        (say out k) (bytes-push out 40)
+        (put-zero out u) (put-args-sep out) (put-zero out u) (put-args-sep out) (put-zero out u)
+        (bytes-push out 41)
+        (return 0)))
+    (if (== k 45)
+      (do (say out k) (bytes-push out 40)
+          (put-zero out 2) (put-args-sep out) (bytes-push out 48) (put-args-sep out)
+          (bytes-push out 48) (put-args-sep out) (put-zero out 2) (put-args-sep out)
+          (bytes-push out 48) (put-args-sep out) (bytes-push out 48)
+          (bytes-push out 41)
+          (return 0)))
+    (return -1)))
+
+(defn ^I32 tf-list [^Blob b ^Cells t ^I32 i0 ^I32 i1 ^:mut ^Cells fns]
+  (comment "A transform list's function spans, as (from, to) pairs; `none`")
+  (comment "is the empty list. -1 when it is neither.")
+  (cells-drop fns 0)
+  (if (and (== (- i1 i0) 1) (== (word-at b t i0 (w-none)) 1)) (return 0))
+  (let [^:mut ^I32 i i0]
+    (while (< i i1)
+      (do (if (!= (tk-kind t i) (tk-func)) (return -1))
+          (cells-push fns i)
+          (set i (span-end t i i1))
+          (cells-push fns i)))
+    (return (quot (cells-len fns) 2))))
+
+(defn ^I32 tf-pair [^:mut ^Bytes na ^:mut ^Bytes nb ^Blob a ^Cells ta ^I32 i0 ^I32 i1
+                    ^Blob b ^Cells tb ^I32 j0 ^I32 j1]
+  (comment "Both transform lists in primitive form, the shorter padded with")
+  (comment "identity functions: 1, or 0 when the functions do not agree.")
+  (let [^Cells fa (new-cells) ^Cells fb (new-cells)
+        ^I32 n (tf-list a ta i0 i1 fa) ^I32 m (tf-list b tb j0 j1 fb)
+        ^:mut ^I32 k 0]
+    (if (or (< n 0) (< m 0)) (return 0))
+    (while (or (< k n) (< k m))
+      (do (if (> k 0) (do (bytes-push na 32) (bytes-push nb 32)))
+          (if (and (< k n) (< k m))
+            (let [^I32 x (cells-at fa (* k 2)) ^I32 y (cells-at fb (* k 2))]
+              (if (!= (ip-tf-family a ta x) (ip-tf-family b tb y)) (return 0))
+              (if (< (ip-tf-family a ta x) 0) (return 0))
+              (tf-primitive na a ta x (cells-at fa (+ (* k 2) 1)))
+              (tf-primitive nb b tb y (cells-at fb (+ (* k 2) 1))))
+            (if (< k n)
+              (let [^I32 x (cells-at fa (* k 2)) ^Bytes pa (new-bytes) ^Cells tp (new-cells)]
+                (tf-primitive pa a ta x (cells-at fa (+ (* k 2) 1)))
+                (ip-lex (bytes-blob pa) 0 (bytes-len pa) tp)
+                (copy-range na (bytes-blob pa) 0 (bytes-len pa))
+                (let [^I32 nt (tk-count tp)]
+                  (if (< (tf-identity nb (bytes-blob pa) tp 0 nt) 0) (return 0))))
+              (let [^I32 y (cells-at fb (* k 2)) ^Bytes pb (new-bytes) ^Cells tq (new-cells)]
+                (tf-primitive pb b tb y (cells-at fb (+ (* k 2) 1)))
+                (ip-lex (bytes-blob pb) 0 (bytes-len pb) tq)
+                (copy-range nb (bytes-blob pb) 0 (bytes-len pb))
+                (let [^I32 nq (tk-count tq)]
+                  (if (< (tf-identity na (bytes-blob pb) tq 0 nq) 0) (return 0))))))
+          (set k (+ k 1))))
+    (if (and (== n 0) (== m 0))
+      (do (say na (w-none)) (say nb (w-none))))
+    (return 1)))
+
+;; ------------------------------------------------------------ shadows
+
+(defn ^I32 shadow-item [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i0 ^I32 i1 ^I32 lengths
+                        ^I32 inset-word]
+  (comment "One shadow as `[inset] COLOR L1 .. Ln`, lengths padded with 0px;")
+  (comment "`inset-word` -1 leaves out nothing, else answers 1 for inset.")
+  (let [^:mut ^I32 i i0 ^:mut ^I32 inset 0 ^:mut ^I32 cf -1 ^:mut ^I32 ce -1
+        ^Cells lens (new-cells)]
+    (while (< i i1)
+      (let [^I32 e (span-end t i i1)]
+        (if (== (word-at b t i (w-inset)) 1)
+          (set inset 1)
+          (if (== (ip-is-color b t i) 1)
+            (do (set cf i) (set ce e))
+            (do (cells-push lens i) (cells-push lens e))))
+        (set i e)))
+    (if (== inset 1) (do (say out (w-inset)) (bytes-push out 32)))
+    (if (< cf 0)
+      (say out (w-currentcolor))
+      (put-span out b t cf ce))
+    (let [^:mut ^I32 k 0]
+      (while (< k lengths)
+        (do (bytes-push out 32)
+            (if (< (* k 2) (cells-len lens))
+              (put-span out b t (cells-at lens (* k 2)) (cells-at lens (+ (* k 2) 1)))
+              (put-zero out 0))
+            (set k (+ k 1)))))
+    (return inset)))
+
+(defn ^I32 shadow-pad [^:mut ^Bytes out ^I32 inset ^I32 lengths]
+  (if (== inset 1) (do (say out (w-inset)) (bytes-push out 32)))
+  (say out (w-transparent))
+  (let [^:mut ^I32 k 0]
+    (while (< k lengths)
+      (do (bytes-push out 32)
+          (put-zero out 0)
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 shadow-pair [^:mut ^Bytes na ^:mut ^Bytes nb ^Blob a ^Cells ta ^I32 i0 ^I32 i1
+                        ^Blob b ^Cells tb ^I32 j0 ^I32 j1 ^I32 lengths]
+  (comment "Two shadow lists, padded with transparent zero shadows: 1, or 0")
+  (comment "when a pair disagrees on `inset`.")
+  (let [^Cells ca (new-cells) ^Cells cb (new-cells)
+        ^:mut ^I32 n (ip-items ta i0 i1 ca) ^:mut ^I32 m (ip-items tb j0 j1 cb)
+        ^:mut ^I32 k 0]
+    (if (and (== (- i1 i0) 1) (== (word-at a ta i0 (w-none)) 1)) (set n 0))
+    (if (and (== (- j1 j0) 1) (== (word-at b tb j0 (w-none)) 1)) (set m 0))
+    (while (or (< k n) (< k m))
+      (do (if (> k 0)
+            (do (put-args-sep na) (put-args-sep nb)))
+          (let [^:mut ^I32 ia -1 ^:mut ^I32 ib -1]
+            (if (< k n)
+              (set ia (shadow-item na a ta (ip-item-from ca k) (ip-item-to ca k) lengths 0)))
+            (if (< k m)
+              (set ib (shadow-item nb b tb (ip-item-from cb k) (ip-item-to cb k) lengths 0)))
+            (if (< ia 0) (shadow-pad na ib lengths))
+            (if (< ib 0) (shadow-pad nb ia lengths))
+            (if (and (>= ia 0) (and (>= ib 0) (!= ia ib))) (return 0)))
+          (set k (+ k 1))))
+    (if (and (== n 0) (== m 0))
+      (do (say na (w-none)) (say nb (w-none))))
+    (return 1)))
+
+;; ------------------------------------------------------------ filters
+
+(defn ^I32 filter-initial [^:mut ^Bytes out ^I32 k ^I32 omitted]
+  (comment "Filter function `k`'s initial value (filter-effects-1 \"initial")
+  (comment "value for interpolation\"), or, when `omitted`, its value with the")
+  (comment "argument left out. -1 for a function without one.")
+  (if (== k 48) (do (put-zero out 0) (return 0)))
+  (if (== k 53) (do (put-zero out 1) (return 0)))
+  (if (or (== k 49) (or (== k 50) (or (== k 55) (== k 56))))
+    (do (bytes-push out 49) (return 0)))
+  (if (or (== k 52) (or (== k 54) (== k 57)))
+    (do (if (== omitted 1) (bytes-push out 49) (bytes-push out 48))
+        (return 0)))
+  (if (== k 51) (do (shadow-pad out 0 3) (return 0)))
+  (return -1))
+
+(defn ^I32 filter-fn [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "A filter function normalised: its argument present, a lone")
+  (comment "percentage as its number, drop-shadow's components ordered.")
+  (let [^I32 k (first-word b t i 48 57)]
+    (if (< k 0) (return -1))
+    (say out k)
+    (bytes-push out 40)
+    (if (== (- e i) 2)
+      (filter-initial out k 1)
+      (if (== k 51)
+        (shadow-item out b t (+ i 1) (- e 1) 3 0)
+        (if (or (== k 48) (== k 53))
+          (put-span out b t (+ i 1) (- e 1))
+          (put-pct-number out b t (+ i 1) (- e 1)))))
+    (bytes-push out 41)
+    (return k)))
+
+(defn ^I32 filter-pair [^:mut ^Bytes na ^:mut ^Bytes nb ^Blob a ^Cells ta ^I32 i0 ^I32 i1
+                        ^Blob b ^Cells tb ^I32 j0 ^I32 j1]
+  (comment "Two filter lists, the shorter padded with initial values: 1, or")
+  (comment "0 when their functions differ or one is a url().")
+  (let [^Cells fa (new-cells) ^Cells fb (new-cells)
+        ^I32 n (tf-list a ta i0 i1 fa) ^I32 m (tf-list b tb j0 j1 fb)
+        ^:mut ^I32 k 0]
+    (if (or (< n 0) (< m 0)) (return 0))
+    (while (or (< k n) (< k m))
+      (do (if (> k 0) (do (bytes-push na 32) (bytes-push nb 32)))
+          (let [^:mut ^I32 ka -1 ^:mut ^I32 kb -1]
+            (if (< k n)
+              (set ka (filter-fn na a ta (cells-at fa (* k 2)) (cells-at fa (+ (* k 2) 1)))))
+            (if (< k m)
+              (set kb (filter-fn nb b tb (cells-at fb (* k 2)) (cells-at fb (+ (* k 2) 1)))))
+            (if (and (< k n) (< ka 0)) (return 0))
+            (if (and (< k m) (< kb 0)) (return 0))
+            (if (and (< k n) (and (< k m) (!= ka kb))) (return 0))
+            (if (>= k n)
+              (do (say na kb) (bytes-push na 40) (filter-initial na kb 0) (bytes-push na 41)))
+            (if (>= k m)
+              (do (say nb ka) (bytes-push nb 40) (filter-initial nb ka 0) (bytes-push nb 41))))
+          (set k (+ k 1))))
+    (if (and (== n 0) (== m 0))
+      (do (say na (w-none)) (say nb (w-none))))
+    (return 1)))
+
+;; ------------------------------------------------------------ positions
+
+(defn ^I32 pos-keyword [^Blob b ^Cells t ^I32 i]
+  (comment "left 58 center 59 right 60 top 61 bottom 62, or -1.")
+  (return (first-word b t i 58 62)))
+
+(defn ^I32 put-edge [^:mut ^Bytes out ^I32 kw ^Blob b ^Cells t ^I32 oi ^I32 oe]
+  (comment "An edge keyword with an optional offset as one length-percentage.")
+  (if (== kw 59) (do (put-text out 53 48 37 -1) (return 0)))
+  (if (< oi 0)
+    (do (if (or (== kw 58) (== kw 61)) (put-text out 48 37 -1 -1) (put-text out 49 48 48 37))
+        (return 0)))
+  (if (or (== kw 58) (== kw 61)) (return (put-span out b t oi oe)))
+  (say out (w-calc))
+  (put-text out 40 49 48 48)
+  (put-text out 37 32 45 32)
+  (put-span out b t oi oe)
+  (bytes-push out 41)
+  (return 0))
+
+(defn ^I32 position-item [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i0 ^I32 i1]
+  (comment "One <position> as `X Y`, each a length-percentage (css-values-4 7).")
+  (let [^Cells parts (new-cells) ^:mut ^I32 i i0]
+    (while (< i i1)
+      (let [^I32 e (span-end t i i1)]
+        (cells-push parts i) (cells-push parts e)
+        (set i e)))
+    (let [^I32 n (quot (cells-len parts) 2)
+          ^I32 p0 (cells-at parts 0) ^I32 e0 (cells-at parts 1)
+          ^I32 k0 (pos-keyword b t p0)]
+      (if (== n 1)
+        (do (if (or (== k0 61) (== k0 62))
+              (do (put-text out 53 48 37 32) (put-edge out k0 b t -1 -1))
+              (do (if (< k0 0) (put-span out b t p0 e0) (put-edge out k0 b t -1 -1))
+                  (put-text out 32 53 48 37)))
+            (return 1)))
+      (if (== n 2)
+        (let [^I32 p1 (cells-at parts 2) ^I32 e1 (cells-at parts 3)
+              ^I32 k1 (pos-keyword b t p1)
+              ^I32 swap (+ (+ (eqi k0 61) (eqi k0 62)) (+ (eqi k1 58) (eqi k1 60)))]
+          (if (> swap 0)
+            (do (if (< k1 0) (put-span out b t p1 e1) (put-edge out k1 b t -1 -1))
+                (bytes-push out 32)
+                (if (< k0 0) (put-span out b t p0 e0) (put-edge out k0 b t -1 -1)))
+            (do (if (< k0 0) (put-span out b t p0 e0) (put-edge out k0 b t -1 -1))
+                (bytes-push out 32)
+                (if (< k1 0) (put-span out b t p1 e1) (put-edge out k1 b t -1 -1))))
+          (return 1)))
+      (comment "Three or four values: keywords each followed by an optional offset.")
+      (let [^:mut ^I32 x-kw -1 ^:mut ^I32 x-oi -1 ^:mut ^I32 x-oe -1
+            ^:mut ^I32 y-kw -1 ^:mut ^I32 y-oi -1 ^:mut ^I32 y-oe -1
+            ^:mut ^I32 k 0 ^:mut ^I32 last -1]
+        (while (< k n)
+          (let [^I32 pk (cells-at parts (* k 2)) ^I32 ek (cells-at parts (+ (* k 2) 1))
+                ^I32 kw (pos-keyword b t pk)]
+            (if (>= kw 0)
+              (do (if (or (== kw 58) (== kw 60))
+                    (set x-kw kw)
+                    (if (or (== kw 61) (== kw 62))
+                      (set y-kw kw)
+                      (if (< x-kw 0) (set x-kw kw) (set y-kw kw))))
+                  (set last kw))
+              (if (or (== last 58) (== last 60))
+                (do (set x-oi pk) (set x-oe ek))
+                (do (set y-oi pk) (set y-oe ek))))
+            (set k (+ k 1))))
+        (if (or (< x-kw 0) (< y-kw 0)) (return 0))
+        (put-edge out x-kw b t x-oi x-oe)
+        (bytes-push out 32)
+        (put-edge out y-kw b t y-oi y-oe)
+        (return 1)))))
+
+(defn ^I32 size-item [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i0 ^I32 i1]
+  (comment "One background-size item with its second value: `10px` is")
+  (comment "`10px auto` (css-backgrounds-3 3.9).")
+  (put-span out b t i0 i1)
+  (if (== (- i1 i0) 1)
+    (if (and (== (word-at b t i0 80) 0) (== (word-at b t i0 81) 0))
+      (do (bytes-push out 32) (say out 63))))
+  (return 1))
+
+(defn ^I32 gcd-i [^I32 x ^I32 y]
+  (let [^:mut ^I32 p x ^:mut ^I32 q y]
+    (while (> q 0)
+      (let [^I32 r (rem p q)]
+        (set p q)
+        (set q r)))
+    (return p)))
+
+(defn ^I32 list-pair [^:mut ^Bytes na ^:mut ^Bytes nb ^Blob a ^Cells ta ^I32 i0 ^I32 i1
+                      ^Blob b ^Cells tb ^I32 j0 ^I32 j1 ^I32 kind]
+  (comment "Two repeatable lists of positions or sizes, each repeated to the")
+  (comment "least common multiple of their lengths (css-values-4 3.2).")
+  (let [^Cells ca (new-cells) ^Cells cb (new-cells)
+        ^I32 n (ip-items ta i0 i1 ca) ^I32 m (ip-items tb j0 j1 cb)
+        ^I32 l (* (quot n (gcd-i n m)) m)
+        ^:mut ^I32 k 0]
+    (if (> l 64) (return 0))
+    (while (< k l)
+      (do (if (> k 0) (do (put-args-sep na) (put-args-sep nb)))
+          (let [^I32 x (rem k n) ^I32 y (rem k m)]
+            (if (== kind (ak-size))
+              (do (size-item na a ta (ip-item-from ca x) (ip-item-to ca x))
+                  (size-item nb b tb (ip-item-from cb y) (ip-item-to cb y)))
+              (do (if (== (position-item na a ta (ip-item-from ca x) (ip-item-to ca x)) 0)
+                    (return 0))
+                  (if (== (position-item nb b tb (ip-item-from cb y) (ip-item-to cb y)) 0)
+                    (return 0)))))
+          (set k (+ k 1))))
+    (return 1)))
+
+;; ------------------------------------------------------------ shapes
+
+(defn ^I32 shape-fn [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i ^I32 e]
+  (comment "A basic shape with its defaults written out (css-shapes-1 3.1):")
+  (comment "a circle's or ellipse's radius and `at` position, an inset's four")
+  (comment "offsets.")
+  (let [^I32 k (first-word b t i 65 67) ^I32 inset (word-at b t i (w-inset))]
+    (if (and (< k 0) (== inset 0)) (return (put-span out b t i e)))
+    (copy-range out b (tk-from t i) (tk-to t i))
+    (bytes-push out 40)
+    (if (== inset 1)
+      (let [^:mut ^I32 j (+ i 1) ^Cells parts (new-cells) ^:mut ^I32 r -1]
+        (while (< j (- e 1))
+          (do (if (== (first-word b t j 77 77) 77) (set r j))
+              (if (< r 0) (do (cells-push parts j) (cells-push parts (span-end t j (- e 1)))))
+              (set j (span-end t j (- e 1)))))
+        (let [^I32 n (quot (cells-len parts) 2) ^:mut ^I32 q 0]
+          (while (< q 4)
+            (let [^I32 src (inset-src q n)]
+              (if (> q 0) (bytes-push out 32))
+              (put-span out b t (cells-at parts (* src 2)) (cells-at parts (+ (* src 2) 1)))
+              (set q (+ q 1)))))
+        (if (>= r 0) (do (bytes-push out 32) (put-span out b t r (- e 1)))))
+      (if (== k 67)
+        (put-span out b t (+ i 1) (- e 1))
+        (let [^:mut ^I32 j (+ i 1) ^:mut ^I32 at -1 ^I32 radii (if-i (eqi k 65) 1 2)
+              ^:mut ^I32 given 0]
+          (while (< j (- e 1))
+            (do (if (and (< at 0) (== (word-at b t j 64) 1)) (set at j))
+                (set j (+ j 1))))
+          (if (< at 0) (set at (- e 1)))
+          (if (> at (+ i 1))
+            (do (put-span out b t (+ i 1) at) (set given (- at (+ i 1)))))
+          (while (< given radii)
+            (do (if (> given 0) (bytes-push out 32))
+                (say out 75)
+                (set given (+ given 1))))
+          (bytes-push out 32)
+          (say out 64)
+          (bytes-push out 32)
+          (if (< at (- e 1))
+            (position-item out b t (+ at 1) (- e 1))
+            (put-text out 53 48 37 32))
+          (if (== at (- e 1)) (put-text out 53 48 37 -1)))))
+    (bytes-push out 41)
+    (return 0)))
+
+(defn ^I32 shape-value [^:mut ^Bytes out ^Blob b ^Cells t ^I32 i0 ^I32 i1]
+  (let [^:mut ^I32 i i0]
+    (while (< i i1)
+      (let [^I32 e (span-end t i i1)]
+        (if (> i i0) (bytes-push out 32))
+        (if (== (tk-kind t i) (tk-func)) (shape-fn out b t i e) (put-span out b t i e))
+        (set i e)))
+    (return 1)))
+
+;; ------------------------------------------------------------ the doors
+
+(defn ^I32 normalise [^:mut ^Bytes na ^:mut ^Bytes nb ^I32 kind
+                      ^Blob a ^Cells ta ^Blob b ^Cells tb]
+  (comment "Both values in the form their type interpolates in: 1, or 0")
+  (comment "when the type says they do not interpolate.")
+  (let [^I32 n (tk-count ta) ^I32 m (tk-count tb)]
+    (if (or (== kind (ak-transform)) (or (== kind (ak-translate))
+            (or (== kind (ak-rotate)) (== kind (ak-scale)))))
+      (if (== kind (ak-transform))
+        (return (tf-pair na nb a ta 0 n b tb 0 m))
+        (do (put-span na a ta 0 n) (put-span nb b tb 0 m) (return 1))))
+    (if (== kind (ak-shadow)) (return (shadow-pair na nb a ta 0 n b tb 0 m 4)))
+    (if (== kind (ak-text-shadow)) (return (shadow-pair na nb a ta 0 n b tb 0 m 3)))
+    (if (== kind (ak-filter)) (return (filter-pair na nb a ta 0 n b tb 0 m)))
+    (if (or (== kind (ak-position)) (== kind (ak-size)))
+      (return (list-pair na nb a ta 0 n b tb 0 m kind)))
+    (if (== kind (ak-shape))
+      (do (shape-value na a ta 0 n) (shape-value nb b tb 0 m) (return 1)))
+    (put-span na a ta 0 n)
+    (put-span nb b tb 0 m)
+    (return 1)))
+
+(defn ^I32 pad-individual [^:mut ^Bytes na ^:mut ^Bytes nb ^I32 kind]
+  (comment "`translate`, `rotate` and `scale` (css-transforms-2 5): `none` is")
+  (comment "the identity, and a value with fewer components takes the")
+  (comment "identity's for the rest (`translate: 10px` is `10px 0px`).")
+  (let [^Bytes xa (new-bytes) ^Bytes xb (new-bytes) ^Cells ta (new-cells) ^Cells tb (new-cells)
+        ^I32 n (ip-lex (bytes-blob na) 0 (bytes-len na) ta)
+        ^I32 m (ip-lex (bytes-blob nb) 0 (bytes-len nb) tb)
+        ^I32 unit (if-i (eqi kind (ak-translate)) 0 (if-i (eqi kind (ak-scale)) 2 1))
+        ^:mut ^I32 want (if-i (eqi kind (ak-rotate)) 1 2)]
+    (if (and (== n 1) (and (== m 1) (and (== (word-at (bytes-blob na) ta 0 (w-none)) 1)
+                                         (== (word-at (bytes-blob nb) tb 0 (w-none)) 1))))
+      (return 1))
+    (if (or (> n 2) (> m 2)) (set want 3))
+    (if (== kind (ak-rotate))
+      (do (comment "A rotate with an axis interpolates only against the same axis.")
+          (if (or (> n 1) (> m 1)) (return 1))
+          (set want 1)))
+    (pad-one xa (bytes-blob na) ta n want unit)
+    (pad-one xb (bytes-blob nb) tb m want unit)
+    (bytes-drop na 0)
+    (bytes-drop nb 0)
+    (copy-range na (bytes-blob xa) 0 (bytes-len xa))
+    (copy-range nb (bytes-blob xb) 0 (bytes-len xb))
+    (return 1)))
+
+(defn ^I32 pad-one [^:mut ^Bytes out ^Blob b ^Cells t ^I32 n ^I32 want ^I32 unit]
+  (let [^:mut ^I32 k 0]
+    (if (and (== n 1) (== (word-at b t 0 (w-none)) 1))
+      (do (while (< k want)
+            (do (if (> k 0) (bytes-push out 32))
+                (put-zero out unit)
+                (set k (+ k 1))))
+          (return 0)))
+    (while (< k want)
+      (do (if (> k 0) (bytes-push out 32))
+          (if (< k n)
+            (if (and (== unit 2) (== (tk-kind t k) (tk-pct)))
+              (put-pct-number out b t k (+ k 1))
+              (put-span out b t k (+ k 1)))
+            (if (and (== unit 2) (and (== k 1) (> n 0)))
+              (put-pct-number out b t 0 1)
+              (put-zero out unit)))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 copy-blob [^:mut ^Bytes out ^Blob b ^I32 from ^I32 to]
+  (return (copy-range out b from to)))
+
+(defn ^:pub ^I32 ip-discrete [^:mut ^Bytes out ^Blob a ^I32 af ^I32 at
+                              ^Blob b ^I32 bf ^I32 bt ^I64 p]
+  (comment "web-animations-1 5.1.1: the start value while p < 0.5, the end")
+  (comment "value from there on.")
+  (if (< p (quot (an-one) (i64 2))) (return (copy-blob out a af at)))
+  (return (copy-blob out b bf bt)))
+
+(defn ^I64 clamp-p [^I64 p]
+  (comment "Extrapolated progress is held inside +-2: an easing's overshoot")
+  (comment "is rarely more, and the multiplications want a bound.")
+  (if (> p (* (an-one) (i64 2))) (return (* (an-one) (i64 2))))
+  (if (< p (* (an-one) (i64 -2))) (return (* (an-one) (i64 -2))))
+  (return p))
+
+(defn ^:pub ^I32 ip-mix [^:mut ^Bytes out ^I32 kind
+                         ^Blob a ^I32 af ^I32 at ^Blob b ^I32 bf ^I32 bt
+                         ^I64 p0 ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "The value `p0` (at 2^30) of the way from `a[af..at)` to")
+  (comment "`b[bf..bt)` for a property of animation type `kind`, appended to")
+  (comment "`out`; `cc[ccf..cct)` is the element's colour, for `currentcolor`.")
+  (comment "Answers 1 when the pair interpolated, 0 when it flipped")
+  (comment "discretely.")
+  (let [^I64 p (clamp-p p0)]
+    (if (or (== kind (ak-none)) (== kind (ak-discrete)))
+      (do (ip-discrete out a af at b bf bt p) (return 0)))
+    (if (== p (i64 0)) (do (copy-blob out a af at) (return 1)))
+    (if (== p (an-one)) (do (copy-blob out b bf bt) (return 1)))
+    (let [^Cells ta (new-cells) ^Cells tb (new-cells)]
+      (ip-lex a af at ta)
+      (ip-lex b bf bt tb)
+      (if (== kind (ak-visibility))
+        (let [^I32 va (* (eqi (tk-count ta) 1) (word-at a ta 0 (w-visible)))
+              ^I32 vb (* (eqi (tk-count tb) 1) (word-at b tb 0 (w-visible)))]
+          (if (and (== va 0) (== vb 0))
+            (do (ip-discrete out a af at b bf bt p) (return 0)))
+          (if (and (> p (i64 0)) (< p (an-one)))
+            (do (say out (w-visible)) (return 1)))
+          (if (<= p (i64 0)) (do (copy-blob out a af at) (return 1)))
+          (copy-blob out b bf bt)
+          (return 1)))
+      (let [^Bytes na (new-bytes) ^Bytes nb (new-bytes)]
+        (if (== (normalise na nb kind a ta b tb) 0)
+          (do (ip-discrete out a af at b bf bt p) (return 0)))
+        (if (or (== kind (ak-translate)) (or (== kind (ak-rotate)) (== kind (ak-scale))))
+          (pad-individual na nb kind))
+        (let [^Cells xa (new-cells) ^Cells xb (new-cells) ^Cells st (new-cells)
+              ^Bytes r (new-bytes)
+              ^I32 n (ip-lex (bytes-blob na) 0 (bytes-len na) xa)
+              ^I32 m (ip-lex (bytes-blob nb) 0 (bytes-len nb) xb)]
+          (cells-push st -1)
+          (if (== (walk r st (bytes-blob na) xa 0 n (bytes-blob nb) xb 0 m p 0
+                        (if-i (eqi kind (ak-integer)) 1 0) cc ccf cct) 0)
+            (do (ip-discrete out a af at b bf bt p) (return 0)))
+          (copy-range out (bytes-blob r) 0 (bytes-len r))
+          (return 1))))))
+
+(defn ^I32 is-list-kind [^I32 kind]
+  (if (or (== kind (ak-transform)) (or (== kind (ak-filter))
+          (or (== kind (ak-shadow)) (== kind (ak-text-shadow)))))
+    (return 1))
+  (return 0))
+
+(defn ^I32 is-none [^Blob b ^I32 f ^I32 e]
+  (let [^Cells t (new-cells)]
+    (if (!= (ip-lex b f e t) 1) (return 0))
+    (return (word-at b t 0 (w-none)))))
+
+(defn ^:pub ^I32 ip-add [^:mut ^Bytes out ^I32 kind ^I32 accumulate
+                         ^Blob a ^I32 af ^I32 at ^Blob b ^I32 bf ^I32 bt
+                         ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "`b[bf..bt)` added to the underlying `a[af..at)`")
+  (comment "(web-animations-1 5.4.4, `animation-composition: add`), or")
+  (comment "accumulated onto it when `accumulate` is 1. Appended to `out`;")
+  (comment "answers 1, or 0 when the type does not add and `b` replaced `a`.")
+  (if (or (== kind (ak-none)) (or (== kind (ak-discrete)) (== kind (ak-visibility))))
+    (do (copy-blob out b bf bt) (return 0)))
+  (if (and (== (is-list-kind kind) 1) (== accumulate 0))
+    (do (comment "Lists add by concatenation; `none` is the empty list.")
+        (if (== (is-none a af at) 1) (do (copy-blob out b bf bt) (return 1)))
+        (if (== (is-none b bf bt) 1) (do (copy-blob out a af at) (return 1)))
+        (copy-blob out a af at)
+        (if (or (== kind (ak-transform)) (== kind (ak-filter)))
+          (bytes-push out 32)
+          (put-args-sep out))
+        (copy-blob out b bf bt)
+        (return 1)))
+  (let [^Cells ta (new-cells) ^Cells tb (new-cells) ^Bytes na (new-bytes) ^Bytes nb (new-bytes)]
+    (ip-lex a af at ta)
+    (ip-lex b bf bt tb)
+    (if (== (normalise na nb kind a ta b tb) 0)
+      (do (copy-blob out b bf bt) (return 0)))
+    (if (or (== kind (ak-translate)) (or (== kind (ak-rotate)) (== kind (ak-scale))))
+      (pad-individual na nb kind))
+    (let [^Cells xa (new-cells) ^Cells xb (new-cells) ^Cells st (new-cells)
+          ^Bytes r (new-bytes)
+          ^I32 n (ip-lex (bytes-blob na) 0 (bytes-len na) xa)
+          ^I32 m (ip-lex (bytes-blob nb) 0 (bytes-len nb) xb)
+          ^:mut ^I32 ok 1]
+      (cells-push st -1)
+      (if (or (== kind (ak-transform)) (or (== kind (ak-filter)) (== kind (ak-scale))))
+        (set ok (accumulate-fns r st (bytes-blob na) xa n (bytes-blob nb) xb m kind accumulate cc ccf cct))
+        (set ok (walk r st (bytes-blob na) xa 0 n (bytes-blob nb) xb 0 m (i64 0) 1
+                      (if-i (eqi kind (ak-integer)) 1 0) cc ccf cct)))
+      (if (== ok 0)
+        (do (copy-blob out b bf bt) (return 0)))
+      (copy-range out (bytes-blob r) 0 (bytes-len r))
+      (return 1))))
+
+(defn ^I32 one-based [^Blob b ^Cells t ^I32 i ^I32 kind]
+  (comment "1 for a function whose identity is 1 and whose accumulation is")
+  (comment "therefore `x + y - 1` (css-transforms-2 17, filter-effects-1 11).")
+  (if (== kind (ak-scale)) (return 1))
+  (let [^I32 fam (ip-tf-family b t i)]
+    (if (or (== fam 32) (or (== fam 35) (== fam 36))) (return 1))
+    (let [^I32 fk (first-word b t i 48 57)]
+      (if (or (== fk 49) (or (== fk 50) (or (== fk 55) (== fk 56)))) (return 1)))
+    (return 0)))
+
+(defn ^I32 accumulate-fns [^:mut ^Bytes out ^:mut ^Cells st ^Blob a ^Cells ta ^I32 n
+                           ^Blob b ^Cells tb ^I32 m ^I32 kind ^I32 accumulate
+                           ^Blob cc ^I32 ccf ^I32 cct]
+  (comment "Two normalised function lists summed function by function.")
+  (if (== kind (ak-scale))
+    (return (walk out st a ta 0 n b tb 0 m (i64 0) (if-i accumulate 2 3) 0 cc ccf cct)))
+  (let [^:mut ^I32 i 0 ^:mut ^I32 j 0]
+    (while (and (< i n) (< j m))
+      (let [^I32 ei (span-end ta i n) ^I32 ej (span-end tb j m)
+            ^I32 op (if-i (eqi (one-based a ta i kind) 1) 2 1)]
+        (if (== (walk out st a ta i ei b tb j ej (i64 0) op 0 cc ccf cct) 0) (return 0))
+        (set i ei)
+        (set j ej)))
+    (if (or (< i n) (< j m)) (return 0))
+    (return 1)))
+
+;; ------------------------------------------------------------ individual transforms
+;;
+;; css-transforms-2 6: `translate`, `rotate` and `scale` apply before
+;; `transform`, in that order, about the same origin. nome's transform code
+;; reads one list, so the three are written in front of it as the functions
+;; they are (`ip-individual`); an element that declares none of them is
+;; never asked.
+
+(defn ^I32 put-args [^:mut ^Bytes out ^Blob b ^Cells t ^Cells parts ^I32 from ^I32 n]
+  (comment "Parts from..from+n as a function's comma-separated arguments.")
+  (let [^:mut ^I32 k 0]
+    (while (< k n)
+      (do (if (> k 0) (put-args-sep out))
+          (put-span out b t (cells-at parts (* (+ from k) 2)) (cells-at parts (+ (* (+ from k) 2) 1)))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 parts-of [^Blob b ^Cells t ^:mut ^Cells parts]
+  (comment "A value's top-level components as (from, to) token pairs.")
+  (cells-drop parts 0)
+  (let [^I32 n (tk-count t) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 e (span-end t i n)]
+        (cells-push parts i)
+        (cells-push parts e)
+        (set i e)))
+    (return (quot (cells-len parts) 2))))
+
+(defn ^I32 fn-open [^:mut ^Bytes out ^I32 word]
+  (say out word)
+  (bytes-push out 40)
+  (return 0))
+
+(defn ^:pub ^I32 ip-individual [^:mut ^Bytes out ^Blob tr ^Blob ro ^Blob sc ^Blob tf]
+  (comment "`transform` with `translate`, `rotate` and `scale` written in")
+  (comment "front of it: 1, or 0 with `tf` alone when all three are `none`.")
+  (let [^Cells t (new-cells) ^Cells parts (new-cells) ^:mut ^I32 any 0
+        ^:mut ^I32 n 0]
+    (set n (ip-lex tr 0 (blob-len tr) t))
+    (if (and (> n 0) (== (word-at tr t 0 (w-none)) 0))
+      (let [^I32 m (parts-of tr t parts)]
+        (if (== m 3) (fn-open out 31) (fn-open out 27))
+        (put-args out tr t parts 0 m)
+        (bytes-push out 41)
+        (set any 1)))
+    (set n (ip-lex ro 0 (blob-len ro) t))
+    (if (and (> n 0) (== (word-at ro t 0 (w-none)) 0))
+      (let [^I32 m (parts-of ro t parts) ^:mut ^I32 axis -1 ^:mut ^I32 angle -1
+            ^:mut ^I32 k 0 ^:mut ^I32 nums 0]
+        (while (< k m)
+          (let [^I32 f (cells-at parts (* k 2))
+                ^I32 w (first-word ro t f 68 70)]
+            (if (>= w 0)
+              (set axis w)
+              (if (or (== (ip-class ro t f) (uc-angle)) (== (tk-kind t f) (tk-func)))
+                (set angle k)
+                (if (and (== (ip-class ro t f) (uc-number)) (< nums 3))
+                  (set nums (+ nums 1))
+                  (if (< angle 0) (set angle k)))))
+            (set k (+ k 1))))
+        (if (>= angle 0)
+          (do (if (> any 0) (bytes-push out 32))
+              (if (>= axis 0)
+                (fn-open out (+ 38 (- axis 68)))
+                (if (== nums 3) (fn-open out 41) (fn-open out 37)))
+              (if (and (< axis 0) (== nums 3))
+                (let [^:mut ^I32 q 0 ^:mut ^I32 done 0]
+                  (while (< q m)
+                    (do (if (!= q angle)
+                          (do (put-span out ro t (cells-at parts (* q 2)) (cells-at parts (+ (* q 2) 1)))
+                              (put-args-sep out)
+                              (set done (+ done 1))))
+                        (set q (+ q 1))))))
+              (put-span out ro t (cells-at parts (* angle 2)) (cells-at parts (+ (* angle 2) 1)))
+              (bytes-push out 41)
+              (set any 1)))))
+    (set n (ip-lex sc 0 (blob-len sc) t))
+    (if (and (> n 0) (== (word-at sc t 0 (w-none)) 0))
+      (let [^I32 m (parts-of sc t parts)]
+        (if (> any 0) (bytes-push out 32))
+        (if (== m 3) (fn-open out 36) (fn-open out 32))
+        (put-args out sc t parts 0 m)
+        (bytes-push out 41)
+        (set any 1)))
+    (set n (ip-lex tf 0 (blob-len tf) t))
+    (if (and (> n 0) (== (word-at tf t 0 (w-none)) 0))
+      (do (if (> any 0) (bytes-push out 32))
+          (copy-range out tf 0 (blob-len tf))
+          (return any)))
+    (if (== any 0) (copy-range out tf 0 (blob-len tf)))
+    (return any)))

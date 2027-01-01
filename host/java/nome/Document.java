@@ -1525,7 +1525,71 @@ public final class Document {
         }
     }
 
+    /** The render time's animations (VT3), null for a print render. */
+    AnimRun anim;
+    private java.util.List<StyleSheet> asheets = new java.util.ArrayList<>();
+    private java.util.List<Integer> aels = new java.util.ArrayList<>();
+
     void cascadeOnce(Engine e) {
+        asheets.clear();
+        aels.clear();
+        cascadePass(e);
+        // VT3 (VT-127): A DOCUMENT AT A RENDER TIME cascades again with each
+        // animated element's values at the animation origin; the Go half has
+        // why.
+        if (anim != null && animBlocks()) cascadePass(e);
+    }
+
+    /**
+     * The animation step between the two cascades: the document's
+     * {@code @keyframes}, its elements' facts, the ledger its run folds them
+     * into, and each animated element's block at the run's time, parsed as a
+     * style attribute is. False without a {@code @keyframes} rule.
+     */
+    private boolean animBlocks() {
+        Port.Cells kt = Port.newCells(), kf = Port.newCells(), kd = Port.newCells();
+        Port.Bytes kb = Port.newBytes();
+        for (StyleSheet sh : sheets) {
+            layerArenas(sh.origin);
+            Keyframes.kfSheet(kt, kf, kd, kb, sh.rules, sh.toks, sh.src, sh.applies, sh.owner,
+                ords.get(sh.origin), sh.origin, cnames, ctext, pcseen);
+        }
+        if (Keyframes.kfRules(kt) == 0) return false;
+        Keyframes.kfFinish(kt, kb);
+        Port.Cells keys = Port.newCells(), facts = Port.newCells();
+        Port.Bytes fb = Port.newBytes();
+        Animate.amKeys(nodes, anim.fixed, keys);
+        Animate.amFacts(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4], cw[0], keys, facts, fb);
+        AnimRun r = anim;
+        if (r.want) {
+            r.missing = true;
+            return false;
+        }
+        AnimRun.Ledger old = r.prev != null ? r.prev : new AnimRun.Ledger();
+        AnimRun.Ledger l = new AnimRun.Ledger();
+        Animate.amFold(old.cells, old.b, facts, fb, r.gn, r.gd, l.cells, l.b);
+        r.folded = l;
+        if (r.facts) return false;
+        Port.Bytes out = Port.newBytes();
+        Port.Cells idx = Port.newCells();
+        int n = Animate.amBlocks(style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4],
+            kt, kf, kd, kb, l.cells, l.b, r.tn, r.td, out, idx);
+        byte[] all = Port.bytesBlob(out);
+        for (int i = 0; i < n; i++) {
+            int at = Port.cellsAt(idx, i * 3 + 1), size = Port.cellsAt(idx, i * 3 + 2);
+            StyleSheet is = new StyleSheet(new byte[0], Cascade.orAuthor(), 0, true);
+            Port.Bytes src = Port.newBytes();
+            is.at = Resolvesheet.rbStyleAttr(java.util.Arrays.copyOfRange(all, at, at + size), src,
+                is.rules, is.decls, is.sels, is.toks, cnames, ctext, pcseen);
+            if (is.at < 0) continue;
+            is.src = Port.bytesBlob(src);
+            asheets.add(is);
+            aels.add(Port.cellsAt(idx, i * 3));
+        }
+        return !asheets.isEmpty();
+    }
+
+    private void cascadePass(Engine e) {
         pstyle.clear();
         Port.bytesDrop(utb, 0);
         utText = new byte[0];
@@ -1586,6 +1650,11 @@ public final class Document {
                 Cascadeloop.cwInline(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
                     is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
             }
+            for (int k = 0; k < asheets.size(); k++) {
+                StyleSheet as = asheets.get(k);
+                Cascadeloop.cwAnimated(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
+                    as.rules, as.decls, as.src, as.toks, as.at, aels.get(k));
+            }
             int n2 = Cascadeloop.cwBatchesBegin(c[0], c[5], b[0], b[3], style);
             int lo = 0;
             while (lo < n2) {
@@ -1615,6 +1684,11 @@ public final class Document {
             StyleSheet is = inline.get(k);
             Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
+        }
+        for (int k = 0; k < asheets.size(); k++) {
+            StyleSheet as = asheets.get(k);
+            Cascadeloop.cwAnimated(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
+                as.rules, as.decls, as.src, as.toks, as.at, aels.get(k));
         }
         Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], nodes, style, styleIndex);

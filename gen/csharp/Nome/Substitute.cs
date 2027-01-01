@@ -1403,6 +1403,31 @@ internal static class Substitute {
         }
         return Port.CellsLen(key);
     }
+    internal static int SuIndividual(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells profiles, int on, int node, Port.Bytes v, Port.Cells info, Port.Cells marks) {
+        // VT3 (VT-129): a node's `transform` text with its `translate`,
+        // `rotate` and `scale` in front (`ip-individual`), left alone when
+        // any of the four carries a writer suffix.
+        Port.Bytes tr = Port.NewBytes();
+        Port.Bytes ro = Port.NewBytes();
+        Port.Bytes sc = Port.NewBytes();
+        Port.Bytes comb = Port.NewBytes();
+        SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, Props.PropTranslate(), node, tr, info, marks);
+        SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, Props.PropRotate(), node, ro, info, marks);
+        SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, Props.PropScale(), node, sc, info, marks);
+        if ((SuTextLen(v) != Port.BytesLen(v)) || ((SuTextLen(tr) != Port.BytesLen(tr)) || ((SuTextLen(ro) != Port.BytesLen(ro)) || (SuTextLen(sc) != Port.BytesLen(sc))))) {
+            return 0;
+        }
+        if (Interp.IpIndividual(comb, Port.BytesBlob(tr), Port.BytesBlob(ro), Port.BytesBlob(sc), Port.BytesBlob(v)) == 1) {
+            Port.BytesDrop(v, 0);
+            int k = 0;
+            while (k < Port.BytesLen(comb)) {
+                Port.BytesPush(v, Port.BytesAt(comb, k));
+                k += 1;
+            }
+            return 1;
+        }
+        return 0;
+    }
     public static int SuFill(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Bytes table, Port.Cells rows, Port.Cells seen, Port.Cells byel, Port.Cells share, Port.Cells classes, Port.Cells buckets, Port.Cells profiles, Port.Cells key) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
         // cannot copy from an earlier node of its style class gets each
@@ -1505,6 +1530,7 @@ internal static class Substitute {
             Port.Cells extra = Port.NewCells();
             int sr = 0;
             int shint = -1;
+            int indiv = 0;
             while (sr < Dom.NodeCount(nodes)) {
                 Port.CellsPush(borderNodes, 0);
                 sr += 1;
@@ -1520,6 +1546,14 @@ internal static class Substitute {
                 int prop = Computed.SvAtOf(style, sr, se, Computed.VfProp());
                 int ef = Usedtext.UtExtraField(prop);
                 shint = se;
+                // VT3 (VT-129): `translate`, `rotate` and `scale` are
+                // folded into the `transform` slot, which they enable.
+                if ((prop == Props.PropTranslate()) || ((prop == Props.PropRotate()) || (prop == Props.PropScale()))) {
+                    if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAtOf(style, sr, se, Computed.VfSheet()), Computed.SvAtOf(style, sr, se, Computed.VfDecl())) > 0) {
+                        Port.CellsSet(extra, 12, 1);
+                        indiv = 1;
+                    }
+                }
                 if (ef >= 0) {
                     if (ef < 3) {
                         Port.CellsSet(extra, ef, 1);
@@ -1602,6 +1636,9 @@ internal static class Substitute {
                     int xp = Usedtext.UtExtraProp(slot);
                     int xw = node;
                     xw = SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks);
+                    if ((indiv == 1) && (slot == 12)) {
+                        SuIndividual(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, v, info, marks);
+                    }
                     if (SuExtraDefault(v, slot) == 0) {
                         Port.CellsPush(rows, node);
                         Port.CellsPush(rows, 133 + slot);

@@ -99,6 +99,16 @@ func nameEq(text *port.Cells, at int32, span int32, b []byte, from int32, to int
 	return 1
 }
 
+func CnNameAt(names *port.Cells, i int32) int32 {
+	// Where name `i`'s code points start in the text, and how many:
+	// for a reader that also sees `nome.dom`'s field names (VT3).
+	return CnAt(names, i, NfAt())
+}
+
+func CnNameSpan(names *port.Cells, i int32) int32 {
+	return CnAt(names, i, NfSpan())
+}
+
 func CnFind(names *port.Cells, text *port.Cells, b []byte, from int32, to int32) int32 {
 	// The index of this name, or -1.
 	var n int32 = CnCount(names)
