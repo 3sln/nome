@@ -161,6 +161,11 @@ Bytes are per backend. vello-cpu's are stable across runs and at any thread
 count on one machine (checked); SIMD dispatch means another CPU family may
 round differently. vello-gpu's depend on the adapter and driver.
 
+VT5b (VT-174): a `vello-gpu` unit with an image past the device's
+`max_texture_dimension_2d` is drawn by vello-cpu over the same resources
+and reported once (`--raster-report`); VT-173 keeps one session a
+sequence and copies a backend's answer whole.
+
 **VT-109 tiny-skia is removed; vello-cpu is the kit's in-tree plugin.** The
 owner, 2026-12-31: "We can drop the skia one." The CLI's `tiny-skia`
 feature, option value and plugin (`host/cli/src/skia.rs`), its crates and

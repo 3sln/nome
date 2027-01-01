@@ -582,7 +582,7 @@ the timeline's, else 30. Frames are at `start + i*D/N` exactly, every one
 before the end (VT-160). Pictures are drawn in windows of
 `clamp(frame-window-bytes / frame bytes, 1, 16)` (VT-75) and handed over as
 each window completes; a slow encoder holds the render back, and nothing
-is buffered past a window.
+is buffered past a window. A callback may call its own scene (VT-175).
 
 Built-ins in kin: **`gif`** (median-cut palette per frame in integer
 arithmetic, Bayer 8x8 ordered dithering -- stable across frames, so deltas
@@ -719,7 +719,7 @@ Wasm surface `bb wasm`.
 | VT2 (**done**, branch `vt2`) | **Spans and loads** | `dur`, end events and undo rules (`marks`, `lanes` landed in VT1, VT-32), `vt-span-op`/`vt-span-dur`/`vt-span-overlap`, in-document `src` and external `template: url#id` via `Resource`, `vt-frame-overflow`, the JavaScript SDK's `Scene` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`) with frame-equality pairs (`same`), overlap and tie fixtures, a span ending across a checkpoint and across batches, `src`/URL-template fixtures and their failures; event-order laws; every fixture through the Wasm SDK equal to expect.txt (`bb wasm`) | S |
 | VT3 (**done**, branch `vt3`) | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
 | VT4 (**done**, branch `vt4`) | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
-| VT5 (**done**, branch `vt5`) | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
+| VT5 (**done**, branches `vt5`, `vt5b`) | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows (Go contiguous, Rust strided chains, VT-172), frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm + C ABI/C++/Dart/pod (VT-171), vello-gpu's texture fallback (VT-174), kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
 | VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
 | VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
 | VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]` (the editor itself is out of scope, VT-36: the surface is the API only, no deck scrubber card) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
@@ -1163,6 +1163,7 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   `min(window, workers)` contiguous chains, each with its own history kept
   across windows; a chain's first picture after the first has no damage.
   The bytes are the same at every chain count (`bb vt` at NOME_THREADS=4).
+  Rust's chains are strided instead (VT-172).
 - **VT-165 Presets scale the raster only.** With `quality` set and neither
   `output-scale` nor `raster-dpi`, a host sets `raster-dpi` to
   `vs-preset-dpi`: `draft` 48 (half), `thumbnail` the whole dpi that fits
@@ -1180,11 +1181,12 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
 - **VT-168 `Picture`, not `Frame`.** Go's and Rust's `Frame` already name
   a generator's frame (D1467); what an encoder gets is a `Picture`, and a
   sequence is a `Sequence`.
-- **VT-169 Rust, Java and C# draw a sequence as one chain, serially.**
-  Only Go splits windows into parallel chains in VT5 (its executor runs
-  units inside the scene's execution frame). The bytes are the same; the
-  parallel walk for the other hosts is VT-P5's (the CLI, on Rust, renders
-  1080p at ~14-18 frames a second single-threaded on a loaded machine).
+- **VT-169 Java and C# draw a sequence as one chain, serially** (revised
+  by VT-172: Rust no longer does). Go splits windows into contiguous
+  parallel chains (its executor runs units inside the scene's execution
+  frame); Rust draws strided chains (VT-172). The bytes are the same on
+  every host at every thread count; Java and C# can take VT-172's
+  deferred frames the same way when they need the speed.
 - **VT-170 The JavaScript SDK steps the sequence through the module.**
   `scene.sequence(seq, settings)` is an async iterator of pictures over
   `nome_scene_sequence`/`_next` (which answers -4 when a frame wants
@@ -1193,9 +1195,99 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   encoder call, which is the backpressure; `nome.builtinEncoder(name)` is
   the kin encoders over `nome_encoder_*`. `frames` stays the batch
   iterator's name (VT2), so the JavaScript spelling is `sequence`.
-- **VT-171 The C ABI, C++, Dart and pod encoder ports are deferred.** They
-  wrap the Rust host; VT5 gives them no surface, so `bb capi`, `bb dart`
-  and `bb pod` see no change (api-differences records the gap).
+- **VT-171 The C ABI, C++, Dart and pod encoder ports** (deferred in VT5,
+  done in VT5b) wrap the Rust host in the blocking hosts' shape (VT-160),
+  not the Wasm iterator, because C can block. C: `nome_scene_new`,
+  `nome_scene_diagnostics`, `nome_scene_size`, `nome_scene_frames` with a
+  `nome_picture_fn` (a positive answer stops the sequence and is returned,
+  no error), `nome_scene_encode` over a `nome_encoder` table
+  (open/frame/finish/notice/close, called inline as a raster backend's
+  are, each given the call's `nome_write_fn`); `nome_encoder_builtin`
+  answers the kin gif/apng/png encoders as such a table, so a program can
+  call, wrap or pass one; settings are `name=value` lines. C++:
+  `Engine::scene`, `Scene::frames`/`encode`, `Encoder`/`BuiltinEncoder`; a
+  `frames` closure's throw is rethrown as thrown. Dart: `Nome.scene`,
+  `Scene`, `Encoder.builtin`, `EncoderOutput`, `NomeConfig.threads`. Pod:
+  `scene-encode` answers a built-in's file as hex, as `render` does; a
+  client's own encoder or picture callback is `encode-start`/`frames-start`,
+  requests answered by `encoder-answer` (the `raster-start` pattern: a pod
+  cannot call into its client). Every encoder failure is `encoder-failed`,
+  returned. `bb capi`, `bb dart` and `bb pod` check test/vt/seq-hold's
+  pictures and built-in files against expect.txt and each runs `bb
+  limits`' encoder scenario, reading its agree line from kin/scripts/limits
+  (`bb limits` builds only the four native hosts). The wrappers have the
+  sequence surface only (no `render_frame`, `canonical`, `summary`).
+- **VT-172 Rust draws a sequence in strided chains, lowered serially and
+  rasterised in parallel.** Rust's engine is not `Send`, so a step lowers
+  `n = min(window, workers)` pictures on the calling thread, one a chain,
+  each inside a chain marked deferring: `frame-history-take` answers 2 and
+  `ef-frame-page` hands its lowered frame (head, tape, data, rows, budget)
+  to the host through the new extern `frame-job-keep` instead of drawing
+  it. The chains then draw at once through the executor with
+  `ef-frame-draw` (what `ef-frame-page` calls, with `ef-frame-raw`, on the
+  other hosts, so the bytes are one path's). Chain `j` draws pictures `j,
+  j+n, j+2n, ...`: strided, so a step is `n` consecutive pictures and the
+  encoder gets them in order as soon as the step ends; at most `n` lowered
+  frames and `n` pixel buffers live at once (`bb cli`: 600 1080p frames
+  stream in ~1.2 GB at 8 threads; a mutant lowering the whole sequence
+  first peaked at 10 GB). A chain's damage is against its own previous
+  picture, `n` back, so a picture's `Damage` is nil when `n > 1` (the
+  encoders search the whole frame then; same bytes). One raster session
+  serves the whole sequence (`EngineInstall::enter_kept`). Go keeps its
+  contiguous chains. `bb vt` runs every sequence fixture on Go and Rust at
+  `NOME_THREADS` 2, 4 and 8; `seq-blink` (a picture equal to the one two
+  back, unlike the one before) fails a Rust that passes a chain's damage
+  on.
+- **VT-173 vello-cpu's sequence costs.** Profiled at 1080p: the session
+  and its thread pool were made a frame and fonts defined again each
+  frame (now one session a sequence, VT-172); the backend's answer was
+  stored a pixel at a time through `rr-answer`'s cell writes (now the
+  ports clamp it, premultiplied and in range, and `rr-answer` appends it
+  whole after one `lk-charge-pixels`); `ri-blob` hashed a font blob byte
+  by byte through cells (now two I64 locals, same hash). vello-cpu stays
+  slower than the built-in on a frame that changes little, because the
+  built-in redraws only the changed regions (VT-105) and vello-cpu draws
+  the whole frame a unit; on a frame that changes everywhere (the chart
+  scene) vello-cpu is the faster one.
+- **VT-174 An image past the GPU's textures is drawn by vello-cpu.**
+  `vello-gpu` records a unit; an image larger than the device's
+  `max_texture_dimension_2d` makes it draw that unit with a vello-cpu
+  session over the same resource store (same bytes as `vello-cpu`) and
+  say so once through the backend's report: `vello-gpu: a WxH image is
+  beyond the device's N px textures; vello-cpu drew this WxH unit`, which
+  the CLI prints under `--raster-report`. No tiling: a tile would still
+  need the image whole. `bb raster-vello` checks the crate (a texture
+  limit forced to 8 px) and the CLI (a 9000x2 image) where a GPU is.
+- **VT-175 A scene's callbacks may call the scene.** Go held the scene's
+  mutex across `Frames`, `Encode` and `RenderFrames` callbacks, so a
+  callback calling its own scene deadlocked; the lock is now released
+  around each callback (`Scene.unlocked`). Java's and C#'s locks are
+  reentrant and Rust locks a picture at a time. `bb limits`' encoder
+  scenario adds `reentrant`: the first picture's callback renders the frame
+  at 0.5s and reads the diagnostics, and the frame must equal the same
+  render from outside (Go's arm times out as `deadlocked`).
+- **VT-176 Sequence speed, CLI, 1080p preview** (90 frames, min of 3
+  interleaved runs, load 11-33; before = origin/vt 724fc52df, after =
+  vt5b):
+
+  | scene | backend | threads | before fps | after fps |
+  | --- | --- | --- | --- | --- |
+  | moving box, GIF | built-in | 1 | 32.6 | 65.7 |
+  | moving box, GIF | built-in | 8 | 31.2 | 58.4 |
+  | moving box, GIF | vello-cpu | 1 | 20.7 | 29.4 |
+  | moving box, GIF | vello-cpu | 8 | 20.6 | 44.6 |
+  | chart, GIF | built-in | 1 | 7.0 | 8.2 |
+  | chart, GIF | built-in | 8 | 6.9 | 19.8 |
+  | chart, GIF | vello-cpu | 1 | 15.4 | 20.8 |
+  | chart, GIF | vello-cpu | 8 | 14.4 | 30.9 |
+  | moving box, raw exec | built-in | 1 | 31.1 | 63.8 |
+  | moving box, raw exec | built-in | 8 | 30.6 | 79.6 |
+  | moving box, raw exec | vello-cpu | 1 | 20.0 | 28.0 |
+  | moving box, raw exec | vello-cpu | 8 | 20.2 | 56.2 |
+
+  The single-thread gain is the raw path no longer hashing every pixel
+  through the stream sink, the bulk answer and the kept session; the
+  GIF encoder is serial and is now the largest cost at 8 threads.
 
 ### Production defaults accepted (owner, 2026-12-31)
 

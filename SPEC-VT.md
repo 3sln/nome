@@ -184,7 +184,11 @@ picture carries them as `damage`; the bytes equal a full render's, at
 every thread count. Pictures are drawn in windows of
 `clamp(frame-window-bytes / (w*h*4), 1, 16)` and given to the encoder in
 order, one call at a time, as each window completes: the encoder's pace is
-the render's, and a sequence is never held whole.
+the render's, and a sequence is never held whole. Go splits a window into
+contiguous chains; Rust draws up to a window of strided chains at once
+(chain `j` draws pictures `j, j+n, ...`, VT-172), where `damage` is nil
+when there is more than one chain. A `frames`, `encode` or
+`render_frames` callback may call its own scene (VT-175).
 
 **`Encoder` port**: `name`; `capabilities` `{formats, alpha}` (frame
 format names, §9, preferred first: `rgba8` premultiplied, `rgba8-straight`;
@@ -216,7 +220,11 @@ first, then in time order; `each` answering true cancels (VT-27).
 `canonical`, `summary`, `state_at`, `render_frame`, `frames(seq, settings,
 each)`, `encode(seq, settings, encoder, writer)`,
 `audio`, `thumbnails`, `node_origin`; same shape on every host (`bb
-embedders`). The JavaScript SDK: `await engine.scene(source, timeline?)`
+embedders`). The C ABI (`nome_scene_new`, `nome_scene_frames`,
+`nome_scene_encode` over a `nome_encoder` table, `nome_encoder_builtin`),
+C++, Dart and the pod (`scene-encode`, `encode-start`/`frames-start`
+answered by `encoder-answer`) carry the scene's diagnostics, size,
+`frames` and `encode` (VT-171). The JavaScript SDK: `await engine.scene(source, timeline?)`
 (loads fetched through the engine's resolvers, in rounds), `nome.time(text)`
 and `nome.frameTime(index, fps)` for times, `scene.frames(times, settings,
 {signal})` an async iterator of `{frame, indices}` (leaving the loop or
