@@ -1,0 +1,18 @@
+canonical 1532 f5e81da06215fcaa
+frame 0s 1443 653c89fef59ce873
+frame 0.5s 1445 7d951caced766bee
+frame 0.6s 1443 653c89fef59ce873
+picture 0 5 0s 1420ffb11d8c99f0
+picture 5 1 0.5s 1b1de25d817c2c7c
+picture 6 1 0.6s 1420ffb11d8c99f0
+picture 7 1 0.7s 1b1de25d817c2c7c
+picture 8 1 0.8s 1420ffb11d8c99f0
+picture 9 1 0.9s 1b1de25d817c2c7c
+picture 10 1 1s 1420ffb11d8c99f0
+picture 11 1 1.1s 1b1de25d817c2c7c
+picture 12 1 1.2s 1420ffb11d8c99f0
+picture 13 1 1.3s 1b1de25d817c2c7c
+picture 14 1 1.4s 1420ffb11d8c99f0
+encode gif 1725 a9c970cbca42dac1
+encode apng 2791 d47f3b8a27bf49f2
+encode png 21655 c9133ebfa00b0974
