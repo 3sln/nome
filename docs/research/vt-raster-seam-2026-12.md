@@ -336,3 +336,14 @@ source-over onto it is a clear.
 - `tools/package.py` runs `cargo fetch` before the release CLI's offline
   build.
 
+
+**Gates** (`vt-vello` on `vt` c87dfd555):
+- Local: `bb raster-vello`, `bb cli`, `bb raster-plugin`, `bb api-diff`,
+  `bb rasteraa` (315 of 315, vello-cpu as the context fill) all green.
+- Remote run 53063860286 passed cli, harnesses, driver, raster-vello and
+  raster-plugin. On Linux raster-vello printed the clean SKIP for the GPU
+  arm.
+- The four-host inventory covered 1,944 inputs with 0 changed (expect
+  identical).
+- `bb ci --self-test` already fails on `vt` before this branch: "host code
+  requests the usual remote set" now includes `vt`. It is not touched here.
