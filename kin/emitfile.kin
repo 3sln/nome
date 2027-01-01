@@ -1413,7 +1413,13 @@
   (return (cells-len out)))
 
 
-(defn ^:pub ^I32 ef-frame-format [] (return 3))
+(defn ^:pub ^I32 ef-frame-format []
+  (comment "VT5 (VT-164): the `output-format` a host sets for a sequence's")
+  (comment "frames: the raster mode. What makes a frame RAW is the chain the")
+  (comment "host installs (`frame-history-take` answers 1): a raster render")
+  (comment "inside one is `ef-frame-page`, outside one a PNG a page, so no")
+  (comment "setting value selects raw pixels.")
+  (return 1))
 (defn ^:pub ^I32 ef-frame-magic [] (return 826692174))
 
 (defn ^I32 ef-put32 [^:mut ^Cells out ^I32 v]
@@ -1434,12 +1440,13 @@
                           ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared
                           ^I32 bgbase ^Blobs faces ^I32 dpi ^Cells boxes ^Blob t ^Cells styles
                           ^:mut ^Cells tags ^:mut ^Cells out
-                          ^:mut ^Cells limit-budget ^Cells profiles]
+                          ^:mut ^Cells limit-budget ^Cells profiles ^Cells ids ^:mut ^Cells before]
   (comment "VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered")
   (comment "as `ef-raster-pages` lowers it and drawn through the raster port")
   (comment "as the NEXT FRAME OF THE CHAIN the host installed")
-  (comment "(`frame-history-take`: the surface and frame ids and the previous")
-  (comment "frame's history; VT-105), so only what changed is redrawn, and the")
+  (comment "(`ids` and `before`, what `frame-history-take` answered: the")
+  (comment "surface and frame ids and the previous frame's history; VT-105),")
+  (comment "so only what changed is redrawn, and the")
   (comment "history it leaves goes back (`frame-history-keep`). `out` is the")
   (comment "raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the")
   (comment "page count, the regions redrawn (-1 all, else that many x0 y0 x1")
@@ -1460,7 +1467,7 @@
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)
           ^Cells tape (new-cells) ^Cells shifted (new-cells) ^Cells matrix (new-cells)
           ^Cells page-budget (new-cells) ^Cells pixels (new-cells)
-          ^Cells ids (new-cells) ^Cells before (new-cells) ^Cells after (new-cells) ^Cells drawn (new-cells)
+          ^Cells after (new-cells) ^Cells drawn (new-cells)
           ^I32 left (ep-page-geo geo prog 0 (pcx-geo-area-left))
           ^I32 top (ep-page-geo geo prog 0 (pcx-geo-area-top))
           ^I32 w (ef-raster-dimension (ep-page-geo geo prog 0 (pcx-geo-box-width)) dpi)
@@ -1473,7 +1480,6 @@
       (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
       (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
       (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
-      (frame-history-take ids before)
       (if (< (rr-render-frame-drawn shifted faces data rows bgbase dpi w h 0 0 pixels page-budget
                                     (rr-png-page) 1 ids before after drawn) 0)
         (panic "kin rasterisation failed for this frame"))
@@ -1799,13 +1805,16 @@
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
     (if (== (ef-job-setting job (sk-output-format)) 1)
-      (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
-                               placed windows frags texts runs mode geo prog pages pictures svgprepared
-                               bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget profiles)))
-    (if (== (ef-job-setting job (sk-output-format)) (ef-frame-format))
-      (return (ef-frame-page steps colours borders radii paintimages lattice paintindex
-                             placed windows frags texts runs mode geo prog pages pictures svgprepared
-                             bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget profiles)))
+      (let [^Cells ids (new-cells) ^Cells before (new-cells)]
+        (comment "VT5: inside a sequence's chain, the raw frame (VT-164).")
+        (if (== (frame-history-take ids before) 1)
+          (return (ef-frame-page steps colours borders radii paintimages lattice paintindex
+                                 placed windows frags texts runs mode geo prog pages pictures svgprepared
+                                 bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget profiles
+                                 ids before)))
+        (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
+                                 placed windows frags texts runs mode geo prog pages pictures svgprepared
+                                 bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget profiles))))
     (if (== (ef-job-setting job (sk-output-format)) 2)
       (return (ef-svg-pages steps colours borders radii paintimages lattice paintindex
                             placed windows frags texts runs mode geo prog pages pictures svgprepared

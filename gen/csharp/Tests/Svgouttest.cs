@@ -47,8 +47,7 @@ public static class Svgouttest {
     [Xunit.Fact]
     public static void TestSvgOutputIsASettingValue() {
         Port.AssertEq(Settings.SkHolds(9, 2), 1, "output-format 2 is SVG");
-        Port.AssertEq(Settings.SkHolds(9, 3), 1, "output-format 3 is VT5's raw sequence frame");
-        Port.AssertEq(Settings.SkHolds(9, 4), 0, "there is no fifth format");
+        Port.AssertEq(Settings.SkHolds(9, 3), 0, "there is no fourth format");
         Port.AssertEq(Settings.SkHolds(11, 1), 1, "svg-text 1 is outline");
         Port.AssertEq(Settings.SkHolds(11, 2), 0, "svg-text has two values");
     }

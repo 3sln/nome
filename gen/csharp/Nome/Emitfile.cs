@@ -1687,7 +1687,12 @@ internal static class Emitfile {
         return Port.CellsLen(@out);
     }
     public static int EfFrameFormat() {
-        return 3;
+        // VT5 (VT-164): the `output-format` a host sets for a sequence's
+        // frames: the raster mode. What makes a frame RAW is the chain the
+        // host installs (`frame-history-take` answers 1): a raster render
+        // inside one is `ef-frame-page`, outside one a PNG a page, so no
+        // setting value selects raw pixels.
+        return 1;
     }
     public static int EfFrameMagic() {
         return 826692174;
@@ -1711,12 +1716,13 @@ internal static class Emitfile {
         }
         return 0;
     }
-    internal static int EfFramePage(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells profiles) {
+    internal static int EfFramePage(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells profiles, Port.Cells ids, Port.Cells before) {
         // VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
         // as `ef-raster-pages` lowers it and drawn through the raster port
         // as the NEXT FRAME OF THE CHAIN the host installed
-        // (`frame-history-take`: the surface and frame ids and the previous
-        // frame's history; VT-105), so only what changed is redrawn, and the
+        // (`ids` and `before`, what `frame-history-take` answered: the
+        // surface and frame ids and the previous frame's history; VT-105),
+        // so only what changed is redrawn, and the
         // history it leaves goes back (`frame-history-keep`). `out` is the
         // raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
         // page count, the regions redrawn (-1 all, else that many x0 y0 x1
@@ -1751,8 +1757,6 @@ internal static class Emitfile {
         Port.Cells matrix = Port.NewCells();
         Port.Cells pageBudget = Port.NewCells();
         Port.Cells pixels = Port.NewCells();
-        Port.Cells ids = Port.NewCells();
-        Port.Cells before = Port.NewCells();
         Port.Cells after = Port.NewCells();
         Port.Cells drawn = Port.NewCells();
         int left = Emitloop.EpPageGeo(geo, prog, 0, Pagectx.PcxGeoAreaLeft());
@@ -1771,7 +1775,6 @@ internal static class Emitfile {
         Displaylist.DlPutTransform(shifted, matrix);
         Emitloop.EpCopy(tape, shifted);
         Displaylist.DlPutUntransform(shifted);
-        Port.FrameHistoryTake(ids, before);
         if (Rasterroute.RrRenderFrameDrawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, pageBudget, Rasterroute.RrPngPage(), 1, ids, before, after, drawn) < 0) {
             throw new System.ArgumentException("kin rasterisation failed for this frame");
         }
@@ -2129,10 +2132,13 @@ internal static class Emitfile {
         Port.Cells profiles = Port.NewCells();
         Pdfjob.JbProfileTable(job, profiles);
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 1) {
+            Port.Cells ids = Port.NewCells();
+            Port.Cells before = Port.NewCells();
+            // VT5: inside a sequence's chain, the raw frame (VT-164).
+            if (Port.FrameHistoryTake(ids, before) == 1) {
+                return EfFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), boxes, t, rows, tags, @out, limitBudget, profiles, ids, before);
+            }
             return EfRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), boxes, t, rows, tags, @out, limitBudget, profiles);
-        }
-        if (EfJobSetting(job, Settings.SkOutputFormat()) == EfFrameFormat()) {
-            return EfFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), boxes, t, rows, tags, @out, limitBudget, profiles);
         }
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 2) {
             return EfSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, EfJobSetting(job, Settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, @out, limitBudget, profiles);

@@ -1826,7 +1826,12 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EfFrameFormat() int32 {
-	return 3
+	// VT5 (VT-164): the `output-format` a host sets for a sequence's
+	// frames: the raster mode. What makes a frame RAW is the chain the
+	// host installs (`frame-history-take` answers 1): a raster render
+	// inside one is `ef-frame-page`, outside one a PNG a page, so no
+	// setting value selects raw pixels.
+	return 1
 }
 
 func EfFrameMagic() int32 {
@@ -1853,12 +1858,13 @@ func efPut32(out *port.Cells, v int32) int32 {
 	return 0
 }
 
-func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells) int32 {
+func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells, ids *port.Cells, before *port.Cells) int32 {
 	// VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
 	// as `ef-raster-pages` lowers it and drawn through the raster port
 	// as the NEXT FRAME OF THE CHAIN the host installed
-	// (`frame-history-take`: the surface and frame ids and the previous
-	// frame's history; VT-105), so only what changed is redrawn, and the
+	// (`ids` and `before`, what `frame-history-take` answered: the
+	// surface and frame ids and the previous frame's history; VT-105),
+	// so only what changed is redrawn, and the
 	// history it leaves goes back (`frame-history-keep`). `out` is the
 	// raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
 	// page count, the regions redrawn (-1 all, else that many x0 y0 x1
@@ -1893,8 +1899,6 @@ func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var matrix *port.Cells = port.NewCells()
 	var pageBudget *port.Cells = port.NewCells()
 	var pixels *port.Cells = port.NewCells()
-	var ids *port.Cells = port.NewCells()
-	var before *port.Cells = port.NewCells()
 	var after *port.Cells = port.NewCells()
 	var drawn *port.Cells = port.NewCells()
 	var left int32 = emitloop.EpPageGeo(geo, prog, 0, pagectx.PcxGeoAreaLeft())
@@ -1913,7 +1917,6 @@ func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	displaylist.DlPutTransform(shifted, matrix)
 	emitloop.EpCopy(tape, shifted)
 	displaylist.DlPutUntransform(shifted)
-	port.FrameHistoryTake(ids, before)
 	if rasterroute.RrRenderFrameDrawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, pageBudget, rasterroute.RrPngPage(), 1, ids, before, after, drawn) < 0 {
 		panic("kin rasterisation failed for this frame")
 	}
@@ -2301,10 +2304,13 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var profiles *port.Cells = port.NewCells()
 	pdfjob.JbProfileTable(job, profiles)
 	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
+		var ids *port.Cells = port.NewCells()
+		var before *port.Cells = port.NewCells()
+		// VT5: inside a sequence's chain, the raw frame (VT-164).
+		if port.FrameHistoryTake(ids, before) == 1 {
+			return efFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles, ids, before)
+		}
 		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles)
-	}
-	if efJobSetting(job, settings.SkOutputFormat()) == EfFrameFormat() {
-		return efFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles)
 	}
 	if efJobSetting(job, settings.SkOutputFormat()) == 2 {
 		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget, profiles)

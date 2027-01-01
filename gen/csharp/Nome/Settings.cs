@@ -163,10 +163,8 @@ internal static class Settings {
         if (kind == SkForms()) {
             return Acroform.AfInteractive();
         }
-        // 3 is a scene frame's raw pixels (VT5, `ef-frame-format`): the
-        // hosts' scenes set it, and no setting name reaches it.
         if (kind == SkOutputFormat()) {
-            return 3;
+            return 2;
         }
         if (kind == SkSvgText()) {
             return 1;

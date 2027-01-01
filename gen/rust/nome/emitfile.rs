@@ -1747,7 +1747,12 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
     return crate::port::cells_len(out);
 }
 pub fn ef_frame_format() -> i32 {
-    return 3;
+    // VT5 (VT-164): the `output-format` a host sets for a sequence's
+    // frames: the raster mode. What makes a frame RAW is the chain the
+    // host installs (`frame-history-take` answers 1): a raster render
+    // inside one is `ef-frame-page`, outside one a PNG a page, so no
+    // setting value selects raw pixels.
+    return 1;
 }
 pub fn ef_frame_magic() -> i32 {
     return 826692174;
@@ -1771,12 +1776,13 @@ pub(crate) fn ef_put32(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells, ids: &mut crate::port::Cells, mut before: &mut crate::port::Cells) -> i32 {
     // VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
     // as `ef-raster-pages` lowers it and drawn through the raster port
     // as the NEXT FRAME OF THE CHAIN the host installed
-    // (`frame-history-take`: the surface and frame ids and the previous
-    // frame's history; VT-105), so only what changed is redrawn, and the
+    // (`ids` and `before`, what `frame-history-take` answered: the
+    // surface and frame ids and the previous frame's history; VT-105),
+    // so only what changed is redrawn, and the
     // history it leaves goes back (`frame-history-keep`). `out` is the
     // raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
     // page count, the regions redrawn (-1 all, else that many x0 y0 x1
@@ -1811,8 +1817,6 @@ pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate:
     let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let page_budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let after: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let drawn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let left: i32 = ep_page_geo(geo, prog, 0, pcx_geo_area_left());
@@ -1831,7 +1835,6 @@ pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate:
     dl_put_transform(shifted, matrix);
     ep_copy(tape, shifted);
     dl_put_untransform(shifted);
-    crate::port::frame_history_take(ids, before);
     if rr_render_frame_drawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, page_budget, rr_png_page(), 1, ids, before, after, drawn) < 0 {
         panic!("{}", "kin rasterisation failed for this frame");
     }
@@ -2189,10 +2192,13 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     let profiles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     jb_profile_table(job, profiles);
     if ef_job_setting(job, sk_output_format()) == 1 {
+        let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        // VT5: inside a sequence's chain, the raw frame (VT-164).
+        if crate::port::frame_history_take(ids, before) == 1 {
+            return ef_frame_page(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles, ids, before);
+        }
         return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles);
-    }
-    if ef_job_setting(job, sk_output_format()) == ef_frame_format() {
-        return ef_frame_page(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles);
     }
     if ef_job_setting(job, sk_output_format()) == 2 {
         return ef_svg_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, ef_job_setting(job, sk_svg_text()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limit_budget, profiles);

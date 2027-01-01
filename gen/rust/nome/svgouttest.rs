@@ -50,8 +50,7 @@ pub(crate) fn svt_page(tape: &mut crate::port::Cells, mut out: &mut crate::port:
 #[test]
 fn test_svg_output_is_a_setting_value() {
     crate::port::assert_eq(sk_holds(9, 2), 1, "output-format 2 is SVG");
-    crate::port::assert_eq(sk_holds(9, 3), 1, "output-format 3 is VT5's raw sequence frame");
-    crate::port::assert_eq(sk_holds(9, 4), 0, "there is no fifth format");
+    crate::port::assert_eq(sk_holds(9, 3), 0, "there is no fourth format");
     crate::port::assert_eq(sk_holds(11, 1), 1, "svg-text 1 is outline");
     crate::port::assert_eq(sk_holds(11, 2), 0, "svg-text has two values");
 }

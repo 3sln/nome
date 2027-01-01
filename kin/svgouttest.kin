@@ -38,8 +38,7 @@
 
 (deftest test-svg-output-is-a-setting-value
   (assert-eq (sk-holds 9 2) 1 "output-format 2 is SVG")
-  (assert-eq (sk-holds 9 3) 1 "output-format 3 is VT5's raw sequence frame")
-  (assert-eq (sk-holds 9 4) 0 "there is no fifth format")
+  (assert-eq (sk-holds 9 3) 0 "there is no fourth format")
   (assert-eq (sk-holds 11 1) 1 "svg-text 1 is outline")
   (assert-eq (sk-holds 11 2) 0 "svg-text has two values"))
 
