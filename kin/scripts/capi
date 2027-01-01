@@ -2777,6 +2777,8 @@ fi
 dec_want=$(sed -n 's/^ *"\(refused:media-decoder-failed[^"]*\)"$/\1/p' "$repo/kin/scripts/limits")
 [ -n "$dec_want" ] || { echo "  FAIL kin/scripts/limits has no decoder agree line to compare with"; bad=1; }
 cat > "$work/carm/media.c" <<'CMEDIA'
+/* strtok_r is POSIX: glibc declares it under -std=c11 only with this. */
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
