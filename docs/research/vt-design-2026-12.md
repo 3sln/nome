@@ -308,10 +308,14 @@ composited (`animation-composition`) over the group cascade. Progress is a
 rational converted once to fixed point (2^-30); interpolation is in the
 existing fixed-point units, so frames are byte-identical on every host.
 
-Removing an element cancels its animations immediately (as the web does).
-An exit animation is a class cue followed by a `remove` (or a span end) a
-little later; `nome timeline check` notes a `remove` whose target has a
-running `animation` that would be cut (`vt-exit-cut`, info).
+Removing an element cancels its animations and transitions immediately
+(as the web does): the removed box is simply gone from that group on, with
+no exit (VT-142). An exit is a class cue (an exit `animation`, or a
+`transition` to the exit values, or `display: none` with
+`transition-behavior: allow-discrete`) followed by a `remove` (or a span
+end) once it has run; `nome timeline check --html` notes each `remove`
+cue of a group that ended a running animation or transition early
+(`vt-exit-cut`, info).
 
 ## 4. Media
 
@@ -714,7 +718,7 @@ Wasm surface `bb wasm`.
 | VT1 (**done**, branch `vt1`) | **Morph + one frame** | `nome.json` (positions), `nome.vtime`, timeline parse/validate/canonical, events and ordering, ops `insert` (html, local template) / `remove` / `replace` / `attr` / `class` / `style` / `text`, targets incl. `{cue}`, node identity, `time`/`frame-size` settings, in-document script, `Scene` with `state_at`/`render_frame`/`diagnostics`/`canonical` on 4 hosts, CLI `--timeline --at --size`, `nome timeline check|fmt`; base animations NOT evaluated yet | `bb vt` goldens (one frame each of ~12 morph fixtures), diagnostics text identical on 4 hosts, `fmt` idempotence + event-list equality over every fixture, `bb embedders`, `bb limits`, `bb cli` additions | M |
 | VT2 (**done**, branch `vt2`) | **Spans and loads** | `dur`, end events and undo rules (`marks`, `lanes` landed in VT1, VT-32), `vt-span-op`/`vt-span-dur`/`vt-span-overlap`, in-document `src` and external `template: url#id` via `Resource`, `vt-frame-overflow`, the JavaScript SDK's `Scene` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`) with frame-equality pairs (`same`), overlap and tie fixtures, a span ending across a checkpoint and across batches, `src`/URL-template fixtures and their failures; event-order laws; every fixture through the Wasm SDK equal to expect.txt (`bb wasm`) | S |
 | VT3 (**done**, branch `vt3`) | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
-| VT4 | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
+| VT4 (**done**, branch `vt4`) | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
 | VT5 (**done**, branch `vt5`) | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
 | VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
 | VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
@@ -941,7 +945,8 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   declaration the cascade reads like any other, so units, `calc()`, colour
   spaces and relative lengths are the value layer's, not re-implemented.
   Transform lists whose functions do not pair are discrete, not decomposed
-  into matrices (a later slice may add css-transforms-2's decomposition).
+  into matrices (a later slice may add css-transforms-2's decomposition;
+  VT4 did, VT-136).
 - **VT-124 The animation origin is one rank.** Precedences are renumbered
   (normal UA 1, user 2, author 3; animation 4; important author 5, user 6,
   UA 7) and every animated declaration has `cc-animation-rank`: above every
@@ -962,7 +967,7 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   condition that does not apply is none; a keyframe selector out of
   [0%, 100%] drops its block. Names are compared as written (no escape
   decoding), and tree scope is not modelled: a shadow tree's `@keyframes`
-  is global.
+  is global (still so after VT4, VT-141).
 - **VT-127 The ledger** (`nome.animate`). After the normal cascade each
   element's `animation-*` values are its facts; a ledger of animations is
   folded per event group from the previous group's ledger and the group's
@@ -997,10 +1002,121 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
 - **VT-131 The `time` setting starts animations as the scene would.** A
   document rendered with `time` whose text or timeline mentions
   `keyframes` builds the scene of its own unmorphed tree to fold ledgers;
-  any other document's animations all start at 0.
+  any other document's animations all start at 0. (The text sniff is gone
+  since VT4, VT-139.)
 - **VT-132 The playground's first-load budget is 17 MiB** (`tools/demo.py`):
   the animation modules put CI's stable-toolchain module at 16.22 MiB,
   over the 16 MiB VT2 left; the site's 25 MiB is unchanged.
+
+### VT4's decisions
+
+- **VT-133 Transitions fold like animations** (`nome.transit`). After an
+  event group's normal cascade each box's `transition-*` values are its
+  transition facts (a property's entry is the last list item naming it or
+  `all`; a shorthand names its longhands; a zero combined duration names
+  nothing unless a transition already runs there). The BEFORE-CHANGE value
+  is read off a snapshot: the previous state's document expanded at the
+  group's time T with the previous ledger's animations and transitions
+  evaluated there (css-transitions-1 3), built once a group and dropped
+  when its ledger is kept. The AFTER-CHANGE value is the group's cascade
+  with the animations the before-change style had, at T (css-transitions-1
+  3 takes the before-change style's `animation-*` values): an animation
+  this group starts does not become a transition's end value. css-transitions-1 3's steps then run per
+  property in the transitions' ledger beside the animations': start
+  (values differ, transitionable, positive combined duration, not the end
+  of a completed one), carry on (same end value), cancel (current value
+  already the new one, or not transitionable), reverse (the new value is
+  the running one's reversing-adjusted start: factor
+  `|output x factor + 1 - factor|` clamped to [0, 1], the duration and a
+  negative delay scaled by it) or start anew from the current value. A
+  transition fills backwards through its delay (css-transitions-2 4). The
+  ledger keys boxes as VT-127 does, with the pseudo-element beside the key.
+- **VT-134 The transition origin is its own rank**, `cc-transition-rank`
+  (precedence 8 of the renumbered scale): above every declaration of every
+  origin, important ones included (css-cascade-5 6.1). A property that
+  both transitions and animates shows the animation: CSS transitions sort
+  below CSS animations in the effect stack (css-transitions-2 5,
+  css-animations-2), so the transition's current value is the animation's
+  underlying value (`am-blocks`' `tv`) and the animation's block replaces
+  it; the property then gets no transition-origin block, and the
+  transition keeps running underneath.
+- **VT-135 `display` and `content-visibility` animate** (kinds 17, 18):
+  between `none` (`hidden`) and another value the other value holds on
+  (0, 1), so a box fades out before it leaves and is shown from the first
+  frame of an entry (css-display-4 2.7, css-contain-2). They transition
+  only under `transition-behavior: allow-discrete`. The `display` rows of
+  a group fold first; a box its `display` transition keeps shown is not in
+  a `display: none` subtree for the rest, and every other box inside one
+  has its transitions cancelled and starts none.
+- **VT-136 Unpaired transform lists interpolate as matrices**
+  (css-transforms-2 10, css-transforms-1 20.3/20.4 2D): the common prefix
+  function by function, the rest multiplied to one matrix a side,
+  decomposed (translate, scale, angle, skew remainder) in fixed point with
+  the trig table's `tg-atan2`, interpolated (the shorter way round, a
+  flipped axis unflipped first) and written as `matrix(...)`. A remainder
+  with a 3D function stays discrete.
+- **VT-137 Sizes interpolate to keywords** (css-values-5 `interpolate-size`,
+  `calc-size()`). `interpolate-size` is a new inherited property (kinds 19
+  numeric-only, 20 allow-keywords, read off the box). Under allow-keywords
+  a length or percentage against `auto`, `min-content`, `max-content`,
+  `fit-content` or `stretch`, or against a `calc-size()`, writes
+  `calc-size(B, (A) * w1 + (B') * w2)` with the keyword as `size`; two
+  different keywords stay discrete. Layout resolves `calc-size()` by
+  reusing D2059's size cells: a definite or `any` basis is evaluated as
+  `calc()` with `size` the basis (or 0px); a keyword basis is evaluated
+  linearly (E at size 0px and 1000px gives `a` and `b`, E = a x size + b,
+  exact for E's linear grammar) against the box's own keyword size: the
+  block size of a block or a paragraph (after its lines, D1240), and the
+  inline size of an in-flow block as stretch-fit. A keyword basis in a
+  shrink-to-fit, flex or grid inline axis, and a percentage inside E with
+  a keyword basis, fall back to the basis alone.
+- **VT-138 `@starting-style` is a condition mark** (`cd-mark` 3, not
+  applying in the normal cascade; `cd-starting` applies exactly those). A
+  nested `@starting-style` inside a style rule becomes a style rule with
+  its parent's selector, so both forms are one kind of rule. A box with no
+  before-change value (inserted at T, or shown from `display: none` at T)
+  gets one from a second cascade with the starting rules applying
+  (css-transitions-2 3.1), run only when a group has such a box and the
+  sheets a starting rule.
+- **VT-139 Whether a document animates is read from its parsed sheets**
+  (`kf-rules`, `tr-sheet-any`, `cd-any-starting`, the style attributes
+  included) or its previous state's ledgers, not from a `keyframes` text
+  sniff; the `time` setting builds the scene whenever the document has a
+  timeline and folds every group's ledger up to t.
+- **VT-140 Pseudo-elements animate and transition.** `::before`, `::after`
+  and `::marker` read their facts from their own cascades (`am-cv`); their
+  blocks go back to the second pass with the pseudo-element code
+  (`cw-animated` `want`), so a generated box's width or a marker's colour
+  moves like an element's.
+- **VT-141 Transition and animation shorthands fill omitted longhands.** A
+  comma-separated `transition` or `animation` whose items set different
+  longhands (`opacity 1s linear, display 1s allow-discrete`) expands each
+  missing longhand of an item to its initial value, from a lexicon of
+  initial words appended to `nome.shorthand`'s syntax text (D608), instead
+  of dropping the declaration (D549's limitation). Tree-scoped `@keyframes`
+  names (css-scoping-1) are not modelled: not cheap (the keyframe cascade
+  is per document, and a name would have to be resolved against the
+  animating element's tree scope); a shadow tree's rule stays global.
+- **VT-142 A `remove` ends what runs** (§3.7). The removed box's
+  animations and transitions are dropped with it at T; `tr-cuts` counts
+  the previous ledger's effects still active at T on a box the group's
+  document no longer has, and each `remove` cue of such a group gets one
+  `vt-exit-cut` info line, said once a group, when a frame or `state_at`
+  folds that group; `nome timeline check --html` walks every group (one
+  `state_at` at the end of time) so it says them all. The recommended exit
+  pattern is SPEC-VT 3.5's.
+- **VT-143 The WPT transitions subset is laws** (`kin/transittest.kin`, 28
+  assertions): the before-change value, no transition without one (the
+  `starting-style` tests' premise), the reversing shortening factor
+  including a reversal of a reversal, starting anew mid-run, carrying on,
+  cancellation, completed transitions, zero, negative- and positive-delay
+  durations (a transition fills backwards through its delay),
+  and `allow-discrete` for discrete and `display` pairs, worked from the
+  steps of css-transitions-1 3 and css-transitions-2 as the WPT
+  `css/css-transitions` files (`before-change-style*`,
+  `transition-reversing*`, `transitioncancel*`, `starting-style*`,
+  `transition-behavior*`) state them. The visual behaviours are `bb vt`
+  fixtures (`trans-*`, `anim-unpaired`, `anim-pseudo`).
 
 ### VT5's decisions (VT-160 .. VT-179; VT-133 .. VT-159 are VT4's)
 

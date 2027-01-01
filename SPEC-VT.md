@@ -1,6 +1,7 @@
 # nome — VT (HTML to video) SPECIFICATION — DRAFT
 
-**DRAFT, branch `vt`.** §1-§3 (without animations), §5's frame and
+**DRAFT, branch `vt`.** §1-§3 (with CSS animations and transitions,
+VT3-VT4), §5's frame and
 `vt-frame-overflow`, §6's
 `scene`/`state_at`/`render_frame`/`render_frames`/`diagnostics`/`canonical`
 (every host and the JavaScript SDK) and `nome timeline check|fmt`, and §7
@@ -102,12 +103,42 @@ template from another document resolve against the scene document, as
    integers, lengths, percentages and `calc()`, colours (`color-mix()`,
    sRGB or Oklab), `transform` lists and `translate`/`rotate`/`scale`,
    `filter`, `box-shadow`/`text-shadow`, basic shapes, positions and sizes,
-   `visibility`, registered custom properties by syntax; everything else,
-   unregistered custom properties and unpaired transform lists flip at 50%.
-   Two times of one state share a frame exactly when every animation's
-   phase, iteration and progress agree. Not yet: transitions and
-   `@starting-style` (VT4), `offset-path`, animations of pseudo-elements,
-   tree-scoped `@keyframes` names.
+   `visibility`, registered custom properties by syntax; everything else
+   and unregistered custom properties flip at 50%; unpaired transform
+   lists interpolate as decomposed 2D matrices (VT-136).
+   **Implemented (VT4, VT-133..VT-143): CSS transitions and
+   `@starting-style`.** Every `transition-*` longhand and the shorthand
+   (items setting different longhands included), `all`, shorthands naming
+   their longhands, registered custom properties. At `T` a property starts,
+   carries on, cancels or reverses (the reversing shortening factor scales
+   the duration and a negative delay) per css-transitions-1 3, from the
+   before-change value of the previous state at `T`; a box with none
+   (inserted at `T`, or shown from `display: none`) takes it from
+   `@starting-style`, top-level or nested in a style rule. A transition's
+   value is a block at the transition origin, above every declaration; an
+   animation of the same property replaces it (the transition's value is
+   the animation's underlying value). `transition-behavior: allow-discrete`
+   lets discrete pairs transition, `display` and `content-visibility`
+   included: the shown value holds on (0, 1), so `display: none` can be
+   the end of a fade and an entry's first frame is shown; a box kept
+   displayed that way is not in a hidden subtree, and a box inside one has
+   its transitions cancelled. `interpolate-size: allow-keywords` lets a
+   length transition to and from `auto` (and the other sizing keywords) as
+   `calc-size()`, which layout resolves (a keyword basis in the block size
+   of a block or paragraph and the inline size of an in-flow block).
+   `::before`, `::after` and `::marker` animate and transition as
+   elements do. Two times of one state share a frame exactly when every
+   animation's and transition's phase and progress agree.
+   **A `remove` ends what runs** (VT-142): the removed box's animations
+   and transitions end with it at `T`, with no exit. The pattern for an
+   exit is a class cue that starts it -- an exit `animation`, a
+   `transition` to the exit values, or `display: none` under
+   `transition: ... , display <dur> allow-discrete` -- and a `remove` (or
+   the span's end) once it has run; `nome timeline check --html` notes a
+   `remove` that ended one early (`vt-exit-cut`, info).
+   Not yet: `offset-path`, tree-scoped `@keyframes` names (a shadow tree's
+   rule is global), a keyword `calc-size()` basis in shrink-to-fit, flex
+   and grid inline sizes.
 
 ## 4. Media
 
