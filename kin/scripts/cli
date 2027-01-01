@@ -835,7 +835,10 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-audio-') as tmp:
             st = probe(out) if out.exists() else {}
             v, a = st.get('video', {}), st.get('audio', {})
             check(r.returncode == 0 and v.get('codec_name') == vcodec and v.get('pix_fmt') == pix and v.get('r_frame_rate') == '30000/1001'
-                  and v.get('nb_read_frames') == '90' and (v.get('color_primaries'), v.get('color_transfer'), v.get('color_space'), v.get('color_range')) == ('bt709',) * 3 + ('tv',)
+                  and v.get('nb_read_frames') == '90' and (v.get('color_primaries'), v.get('color_transfer'), v.get('color_space')) == ('bt709',) * 3
+                  # ProRes is limited range by definition and ffmpeg 6's decoder
+                  # says no range at all (Ubuntu 24.04's); present, it is tv.
+                  and v.get('color_range', 'tv' if vcodec == 'prores' else None) == 'tv'
                   and a.get('codec_name') == acodec and a.get('sample_rate') == '48000' and a.get('channels') == 2
                   and abs(float(a.get('duration', 0)) - 3.003) < 0.0005 and not (app / f'tone.{ext}.part').exists(),
                   f'--encoder ffmpeg .{ext} ({quality}): {vcodec} {pix}, 90 frames at exactly 30000/1001, BT.709 tv, {acodec} 48 kHz stereo for 3.003 s', r.stderr + f' {v} {a}')
@@ -870,9 +873,11 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-audio-') as tmp:
             lv = [rms(s, 0.05, 0.95, 0), rms(s, 0.05, 0.95, 1), rms(s, 1.05, 1.45), rms(s, 1.55, 2.15), rms(s, 2.205, 2.445), rms(s, 2.46, 2.98)]
             tol = 0.03 if lossy else 0.002
             onset = next((k for k in range(int(2.1 * 48000), int(2.3 * 48000)) if abs(s[2 * k]) > 256), -1)
-            check(len(s) == 2 * 144144 and abs(lv[0] / full - 1) < tol and abs(lv[1] / full - 1) < tol and abs(lv[2] / full - 0.25) < tol
+            # AAC's decoded length is whole frames on ffmpeg 6 (480 samples
+            # past the end here); PCM's is exact.
+            check((abs(len(s) // 2 - 144144) <= 1024 if lossy else len(s) == 2 * 144144) and abs(lv[0] / full - 1) < tol and abs(lv[1] / full - 1) < tol and abs(lv[2] / full - 0.25) < tol
                   and lv[3] < 4 and abs(lv[4] / full - 1) < tol and lv[5] < 4 and (lossy or abs(onset - 105600) <= 2),
-                  f'.{ext}: 144144 samples; mono a at full level in both channels, a quarter after `soft` (its media at half), silent once muted; '
+                  f'.{ext}: 144144 samples{" (within an AAC frame)" if lossy else ""}; mono a at full level in both channels, a quarter after `soft` (its media at half), silent once muted; '
                   'b\'s half second of sound from 2.2 s for 0.25 s (rate 2)' + ('' if lossy else ', its first sample at 105600'), f'{len(s)} {[round(x) for x in lv]} onset {onset}')
         check(not any(spare.iterdir()), 'the ffmpeg recipe removes its temporary files', ' '.join(p.name for p in spare.iterdir()))
 
