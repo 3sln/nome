@@ -89,6 +89,25 @@ template from another document resolve against the scene document, as
    with no previous style, `@starting-style`. At `t`, Web Animations'
    timing model evaluates each against the render timeline; progress is
    converted to fixed point once and interpolation uses layout units.
+   **Implemented (VT3, VT-120..VT-132): CSS animations.** `@keyframes`
+   (`from`/`to`/percentages, selector lists, per-keyframe
+   `animation-timing-function` and `animation-composition`, `!important`
+   ignored; of rules with one name the higher origin, then layer, then the
+   later wins), every `animation-*` longhand and the shorthand, easing
+   (`linear`, `linear()`, the `ease` keywords, `cubic-bezier()`, `steps()`
+   with every jump term), composition `replace`/`add`/`accumulate`. An
+   animation's values are a declaration block at the animation origin
+   (above every normal declaration, below every important one), so a
+   property that changes layout re-lays out. Animated by type: numbers,
+   integers, lengths, percentages and `calc()`, colours (`color-mix()`,
+   sRGB or Oklab), `transform` lists and `translate`/`rotate`/`scale`,
+   `filter`, `box-shadow`/`text-shadow`, basic shapes, positions and sizes,
+   `visibility`, registered custom properties by syntax; everything else,
+   unregistered custom properties and unpaired transform lists flip at 50%.
+   Two times of one state share a frame exactly when every animation's
+   phase, iteration and progress agree. Not yet: transitions and
+   `@starting-style` (VT4), `offset-path`, animations of pseudo-elements,
+   tree-scoped `@keyframes` names.
 
 ## 4. Media
 

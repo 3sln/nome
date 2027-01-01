@@ -672,7 +672,7 @@ Wasm surface `bb wasm`.
 | --- | --- | --- | --- | --- |
 | VT1 (**done**, branch `vt1`) | **Morph + one frame** | `nome.json` (positions), `nome.vtime`, timeline parse/validate/canonical, events and ordering, ops `insert` (html, local template) / `remove` / `replace` / `attr` / `class` / `style` / `text`, targets incl. `{cue}`, node identity, `time`/`frame-size` settings, in-document script, `Scene` with `state_at`/`render_frame`/`diagnostics`/`canonical` on 4 hosts, CLI `--timeline --at --size`, `nome timeline check|fmt`; base animations NOT evaluated yet | `bb vt` goldens (one frame each of ~12 morph fixtures), diagnostics text identical on 4 hosts, `fmt` idempotence + event-list equality over every fixture, `bb embedders`, `bb limits`, `bb cli` additions | M |
 | VT2 (**done**, branch `vt2`) | **Spans and loads** | `dur`, end events and undo rules (`marks`, `lanes` landed in VT1, VT-32), `vt-span-op`/`vt-span-dur`/`vt-span-overlap`, in-document `src` and external `template: url#id` via `Resource`, `vt-frame-overflow`, the JavaScript SDK's `Scene` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`) with frame-equality pairs (`same`), overlap and tie fixtures, a span ending across a checkpoint and across batches, `src`/URL-template fixtures and their failures; event-order laws; every fixture through the Wasm SDK equal to expect.txt (`bb wasm`) | S |
-| VT3 | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
+| VT3 (**done**, branch `vt3`) | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
 | VT4 | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
 | VT5 | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
 | VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
@@ -867,6 +867,99 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
 - **VT-49 `bb vt`'s `same` pairs** state which times must render the same
   frame (a span's start and its end against before and after), so a span
   that fails to undo fails the gate even when its golden is rewritten.
+
+### VT3's decisions
+
+- **VT-120 No float from text to value to text** (`nome.anum`). A CSS
+  number is read once as an exact decimal; an easing's control points and
+  a progress are fixed point at 2^30, an interpolated number is an integer
+  at a millionth (the value layer's own `one`), and a time or an iteration
+  count is an exact `nome.vtime` rational. Values are written back with at
+  most six decimals, trailing zeros dropped.
+- **VT-121 `cubic-bezier()` is solved by bisection** (`nome.easing`):
+  thirty halvings find the greatest t with x(t) <= x, one answer with no
+  tolerance a host's float could move; outside [0, 1] the ends' tangents
+  extrapolate. `steps()` is css-easing-1's algorithm with the before flag,
+  every jump term; `linear()` canonicalises its points as css-easing-2 says.
+- **VT-122 Exact until progress** (`nome.animtime`). Phase, active time,
+  current iteration and whether the iteration progress is exactly 0 or 1
+  are decided on rationals; only the iteration's fraction is rounded, once.
+  A product whose reduced terms leave the rational range is rounded to a
+  denominator of 2^30, the one inexact step, deterministic like the rest.
+  CSS animations have a linear effect easing, playback rate 1, no end delay
+  and iteration start 0.
+- **VT-123 Values animate as text** (`nome.interp`). The two endpoints'
+  token streams are normalised by the property's animation type (transform
+  lists padded with identities and raised to a common 2D primitive, shadow
+  lists padded with transparent zero shadows, filter lists with initial
+  values, positions and sizes to lists of the LCM length, basic shapes to
+  their full forms, `translate`/`rotate`/`scale` to all their components)
+  and walked in lockstep: numbers meet as micro-unit integers, mixed units
+  as `calc(A * w + B * w)`, colours as `color-mix()` (sRGB for two legacy
+  colours, else Oklab). A mismatched skeleton flips at 50%. The result is a
+  declaration the cascade reads like any other, so units, `calc()`, colour
+  spaces and relative lengths are the value layer's, not re-implemented.
+  Transform lists whose functions do not pair are discrete, not decomposed
+  into matrices (a later slice may add css-transforms-2's decomposition).
+- **VT-124 The animation origin is one rank.** Precedences are renumbered
+  (normal UA 1, user 2, author 3; animation 4; important author 5, user 6,
+  UA 7) and every animated declaration has `cc-animation-rank`: above every
+  normal declaration of every origin, context and layer, below every
+  important one. One block per element, stacked by `nome.animate`.
+- **VT-125 Animation types come from the property table**
+  (`kin/scripts/properties.py` → `prop-anim`): mdn/data's `animationType`
+  mapped to nome's kinds, with named overrides for the kinds mdn/data does
+  not type (transform, the individual transforms, shadows, positions,
+  sizes, opacities, visibility). A registered custom property animates by
+  its syntax, an unregistered one discretely.
+- **VT-126 `@keyframes` rules are re-read from their tokens**
+  (`nome.keyframes`): the sheet parser keeps nothing of a keyframes body,
+  so the rule's prelude and blocks are read again, each block's
+  declarations through `rb-style-attr` (shorthands expand, invalid ones
+  drop, `!important` ones are ignored). Of rules with one name the higher
+  origin, then the higher layer, then the later wins; a rule under a
+  condition that does not apply is none; a keyframe selector out of
+  [0%, 100%] drops its block. Names are compared as written (no escape
+  decoding), and tree scope is not modelled: a shadow tree's `@keyframes`
+  is global.
+- **VT-127 The ledger** (`nome.animate`). After the normal cascade each
+  element's `animation-*` values are its facts; a ledger of animations is
+  folded per event group from the previous group's ledger and the group's
+  facts at its cue time T (css-animations-1 4.1's matching from the end of
+  the list; a paused animation holds its local time from T, a resumed one
+  restarts at T less the hold). An element is keyed by its node index in
+  the state's tree when the timeline tree held it, else by a hash of its
+  path, so an inserted subtree's animations persist across groups. At
+  render time t the values are one declaration block per element, handed
+  back to a second cascade pass at the animation origin; so layout-changing
+  properties re-lay out like any declaration. A document with no
+  `@keyframes` rule cascades once, as before; a render with no `time`
+  setting has no run at all, so print renders are unchanged. A ledger a
+  frame needs and no frame has folded is built from documents cascaded for
+  their facts only, in event order.
+- **VT-128 Frames share by fingerprint.** `am-print` is every animation's
+  phase, iteration and progress at t; two times of one state share a frame
+  exactly when their fingerprints are equal. A state without animations
+  shares as VT1 did.
+- **VT-129 Individual transforms fold into `transform`.** When an element
+  declares `translate`, `rotate` or `scale`, its used `transform` text is
+  `translate(...) rotate(...) scale(...)` written in front of `transform`
+  (css-transforms-2 6), so the paint code keeps reading one list.
+- **VT-130 The WPT timing subset is laws, not frames.** Of
+  web-animations/timing-model/animation-effects, the cases of
+  current-iteration.html and simple-iteration-progress.html a CSS
+  animation can state (iteration start 0, no end delay, rate 1, finite
+  duration: 8 timing inputs, 18 time points, 36 assertions) and the first
+  three cases of phases-and-states.html (9 time points) are ported to
+  `kin/animtimetest.kin` with the files' expected values; the css-animations
+  visual behaviours are `bb vt` fixtures (`anim-*`).
+- **VT-131 The `time` setting starts animations as the scene would.** A
+  document rendered with `time` whose text or timeline mentions
+  `keyframes` builds the scene of its own unmorphed tree to fold ledgers;
+  any other document's animations all start at 0.
+- **VT-132 The playground's first-load budget is 17 MiB** (`tools/demo.py`):
+  the animation modules put CI's stable-toolchain module at 16.22 MiB,
+  over the 16 MiB VT2 left; the site's 25 MiB is unchanged.
 
 ### Production defaults accepted (owner, 2026-12-31)
 
