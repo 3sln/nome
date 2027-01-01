@@ -49,7 +49,15 @@ fn install_hyphenation_hooks() {
     // PP5 (D1501): the layout-facts jobs' unit.
     port::set_facts_job(crate::nome::layoutfill::lo_facts_job);
     // D1714: the page-raster jobs' unit.
-    port::set_raster_job(crate::nome::emitfile::ef_raster_job);
+    // VT-105/VT-107: `NOME_RASTER_CHAIN=1`, the changed-region gate's poke (as
+    // the Go host's) -- each PNG page drawn as the next frame of the page
+    // before, so `bb raster-plugin --identity --chain` can run a backend's
+    // region redraw through the CLI.
+    #[cfg(not(target_arch = "wasm32"))]
+    let chain = std::env::var("NOME_RASTER_CHAIN").map(|v| v == "1").unwrap_or(false);
+    #[cfg(target_arch = "wasm32")]
+    let chain = false;
+    port::set_raster_job(if chain { crate::nome::emitfile::ef_raster_chain_job } else { crate::nome::emitfile::ef_raster_job });
     // D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke.
     port::set_env_raster(env_raster);
     port::set_raster_word(raster_word);

@@ -161,7 +161,17 @@ with exactly that hash is an error, not a different PDF. Commit the lockfile;
 
 ## Raster backends
 
-`--raster-backend NAME` picks who draws the raster units (PNG pages, the raster islands of PDF and SVG pages, filter primitives): `builtin`, the default, is the built-in rasteriser with no backend installed; `builtin-tape` is the built-in behind the raster port, one session a render, and gives the default bytes; a `nome` built with `--features tiny-skia` also takes `tiny-skia`, the reference plugin (fills, strokes, clips, groups and blends, linear and radial gradients, images, tiles, pictures, glyph outlines and the sRGB flood primitive; the rest it leaves to the built-in). A backend draws only at a fast `quality` preset; at `--setting quality=review` or `master` the built-in draws every unit. `--raster-report` prints one line per raster unit on standard error, `raster: NAME: SENTENCE`, saying which rasteriser drew it and why ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend.
+`--raster-backend NAME` picks who draws the raster units (PNG pages, the raster islands of PDF and SVG pages, filter primitives) at a fast `quality` preset (`thumbnail`, `draft` and `preview`, the default). At `--setting quality=review` or `master` the built-in draws every unit whatever is named.
+
+- `auto`, the default: Vello on the GPU (`vello-gpu`) when a hardware GPU adapter answers within 2 seconds, else Vello on the CPU (`vello-cpu`). The choice is made once, at the render's first raster unit, so a PDF with no raster island never touches the GPU. A software adapter (llvmpipe, lavapipe, WARP) does not count. No adapter, a headless machine or CI is no error, just `vello-cpu`. `NOME_RASTER_GPU=off` turns the GPU arm off.
+- `vello-cpu`: Vello's CPU rasteriser on `--raster-threads N` workers of its own (0 is the rendering thread itself; the default is the machine's parallelism less one, at most 8).
+- `vello-gpu`: Vello on the GPU through wgpu (Metal, Vulkan or DX12), any adapter; no adapter is an error.
+- `builtin`: the built-in rasteriser with no backend installed, the byte reference.
+- `builtin-tape`: the built-in behind the raster port, one session a render, which gives the built-in's bytes.
+
+Both Vello engines draw fills, strokes and dashes, clips, transforms, groups with opacity and the sixteen blend modes, linear and radial gradients, images and tiles, pictures, glyphs from the document's fonts and the sRGB flood primitive, in 8-bit sRGB (premultiplied or straight). The rest (patterns, masks, conic gradients, the other filter primitives, linear-light units) they leave to the built-in, unit by unit. **Their bytes are their own**: `vello-cpu`'s are stable from run to run and at any thread count on one machine; `vello-gpu`'s may differ between adapters and drivers. For bytes that are the same everywhere use `--raster-backend builtin` or a reference preset. A CLI built with `--no-default-features` has neither engine, and `auto` is then the built-in.
+
+`--raster-report` prints one line per raster unit on standard error, `raster: NAME: SENTENCE`, saying which rasteriser drew it and why, and, for `auto`, one `raster: auto chose ...` line naming the engine and the adapter ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend, and `bb raster-vello` the Vello engines' gate.
 
 ## Large documents
 

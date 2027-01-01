@@ -25,7 +25,8 @@ built-in behind the port -- must equal the built-in exactly (the bytes, not
 only the verdicts); that is the kit's own control, and a FAIL.
 
     bb raster-plugin                           builtin-tape (the control)
-    bb raster-plugin --backend tiny-skia       the reference plugin (CLI feature)
+    bb raster-plugin --backend vello-cpu       the in-tree fast backend (VT-107)
+    bb raster-plugin --backend vello-gpu       the same on the GPU (needs an adapter)
     bb raster-plugin --backend external:PATH   a nome CLI built with its own backend
                                                (PATH --raster-backend NAME; NAME after
                                                a second colon, else the CLI's default)
@@ -53,6 +54,13 @@ items differ, `ef-raster-chain-job`); and with the chain through
 `builtin-tape`, so the hint crosses the port and the reference backend
 redraws the regions -- and requires the same bytes all three ways.
 
+VT-107: with `--backend vello-cpu` (or `vello-gpu`) the chain mode runs the
+CLI instead, every tracked input as PNG through that backend plainly and
+with `NOME_RASTER_CHAIN=1`, and requires the same bytes: the backend's
+region redraw is its full redraw inside the regions, and leaves the rest.
+
+    bb raster-plugin --identity --chain --backend vello-cpu [--jobs N]
+
 A REPORT, NOT A GATE: a backend's accuracy is its own (output identity is per
 backend), so this exits non-zero only when the kit itself is wrong -- the
 control differs, a render crashes, the identity mode finds a difference.
@@ -72,8 +80,9 @@ def run(argv, env=None, timeout=600, check=True):
     return p
 
 
-def build_cli(features):
-    """The nome CLI as `bb cli` stages it, with `features`, into .cache."""
+def build_cli(features=()):
+    """The nome CLI as `bb cli` stages it (its default features: the Vello
+    backends, VT-107), with `features` added, into .cache."""
     sys.path.insert(0, str(REPO / 'tools'))
     import package
     stage = WORK / 'stage'
@@ -81,7 +90,10 @@ def build_cli(features):
     lib = stage / 'rust'; lib.mkdir(parents=True)
     package.rust_tree(lib); package.common(lib); package.put(REPO / 'release/pkg/rust/Cargo.toml', lib / 'Cargo.toml')
     package.cli_tree(stage / 'cli')
-    target = WORK / ('target-' + ('-'.join(features) or 'plain'))
+    target = WORK / ('target-' + ('-'.join(features) or 'default'))
+    # D1745: the crates first (CI's restored registry may lack new ones); a
+    # failed fetch (no network) leaves the offline build to name what is missing.
+    subprocess.run(['cargo', 'fetch', '--quiet'], cwd=stage / 'cli', capture_output=True, timeout=1800)
     argv = ['cargo', 'build', '--release', '--offline', '--quiet'] + (['--features', ','.join(features)] if features else [])
     p = subprocess.run(argv, cwd=stage / 'cli', env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
                        capture_output=True, timeout=1800)
@@ -139,7 +151,8 @@ class Renderer:
             out = Path(tmp) / 'page.png'
             argv = [self.cli, html, '-o', out, '--format', 'png', '--root', root]
             for s in settings: argv += ['--setting', s]
-            if self.backend: argv += ['--raster-backend', self.backend, '--raster-report']
+            # the built-in named outright: the CLI's own default is `auto` (VT-107)
+            argv += ['--raster-backend', self.backend or 'builtin'] + (['--raster-report'] if self.backend else [])
             p = run(argv, check=False)
             for line in p.stderr.decode(errors='replace').splitlines():
                 if not line.startswith('raster: '): continue
@@ -281,6 +294,42 @@ def identity(a):
     return 1 if differ else 0
 
 
+def backend_chain(a):
+    """VT-107: a backend's changed-region redraw through the CLI is its full
+    redraw: every tracked input as PNG, plainly and chained."""
+    cli = build_cli()
+    inputs = run(['git', 'ls-files', 'test/*.html']).stdout.decode().split()
+    probe = run([cli, '--version'], check=False)
+    if probe.returncode != 0: raise RuntimeError('the CLI does not run')
+
+    def one(name):
+        got = []
+        for chain in (None, '1'):
+            env = dict(os.environ); env.pop('NOME_RASTER_BACKEND', None); env.pop('NOME_RASTER_CHAIN', None)
+            if chain: env['NOME_RASTER_CHAIN'] = chain
+            with tempfile.TemporaryDirectory(prefix='nome-raster-chain-') as tmp:
+                out = Path(tmp) / 'page.png'
+                p = run([cli, REPO / name, '-o', out, '--format', 'png', '--root', REPO / Path(name).parent,
+                         '--raster-backend', a.backend, '--threads', '1'], env=env, timeout=900, check=False)
+                files = sorted(Path(tmp).glob('page*.png'), key=lambda f: [int(x) for x in re.findall(r'\d+', f.stem)] or [0])
+                data = b''.join(f.read_bytes() for f in files)
+                got.append((p.returncode, hashlib.sha256(data).hexdigest() if p.returncode == 0 else '', len(files)))
+        return name, got
+
+    same = differ = failed = pages = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        for name, ((ra, ha, na), (rb, hb, nb)) in pool.map(one, inputs):
+            if (ra == 0) != (rb == 0) or ha != hb:
+                differ += 1
+                print(f'  FAIL {name}: {a.backend} plainly {ra} {ha[:12]} vs chained {rb} {hb[:12]}', flush=True)
+            elif ra != 0: failed += 1
+            else: same += 1; pages += na
+    print(f'  chain: {same} renders ({pages} pages) the same through {a.backend}\'s changed-region redraw, '
+          f'{failed} failing alike, {differ} different ({len(inputs)} inputs, PNG)')
+    print(f'raster-plugin chain {a.backend}: {same + failed} of {same + failed + differ}')
+    return 1 if differ else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--backend', default='builtin-tape')
@@ -294,14 +343,17 @@ def main():
     ap.add_argument('--jobs', type=int, default=4)
     a = ap.parse_args()
     os.chdir(REPO)
+    if a.identity and a.backend != 'builtin-tape':
+        if not a.chain: sys.exit('raster-plugin: --identity --backend X needs --chain (a backend\'s bytes are its own)')
+        sys.exit(backend_chain(a))
     if a.identity: sys.exit(identity(a))
     if a.backend.startswith('external:'):
         parts = a.backend.split(':', 2)
         cli = Path(parts[1]); backend = parts[2] if len(parts) > 2 else None
-        base_cli = build_cli([])
+        base_cli = build_cli()
     else:
         backend = a.backend
-        cli = build_cli(['tiny-skia'] if backend == 'tiny-skia' else [])
+        cli = build_cli()
         base_cli = cli
     builtin = Renderer(base_cli, None, 'built-in')
     plugin = Renderer(cli, backend, a.backend)

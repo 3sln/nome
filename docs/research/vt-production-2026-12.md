@@ -538,9 +538,10 @@ Routing (D1728) is unchanged. A deep frame's unit uses a new capability word
 `color-deep` (tape v3 header: Q24 colour directory, deep image kind 4, the
 dpi denominator). A backend that does not declare it is never given deep
 units, and the built-in draws them. A display-pipeline frame is an ordinary
-PNG-page unit, so `--raster-backend tiny-skia` can speed up drafts and
-thumbnails, with that backend's own bytes (docs/raster-backend.md's
-"identity is per backend").
+PNG-page unit, so the CLI's default `--raster-backend auto` (Vello on the
+GPU, else on the CPU; VT-107) speeds up drafts and thumbnails, with that
+backend's own bytes (docs/raster-backend.md's "identity is per backend").
+Vello writes 8-bit samples only, so deep units stay the built-in's.
 
 ## 8. Throughput and memory
 
@@ -884,7 +885,7 @@ P6 (SDR)**. HDR (P3) and motion blur (P2) follow.
 2. **Speed versus byte identity.** The kin rasteriser meets T1 (60 s 4K30
    in ≤ 10 min on 10 cores) but not real time. Is that enough, or should a
    host or GPU raster backend for deep frames (fast, with its own bytes, as
-   tiny-skia is for PNG today) be planned? *Default: kin stays the reference
+   Vello is for 8-bit frames since VT-107) be planned? *Default: kin stays the reference
    and the only deep rasteriser; a deep backend capability exists (§7.5) so
    one can be added later without changing the design.*
 3. **ffmpeg in CI.** The delivery gate needs ffmpeg/ffprobe on the CI Linux

@@ -47,14 +47,26 @@ Data compiled into every engine (D1533 listed what had been missing here):
   © WHATWG, CC BY 4.0), the CSS Writing Modes mapping table and the media
   feature list from w3c/webref (W3C), and property data from mdn/data (CC0).
 
-Built only with the nome CLI's optional `tiny-skia` feature (D1729, the
-reference raster backend, `--raster-backend tiny-skia`; never a default
-dependency, and in no released archive):
+Linked into the nome CLI by its default `vello` and `vello-gpu` features
+(VT-107, the Vello raster backends, `--raster-backend auto|vello-cpu|vello-gpu`;
+host/raster-vello; not in the library, the SDKs or the Wasm build; a CLI
+built with `--no-default-features` has none of them):
 
-- **tiny-skia 0.11.4** and **tiny-skia-path 0.11.4**: Copyright (c) 2011 Google
-  Inc., (c) 2020 Yevhenii Reizner. BSD-3-Clause. Their dependencies, by the
-  crates' own licence fields: arrayref (BSD-2-Clause), arrayvec, bytemuck,
-  cfg-if and log (MIT or Apache-2.0; bytemuck also Zlib), strict-num (MIT).
+- **vello_cpu, vello_gpu, vello_gpu_shaders and vello_common 0.5.0**, **peniko
+  0.6.1**, **kurbo 0.13.2**, **color 0.3.3**, **fearless_simd 1.4.0**: the
+  Linebender developers. Apache-2.0 OR MIT.
+- **skrifa 0.50.0**, **read-fonts 0.47.0**, **font-types 0.12.7**: the Fontations
+  developers (Google). Apache-2.0 OR MIT.
+- **wgpu, wgpu-core, wgpu-hal, wgpu-types and naga 30.0.2**: the gfx-rs developers.
+  Apache-2.0 OR MIT.
+- Their dependencies, by the crates' own licence fields: most MIT OR Apache-2.0
+  (ash, gpu-allocator, rayon, crossbeam, hashbrown, smallvec, parking_lot,
+  half, the windows and wasm-bindgen crates and others); MIT (objc2,
+  block2, libm, ordered-float, derive_more and others); Apache-2.0
+  (codespan-reporting, spirv, gl_generator, khronos_api); Zlib OR Apache-2.0
+  OR MIT (bytemuck, the objc2 framework crates); Zlib (foldhash, slotmap);
+  ISC (libloading); Unicode-3.0 (yoke, zerofrom); Unlicense OR MIT (memchr,
+  aho-corasick). `cargo metadata` in the staged CLI lists each one.
 
 These notices cover the production font bundle; historical test-fixture licences
 and provenance remain alongside their fixtures under test/.

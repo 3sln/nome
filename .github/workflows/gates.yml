@@ -262,7 +262,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: cargo-${{ hashFiles('nome/gen/rust/**') }}
+          # the CLI's Vello crates (VT-107) and the kit's helper crates join the key
+          key: cargo-${{ hashFiles('nome/gen/rust/**', 'nome/host/*/Cargo.toml', 'nome/kin/scripts/*/Cargo.toml') }}
           restore-keys: |
             cargo-
 

@@ -4,8 +4,6 @@
 //! fetches (`store`, B15).
 mod store;
 mod rows;
-#[cfg(feature = "tiny-skia")]
-mod skia;
 use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
 
 /// An engine error as the CLI prints it: its sentence (D1484; `main` adds `nome: `).
@@ -13,7 +11,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -363,6 +361,7 @@ fn run() -> Result<(), String> {
     let mut lazy_report = false;
     let mut generators: Vec<rows::Spec> = Vec::new();
     let (mut raster_backend, mut raster_report): (Option<String>, bool) = (None, false);
+    let mut raster_threads: Option<u16> = None;
     // VT1: `--timeline FILE --at TIME [--size WxH]` renders frame TIME of
     // the scene (the timeline given, else the document's own script).
     let (mut timeline, mut scene_at, mut scene_size): (Option<PathBuf>, Option<String>, Option<String>) = (None, None, None);
@@ -393,6 +392,11 @@ fn run() -> Result<(), String> {
             // unit on standard error saying which rasteriser drew it.
             "--raster-backend" => raster_backend = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             "--raster-report" => raster_report = true,
+            // VT-107: vello-cpu's worker threads (0: the rendering thread itself).
+            "--raster-threads" => {
+                let v = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                raster_threads = Some(v.parse().map_err(|_| format!("--raster-threads {v}: a thread count, 0 to 65535"))?);
+            }
             // D1473: a request that ends without its bytes fails the render.
             "--require-packs" => require_packs = true,
             // D1478: the cache's size cap; after a download the least
@@ -493,8 +497,11 @@ fn run() -> Result<(), String> {
         let ext = output.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
         if let Some(f) = ext.as_deref().filter(|e| matches!(*e, "png" | "svg")) { cfg.setting("output-format", f).map_err(said)?; }
     }
-    if raster_backend.is_some() || raster_report {
-        cfg.raster_backend(raster_backend_named(raster_backend.as_deref().unwrap_or("builtin"), raster_report)?);
+    // VT-107: `auto` unless named; only the fast presets reach it (VT-101).
+    // The gates' `NOME_RASTER_BACKEND` poke still wins over the default.
+    let poked = std::env::var("NOME_RASTER_BACKEND").map(|v| !v.is_empty()).unwrap_or(false);
+    if raster_backend.is_some() || !poked {
+        cfg.raster_backend(raster_backend_named(raster_backend.as_deref().unwrap_or("auto"), raster_threads.unwrap_or_else(default_raster_threads), raster_report)?);
     }
     // A native path is transported as a file URL. Encode reserved bytes before
     // handing it to Kin's URL parser, including literal '%' and '#'.
@@ -934,42 +941,82 @@ impl nome::RasterSession for ReportedSession {
 enum RasterMake {
     /// No backend: the built-in rasteriser draws every unit directly.
     Builtin,
-    /// A backend behind the raster port.
-    Backend(fn() -> std::sync::Arc<dyn nome::RasterBackend>),
+    /// A backend behind the raster port, given `--raster-threads` and
+    /// whether `--raster-report` is on.
+    Backend(fn(u16, bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String>),
     /// A backend this build left out, and the cargo feature that builds it.
     Unbuilt(&'static str),
 }
 
-fn tape_backend() -> std::sync::Arc<dyn nome::RasterBackend> { std::sync::Arc::new(nome::TapeBackend) }
-#[cfg(feature = "tiny-skia")]
-fn tiny_skia_backend() -> std::sync::Arc<dyn nome::RasterBackend> { std::sync::Arc::new(skia::Skia) }
+fn tape_backend(_: u16, _: bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String> { Ok(std::sync::Arc::new(nome::TapeBackend)) }
+#[cfg(feature = "vello")]
+fn vello_cpu_backend(threads: u16, _: bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String> {
+    Ok(std::sync::Arc::new(nome_raster_vello::VelloCpu::new(threads)))
+}
+/// VT-107: forced, any adapter will do (a software one included); none is an error.
+#[cfg(feature = "vello-gpu")]
+fn vello_gpu_backend(_: u16, report: bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String> {
+    match nome_raster_vello::VelloGpu::probe(std::time::Duration::from_secs(10)) {
+        Ok(Some((gpu, _))) => {
+            if report { eprintln!("raster: vello-gpu: {}", gpu.info().describe()); }
+            Ok(std::sync::Arc::new(gpu))
+        }
+        Ok(None) => Err("--raster-backend vello-gpu: no GPU adapter (use auto or vello-cpu)".into()),
+        Err(e) => Err(format!("--raster-backend vello-gpu: {e}")),
+    }
+}
+/// VT-107: the GPU when a hardware adapter answers, else vello-cpu, chosen at
+/// the first raster unit; `--raster-report` names the choice once.
+#[cfg(feature = "vello")]
+fn auto_backend(threads: u16, report: bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String> {
+    let say: Option<Box<dyn Fn(&str) + Send + Sync>> = if report { Some(Box::new(|c: &str| eprintln!("raster: {c}"))) } else { None };
+    Ok(std::sync::Arc::new(nome_raster_vello::Auto::new(threads, nome_raster_vello::default_probe, say)))
+}
 
 /// `--raster-backend`'s choices, in the order its usage names them. A backend
-/// behind a build feature is one entry per `cfg` (VT-107: Skia would slot in
-/// here as `tiny-skia` does).
+/// behind a build feature is one entry per `cfg`.
 const RASTER_BACKENDS: &[(&str, RasterMake)] = &[
+    #[cfg(feature = "vello")]
+    ("auto", RasterMake::Backend(auto_backend)),
+    #[cfg(not(feature = "vello"))]
+    ("auto", RasterMake::Builtin),
+    #[cfg(feature = "vello")]
+    ("vello-cpu", RasterMake::Backend(vello_cpu_backend)),
+    #[cfg(not(feature = "vello"))]
+    ("vello-cpu", RasterMake::Unbuilt("vello")),
+    #[cfg(feature = "vello-gpu")]
+    ("vello-gpu", RasterMake::Backend(vello_gpu_backend)),
+    #[cfg(not(feature = "vello-gpu"))]
+    ("vello-gpu", RasterMake::Unbuilt("vello-gpu")),
     ("builtin", RasterMake::Builtin),
     ("builtin-tape", RasterMake::Backend(tape_backend)),
-    #[cfg(feature = "tiny-skia")]
-    ("tiny-skia", RasterMake::Backend(tiny_skia_backend)),
-    #[cfg(not(feature = "tiny-skia"))]
-    ("tiny-skia", RasterMake::Unbuilt("tiny-skia")),
 ];
 
 /// The backend `--raster-backend` names, wrapped for `--raster-report`:
-/// `builtin` (the default) installs none, so `--raster-report` alone reports
-/// nothing; `builtin-tape` is the built-in behind the port, the reference;
-/// `tiny-skia` the reference plugin, with the `tiny-skia` feature.
-fn raster_backend_named(name: &str, report: bool) -> Result<Option<std::sync::Arc<dyn nome::RasterBackend>>, String> {
+/// `auto` (the default) is vello-gpu or vello-cpu, or the built-in in a CLI
+/// built without the `vello` feature; `builtin` installs none, so
+/// `--raster-report` with it reports nothing; `builtin-tape` is the built-in
+/// behind the port, the reference. The `quality` presets `review` and
+/// `master` draw with the built-in whatever is named (VT-101).
+fn raster_backend_named(name: &str, threads: u16, report: bool) -> Result<Option<std::sync::Arc<dyn nome::RasterBackend>>, String> {
     let Some((_, make)) = RASTER_BACKENDS.iter().find(|(n, _)| *n == name) else {
         let names: Vec<&str> = RASTER_BACKENDS.iter().map(|(n, _)| *n).collect();
         return Err(format!("--raster-backend {name}: {}", names.join(", ")));
     };
     match make {
         RasterMake::Builtin => Ok(None),
-        RasterMake::Backend(f) => Ok(Some(std::sync::Arc::new(Reported(f(), report)))),
+        RasterMake::Backend(f) => Ok(Some(std::sync::Arc::new(Reported(f(threads, report)?, report)))),
         RasterMake::Unbuilt(feature) => Err(format!("--raster-backend {name}: this nome was built without the `{feature}` feature")),
     }
+}
+
+/// `--raster-threads`' default: vello-cpu's own (the machine's parallelism
+/// less one, at most 8).
+fn default_raster_threads() -> u16 {
+    #[cfg(feature = "vello")]
+    { nome_raster_vello::default_threads() }
+    #[cfg(not(feature = "vello"))]
+    { 0 }
 }
 
 /// D1911: THE CLI'S WHOLE RENDER HOLDS WHAT `render_to` HOLDS. A document the

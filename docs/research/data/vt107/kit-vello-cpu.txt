@@ -1,0 +1,11 @@
+raster-plugin: vello-cpu against the built-in (.cache/raster-plugin/target-default/release/nome)
+  rasteraa  vello-cpu: 315 of 315   built-in: 315 of 315   units drawn by the backend: 3 of 3
+            circle       9 of   9 (worst 0.0064; built-in 9 of 9, worst 0.006)
+            hairline   138 of 138 (worst 0.0039; built-in 138 of 138, worst 0.0092)
+            line       138 of 138 (worst 0.0037; built-in 138 of 138, worst 0.0078)
+            roundrect    6 of   6 (worst 0.0058; built-in 6 of 6, worst 0.0058)
+            text        24 of  24 (worst 0.0045; built-in 24 of 24, worst 0.0056)
+  reftest   vello-cpu: 18 of 21   built-in: 19 of 21   units drawn by the backend: 50 of 50
+  resvg     vello-cpu: 190 of 202   built-in: 190 of 202   units drawn by the backend: 355 of 497
+  fell back to the built-in for: transfer-linear (85 units), compositing-linear (85 units), pattern (27 units), filter-blur (21 units), filter-lighting (21 units), filter-convolve (12 units), mask (8 units), filter-composite (7 units), filter-offset (7 units), filter-color-matrix (5 units), filter-component-transfer (5 units), filter-turbulence (5 units), filter-blend (4 units), filter-morphology (3 units), filter-merge (2 units), filter-drop-shadow (2 units), filter-tile (1 units)
+exit 0

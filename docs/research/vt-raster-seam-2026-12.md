@@ -1,6 +1,6 @@
 # VT raster seam v3: fast and quality rasterisers (2026-12)
 
-Branch `vt-raster`, off `vt`. Decisions VT-100 to VT-108. The specification
+Branch `vt-raster`, off `vt`. Decisions VT-100 to VT-108; VT-107 revised and VT-109 added on `vt-vello`. The specification
 is [docs/raster-backend.md](../raster-backend.md); SPEC-VT.md §9 points at it.
 
 ## The ask
@@ -117,16 +117,61 @@ backend owns its own thread). The limits gate renders four pages on four
 workers through a serial fake and requires it never saw two calls at once;
 the same fake declared concurrent sees four.
 
-**VT-107 Skia is designed for, not built.** `skia-safe` 0.159.0 (crate
-0.66 MB) needs `skia-bindings` 0.159.0 (0.45 MB), which downloads prebuilt
-Skia binaries from GitHub at build time (about 3.2 MB for
-aarch64-apple-darwin CPU-only; 5 to 24 MB for the Linux variants) or builds
-Skia from source with its own toolchain. Neither crate is in the offline
-cargo cache, and an optional dependency still enters `Cargo.lock`, which
-breaks `cargo build --offline` for every CLI build, not only Skia's. Per
-the owner's instruction this stopped at the report: the CLI's backend list
-takes a Skia session the way it takes `tiny-skia`'s, CPU raster first; GPU
-would be a `serial` backend owning its context's thread.
+**VT-107 Vello is the fast backend, on the GPU and the CPU.** The owner,
+2026-12-31: "Let's go with vello, and support both GPU and CPU. Cli can use
+GPU when available." This replaces the Skia plan (skia-safe needs prebuilt
+Skia binaries fetched at build time, which the offline builds cannot take).
+Vello is pure Rust; its crates and wgpu sit in the offline cargo cache like
+any other. `host/raster-vello` (crate `nome-raster-vello`) is one tape
+walker over vello_common's scene model and two engines: `vello-cpu`
+(vello_cpu 0.5.0, `concurrent`, `threads` workers of its own) and
+`vello-gpu` (vello_gpu 0.5.0 on wgpu 30, `serial`, one device for the
+process). vello_gpu, not `vello` 0.12: it is the renamed vello_hybrid and
+shares vello_common 0.5 with vello_cpu, so one walker drives both and they
+agree on geometry; `vello` has its own scene API, needs its own walker, and
+Linebender's docs now call it the research renderer. The CLI links the crate
+behind default features (`vello`, `vello-gpu`); the library crates and the
+Wasm build do not, so the playground's size is unchanged. `--raster-backend
+auto` is the CLI's default: the GPU when a hardware adapter answers within
+2 s (a probe thread, so a hung driver costs the timeout and nothing else),
+else the CPU; a software adapter does not count. The choice is made at the
+first raster unit, so a PDF without raster islands never touches the GPU;
+`--raster-report` names it once. `vello-gpu` and `vello-cpu` force one; the
+reference presets are the built-in's whatever is named (VT-101).
+
+What is declared: `fill`, `fill-evenodd`, `stroke`, `clip`, `transform`,
+`group`, `opacity`, `blend`, `gradient-linear`, `gradient-radial`,
+`image`, `image-tile`, `picture`, `glyph-font`, `glyph-outline`,
+`filter-flood` and `alpha-straight`, the same for both engines. Vello
+writes 8-bit samples only (vello_gpu's every texture is `Rgba8Unorm`), so no
+deep sample is declared. Three places draw differently from what Vello
+would do by itself: curves are flattened here to 0.005 device px before Vello
+sees them (Vello flattens at a fixed 0.25 px, and the edge-coverage suite
+caught it: circles 0 of 9, round rectangles 0 of 6, text 9 of 24 at
+Vello's tolerance, all pass at ours), strokes are outlined by kurbo at the
+same tolerance and filled, and glyphs are the font resource's own unhinted
+outlines (skrifa), filled; a blend scope is an isolated layer around one
+draw (vello_gpu has no non-isolated path for every mode). Resources are kept
+per session by id. A damage hint is honoured with the built-in's semantics:
+draws whose device box misses every region are left out of the scene, each
+region is rasterised alone with the scene's origin offset onto it (the same
+strips, so the full redraw's pixels), nothing outside is written.
+
+Bytes are per backend. vello-cpu's are stable across runs and at any thread
+count on one machine (checked); SIMD dispatch means another CPU family may
+round differently. vello-gpu's depend on the adapter and driver.
+
+**VT-109 tiny-skia is removed; vello-cpu is the kit's in-tree plugin.** The
+owner, 2026-12-31: "We can drop the skia one." The CLI's `tiny-skia`
+feature, option value and plugin (`host/cli/src/skia.rs`), its crates and
+its D1729 reports are gone, and `bb rasteraa`'s context fill is vello-cpu's
+(`kin/scripts/rasteraa-vello`). vello-cpu takes its place in
+`bb raster-plugin`, and adds a duty tiny-skia never had: `--identity --chain
+--backend vello-cpu` runs every tracked input through the CLI plainly and
+as chained frames and requires one set of bytes, so a backend's region
+redraw is checked on real documents (the Rust host now honours
+`NOME_RASTER_CHAIN`, as Go did). No coverage is lost: everything tiny-skia
+drew vello-cpu draws, and it adds `glyph-font` and `alpha-straight`.
 
 **VT-108 Identity.** Bytes are per backend; the built-in is the reference
 and identical on every host; `builtin-tape` gives exactly the built-in's
@@ -190,9 +235,104 @@ pass is the obvious next step if previews at screen resolution need it.
   unit PASS.
 - Local: `bb raster-plugin --identity --chain` 3,252 of 3,252 (1,626
   inputs), `bb raster-plugin` (builtin-tape gives the built-in's bytes in
-  rasteraa, reftest and resvg), `bb raster-plugin --backend tiny-skia` the
-  D1729 numbers, `bb limits raster` (four hosts), `bb wasm`, `bb check`,
-  `bb embedders`, `bb api-diff --write`.
-- tiny-skia now draws 355 of 497 resvg units (D1729: 355 of 390): filter
-  primitive units are counted now, and the linearRGB ones need
-  `transfer-linear` and `compositing-linear`, which it does not declare.
+  rasteraa, reftest and resvg), `bb limits raster` (four hosts), `bb wasm`,
+  `bb check`, `bb embedders`, `bb api-diff --write`.
+
+## Vello (VT-107, VT-109)
+
+Branch `vt-vello`, off `vt` c87dfd555, M1 Pro (10 cores, machine load 17-33
+throughout), 2026-12-31.
+
+**Conformance** (`bb raster-plugin --backend vello-cpu|vello-gpu`, reports in
+`docs/research/data/vt107/`; tiny-skia's D1729 numbers for comparison):
+
+| suite | built-in | vello-cpu | vello-gpu (Metal) | tiny-skia (D1729) |
+| --- | --- | --- | --- | --- |
+| rasteraa (edge coverage) | 315 / 315 | 315 / 315 | 315 / 315 | 2 / 315 |
+| reftest (static, PNG) | 19 / 21 | 18 / 21 | 18 / 21 | 19 / 21 |
+| resvg subset (PNG) | 190 / 202 | 190 / 202 | 190 / 202 | 187 / 202 |
+| units drawn by the backend | | 3, 50, 355 of 497 | the same | 355 of 390 |
+
+- rasteraa's worst area errors: circle 0.0064, hairline 0.0039, line 0.0037,
+  round rectangle 0.0058, text 0.0045 (the built-in's 0.006, 0.0092, 0.0078,
+  0.0058, 0.0056). Vello by itself scored circle 0 of 9, round rectangle 0 of
+  6 and text 9 of 24: it flattens curves at a fixed 0.25 device px. With
+  nome's own flattening at 0.02 px it scored 307 of 315; at 0.005 px it scores
+  315 of 315.
+- The reftest it loses is `replaced-sizing/basic.html`. One pixel differs: the
+  corner of an SVG image scaled from 400x200 to 60x30 is alpha 254, where the
+  reference's box is 255. The picture's scale, 60/400, is not exact in binary,
+  so the rectangle's edge lands a hair inside the pixel and Vello's analytic
+  coverage keeps the difference. The built-in's fixed-point coverage rounds it
+  away. The other two reftests fail for the built-in as well.
+- resvg: the same 12 fail for every rasteriser (markers, paint-order,
+  filter-region cases and turbulence stitching, all above the raster seam).
+  Vello gains tiny-skia's 3 losses back. 142 units go to the built-in: linear
+  units, patterns, masks and filter primitives other than flood.
+- Both engines fail in the same places, so nothing systematic separates GPU from
+  CPU at the kit's tolerances. Their bytes differ, though (see identity).
+- The GPU's first kit run failed 105 resvg files with "pixmap image sources
+  are not supported by Vello GPU". vello_gpu samples only textures it is
+  given. The GPU session now uploads each image resource once, as a texture
+  keyed by its id, and binds it per render. The crate's `images_by_id` test now
+  runs on both engines.
+
+**Identity and the chain** (`bb raster-plugin --identity --chain --backend
+B`, every tracked input as PNG, plainly and with `NOME_RASTER_CHAIN=1`):
+vello-cpu 1,637 of 1,637 (1,622 renders and 3,472 pages the same, 15 failing
+alike, 0 different). vello-gpu (Metal) the same, 1,637 of 1,637. `bb raster-vello` adds more checks:
+- three runs give one set of bytes, on each engine;
+- vello-cpu gives the same bytes at 0 and 7 threads;
+- `auto` with the GPU off gives vello-cpu's bytes;
+- the reference presets give the built-in's bytes with Vello named;
+- a `--no-default-features` CLI refuses vello-cpu by name, and its `auto` is
+  the built-in.
+
+**Speed**: one recorded 1080p/4K chart frame (RQ9's `video_poc.py` at
+t = 1.5 s, 19 resources), min of 7 runs at 1080p and of 5 at 4K, u8 sRGB
+premultiplied. The times are the raster unit only, not layout:
+
+| | 1920x1080 | 3840x2160 |
+| --- | --- | --- |
+| built-in (`builtin-tape`) | 339.5 ms | 845.7 ms |
+| vello-cpu, calling thread (0) | 6.5 ms (52x) | 19.3 ms (44x) |
+| vello-cpu, 1 worker | 8.0 ms (42x) | 24.0 ms (35x) |
+| vello-cpu, 8 workers | 4.5 ms (75x) | 11.5 ms (74x) |
+| vello-gpu, M1 Pro (Metal) | 9.8 ms (35x) | 24.5 ms (35x) |
+
+- vello-gpu's time includes building the scene, creating the target and
+  reading the pixels back on every unit. On an integrated GPU sharing memory
+  with the CPU, that trip costs as much as vello-cpu's raster. A discrete GPU,
+  or an encoder that takes GPU frames without a readback (not in the seam),
+  is where it would pull ahead.
+- `auto` still prefers the GPU, as the owner asked, and it leaves the CPU's
+  cores to nome's page-parallel executor.
+- Before the flattening change the numbers were within 15% of these.
+
+**Mutation tests** (`host/raster-vello`'s tests, one mutant at a time):
+
+| mutant | result |
+| --- | --- |
+| render the whole frame when there is damage (CPU) | caught by `cpu_honours_damage` |
+| render the whole frame when there is damage (GPU) | caught by `gpu_when_present` |
+| cache images by width, or by kind | caught by `resources_by_id` |
+| cull a draw by its centre, not its box | caught by both damage laws |
+| flip the region offset | caught by `cpu_honours_damage` |
+| `auto` forcing a GPU when the probe found none | caught by `auto_without_gpu` |
+| `auto` taking software or unknown adapters | caught by `auto_takes_hardware_only` |
+| ignore straight alpha | caught by `straight_alpha` |
+| composite regions over their buffer instead of clearing it | survives |
+
+The last survivor is equivalent: the region buffer is new and zeroed, so
+source-over onto it is a clear.
+
+**CI.**
+- `bb raster-vello` is registered (`ci/gate-map.edn`: changes to
+  `host/raster-vello`, the gate or the kit run it and `bb cli`). On GitHub's
+  Linux runners there is no GPU adapter, so the GPU arm prints a SKIP line and
+  everything else runs.
+- The cargo cache key now hashes every host and helper `Cargo.toml`, so the
+  Vello and wgpu crates are cached once fetched.
+- `tools/package.py` runs `cargo fetch` before the release CLI's offline
+  build.
+

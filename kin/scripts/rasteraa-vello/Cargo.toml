@@ -1,0 +1,12 @@
+# bb rasteraa's optional vello-cpu context (D1680, VT-107): built offline from
+# the local cargo registry when it is there, skipped when it is not.
+[package]
+name = "rasteraa-vello"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+vello_cpu = { version = "=0.5.0", default-features = false, features = ["std", "png", "u8_pipeline"] }
+
+[workspace]

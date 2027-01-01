@@ -1,0 +1,25 @@
+[package]
+name = "nome-raster-vello"
+version = "0.0.0-dev"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "nome's Vello raster backends (seam v3): vello-cpu and vello-gpu"
+
+[dependencies]
+nome = { path = "../rust" }
+# VT-107 (2026-12-31): Linebender's Vello, pure Rust. vello_cpu draws on the
+# CPU (sparse strips, SIMD, its own worker threads); vello_gpu (the renamed
+# vello_hybrid) is the same architecture with rasterising and compositing on
+# the GPU through wgpu. Both share vello_common 0.5, so one tape walker drives
+# both. Apache-2.0 OR MIT; see THIRD_PARTY_NOTICES.md.
+vello_cpu = { version = "=0.5.0", default-features = false, features = ["std", "multithreading", "u8_pipeline"] }
+# Glyph outlines from font resources, unhinted (the crate Vello itself reads fonts with).
+skrifa = { version = "=0.50.0", default-features = false, features = ["std"] }
+vello_gpu = { version = "=0.5.0", optional = true, default-features = false, features = ["std", "wgpu", "wgpu_default", "full_image_support"] }
+wgpu = { version = "30", optional = true, default-features = false }
+pollster = { version = "0.4", optional = true }
+
+[features]
+# The GPU engine (`vello-gpu`, and `auto`'s GPU arm).
+gpu = ["dep:vello_gpu", "dep:wgpu", "dep:pollster"]

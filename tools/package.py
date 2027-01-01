@@ -101,6 +101,10 @@ def cli_tree(stage):
     put(ROOT/'host/cli/Cargo.toml',stage/'Cargo.toml')
     for p in sorted((ROOT/'host/cli/src').glob('*.rs')):put(p,stage/'src'/p.name)
     put(ROOT/'release/resources.tsv',stage/'resources.tsv')
+    # VT-107: the Vello raster backends, the CLI's `vello` feature (../raster-vello).
+    vello=stage.parent/'raster-vello'
+    put(ROOT/'host/raster-vello/Cargo.toml',vello/'Cargo.toml')
+    for p in sorted((ROOT/'host/raster-vello/src').glob('*.rs')):put(p,vello/'src'/p.name)
 
 def native_target(target):
     if target: return target
@@ -287,6 +291,8 @@ def build(host, dist, target=None):
     if host=='cli':
         lib=stage/'rust';lib.mkdir();rust_tree(lib);common(lib);put(ROOT/'release/pkg/rust/Cargo.toml',lib/'Cargo.toml')
         cli_tree(stage/'cli')
+        # the Vello backends' crates (VT-107) come from the registry; fetch, then build offline (D1745)
+        run('cargo','fetch','--target',target,cwd=stage/'cli')
         run('cargo','build','--release','--offline','--target',target,cwd=stage/'cli')
         binary=stage/'cli/target'/target/'release'/('nome.exe' if 'windows' in target else 'nome')
         payload=stage/'archive';payload.mkdir();common(payload);put(binary,payload/binary.name);(payload/binary.name).chmod(0o755)

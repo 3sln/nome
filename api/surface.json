@@ -37,6 +37,7 @@
     "--prince-compat",
     "--raster-backend",
     "--raster-report",
+    "--raster-threads",
     "--require-packs",
     "--root",
     "--row-template",
@@ -50,7 +51,7 @@
     "--version",
     "-h",
     "-o",
-    "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\\"
+    "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\\"
   ],
   "host/csharp/Nome/Answer.cs": [
     "public Answer WithChildren(string html)",

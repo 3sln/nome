@@ -373,6 +373,8 @@
 
   raster-plugin {:doc "B27 RQ8 (D1729): a raster backend's conformance report -- rasteraa, resvg and the reftests as PNG through `--raster-backend`, beside the built-in; --identity: every tracked input through tape v3 against the built-in's bytes; --identity --chain: every PNG page redrawn from the page before in its changed regions (VT-105), plainly and through builtin-tape"
                  :task (apply shell "kin/scripts/raster-plugin" *command-line-args*)}
+  raster-vello {:doc "VT-107: the Vello raster backends as the CLI links them -- the crate's tests (damage regions, resources by id, determinism, auto without a GPU), vello-cpu through the CLI, vello-gpu where an adapter answers (SKIP otherwise), the reference presets on the built-in, the CLI without the feature"
+                :task (shell "kin/scripts/raster-vello")}
   rasteraa {:doc "B27 RQ3/RQ2: PNG edge coverage at 96/150/300 dpi against the analytic area, within an exact-area rasteriser's bounds"
             :task (apply shell "kin/scripts/rasteraa" *command-line-args*)}
 

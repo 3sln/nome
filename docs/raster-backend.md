@@ -130,7 +130,7 @@ order made. A backend bound to one thread (a GPU context) declares
 | C# | `Engine.Config.RasterBackend(b)` | `Nome.IRasterBackend` (`Name`, `Capabilities`, `Concurrency`, `Open`) making a `Nome.IRasterSession` (`Define`, `Render`, default `Notice`, `Dispose`) | `Nome.RasterBackends.BuiltinTape()`; `RasterBackends.AllCapabilities()` |
 | C | `nome_config_raster_backend(cfg, &backend)` with a `nome_raster_backend` table of callbacks (`open`, `define`, `render`, `notice`, `close`) | each returns 0, or nonzero with a reason written to `error` | `nome_config_raster_builtin_tape(cfg)` |
 | C++ | `Config::raster_backend(std::shared_ptr<nome::RasterBackend>)`; a throwing call fails the render | `nome::RasterBackend`, `nome::RasterSession` | `Config::raster_builtin_tape()` |
-| CLI | `--raster-backend builtin\|builtin-tape\|tiny-skia`, `--raster-report` (one stderr line per unit) | | `builtin-tape`; `tiny-skia` with the `tiny-skia` build feature |
+| CLI | `--raster-backend auto\|vello-cpu\|vello-gpu\|builtin\|builtin-tape` (`auto` the default), `--raster-threads N`, `--raster-report` (one stderr line per unit, and `auto`'s choice) | the Vello backends, [below](#the-vello-backends-vt-107) | `builtin-tape`; `vello-cpu` and `vello-gpu` with the default `vello` and `vello-gpu` build features |
 | JavaScript/Wasm | `config.rasterBackend(backend)` | `{name, capabilities, concurrency?, open()}`; the session `{define(resource), render(unit, dst), notice?, close?}` runs synchronously on the instantiating JS thread (so `concurrency` changes nothing); the module imports `nome_raster.open`, `define`, `draw`, `notice` and `close` ([below](#wasm-imports)) | |
 | Dart | `NomeConfig(rasterBackend: ...)` | `RasterBackend` making a `RasterSession`, synchronous on the calling isolate | |
 | pod | `(config-raster-backend cfg name capabilities)` | the raster messages of the [pod guide](guide/pod.md#raster-backends) | |
@@ -407,25 +407,69 @@ fractional box passes per axis. Colour matrix, component transfer and
 filter space conversion work on unpremultiplied samples. Geometry and the
 Filter Effects algorithms follow [the specification](../SPEC.md).
 
-## The reference plugin and the conformance kit (D1729)
+## The Vello backends (VT-107)
 
-`host/cli/src/skia.rs` draws tape v3 with tiny-skia 0.11.4 (BSD-3-Clause; see
-THIRD_PARTY_NOTICES.md). It is built only with the CLI's optional `tiny-skia`
-feature and is never a default dependency. Its session keeps the images,
-pictures and gradients it is given. It declares `fill`, `fill-evenodd`,
-`stroke`, `clip`, `transform`, `group`, `opacity`, `blend`,
-`gradient-linear`, `gradient-radial`, `image`, `image-tile`, `picture`
-and `glyph-outline`, and draws `filter-flood` in sRGB. It declines
-`filter-blur` because tiny-skia provides no Gaussian filter.
+`host/raster-vello` (crate `nome-raster-vello`) draws tape v3 with
+Linebender's Vello, pure Rust, in two engines behind one walker: both record
+the unit onto vello_common's scene model, so they draw the same scene.
 
-**Skia** (`skia-safe`) is the planned production fast backend, CPU raster
-first and GPU later (VT-107). It is not in the tree: building it needs
-prebuilt Skia binaries downloaded at build time, which the offline builds
-here cannot take. The CLI's backend list is where it would slot in, as
-`tiny-skia` does.
+| engine | crate | concurrency | |
+| --- | --- | --- | --- |
+| `vello-cpu` | vello_cpu 0.5.0 (sparse strips, SIMD, its u8 pipeline) | `concurrent` | `threads` workers of its own per render context (0: the calling thread) |
+| `vello-gpu` | vello_gpu 0.5.0 (the renamed vello_hybrid: the same architecture, rasterised and composited by wgpu 30) | `serial` | one device, queue and renderer for the process; Metal, Vulkan or DX12, never GL |
+| `auto` | | the chosen engine's | vello-gpu when a hardware adapter answers within 2 s, else vello-cpu; chosen once, when nome first asks about a unit |
+
+vello_gpu rather than `vello` (the compute renderer): it shares vello_common
+0.5 with vello_cpu, so one walker drives both engines and they agree on
+geometry, while `vello` 0.12 has its own scene API and Linebender's docs
+now call it the research renderer.
+
+Both declare `fill`, `fill-evenodd`, `stroke`, `clip`, `transform`,
+`group`, `opacity`, `blend`, `gradient-linear`, `gradient-radial`,
+`image`, `image-tile`, `picture`, `glyph-font`, `glyph-outline`,
+`filter-flood` and `alpha-straight`. Patterns, masks, mesh (conic)
+gradients, the other filter primitives and the linear formats go to the
+built-in. Vello writes 8-bit premultiplied samples only (vello_cpu's
+`Rgba8` target, vello_gpu's `Rgba8Unorm` textures), so no deep sample is
+declared; straight alpha is converted from premultiplied.
+
+How they draw what Vello would draw differently:
+
+- **Curves are flattened here**, to 0.005 device px, and Vello is handed
+  lines: Vello flattens at a fixed 0.25 px, which misses the edge-coverage
+  suite's bounds on circles and small text. Strokes are outlined with
+  kurbo's stroker (Vello's own) at the same tolerance and filled.
+- **Glyphs** are the font resource's own outlines, unhinted (skrifa, cached
+  per face and glyph id), filled nonzero: the built-in's outlines.
+- **A blend scope** (command 43) is an isolated layer holding one draw, the
+  same result as a per-paint blend, which vello_gpu lacks for some modes.
+- Groups are isolated layers; clips are clip layers; images are image
+  paints (nearest or bilinear, by the hint and the sampling scope); a
+  gapless tile lattice is one fill with a repeating image.
+
+A session keeps what it is given by id: images premultiplied once, fonts
+with their outlines, pictures with their tables read, gradient records.
+**A damage hint is honoured** with the built-in's semantics: the scene
+leaves out draws whose device box misses every region, each region is
+rasterised alone with the scene's origin offset onto it (the same strips as
+the whole frame's, so the full redraw's pixels), and nothing outside the
+regions is written. vello-gpu rasterises the regions' bounding box and
+copies back only the regions.
+
+**Bytes are per backend.** vello-cpu's are stable across runs and thread
+counts on one machine (the crate's tests and `bb raster-vello` check it);
+SIMD dispatch picks the machine's instruction set, so another CPU family may
+round differently. vello-gpu's depend on the adapter and driver.
+
+The CLI links the crate behind its default `vello` (vello-cpu, `auto`) and
+`vello-gpu` features; the library crates and the Wasm build do not. `cargo
+build --offline` works once the crates are in the registry (`bb cli`,
+`bb raster-vello` and the kit run `cargo fetch` first, D1745).
+
+## The conformance kit (D1729)
 
 `bb raster-plugin --backend X` is the conformance kit, where `X` is
-`builtin-tape`, `tiny-skia` or `external:PATH`, a nome CLI built with its own
+`builtin-tape`, `vello-cpu`, `vello-gpu` or `external:PATH`, a nome CLI built with its own
 backend. It runs three suites through `nome --raster-backend X
 --raster-report`, each at its own tolerance:
 
@@ -443,3 +487,11 @@ on every tracked HTML input as PNG and PDF, and `bb raster-plugin --identity
 --chain` to require that every PNG page drawn as the next frame of the page
 before (`NOME_RASTER_CHAIN=1`, the built-in and `builtin-tape` redrawing
 only the changed regions) gives the ordinary render's bytes.
+`bb raster-plugin --identity --chain --backend vello-cpu` (or `vello-gpu`)
+does the same for a backend through the CLI: every tracked input as PNG,
+plainly and with the chain poke, must give the same bytes, so the backend's
+region redraw is its full redraw. The Rust host honours `NOME_RASTER_CHAIN`
+as the Go host does.
+
+vello-cpu is the kit's in-tree plugin (VT-109, replacing tiny-skia): its
+reports are in `docs/research/data/vt107/`.

@@ -217,8 +217,8 @@ port with its surface and frame ids and, when nome can prove it, the
 previous frame's id and the regions that changed; the built-in redraws only
 those regions, byte-identical to a full redraw (VT-105). The `quality`
 preset picks the rasteriser: `thumbnail`, `draft` and `preview` an installed
-fast backend where it can, `review` and `master` always the built-in
-(VT-101). `f16` converts to and from nome's working values by integer bit
+fast backend where it can (the CLI's default is `auto`, Vello on the GPU or
+the CPU, VT-107), `review` and `master` always the built-in (VT-101). `f16` converts to and from nome's working values by integer bit
 operations. An `rgb` format composites over nothing (`vt-alpha-dropped`
 when the frame has transparency). The encoder header also carries
 `timecode`, and `finish(stats)` reports frame count, repeats and, for `pq`,

@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""`bb raster-vello` -- VT-107: THE VELLO RASTER BACKENDS, as the CLI links them.
+
+Stages host/raster-vello beside the CLI (tools/package.py's `cli_tree`),
+fetches its crates (D1745: CI's restored registry may lack them), and then,
+offline:
+
+  1. the crate's unit tests (host/raster-vello/src/tests.rs): a damage
+     hint's regions are the full redraw's pixels and nothing outside them is
+     written, resources are found by id, vello-cpu is deterministic single-
+     and multi-threaded, straight alpha, `auto` without a GPU is vello-cpu;
+     vello-gpu's damage law too where an adapter exists;
+  2. the CLI built with its default features, through each engine on a page
+     that uses every declared capability family: the report says the backend
+     drew it, three runs give one set of bytes (vello-cpu at 0 and 7
+     threads), and `auto` chooses vello-cpu when the GPU is turned off
+     (`NOME_RASTER_GPU=off`) and says so once;
+  3. vello-gpu where a GPU adapter answers; where none does, a SKIP line
+     (CI's Linux runners), never a FAIL;
+  4. `--quality master` (review/master) is drawn by the built-in whatever
+     backend is named, byte for byte (VT-101);
+  5. the CLI built without default features: `--raster-backend vello-cpu`
+     is refused naming the feature, and `auto` is the built-in.
+
+Green = exit 0 and no FAIL.
+"""
+from pathlib import Path
+import hashlib, os, re, shutil, subprocess, sys, tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+import package  # noqa: E402
+
+WORK = ROOT / '.cache/raster-vello'
+bad = []
+
+
+def check(ok, what, detail=''):
+    if ok: print(f'  ok   {what}', flush=True)
+    else:
+        print(f'  FAIL {what}' + (f'\n    {detail}' if detail else ''), flush=True); bad.append(what)
+
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+
+if not shutil.which('cargo'): print('  FAIL cargo is not on PATH'); sys.exit(1)
+stage = WORK / 'stage'
+if stage.exists(): shutil.rmtree(stage)
+lib = stage / 'rust'; lib.mkdir(parents=True)
+package.rust_tree(lib); package.common(lib); package.put(ROOT / 'release/pkg/rust/Cargo.toml', lib / 'Cargo.toml')
+package.cli_tree(stage / 'cli')
+env = dict(os.environ, CARGO_TARGET_DIR=str(WORK / 'target'))
+env.pop('NOME_RASTER_BACKEND', None); env.pop('NOME_RASTER_CHAIN', None); env.pop('NOME_RASTER_GPU', None)
+for d in ['cli', 'raster-vello']:
+    subprocess.run(['cargo', 'fetch', '--quiet'], cwd=stage / d, env=env, capture_output=True, text=True)
+
+# 1. the unit tests
+r = subprocess.run(['cargo', 'test', '--release', '--offline', '--features', 'gpu'], cwd=stage / 'raster-vello',
+                   env=env, capture_output=True, text=True, timeout=3600)
+out = r.stdout + r.stderr
+tests = re.search(r'test result: (\w+)\. (\d+) passed; (\d+) failed', out)
+check(r.returncode == 0 and tests is not None, f'cargo test nome-raster-vello ({tests[2] if tests else 0} unit tests)', out[-3000:])
+for line in out.splitlines():
+    if 'skipped' in line and 'gpu_when_present' in line: print('  SKIP ' + line.strip())
+
+# 2. the CLI with its default features
+r = subprocess.run(['cargo', 'build', '--release', '--offline', '--quiet'], cwd=stage / 'cli', env=env, capture_output=True, text=True, timeout=3600)
+check(r.returncode == 0, 'cargo build (the CLI, default features: vello, vello-gpu)', (r.stdout + r.stderr)[-3000:])
+if r.returncode != 0: sys.exit(1)
+cli = WORK / 'target/release/nome'
+work = Path(tempfile.mkdtemp(prefix='nome-raster-vello-'))
+shutil.copy(ROOT / 'host/go/resources/fonts/Arimo-Regular.ttf', work / 'Arimo-Regular.ttf')
+(work / 'page.html').write_text('''<!doctype html><html><head><style>
+@font-face{font-family:A;src:url(Arimo-Regular.ttf)}
+@page{size:320px 360px;margin:0}body{margin:0;font:18px A}
+.g{width:120px;height:60px;margin:8px;background:linear-gradient(30deg,#c33,#33c);border:3px dashed #2a2;border-radius:10px;opacity:.85}
+.r{width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,#fd0,transparent);mix-blend-mode:multiply;transform:rotate(12deg)}
+.i{width:48px;height:24px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='4' height='4' fill='%23e60'/%3E%3C/svg%3E") repeat}
+.c{overflow:hidden;width:90px;height:20px;border-radius:6px;background:#9cf}
+</style></head><body><div class=g></div><p>Vello, glyphs from fonts</p><div class=r></div><div class=i></div><div class=c>clipped clipped clipped</div></body></html>''')
+
+
+def render(backend, *more, extra_env=None, binary=None):
+    out = work / 'out.png'
+    for f in work.glob('out*.png'): f.unlink()
+    e = dict(env, **(extra_env or {}))
+    p = subprocess.run([str(binary or cli), str(work / 'page.html'), '-o', str(out), '--root', str(work),
+                        '--raster-backend', backend, '--raster-report', *more], env=e, capture_output=True, text=True, timeout=600)
+    files = sorted(work.glob('out*.png'))
+    if p.returncode == 0 and len(files) != 1: check(False, f'{backend} {" ".join(more)}: one page', str(files))
+    return p, b''.join(f.read_bytes() for f in files)
+
+
+builtin = render('builtin')[1]
+check(len(builtin) > 0, 'the built-in draws the page')
+for threads in ['0', '7']:
+    runs = [render('vello-cpu', '--raster-threads', threads) for _ in range(3)]
+    p, png = runs[0]
+    check(p.returncode == 0 and 'vello-cpu: PNG page 1 (320x360 px): drawn by the raster backend' in p.stderr,
+          f'vello-cpu ({threads} threads) draws the page', p.stderr[-800:])
+    check(len({sha(x[1]) for x in runs}) == 1 and png, f'vello-cpu ({threads} threads): three runs, one set of bytes')
+    check(png != builtin, f'vello-cpu ({threads} threads): its own bytes, not the built-in\'s')
+    if threads == '0': cpu0 = png
+    else: check(png and png == cpu0, 'vello-cpu: 7 threads give the bytes 0 threads give')
+
+p, png = render('auto', extra_env={'NOME_RASTER_GPU': 'off'})
+chose = [l for l in p.stderr.splitlines() if 'auto chose' in l]
+check(p.returncode == 0 and len(chose) == 1 and 'vello-cpu' in chose[0], 'auto with the GPU off chooses vello-cpu, said once', p.stderr[-800:])
+check(png and png == render('vello-cpu')[1], 'auto (no GPU) gives vello-cpu\'s bytes')
+
+# 3. vello-gpu where an adapter answers
+p, png = render('vello-gpu')
+if p.returncode != 0 and 'no GPU adapter' in p.stderr + p.stdout or 'no adapter answered' in p.stderr:
+    print('  SKIP vello-gpu: no GPU adapter on this machine (' + p.stderr.strip().splitlines()[-1][:160] + ')')
+else:
+    check(p.returncode == 0 and 'vello-gpu: PNG page 1 (320x360 px): drawn by the raster backend' in p.stderr, 'vello-gpu draws the page', p.stderr[-800:])
+    runs = {sha(render('vello-gpu')[1]) for _ in range(2)} | {sha(png)}
+    check(len(runs) == 1 and png, 'vello-gpu: three runs, one set of bytes on this adapter')
+    p, _ = render('auto')
+    chose = [l for l in p.stderr.splitlines() if 'auto chose' in l]
+    print('  info ' + (chose[0] if chose else 'auto said nothing'))
+    check(len(chose) == 1, 'auto names its choice once')
+
+# 4. the reference presets never reach a backend
+for q in ['review', 'master']:
+    p, png = render('vello-cpu', '--setting', f'quality={q}')
+    check(p.returncode == 0 and 'drawn by the built-in rasteriser; the quality preset uses the reference' in p.stderr,
+          f'quality={q}: the built-in draws, and the report says why', p.stderr[-600:])
+    check(png and png == render('builtin', '--setting', f'quality={q}')[1], f'quality={q}: the built-in\'s bytes through vello-cpu')
+
+# 5. without the default features
+r = subprocess.run(['cargo', 'build', '--release', '--offline', '--quiet', '--no-default-features'], cwd=stage / 'cli',
+                   env=dict(env, CARGO_TARGET_DIR=str(WORK / 'target-plain')), capture_output=True, text=True, timeout=3600)
+check(r.returncode == 0, 'cargo build --no-default-features (the built-in only)', (r.stdout + r.stderr)[-2000:])
+if r.returncode == 0:
+    plain = WORK / 'target-plain/release/nome'
+    p, _ = render('vello-cpu', binary=plain)
+    check(p.returncode != 0 and 'built without the `vello` feature' in p.stderr, 'without the feature vello-cpu is refused by name', p.stderr[-400:])
+    p, png = render('auto', binary=plain)
+    check(p.returncode == 0 and png and png == builtin, 'without the feature auto is the built-in, byte for byte', p.stderr[-400:])
+
+shutil.rmtree(work, ignore_errors=True)
+print(f'raster-vello: {"FAIL " + str(len(bad)) if bad else "all green"}')
+sys.exit(1 if bad else 0)

@@ -49,10 +49,10 @@ rasteriser) a near-horizontal edge is off by up to a quarter of a pixel.
     bb rasteraa --drivers DIR     already built drivers
     bb rasteraa --keep DIR        keep the HTML and PNGs
 
-tiny-skia (kin/scripts/rasteraa-skia, built offline from the local cargo
+vello-cpu (kin/scripts/rasteraa-vello, built offline from the local cargo
 registry when it can be; `--no-context` skips it) and Chrome (`--chrome`)
 are reported as CONTEXT: neither is a gate input and neither is the oracle
--- the analytic area is. tiny-skia fills the very polygons the reference
+-- the analytic area is. vello-cpu fills the very polygons the reference
 measures; Chrome draws the page itself, so its text column is mostly its
 own glyph placement (it positions and hints text its own way).
 """
@@ -422,30 +422,30 @@ def chrome_pngs(work, html_name, w, h, dpis):
         chrome.close(); server.shutdown()
 
 
-def tiny_skia(work, items, w, h, dpis):
-    """Context: tiny-skia's anti-aliased fill of the same outlines (text
-    included, as polygons), from kin/scripts/rasteraa-skia, built offline from
-    the local cargo registry into .cache (or the program NOME_TINY_SKIA
+def vello_cpu(work, items, w, h, dpis):
+    """Context: vello-cpu's anti-aliased fill of the same outlines (text
+    included, as polygons), from kin/scripts/rasteraa-vello, built offline from
+    the local cargo registry into .cache (or the program NOME_RASTERAA_VELLO
     names). None when neither is possible."""
-    program = os.environ.get('NOME_TINY_SKIA')
+    program = os.environ.get('NOME_RASTERAA_VELLO')
     if not program:
         if not shutil.which('cargo'):
             return None
-        target = REPO/'.cache/rasteraa-skia'
+        target = REPO/'.cache/rasteraa-vello'
         p = subprocess.run(['cargo', 'build', '--offline', '--release', '--quiet', '--manifest-path',
-                            str(REPO/'kin/scripts/rasteraa-skia/Cargo.toml')], env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
+                            str(REPO/'kin/scripts/rasteraa-vello/Cargo.toml')], env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
         if p.returncode != 0:
-            print('  tiny-skia: not available (no offline build)'); return None
-        program = target/'release/rasteraa-skia'
+            print('  vello-cpu: not available (no offline build)'); return None
+        program = target/'release/rasteraa-vello'
     out = {}
     for dpi in dpis:
         lines = [f'{round(w*dpi/96)} {round(h*dpi/96)} {dpi/96}']
         lines += [' '.join(f'{x:.6f} {y:.6f}' for x, y in poly) for item in items for poly in item['polys']]
-        (work/f'skia-{dpi}.txt').write_text('\n'.join(lines) + '\n')
-        run([program, work/f'skia-{dpi}.txt', work/f'skia-{dpi}.png'])
-        out[dpi] = (work/f'skia-{dpi}.png').read_bytes()
-    print('  tiny-skia: 0.11.4 (kin/scripts/rasteraa-skia)')
+        (work/f'vello-{dpi}.txt').write_text('\n'.join(lines) + '\n')
+        run([program, work/f'vello-{dpi}.txt', work/f'vello-{dpi}.png'])
+        out[dpi] = (work/f'vello-{dpi}.png').read_bytes()
+    print('  vello-cpu: 0.5.0 (kin/scripts/rasteraa-vello)')
     return out
 
 
@@ -588,7 +588,7 @@ def main():
     ap.add_argument('--dpi', type=int, action='append')
     ap.add_argument('--detail', action='store_true')
     ap.add_argument('--chrome', action='store_true', help='also headless Chrome (context)')
-    ap.add_argument('--context', action=argparse.BooleanOptionalAction, default=True, help='tiny-skia context when it builds offline')
+    ap.add_argument('--context', action=argparse.BooleanOptionalAction, default=True, help='vello-cpu context when it builds offline')
     ap.add_argument('--drivers', type=Path)
     ap.add_argument('--keep', type=Path)
     a = ap.parse_args()
@@ -613,8 +613,8 @@ def main():
             c = chrome_pngs(work, 'aa.html', w, h, dpis)
             if c: context['chrome'] = c
         if a.context:
-            s = tiny_skia(work, items, w, h, dpis)
-            if s: context['tiny-skia'] = s
+            s = vello_cpu(work, items, w, h, dpis)
+            if s: context['vello-cpu'] = s
         rows = measure(items, pages, k, dpis, context)
         title = ('bounds of EXACT area coverage (RQ2): quantisation and vertex slack only' if k == 0 else
                  f'bounds of the {k}-row design: the {k}-row model\'s error + slack (floor {QUANT:.4f}, subpixel {SUBPIXEL:.4f}, '

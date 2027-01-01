@@ -1,0 +1,2768 @@
+{
+ "backend": "vello-cpu",
+ "suites": {
+  "rasteraa": {
+   "builtin": {
+    "pass": 315,
+    "total": 315,
+    "pages": {
+     "96": "4be66cab2ab7ba7685a7821b78604403122b0f897591b90e85042f5bf0492fc4",
+     "150": "38a728bb999d8ca02be691d79b4a40f3484e5ccdd95e8c05021b0cf1e7aa6c39",
+     "300": "3363917594c39fe5e04401a2ff5a2b9b92e60754b086094ba040bac7a0494e8b"
+    },
+    "kinds": {
+     "line": {
+      "pass": 138,
+      "total": 138,
+      "worst": 0.0078
+     },
+     "hairline": {
+      "pass": 138,
+      "total": 138,
+      "worst": 0.0092
+     },
+     "circle": {
+      "pass": 9,
+      "total": 9,
+      "worst": 0.006
+     },
+     "roundrect": {
+      "pass": 6,
+      "total": 6,
+      "worst": 0.0058
+     },
+     "text": {
+      "pass": 24,
+      "total": 24,
+      "worst": 0.0056
+     }
+    }
+   },
+   "backend": {
+    "pass": 315,
+    "total": 315,
+    "pages": {
+     "96": "795af6a526ac5282eb9617c5fe34b95f89bdd8105a38f7908396a35bf9f5605f",
+     "150": "1fdccb0effaf61a577679bcb02b4893a9e683b85984234fc5d2e98675816ca45",
+     "300": "cd0b3ad0a942f30bf2b3f408988960b73aab12d47d91048b1938adf8be99e720"
+    },
+    "kinds": {
+     "line": {
+      "pass": 138,
+      "total": 138,
+      "worst": 0.0037
+     },
+     "hairline": {
+      "pass": 138,
+      "total": 138,
+      "worst": 0.0039
+     },
+     "circle": {
+      "pass": 9,
+      "total": 9,
+      "worst": 0.0064
+     },
+     "roundrect": {
+      "pass": 6,
+      "total": 6,
+      "worst": 0.0058
+     },
+     "text": {
+      "pass": 24,
+      "total": 24,
+      "worst": 0.0045
+     }
+    }
+   },
+   "units": {
+    "backend": 3,
+    "builtin": 0,
+    "lowering": 0
+   }
+  },
+  "reftest": {
+   "builtin": {
+    "pass": 19,
+    "total": 21,
+    "digest": "a537e430e45166542a78ab7f6962bd06b665cc9c6e2f4abf72cc3d3346075c9b",
+    "cases": [
+     {
+      "test": "tables/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "floats/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "multicol/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "grid-fragmentation/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "flex-fragmentation/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "margin-boxes/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "counters/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "generated-content/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "bidi/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "svg/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "mathml/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "gradients/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "shadows/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "transforms/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "form-controls/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "replaced-sizing/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "replaced-in-atomic/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "anonymous-items/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "cell-inline-block/basic.html",
+      "expect": "pass",
+      "match": false
+     },
+     {
+      "test": "float-pictures/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "page-media/basic.html",
+      "expect": "pass",
+      "match": false
+     }
+    ]
+   },
+   "backend": {
+    "pass": 18,
+    "total": 21,
+    "digest": "d685d7176f04377f0f3737ccfe42ccf0b698070cb78540bda5c7aab3237d8c1a",
+    "cases": [
+     {
+      "test": "tables/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "floats/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "multicol/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "grid-fragmentation/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "flex-fragmentation/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "margin-boxes/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "counters/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "generated-content/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "bidi/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "svg/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "mathml/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "gradients/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "shadows/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "transforms/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "form-controls/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "replaced-sizing/basic.html",
+      "expect": "pass",
+      "match": false
+     },
+     {
+      "test": "replaced-in-atomic/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "anonymous-items/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "cell-inline-block/basic.html",
+      "expect": "pass",
+      "match": false
+     },
+     {
+      "test": "float-pictures/basic.html",
+      "expect": "pass",
+      "match": true
+     },
+     {
+      "test": "page-media/basic.html",
+      "expect": "pass",
+      "match": false
+     }
+    ]
+   },
+   "units": {
+    "backend": 50,
+    "builtin": 0,
+    "lowering": 0
+   }
+  },
+  "resvg": {
+   "builtin": {
+    "pass": 190,
+    "total": 202,
+    "tolerance": {
+     "channel": 64,
+     "pixels": 400
+    },
+    "digest": "94af729bf8fecacde45d984a37892af5ad00d9f033334e01b1c22daa02b0d176",
+    "cases": [
+     {
+      "test": "shapes/line/no-coordinates.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "shapes/path/A.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "shapes/path/M-C-S.svg",
+      "match": true,
+      "pixels": 1,
+      "max": 66
+     },
+     {
+      "test": "shapes/path/M-H-H.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "shapes/polygon/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 37
+     },
+     {
+      "test": "shapes/polyline/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 34
+     },
+     {
+      "test": "shapes/rect/q-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "shapes/rect/rem-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "shapes/rect/negative-width-attribute-processing.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "painting/fill/currentColor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "painting/fill/icc-color.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "painting/fill-rule/evenodd.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 11
+     },
+     {
+      "test": "painting/stroke/control-points-clamping-1.svg",
+      "match": true,
+      "pixels": 24,
+      "max": 159
+     },
+     {
+      "test": "painting/stroke-linejoin/bevel.svg",
+      "match": true,
+      "pixels": 2,
+      "max": 77
+     },
+     {
+      "test": "painting/stroke-linejoin/miter-clip.svg",
+      "match": true,
+      "pixels": 113,
+      "max": 255
+     },
+     {
+      "test": "painting/stroke-linejoin/round.svg",
+      "match": true,
+      "pixels": 94,
+      "max": 255
+     },
+     {
+      "test": "painting/stroke-linecap/round.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 24
+     },
+     {
+      "test": "painting/stroke-linecap/square.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 5
+     },
+     {
+      "test": "painting/stroke-miterlimit/valid-value.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 3
+     },
+     {
+      "test": "painting/stroke-dasharray/n-0.svg",
+      "match": true,
+      "pixels": 225,
+      "max": 255
+     },
+     {
+      "test": "painting/marker/marker-on-line.svg",
+      "match": true,
+      "pixels": 356,
+      "max": 191
+     },
+     {
+      "test": "painting/marker/marker-on-polygon.svg",
+      "match": false,
+      "pixels": 716,
+      "max": 239
+     },
+     {
+      "test": "painting/marker/inheritance-1.svg",
+      "match": false,
+      "pixels": 858,
+      "max": 191
+     },
+     {
+      "test": "paint-servers/linearGradient/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "paint-servers/linearGradient/gradientTransform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "paint-servers/linearGradient/attributes-via-xlink-href.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "paint-servers/radialGradient/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=0.5.svg",
+      "match": true,
+      "pixels": 70,
+      "max": 255
+     },
+     {
+      "test": "masking/clipPath/clip-path-on-child.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 25
+     },
+     {
+      "test": "masking/clipPath/clip-path-on-children.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 25
+     },
+     {
+      "test": "masking/clipPath/circle-shorthand.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "masking/mask/mask-on-child.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "masking/mask/color-interpolation=linearRGB.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "masking/mask/half-width-region-with-rotation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 21
+     },
+     {
+      "test": "structure/use/from-defs.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/use/cSS-rules.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/symbol/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/symbol/opacity-on-symbol.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "structure/transform/matrix.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 24
+     },
+     {
+      "test": "structure/transform/nested-transforms-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 36
+     },
+     {
+      "test": "structure/style/class-selector.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/style/attribute-selector.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feGaussianBlur/stdDeviation-with-multiple-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/filter-functions/hue-rotate-function-45.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/filter-functions/grayscale-and-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "shapes/circle/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 35
+     },
+     {
+      "test": "shapes/ellipse/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 35
+     },
+     {
+      "test": "shapes/rect/rounded-rect.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 27
+     },
+     {
+      "test": "paint-servers/pattern/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 47
+     },
+     {
+      "test": "painting/fill/hsl-120-100percent-25percent.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "paint-servers/stop/hsla-color.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "painting/fill/funcIRI-with-a-fallback-color.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "painting/paint-order/stroke.svg",
+      "match": false,
+      "pixels": 2700,
+      "max": 255
+     },
+     {
+      "test": "painting/context/in-use.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 14
+     },
+     {
+      "test": "structure/switch/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/systemLanguage/on-svg.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/transform-origin/center.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 15
+     },
+     {
+      "test": "shapes/rect/mm-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "shapes/rect/percentage-values-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 38
+     },
+     {
+      "test": "masking/clipPath/self-recursive.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "painting/fill/rgba-0-127-0-50percent.svg",
+      "match": false,
+      "pixels": 57600,
+      "max": 191
+     },
+     {
+      "test": "painting/stroke-dasharray/none.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=0.7.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 3
+     },
+     {
+      "test": "paint-servers/linearGradient/spreadMethod=repeat.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 3
+     },
+     {
+      "test": "filters/feOffset/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feFlood/seagreen.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feGaussianBlur/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/feFlood/default-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feFlood/subregion-inheritance.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feFlood/with-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feOffset/negative-offset.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feOffset/only-dx.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feOffset/percentage-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feOffset/complex-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 52
+     },
+     {
+      "test": "filters/feGaussianBlur/stdDeviation=0-5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "filters/feGaussianBlur/stdDeviation-with-two-different-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 9
+     },
+     {
+      "test": "filters/feGaussianBlur/huge-stdDeviation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feGaussianBlur/negative-stdDeviation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComposite/operator=arithmetic.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feComposite/operator=atop.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComposite/operator=in.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComposite/operator=out.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 8
+     },
+     {
+      "test": "filters/feComposite/operator=xor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 8
+     },
+     {
+      "test": "filters/feComposite/operator=lighter.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 4
+     },
+     {
+      "test": "filters/feComposite/with-subregion-on-input-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feMerge/color-interpolation-filters=linearRGB.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "filters/feMerge/complex-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 37
+     },
+     {
+      "test": "filters/feColorMatrix/type=matrix.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feColorMatrix/type=saturate.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 9
+     },
+     {
+      "test": "filters/feColorMatrix/type=hueRotate.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 13
+     },
+     {
+      "test": "filters/feColorMatrix/type=luminanceToAlpha.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "filters/feColorMatrix/invalid-type.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 5
+     },
+     {
+      "test": "filters/feBlend/mode=multiply.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 3
+     },
+     {
+      "test": "filters/feBlend/mode=screen.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feBlend/mode=hue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feBlend/with-subregion-on-input-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feDropShadow/with-offset.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 22
+     },
+     {
+      "test": "filters/feDropShadow/with-flood-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 20
+     },
+     {
+      "test": "filters/feComponentTransfer/type=table-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComponentTransfer/type=discrete-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComponentTransfer/type=linear-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComponentTransfer/type=gamma-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feComponentTransfer/type=table-on-alpha.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 5
+     },
+     {
+      "test": "filters/feMorphology/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 4
+     },
+     {
+      "test": "filters/feMorphology/operator=dilate.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "filters/feMorphology/radius=10-0.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "filters/feTurbulence/type=fractalNoise.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 3
+     },
+     {
+      "test": "filters/feTurbulence/numOctaves=5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 5
+     },
+     {
+      "test": "filters/feTurbulence/seed=20.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 11
+     },
+     {
+      "test": "filters/feTurbulence/baseFrequency=0.05-0.01.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 14
+     },
+     {
+      "test": "filters/feDisplacementMap/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/filter/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/filter/with-region.svg",
+      "match": true,
+      "pixels": 306,
+      "max": 72
+     },
+     {
+      "test": "filters/filter/with-subregion-1.svg",
+      "match": true,
+      "pixels": 75,
+      "max": 209
+     },
+     {
+      "test": "filters/filter/primitiveUnits=objectBoundingBox.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/filter/on-the-root-svg.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/filter/no-children.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/filter/in=SourceAlpha.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "filters/filter/with-clip-path.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 11
+     },
+     {
+      "test": "filters/filter/with-mask.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/filter/transform-on-shape.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/filter/multiple-primitives-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 14
+     },
+     {
+      "test": "filters/flood-color/inheritance-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/flood-color/currentColor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/flood-opacity/50percent.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feTile/simple-case.svg",
+      "match": false,
+      "pixels": 2938,
+      "max": 158
+     },
+     {
+      "test": "filters/feOffset/fractional-offset.svg",
+      "match": true,
+      "pixels": 203,
+      "max": 85
+     },
+     {
+      "test": "filters/feFlood/partial-subregion.svg",
+      "match": false,
+      "pixels": 15975,
+      "max": 209
+     },
+     {
+      "test": "filters/filter/in=FillPaint.svg",
+      "match": false,
+      "pixels": 22938,
+      "max": 209
+     },
+     {
+      "test": "filters/filter/in=BackgroundImage.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/filter/in=BackgroundAlpha.svg",
+      "match": false,
+      "pixels": 8264,
+      "max": 141
+     },
+     {
+      "test": "filters/enable-background/filter-on-shape.svg",
+      "match": false,
+      "pixels": 8100,
+      "max": 255
+     },
+     {
+      "test": "filters/filter/invalid-FuncIRI.svg",
+      "match": false,
+      "pixels": 57600,
+      "max": 255
+     },
+     {
+      "test": "filters/filter/everything-via-xlink-href.svg",
+      "match": false,
+      "pixels": 37262,
+      "max": 209
+     },
+     {
+      "test": "filters/feImage/embedded-png.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/edgeMode=none.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feDiffuseLighting/single-light-source.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 18
+     },
+     {
+      "test": "filters/feTurbulence/stitchTiles=stitch.svg",
+      "match": false,
+      "pixels": 2443,
+      "max": 157
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=0.2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "filters/feDiffuseLighting/diffuseConstant=5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feDiffuseLighting/lighting-color=seagreen.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 9
+     },
+     {
+      "test": "filters/feDiffuseLighting/linearRGB-color-interpolation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feDiffuseLighting/surfaceScale=5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 9
+     },
+     {
+      "test": "filters/feDiffuseLighting/multiple-light-sources.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 18
+     },
+     {
+      "test": "filters/feDiffuseLighting/no-light-source.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feDiffuseLighting/complex-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 40
+     },
+     {
+      "test": "filters/feDistantLight/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feDistantLight/only-azimuth.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/fePointLight/custom-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 9
+     },
+     {
+      "test": "filters/fePointLight/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feSpotLight/custom-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feSpotLight/limitingConeAngle=30.svg",
+      "match": true,
+      "pixels": 1,
+      "max": 140
+     },
+     {
+      "test": "filters/feSpotLight/with-all-pointsAt.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feSpotLight/specularExponent=10.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feSpecularLighting/with-feDistantLight.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 8
+     },
+     {
+      "test": "filters/feSpecularLighting/with-fePointLight.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 4
+     },
+     {
+      "test": "filters/feSpecularLighting/with-feSpotLight.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 3
+     },
+     {
+      "test": "filters/feSpecularLighting/specularExponent=256.svg",
+      "match": true,
+      "pixels": 27,
+      "max": 93
+     },
+     {
+      "test": "filters/feSpecularLighting/lighting-color=hsla.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 5
+     },
+     {
+      "test": "filters/feConvolveMatrix/bias=-0.5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "filters/feConvolveMatrix/bias=0.5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 32
+     },
+     {
+      "test": "filters/feConvolveMatrix/custom-divisor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 7
+     },
+     {
+      "test": "filters/feConvolveMatrix/edgeMode=wrap.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feConvolveMatrix/order=4-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feConvolveMatrix/order=4-4.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feConvolveMatrix/order=4.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feConvolveMatrix/preserveAlpha=true.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 11
+     },
+     {
+      "test": "filters/feConvolveMatrix/targetX=0.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feConvolveMatrix/targetX=2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feConvolveMatrix/unset-order.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/feImage/chained-feImage.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/empty.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "filters/feImage/link-on-an-element-with-complex-transform.svg",
+      "match": true,
+      "pixels": 87,
+      "max": 127
+     },
+     {
+      "test": "filters/feImage/link-on-an-element-with-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 8
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-outside-defs-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-outside-defs-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-with-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-with-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/link-to-an-element.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/link-to-an-invalid-element.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/link-to-g.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/link-to-use.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/preserveAspectRatio=none.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 23
+     },
+     {
+      "test": "filters/feImage/recursive-links-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/recursive-links-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/recursive-links-3.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feImage/self-recursive.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feImage/shared-with-objectBoundingBox-gradient.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/feImage/with-subregion-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 20
+     },
+     {
+      "test": "filters/feImage/with-subregion-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 20
+     },
+     {
+      "test": "filters/feImage/with-subregion-3.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/with-subregion-4.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/with-subregion-5.svg",
+      "match": true,
+      "pixels": 340,
+      "max": 135
+     },
+     {
+      "test": "filters/feImage/with-x-y-and-protruding-subregion-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 10
+     },
+     {
+      "test": "filters/feImage/with-x-y-and-protruding-subregion-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 8
+     },
+     {
+      "test": "filters/feImage/with-x-y.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/feMorphology/source-with-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/filter/on-group-with-child-outside-of-canvas.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     },
+     {
+      "test": "filters/filter/with-transform-outside-of-canvas.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 1
+     }
+    ]
+   },
+   "backend": {
+    "pass": 190,
+    "total": 202,
+    "tolerance": {
+     "channel": 64,
+     "pixels": 400
+    },
+    "digest": "df194ef1852fc63290227edebd64fdcdaf9d83063e11e9b1aede2a17a3e10c1d",
+    "cases": [
+     {
+      "test": "shapes/line/no-coordinates.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "shapes/path/A.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "shapes/path/M-C-S.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 61
+     },
+     {
+      "test": "shapes/path/M-H-H.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "shapes/polygon/simple-case.svg",
+      "match": true,
+      "pixels": 1,
+      "max": 78
+     },
+     {
+      "test": "shapes/polyline/simple-case.svg",
+      "match": true,
+      "pixels": 1,
+      "max": 78
+     },
+     {
+      "test": "shapes/rect/q-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "shapes/rect/rem-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "shapes/rect/negative-width-attribute-processing.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "painting/fill/currentColor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "painting/fill/icc-color.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "painting/fill-rule/evenodd.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 31
+     },
+     {
+      "test": "painting/stroke/control-points-clamping-1.svg",
+      "match": true,
+      "pixels": 99,
+      "max": 255
+     },
+     {
+      "test": "painting/stroke-linejoin/bevel.svg",
+      "match": true,
+      "pixels": 2,
+      "max": 78
+     },
+     {
+      "test": "painting/stroke-linejoin/miter-clip.svg",
+      "match": true,
+      "pixels": 113,
+      "max": 255
+     },
+     {
+      "test": "painting/stroke-linejoin/round.svg",
+      "match": true,
+      "pixels": 2,
+      "max": 78
+     },
+     {
+      "test": "painting/stroke-linecap/round.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 32
+     },
+     {
+      "test": "painting/stroke-linecap/square.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "painting/stroke-miterlimit/valid-value.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "painting/stroke-dasharray/n-0.svg",
+      "match": true,
+      "pixels": 225,
+      "max": 255
+     },
+     {
+      "test": "painting/marker/marker-on-line.svg",
+      "match": true,
+      "pixels": 356,
+      "max": 191
+     },
+     {
+      "test": "painting/marker/marker-on-polygon.svg",
+      "match": false,
+      "pixels": 716,
+      "max": 239
+     },
+     {
+      "test": "painting/marker/inheritance-1.svg",
+      "match": false,
+      "pixels": 858,
+      "max": 191
+     },
+     {
+      "test": "paint-servers/linearGradient/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "paint-servers/linearGradient/gradientTransform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "paint-servers/linearGradient/attributes-via-xlink-href.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "paint-servers/radialGradient/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=0.5.svg",
+      "match": true,
+      "pixels": 120,
+      "max": 239
+     },
+     {
+      "test": "masking/clipPath/clip-path-on-child.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 25
+     },
+     {
+      "test": "masking/clipPath/clip-path-on-children.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 25
+     },
+     {
+      "test": "masking/clipPath/circle-shorthand.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "masking/mask/mask-on-child.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "masking/mask/color-interpolation=linearRGB.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 2
+     },
+     {
+      "test": "masking/mask/half-width-region-with-rotation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 21
+     },
+     {
+      "test": "structure/use/from-defs.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "structure/use/cSS-rules.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "structure/symbol/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "structure/symbol/opacity-on-symbol.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "structure/transform/matrix.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 24
+     },
+     {
+      "test": "structure/transform/nested-transforms-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 35
+     },
+     {
+      "test": "structure/style/class-selector.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "structure/style/attribute-selector.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 8
+     },
+     {
+      "test": "filters/feGaussianBlur/stdDeviation-with-multiple-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/filter-functions/hue-rotate-function-45.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter-functions/grayscale-and-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "shapes/circle/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 33
+     },
+     {
+      "test": "shapes/ellipse/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 34
+     },
+     {
+      "test": "shapes/rect/rounded-rect.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "paint-servers/pattern/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 47
+     },
+     {
+      "test": "painting/fill/hsl-120-100percent-25percent.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "paint-servers/stop/hsla-color.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 32
+     },
+     {
+      "test": "painting/fill/funcIRI-with-a-fallback-color.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "painting/paint-order/stroke.svg",
+      "match": false,
+      "pixels": 2700,
+      "max": 255
+     },
+     {
+      "test": "painting/context/in-use.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 48
+     },
+     {
+      "test": "structure/switch/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "structure/systemLanguage/on-svg.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 0
+     },
+     {
+      "test": "structure/transform-origin/center.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "shapes/rect/mm-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "shapes/rect/percentage-values-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 37
+     },
+     {
+      "test": "masking/clipPath/self-recursive.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "painting/fill/rgba-0-127-0-50percent.svg",
+      "match": false,
+      "pixels": 57600,
+      "max": 191
+     },
+     {
+      "test": "painting/stroke-dasharray/none.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 64
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=0.7.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "paint-servers/linearGradient/spreadMethod=repeat.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feOffset/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feFlood/seagreen.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feGaussianBlur/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feFlood/default-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feFlood/subregion-inheritance.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feFlood/with-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feOffset/negative-offset.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feOffset/only-dx.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feOffset/percentage-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feOffset/complex-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 52
+     },
+     {
+      "test": "filters/feGaussianBlur/stdDeviation=0-5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feGaussianBlur/stdDeviation-with-two-different-values.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feGaussianBlur/huge-stdDeviation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feGaussianBlur/negative-stdDeviation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComposite/operator=arithmetic.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComposite/operator=atop.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComposite/operator=in.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComposite/operator=out.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComposite/operator=xor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComposite/operator=lighter.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feComposite/with-subregion-on-input-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feMerge/color-interpolation-filters=linearRGB.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "filters/feMerge/complex-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 37
+     },
+     {
+      "test": "filters/feColorMatrix/type=matrix.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feColorMatrix/type=saturate.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feColorMatrix/type=hueRotate.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feColorMatrix/type=luminanceToAlpha.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feColorMatrix/invalid-type.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feBlend/mode=multiply.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feBlend/mode=screen.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feBlend/mode=hue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feBlend/with-subregion-on-input-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feDropShadow/with-offset.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 22
+     },
+     {
+      "test": "filters/feDropShadow/with-flood-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 21
+     },
+     {
+      "test": "filters/feComponentTransfer/type=table-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComponentTransfer/type=discrete-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComponentTransfer/type=linear-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComponentTransfer/type=gamma-on-blue.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feComponentTransfer/type=table-on-alpha.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feMorphology/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feMorphology/operator=dilate.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feMorphology/radius=10-0.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 28
+     },
+     {
+      "test": "filters/feTurbulence/type=fractalNoise.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feTurbulence/numOctaves=5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feTurbulence/seed=20.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feTurbulence/baseFrequency=0.05-0.01.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDisplacementMap/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/filter/simple-case.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter/with-region.svg",
+      "match": true,
+      "pixels": 306,
+      "max": 72
+     },
+     {
+      "test": "filters/filter/with-subregion-1.svg",
+      "match": true,
+      "pixels": 75,
+      "max": 209
+     },
+     {
+      "test": "filters/filter/primitiveUnits=objectBoundingBox.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter/on-the-root-svg.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 6
+     },
+     {
+      "test": "filters/filter/no-children.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/filter/in=SourceAlpha.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/filter/with-clip-path.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 11
+     },
+     {
+      "test": "filters/filter/with-mask.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 12
+     },
+     {
+      "test": "filters/filter/transform-on-shape.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter/multiple-primitives-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/flood-color/inheritance-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/flood-color/currentColor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/flood-opacity/50percent.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feTile/simple-case.svg",
+      "match": false,
+      "pixels": 2938,
+      "max": 158
+     },
+     {
+      "test": "filters/feOffset/fractional-offset.svg",
+      "match": true,
+      "pixels": 203,
+      "max": 86
+     },
+     {
+      "test": "filters/feFlood/partial-subregion.svg",
+      "match": false,
+      "pixels": 15975,
+      "max": 209
+     },
+     {
+      "test": "filters/filter/in=FillPaint.svg",
+      "match": false,
+      "pixels": 22938,
+      "max": 209
+     },
+     {
+      "test": "filters/filter/in=BackgroundImage.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter/in=BackgroundAlpha.svg",
+      "match": false,
+      "pixels": 8264,
+      "max": 141
+     },
+     {
+      "test": "filters/enable-background/filter-on-shape.svg",
+      "match": false,
+      "pixels": 8100,
+      "max": 255
+     },
+     {
+      "test": "filters/filter/invalid-FuncIRI.svg",
+      "match": false,
+      "pixels": 57600,
+      "max": 255
+     },
+     {
+      "test": "filters/filter/everything-via-xlink-href.svg",
+      "match": false,
+      "pixels": 37262,
+      "max": 209
+     },
+     {
+      "test": "filters/feImage/embedded-png.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/edgeMode=none.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDiffuseLighting/single-light-source.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feTurbulence/stitchTiles=stitch.svg",
+      "match": false,
+      "pixels": 2443,
+      "max": 157
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=0.2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "paint-servers/radialGradient/fr=-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDiffuseLighting/diffuseConstant=5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feDiffuseLighting/lighting-color=seagreen.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDiffuseLighting/linearRGB-color-interpolation.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDiffuseLighting/surfaceScale=5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDiffuseLighting/multiple-light-sources.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feDiffuseLighting/no-light-source.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feDiffuseLighting/complex-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 43
+     },
+     {
+      "test": "filters/feDistantLight/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feDistantLight/only-azimuth.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/fePointLight/custom-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/fePointLight/default-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feSpotLight/custom-attributes.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feSpotLight/limitingConeAngle=30.svg",
+      "match": true,
+      "pixels": 1,
+      "max": 140
+     },
+     {
+      "test": "filters/feSpotLight/with-all-pointsAt.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feSpotLight/specularExponent=10.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feSpecularLighting/with-feDistantLight.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feSpecularLighting/with-fePointLight.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feSpecularLighting/with-feSpotLight.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feSpecularLighting/specularExponent=256.svg",
+      "match": true,
+      "pixels": 25,
+      "max": 90
+     },
+     {
+      "test": "filters/feSpecularLighting/lighting-color=hsla.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/bias=-0.5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/bias=0.5.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 32
+     },
+     {
+      "test": "filters/feConvolveMatrix/custom-divisor.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/edgeMode=wrap.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/order=4-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/order=4-4.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/order=4.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/preserveAlpha=true.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/targetX=0.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/targetX=2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feConvolveMatrix/unset-order.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/chained-feImage.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/empty.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-on-an-element-with-complex-transform.svg",
+      "match": true,
+      "pixels": 87,
+      "max": 127
+     },
+     {
+      "test": "filters/feImage/link-on-an-element-with-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-outside-defs-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-outside-defs-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-with-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/link-to-an-element-with-transform.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/link-to-an-element.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-to-an-invalid-element.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-to-g.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/link-to-use.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 16
+     },
+     {
+      "test": "filters/feImage/preserveAspectRatio=none.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 23
+     },
+     {
+      "test": "filters/feImage/recursive-links-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/recursive-links-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/recursive-links-3.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/self-recursive.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/shared-with-objectBoundingBox-gradient.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/with-subregion-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 20
+     },
+     {
+      "test": "filters/feImage/with-subregion-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 20
+     },
+     {
+      "test": "filters/feImage/with-subregion-3.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/with-subregion-4.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/with-subregion-5.svg",
+      "match": true,
+      "pixels": 340,
+      "max": 135
+     },
+     {
+      "test": "filters/feImage/with-x-y-and-protruding-subregion-1.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/with-x-y-and-protruding-subregion-2.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feImage/with-x-y.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/feMorphology/source-with-opacity.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter/on-group-with-child-outside-of-canvas.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     },
+     {
+      "test": "filters/filter/with-transform-outside-of-canvas.svg",
+      "match": true,
+      "pixels": 0,
+      "max": 17
+     }
+    ]
+   },
+   "units": {
+    "backend": 355,
+    "builtin": 142,
+    "lowering": 0
+   }
+  }
+ }
+}
