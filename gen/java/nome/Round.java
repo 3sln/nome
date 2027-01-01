@@ -3444,6 +3444,139 @@ final class Round {
         }
         return 1;
     }
+    public static int rdKwOf(Port.Cells model, Port.Cells intr, int b, int kw, int avail) {
+        // Keyword `kw`'s content size for box `b`, `avail` the stretch-fit
+        // content size (-1 unknown: `max-content`'s).
+        int lo = Blocklayout.blInAt(intr, b, Blocklayout.blInMin());
+        int hi = Blocklayout.blInAt(intr, b, Blocklayout.blInMax());
+        int room = avail;
+        if (kw == Sizing.szKwMin()) {
+            return lo;
+        }
+        if (kw == Sizing.szKwMax()) {
+            return hi;
+        }
+        if (kw == Sizing.szKwFitArg()) {
+            int arg = Blocklayout.bmAt(model, b, Blocklayout.bmFitArg());
+            if (Blocklayout.bmIsBorderBox(model, b) == 1) {
+                arg -= Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()));
+            }
+            room = arg;
+        }
+        if (room < 0) {
+            if (kw == Sizing.szKwFitArg()) {
+                room = 0;
+            } else {
+                return hi;
+            }
+        }
+        if (lo > room) {
+            room = lo;
+        }
+        if (room > hi) {
+            return hi;
+        }
+        return room;
+    }
+    public static int rdKwBounds(Port.Cells model, Port.Cells intr, int b, int avail) {
+        // Box `b`'s keyword clamps written from its rows; 1 where one moved.
+        int code = Blocklayout.bmAt(model, b, Blocklayout.bmSizeKw());
+        int nkw = (code / 8) % 4;
+        int xkw = (code / 32) % 4;
+        int row = b * Blocklayout.bmStride();
+        int add = 0;
+        int moved = 0;
+        // Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`
+        // clamp, which that walk will take the edges off.
+        if ((Port.cellsAt(model, row + Blocklayout.bmBorderBox()) & 1) == 1) {
+            add = Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()));
+        }
+        if (nkw > 0) {
+            int v = rdKwOf(model, intr, b, nkw, avail) + add;
+            if (v != Blocklayout.bmAt(model, b, Blocklayout.bmMinInlineSize())) {
+                Tabledata.tdColdPut(model, row, Blocklayout.bmMinInlineSize(), v);
+                moved = 1;
+            }
+        }
+        if (xkw > 0) {
+            int v = rdKwOf(model, intr, b, xkw, avail) + add;
+            if (v != Blocklayout.bmAt(model, b, Blocklayout.bmMaxInlineSize())) {
+                Tabledata.tdColdPut(model, row, Blocklayout.bmMaxInlineSize(), v);
+                moved = 1;
+            }
+        }
+        return moved;
+    }
+    public static int rdKwSelfSized(Port.Cells boxes, Port.Cells facts, Port.Cells model, int b) {
+        // 1 where box `b`'s `fit-content` inline size is what its `auto`
+        // already is -- an atomic inline, a float, an out-of-flow box -- so
+        // only the keywords that are not shrink-to-fit are written for it.
+        if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow())) {
+            return 1;
+        }
+        if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
+            return 1;
+        }
+        if (Adjoin.afAt(facts, b, Adjoin.afFlow()) != 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdKeywordOne(Port.Cells model, Port.Cells boxes, Port.Cells facts, Port.Cells intr, Port.Cells widths, int b) {
+        // Box `b`'s keyword clamps and keyword inline size written from
+        // its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for
+        // the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor
+        // a box whose size is no longer `auto` or this pass's.
+        if ((Blocklayout.bmAt(model, b, Blocklayout.bmSizeKw()) == 0) || (Blocklayout.bmOrthoMode(model, b) >= 0)) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
+            return 0;
+        }
+        int avail = -1;
+        int kw = Blocklayout.bmKwInline(model, b);
+        if (b < Port.cellsLen(widths)) {
+            avail = Port.cellsAt(widths, b);
+        }
+        rdKwBounds(model, intr, b, avail);
+        if ((kw > 0) && ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmShrunk()) == 1))) {
+            if ((kw != Sizing.szKwFit()) || ((avail >= 0) && (rdKwSelfSized(boxes, facts, model, b) == 0))) {
+                int kwsize = rdKwOf(model, intr, b, kw, avail);
+                int used = Blocklayout.bmClampInline(model, b, kwsize);
+                if (used < 0) {
+                    used = 0;
+                }
+                Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmShrunk(), 1);
+            }
+        }
+        return 0;
+    }
+    public static int rdKeywordItems(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells widths) {
+        // Every flex and grid item's keyword size and clamps
+        // (`rd-keyword-one`) before their containers size them: a flex
+        // item's is its base size and clamps (css-flexbox-1 9.2 step 3), a
+        // grid item's no `auto` one to stretch (css-grid-2 6.2). Every other
+        // box's is `rd-shrink-inline-blocks`'s, which counts it.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+            if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+                int many = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+                int c = 0;
+                while (c < many) {
+                    int kid = Boxtree.bxKid(boxes, kids, b, c);
+                    if ((kid >= 0) && (kid < n)) {
+                        rdKeywordOne(model, boxes, facts, intr, widths, kid);
+                    }
+                    c += 1;
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int rdAtomicStride() {
         return 6;
     }
@@ -3478,8 +3611,9 @@ final class Round {
             Port.cellsPush(widths, Blocklayout.bmAt(model, b, Blocklayout.bmInlineSize()));
             // ONLY ITS OWN (D1240): an absolutely positioned box's
             // pre-solved width (`rd-abs-widths`) is that function's to redo.
+            // D2059: and a keyword size's, decided again below.
             if (Blocklayout.bmAt(model, b, Blocklayout.bmShrunk()) == 1) {
-                if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) {
+                if (((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) || (Blocklayout.bmKwInline(model, b) > 0)) {
                     Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Sizing.szAuto());
                 }
             }
@@ -3491,9 +3625,18 @@ final class Round {
             ratioBox += 1;
         }
         Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        // D2059: the keyword clamps first, which the sizes below meet.
+        b = 0;
+        while (b < n) {
+            if ((Blocklayout.bmAt(model, b, Blocklayout.bmSizeKw()) >= 8) && (Blocklayout.bmOrthoMode(model, b) < 0)) {
+                wrote += rdKwBounds(model, intr, b, Port.cellsAt(widths, b));
+            }
+            b += 1;
+        }
         b = 0;
         while (b < n) {
             int shrinks = 0;
+            int kw = Blocklayout.bmKwInline(model, b);
             // AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
             // S1): `float` blockifies, so a float's own OUTER is
             // block and this is the one place that has to ask
@@ -3505,6 +3648,19 @@ final class Round {
             }
             if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
                 shrinks = 1;
+            }
+            // D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,
+            // of any kind, empty too (its rows are nought): `fit-content`
+            // a block's or a flex or grid item's as an inline-block's `auto`
+            // (css-sizing-3 3.2), the others `rd-kw-of`'s. Not an
+            // out-of-flow box's `fit-content`, which is its `auto`.
+            // A table's is `tl-widths`' (`tl-one-width`).
+            if (kw > 0) {
+                if ((kw != Sizing.szKwFit()) || (Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1)) {
+                    if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itTable()) {
+                        shrinks = 2;
+                    }
+                }
             }
             // NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
             // placed as a block at its column's foot, so it fills the
@@ -3518,7 +3674,7 @@ final class Round {
                 shrinks = 0;
             }
             if (shrinks > 0) {
-                if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
+                if ((Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) || (shrinks == 2)) {
                     if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) + Blocklayout.bmAt(model, b, Blocklayout.bmShrunk())) > 0) {
                         int hi = Blocklayout.blInAt(intr, b, Blocklayout.blInMax());
                         int lo = Blocklayout.blInAt(intr, b, Blocklayout.blInMin());
@@ -3528,6 +3684,9 @@ final class Round {
                         // 3.5): its base and its annotations do not break.
                         if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itRubySegment()) {
                             lo = hi;
+                        }
+                        if ((kw > 0) && (kw != Sizing.szKwFit())) {
+                            used = rdKwOf(model, intr, b, kw, used);
                         }
                         if (used < lo) {
                             used = lo;
@@ -4202,8 +4361,15 @@ final class Round {
             if (((Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 1) && (Blocklayout.bmOrthoMode(model, box) < 0)) && ((Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) || (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1))) {
                 int ls = Layoutplans.mpEval(model, box, 102, wide, rdFxInset(rows, i, rdFxInlineStart(), rdFxInlineStartPct(), wide));
                 int le = Layoutplans.mpEval(model, box, 103, wide, rdFxInset(rows, i, rdFxInlineEnd(), rdFxInlineEndPct(), wide));
+                int akw = Blocklayout.bmKwInline(model, box);
+                int asize = Sizing.szAuto();
+                // D2059: a keyword width other than `fit-content` is its
+                // size (`rd-kw-of`), solved as a given `width` (10.3.7).
+                if ((akw > 0) && (akw != Sizing.szKwFit())) {
+                    asize = rdKwOf(model, intr, box, akw, -1);
+                }
                 if ((ls != Positioned.poAuto()) || (le != Positioned.poAuto())) {
-                    Positioned.poInline(wide, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Sizing.szAuto(), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), 0, Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), 0, poi);
+                    Positioned.poInline(wide, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), asize, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), 0, Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), 0, poi);
                     int used = Blocklayout.bmClampInline(model, box, Positioned.poSize(poi));
                     if (used < 0) {
                         used = 0;
@@ -4301,6 +4467,10 @@ final class Round {
                 }
                 if ((kid >= 0) && (Blocklayout.bmOrthoMode(model, kid) < 0)) {
                     Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Port.cellsAt(target, m));
+                    // D2059: a keyword base size flexed is no keyword's now.
+                    if (Blocklayout.bmKwInline(model, kid) > 0) {
+                        Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmShrunk(), 0);
+                    }
                     Layoutplans.mpOwned(model, kid, 0);
                     // THE FLEXED WIDTH IS THE USED ONE, a percentage
                     // `width` too (D1298; css-flexbox-1 9.7): left a
@@ -4526,6 +4696,9 @@ final class Round {
             ratioBox += 1;
         }
         Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        // D2059: a flex or grid item's keyword size and clamps first
+        // (`rd-keyword-items`).
+        rdKeywordItems(model, boxes, kids, facts, intr, widths);
         Port.Cells gridded = Port.newCells();
         int gb = 0;
         int rgb = 0;
@@ -7949,6 +8122,18 @@ final class Round {
         rdBhCopy(grown, pins);
         return rdBandsCount(out);
     }
+    public static int rdDeferredPast(Port.Cells placed, Port.Cells ix, int box, int page) {
+        // D2067: 1 when `box` has a placement and its first is on a page
+        // after `page`.
+        int fp = rdBixFirst(ix, box);
+        if (fp < 0) {
+            return 0;
+        }
+        if (rdFpAt(placed, fp, rdFpPage()) > page) {
+            return 1;
+        }
+        return 0;
+    }
     public static int rdPushProbeY(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells ix, int para, int page) {
         int child = para;
         int pos = 0;
@@ -7980,10 +8165,15 @@ final class Round {
             j = k - 1;
             while (j >= 0) {
                 int s = Boxtree.bxKid(boxes, kids, parent, j);
+                // D2067: a float placed first on a page after this one was
+                // deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):
+                // stepped over. Any other float stops the walk, as before.
                 if (rdIsFloat(facts, model, s) == 1) {
-                    return -1;
+                    if (rdDeferredPast(placed, ix, s, page) == 0) {
+                        return -1;
+                    }
                 }
-                if (Adjoin.afAt(facts, s, Adjoin.afFlow()) != 1) {
+                if ((rdIsFloat(facts, model, s) == 1) || (Adjoin.afAt(facts, s, Adjoin.afFlow()) != 1)) {
                     j -= 1;
                 } else {
                     int plast = rdBixPlacedHi(ix, s) - 1;
@@ -8258,11 +8448,21 @@ final class Round {
                     owner = rdPushOwner(placed, boxes, kids, facts, model, ix, para);
                     alone = 1;
                 }
+                // D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS
+                // OWN. A float of an earlier sibling that did not fit the page
+                // before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a
+                // single pass lays the paragraph after it where its full-width
+                // lines fit, on the page before, beside nothing (flow 0's page-
+                // local fit; fuzz 120463's u38 after u37's right float). Read a
+                // round late the frame path broke it beside that float, it moved
+                // whole by its widows and stayed: the same fixpoint D2041 leaves.
+                // So a paragraph pushed by its widows (`alone`) is probed beside
+                // any float; an avoid box keeps D2001's own-float test.
                 if ((owner >= 0) && (pp >= 0)) {
                     int bp = rdBixFirst(ix, owner);
                     if (bp >= 0) {
                         int page = rdFpAt(placed, bp, rdFpPage());
-                        if ((page > 0) && ((rdFpAt(placed, bp, rdFpBlock()) == 0) && ((rdFpAt(placed, pp, rdFpPage()) == page) && (((rdBixPlacedHi(ix, owner) - rdBixPlacedLo(ix, owner)) == 1) && ((Fragment.frIsComplete(frags, rdFpAt(placed, bp, rdFpFrag())) == 1) && (((owner >= Port.cellsLen(probed)) || (Port.cellsAt(probed, owner) == 0)) && ((page <= Port.cellsLen(budget)) && (rdHoldsFloatOn(placed, ix, owner, page) == 1)))))))) {
+                        if ((page > 0) && ((rdFpAt(placed, bp, rdFpBlock()) == 0) && ((rdFpAt(placed, pp, rdFpPage()) == page) && (((rdBixPlacedHi(ix, owner) - rdBixPlacedLo(ix, owner)) == 1) && ((Fragment.frIsComplete(frags, rdFpAt(placed, bp, rdFpFrag())) == 1) && (((owner >= Port.cellsLen(probed)) || (Port.cellsAt(probed, owner) == 0)) && ((page <= Port.cellsLen(budget)) && ((alone == 1) || (rdHoldsFloatOn(placed, ix, owner, page) == 1))))))))) {
                             int y0 = rdPushProbeY(frags, placed, boxes, kids, facts, model, ix, owner, page - 1);
                             int pf = rdFpAt(placed, pp, rdFpFrag());
                             int pw = Fragment.frAt(frags, pf, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd()));
@@ -8448,6 +8648,22 @@ final class Round {
         }
         Port.cellsSet(brk, at + Blocklayout.blOrphans(), 1);
         Port.cellsSet(brk, at + Blocklayout.blWidows(), 1);
+        return 1;
+    }
+    public static int rdRelaxWould(Port.Cells brk, int box) {
+        // D2067: 1 where `rd-relax-rule3` would change `box` (it is in
+        // `brk` and its `orphans` or `widows` is above one), without the
+        // change.
+        if (box < 0) {
+            return 0;
+        }
+        int at = box * Blocklayout.blStride();
+        if ((at + Blocklayout.blWidows()) >= Port.cellsLen(brk)) {
+            return 0;
+        }
+        if ((Port.cellsAt(brk, at + Blocklayout.blOrphans()) <= 1) && (Port.cellsAt(brk, at + Blocklayout.blWidows()) <= 1)) {
+            return 0;
+        }
         return 1;
     }
     public static int rdBhFloatCount(Port.Cells a) {
@@ -8670,6 +8886,7 @@ final class Round {
         int n = rdBhRounds(hix);
         int relaxedIn = Port.cellsLen(relaxed);
         int lastRelax = -1;
+        int lastPin = -1;
         int found = -1;
         int pinned = 0;
         int j = Port.cellsAt(hix, 0);
@@ -8780,6 +8997,24 @@ final class Round {
                                 member = 1;
                             }
                         }
+                        // D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits
+                        // the same way, neither relaxed nor pinned: the pinned
+                        // paragraph's next layout moves it, as a relaxed one's
+                        // does (D1975), so its cycle may be the earlier one's alone.
+                        // A single sequential pass -- flow 0's page-local fit, which
+                        // pins the first and reads the later ones again from the
+                        // pages laid out after it -- relaxes it only if it still
+                        // cycles there (fuzz 120463: flow 0 pins box 25 and box 48
+                        // settles with rule 3; the frame path relaxed 48 in the step
+                        // that pinned 25, and settled elsewhere).
+                        if ((member == 0) && (lastPin >= 0)) {
+                            if (rdPhApart(ph, phx, found, n, lastPin, p) == 0) {
+                                if (rdRelaxWould(brk, p) == 1) {
+                                    member = 1;
+                                    floatsDiffer = 0;
+                                }
+                            }
+                        }
                         if (member == 0) {
                             if (rdRelaxRule3(brk, p) == 1) {
                                 Port.cellsPush(relaxed, p);
@@ -8804,6 +9039,7 @@ final class Round {
                     if (floatsDiffer == 1) {
                         int u = 0;
                         pinned += 1;
+                        lastPin = p;
                         while (u < rdBandsCount(union)) {
                             if (rdBhFrame(union, u) == 0) {
                                 rdBhPushRow(union, u, adds);
@@ -9879,6 +10115,14 @@ final class Round {
         return filled;
     }
     public static int rdFxSize(Port.Cells model, int box, int avail) {
+        // D2059: a keyword width other than `fit-content` is its written
+        // size, which no containing block changes (`rd-kw-of`).
+        int kw = Blocklayout.bmKwInline(model, box);
+        if ((kw > 0) && (kw != Sizing.szKwFit())) {
+            if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 0) {
+                return Blocklayout.bmInlineOf(model, box);
+            }
+        }
         if (Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) {
             return Sizing.szAuto();
         }
@@ -11684,13 +11928,18 @@ final class Round {
         // tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
         // containing block is not in that tree: the atomic does not hold the
         // box, and the static position must be carried through the atomic's
-        // flow placement. Horizontal pages only (a placement is physical).
-        if (Wm.wmVertical(mode) != 0) {
+        // flow placement. D2058: a placement is physical, read back to logical
+        // offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and
+        // `vertical-lr` pages, the parent in the page's mode; not a sideways one.
+        if ((mode == Wm.wmSidewaysRl()) || (mode == Wm.wmSidewaysLr())) {
             return 0;
         }
         int f0 = rdFirstIx(frags, fix, parent);
         int cb = Positioned.poContainer(parents, posn, box);
         if (f0 < 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f0, Fragment.ffMode()) != mode) {
             return 0;
         }
         if (Boxtree.bxAt(boxes, rdAtomicRoot(frags, links, pix, fix, parent), Boxtree.bfOuter()) != Display.otInline()) {
@@ -11706,6 +11955,31 @@ final class Round {
             steps += 1;
         }
         return 1;
+    }
+    public static int rdFpLogical(Port.Cells frags, Port.Cells flow, Port.Cells sizes, int next, int row, int mode, int block) {
+        // D2058: placement `row`'s fragment's logical inline (`block` 0) or
+        // block (1) offset on its page area, on a page of mode `mode`: a
+        // placement is the fragment's physical corner (`rd-place-descend`).
+        // `vertical-rl` measures the block axis from the area's right edge,
+        // the page's room wide, to the fragment's own.
+        int x = rdFpAt(flow, row, rdFpInline());
+        int y = rdFpAt(flow, row, rdFpBlock());
+        if (Wm.wmVertical(mode) == 0) {
+            if (block == 0) {
+                return x;
+            } else {
+                return y;
+            }
+        }
+        if (block == 0) {
+            return y;
+        }
+        if (mode == Wm.wmVerticalLr()) {
+            return x;
+        }
+        int f = rdFpAt(flow, row, rdFpFrag());
+        int fw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), Fragment.frAt(frags, f, Fragment.ffMode()));
+        return rdPageRoom(sizes, rdFpAt(flow, row, rdFpPage()), next) - (x + fw);
     }
     public static int rdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent, int mode) {
         // Row `i`'s static position re-read in the parent fragment it falls
@@ -11866,8 +12140,8 @@ final class Round {
             int ioff = rdCarryIx(frags, links, pix, fp, -1, 0);
             int q = 0;
             if (inatomic == 1) {
-                off = sb + rdFpAt(flow, fprow, rdFpBlock());
-                ioff = rdFpAt(flow, fprow, rdFpInline());
+                off = sb + rdFpLogical(frags, flow, sizes, next, fprow, mode, 1);
+                ioff = rdFpLogical(frags, flow, sizes, next, fprow, mode, 0);
             }
             while (q < fpage) {
                 off += rdPageRoom(sizes, q, next);
@@ -11921,8 +12195,8 @@ final class Round {
                     int ci = rdCarryIx(frags, links, pix, fp, cbk, 0);
                     int cbb = rdCarryIx(frags, links, pix, fp, cbk, 1);
                     if (inatomic == 1) {
-                        ci = rdFpAt(flow, fprow, rdFpInline()) - rdFpAt(flow, cbrow, rdFpInline());
-                        cbb = rdFpAt(flow, fprow, rdFpBlock()) - rdFpAt(flow, cbrow, rdFpBlock());
+                        ci = rdFpLogical(frags, flow, sizes, next, fprow, mode, 0) - rdFpLogical(frags, flow, sizes, next, cbrow, mode, 0);
+                        cbb = rdFpLogical(frags, flow, sizes, next, fprow, mode, 1) - rdFpLogical(frags, flow, sizes, next, cbrow, mode, 1);
                     }
                     if (ltr == 1) {
                         Port.cellsSet(rows, at + rdFxInlineHypo(), (si + ci) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart()));

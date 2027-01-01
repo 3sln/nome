@@ -1696,7 +1696,7 @@ internal static class Textpass {
                                 }
                             }
                             if (TpShrinks(boxes, facts, model, box) == 1) {
-                                int inner = Intrinsic.InInner(boxes, kids, facts, model, intr, box, field);
+                                int inner = Intrinsic.InAtomicInner(boxes, kids, facts, model, intr, box, field);
                                 int want = Intrinsic.InOuter(model, box, inner);
                                 int delta = want - Shape.ShAdvanceAt(buf, j);
                                 if (delta != 0) {
@@ -1760,8 +1760,8 @@ internal static class Textpass {
             int fb = Port.CellsAt(owner, i);
             if (Port.CellsAt(cps, i) == Para.PaObject()) {
                 if (Para.PaFloatBox(facts, model, fb) == 1) {
-                    int fmin = Intrinsic.InInner(boxes, kids, facts, model, intr, fb, Intrinsic.InMin());
-                    int fmax = Intrinsic.InInner(boxes, kids, facts, model, intr, fb, Intrinsic.InMax());
+                    int fmin = Intrinsic.InAtomicInner(boxes, kids, facts, model, intr, fb, Intrinsic.InMin());
+                    int fmax = Intrinsic.InAtomicInner(boxes, kids, facts, model, intr, fb, Intrinsic.InMax());
                     int omin = Intrinsic.InOuter(model, fb, fmin);
                     if (omin > pmin) {
                         pmin = omin;
@@ -3040,6 +3040,12 @@ internal static class Textpass {
                 size = 0;
             }
         }
+        // D2061: AND ITS SIZE IS THE ONE `min-width` AND `max-width` GIVE
+        // (CSS 2.1 10.4), as layout draws it (`bl-inline-size`): the line
+        // advanced by the authored `width` alone, so `width: 100px;
+        // max-width: 14px` left an 86px hole after the box and `width: 0;
+        // min-width: 14px` drew the next text over it.
+        size = Blocklayout.BmClampInline(model, b, size);
         if (Sizing.SzIsAuto(ms) == 1) {
             ms = 0;
         }

@@ -3495,6 +3495,10 @@ func mgAnyShrinks(boxes *port.Cells, model *port.Cells) int32 {
 		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
 			return 1
 		}
+		// D2059: or a box with an intrinsic size keyword (`rd-shrink-inline-blocks`, `rd-keyword-items`).
+		if blocklayout.BmAt(model, b, blocklayout.BmSizeKw()) != 0 {
+			return 1
+		}
 		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (inner != display.ItFlow()) {
 			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
 				if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {

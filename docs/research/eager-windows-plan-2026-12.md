@@ -9992,3 +9992,627 @@ no FAIL.
 - A ruby in an inline-block does not count toward its shrink-to-fit (the
   ruby containing-block test's wrappers are nought wide).
 - `rd-static-in-atomic` is for horizontal pages only.
+
+## 67. Hunt 90000's untriaged whole renders, a fresh hunt, and an outline title's `start` (D2053-D2055)
+
+§53.5 left five whole renders of the slot and shadow hunt not judged: the
+rounds limit on 90102, 90204, 90428 and 90938, the 300 s stage limit on
+90185. Re-checked on main 0ceec364f (after D1993-D1995, D2001, D2030,
+D2041/D2042 and D2050's reruns), each whole on the Go arm.
+
+### 67.1 The rounds-limit seeds: the budget, not a missed cycle
+
+All four still reach the limit at 8 and converge given rounds, on the same
+bytes at every larger limit. Each is on the frame path (`:nth()`, a named
+page, page groups, `named-size`). A scratch probe printed each round's
+state (`fr-box-state` plus the band digests), what changed against the
+round before, and the relaxations, pins and probes:
+
+* 90102: 17 rounds, no cycle, no relaxation, no pin, no probe. The rounds'
+  first changed box walks forward through the document (76, 103, 120, 245,
+  2108, 2665, 3483, ... 5163): the frame path corrects a paragraph's lines
+  a round after the floats beside it move (SPEC 2.2.1), so each round
+  settles a stretch and the next stretch reads bands a round stale. A long
+  transient (§36.4's second class).
+* 90204: 9 rounds. A two-state cycle (box 5890 on page 68 or 69, the bands
+  of 1957-1963) at rounds 4-5, seen at 6 (the earliest a repeat can be),
+  relaxed there (rule 3, D1916); the relaxed paragraph's break reaches the
+  state a round later, settled at 9.
+* 90938: 11 rounds. The same at rounds 4-7 (settled state at 8, needing 9 to
+  confirm), then D1967's probe at 9 leads back to it at 10 (`probe-base`
+  restarts the budget there).
+* 90428: 27 rounds. A local two-state cycle (boxes 1637-1946, pages 36/37)
+  from round 6 is not a repeat of the whole state until the transient
+  elsewhere ends (round 14); relaxed there, settled at 16; the probe at 17
+  (nine paragraphs' rows) moves pages from page 5 on and the loop walks back
+  to round 16's state at 26.
+
+Nothing here is a cycle the history misses or a probe that loses its
+answer: each is the frame path's one-round-late correction run long, as
+§36.4's documents. D1969 keeps the limit at 8 (every round a whole
+re-layout; the error names `NOME_LIMIT_ROUNDS`), so these stay the budget's
+answer; not changed. Two leads, not built: a paragraph's own two-state
+cycle could be judged while the rest of the document still moves (90428
+would relax 6 rounds sooner -- `rd-bands-step-pages`' page test already
+says when that is safe), and a probe that walks back to the state it
+started from costs its rounds for nothing.
+
+### 67.2 90185: a multicol measured whole twice a page (D2053)
+
+Not a hang but quadratic: the spine is `<ol style="columns: 2">` (1,331
+items, nested `column-count: 2` items, `float: top; float-reference:
+column` floats). A Go CPU profile and a probe in `bl-multicol` showed the
+spine measured with no room twice a page (the parent's capped measure,
+D1064) and each measure balancing every column of all its rest (~25 runs of
+`bl-mc-run`, each running every nested multicol's own search). D1652's cut
+(`bl-mc-cut`) answers such a measure in one capped column, but refused it
+in any document with a page float (`bl-pf-metadata`). A hand repro (a
+2-column `ol`, one column float at item 5): 100/200/400/600 items 0.1, 0.4,
+3.0, 3.6-8.3 s; without the float 0.1 s at 600.
+
+The bound (`ncol x hi >= tp - (ncol - 1) x mp`) holds with column floats: the
+cut's single unbounded column lays a column float out at its place, the
+balanced columns hold it whole in one of them, both count its size once, and
+a measure with no room defers nothing past its last column. A
+`float-reference: page` float reserves room on a page the cut's column has
+none of, so it still refuses. `bl-mc-floats-open` (kin, blocklayout): 1
+where a float in the box's subtree whose reference is not the column is not
+yet placed (`fr-pf-placed`); floats outside the box, or placed on an earlier
+fragment, are no part of the measure. The first cut refused any unplaced
+float, column ones too: it helped only past the last one (the full 90185
+still over 600 s).
+
+Measured (Go, loaded machine): the repro at 600 items 3.6 -> 0.2 s, the
+same bytes; `90185 --only multicol,pfloat-column` (1,331 units) 328.5 s (the
+stage limit) -> 0.9 s; the engine row's 250/1,000-paragraph multicol with a
+column float every 50 projects 17.1x -> linear; the full 90185 over 600 s ->
+66 s. What is left of the 66 s is not this: `--only multicol,float-shape`
+(shape-outside floats in the spine) is 0.5/2.7/9.8 s at 330/660/1,331 units,
+the page-local fit (`pj-page-local`) laying the document out again from its
+first page for every paragraph it re-breaks under a column set (SPEC 2.2.1:
+an ancestor outside normal block flow), so quadratic in such paragraphs. By
+design; not changed here (left, 67.6).
+
+### 67.3 The hunt (D2055)
+
+On 3ebcba0b5 + the D2054 rows (no layout change), remote run 52997507587:
+`eagerwin:--fuzz:--seeds:1000:--from:120000` (1,000 seeds, 225 windowed,
+105 through EW2's bytes, 1 failure, 24 whole renders failed) and
+`--from:121000 --with:tc-page` (213 seeds, 66 windowed, 1 failure, 7 whole
+renders failed). Each failure minimized (`fuzz-known.txt` `repro` rows,
+ROADMAP parking lot (aj)-(al)):
+
+* (aj) 120463, `--units 39 --only links,floats,widows` (ewfuzz's minimizer;
+  a unit-line ddmin with the flows differential cuts it to 12 sections, no
+  link left): the whole render's two flows differ. Flow 0's page-local fit
+  settles at round 2 with six pinned rows and nothing relaxed; the frame
+  path passes the same state at round 5 having relaxed box 48 (rule 3,
+  D1916) and, re-broken, settles elsewhere at round 6. A 150 mm right float
+  on a 154 mm page, `widows: 5; orphans: 3`. Not fixed: which rule (pin or
+  rule 3 first) is right for a union that is a member's rows needs the
+  D1764/D1916 rules read together.
+* (ak) 121720, `--units 375 --only target-text,floats,breaks,margins,vertical`:
+  reason 9 (a resumed window misses its token) on Go and Rust at 1-page
+  windows -- (t)'s symptom, a new cause; not traced.
+* (al) 120751 (`--units 218 --only footnote-area,footnotes,pfloat,flexgrid`,
+  ddmin: 4 rows) and 121320 (`--units 85 --only
+  named,named-size,leader,breaks,flexgrid`, ddmin: 3 rows): the WHOLE
+  render stops on D1952's internal check, a layout retreat repeats its own
+  pass. Both hold a `display: grid` table row; 121320 needs its
+  `break-inside: avoid`, a row's `::after` leader and a row on a page of
+  another size. Not traced.
+* 29 whole renders at the rounds limit (67.1's class; not judged, as
+  §36.4).
+
+### 67.4 An outline title's `string(…, start)` (D2054)
+
+§65.6 left the outline's reading unpinned: a bookmark label's `string(name,
+start)` takes each box's last page from its placements (`rd-box-last` in
+`ef-bookmarks`), the margin boxes from the fragments. Engine row `D2054
+outline: ...` (with few assignments and with four more): an `h2` with
+`bookmark-label: string(hd, start)` on page 1 behind the continued
+five-line paragraph, a boxless span assigning `b` there -- title `a`, and
+the margin box's `string(hd, start)` `a` (glyph 68); where the page's first
+element is the span, both `b`. Mutant: `ef-bookmarks` without
+`rd-box-last` (no last pages, the old reading): the title `b`, the margin
+box still `a` -- RED (2 of 2).
+
+### 67.5 Mutants, gates, inventory
+
+* `bl-mc-floats-open` answering as main did (any page float in the document
+  refuses; the engine run of the D1652 rows on main's blocklayout): the new
+  row `D1652 scale hunt: multicol columns with column floats (D2053)` 17.1x
+  against a 7.6x bound -- RED.
+
+Gates: run 53010452614 (base 0ceec364f, before the rebase onto e6ab240a5)
+and run 53016468848 on the rebased final tree (base e6ab240a5): `engine`,
+`unit`, `identity`, `limits`, `floats`, `multicol`, `pagefloat`,
+`pagecol`, `fragassert`, `driver`, `harnesses`, all 8 `eagerwin:--loop`
+groups, `eagerwin:--fuzz`, `eagerwin:--flows`, and `bb ci reach`'s
+(`positioned`, `absolute`, `bg-stream`, `bglazy`, `cascade`, `computed`,
+`shape`): PASS; the inventory 0 changed of 1,916 (no inventory input holds
+a multicol with column floats measured with no room), the four hosts
+agree. Locally on the rebased tree: `bb unit`, `bb limits`, `bb api-diff`,
+`bb eagerwin`: exit 0, no FAIL.
+
+### 67.6 Left
+
+* The rounds-limit seeds (67.1) and the hunt's 29: the budget (D1969).
+* Shape floats in a multicol spine: the page-local fit lays the document out
+  again from its first page per re-broken paragraph under a column set
+  (90185 whole 66 s).
+* (aj), (ak), (al): `repro` rows.
+
+## 68. §66.5's leftovers: a stretched or flexed grid at its final size, a kept `calc()` limit, a static box in an atomic on a vertical page; the ruby shrink-to-fit read (D2056-D2058)
+
+Traced on 0ceec364f with a scratch Go probe over the generated Go (glyph
+runs' first x,y on 400x100px pages, `font: 10px/12px`, as the engine rows
+read them).
+
+### 68.1 A grid that is a stretched or flexed item (D2056)
+
+css-flexbox-1 9.8 makes a flexed item's main size and a stretched item's
+cross size definite, and 9.4 step 11 lays the item out again at it; css-grid-2
+11 and 6.6 the same for a grid area. A grid that is such an item was laid out
+once at its content size and its fragment grown (`bl-flex-redo`: flex
+containers only), so its `auto` rows stayed at their content (12.8's stretch
+needs a definite size), its `fr` rows did not share it (12.7), `align-content`
+had no free space, and its items kept their content size: `z` at the end of a
+column flex item in a `flex: 1` grid of a 40px column at 9, at 37 with the
+grid's `height: 40px`. D2052 held such a grid only where an item had a kept
+percentage child.
+
+The fix lays the grid out again where a flex container is. `bl-relay-redo`
+answers for `bl-flex-relay`, `bl-grid-relay` and a flex row's window: a flex
+container as `bl-flex-redo` did, or a grid whose `height` is `auto`, whose
+final size differs from its content size, which is whole (its fragment
+complete, not a continuation: a continuation's rows are its fragment's, and
+`bl-grid-at`'s token cases are not `bl-grid-run`'s) and not a row subgrid.
+`bl-flex-again` runs such a grid through `bl-grid-run` with the forced size,
+which `bl-grid-own` reads where the run read a definite `height`: the
+flexible rows' definiteness (`gfdef`), the `fr` share, 12.6's free space
+(`bl-grid-maximise-in`), `align-content`'s own size, and the grid's own
+extent (no min/max clamp: the forced size is already clamped). A grid or
+flex item stretched to the rows is then laid out again in turn
+(`bl-grid-relay`). A flex row's line split across pages lays a grid item out
+at its content size as before (`wfx` is for flex containers only).
+
+The first try relayed a column's flexed grid that broke across pages, its
+continuation too: `bl-grid-run` read the continuation's row token past its
+rows (`index out of range`, engine's D1815 `flexed rest of grid`). Hence the
+whole-grid guard; mutant M10 below removes it.
+
+Cost: only where a grid is a stretched or flexed item sized otherwise than
+its content -- one more grid layout there, and the container's other items
+laid out again with it as for a flex container (D999). A 400-row document
+of flex rows each holding two `width: 100px` grids (999 pages): 1.74-1.81s
+against 1.70-2.95s on the base binary (noise; the projection dominates), the
+same document with blocks for grids 1.71-1.79s both.
+
+### 68.2 A kept `calc()` percentage minimum or maximum (D2057)
+
+D2046 kept a bare percentage `min-height`/`max-height` under a pending item
+(a stretched row item, a column's flexed item) and spent a `calc()` one:
+what `calc()` adds is in the limit's cell (`bm-min-block`/`bm-max-block`),
+which is also the meantime value, so keeping the percentage left a
+meantime minimum of the add alone or lost it. `min-height: calc(50% +
+2px)` was spent nought (`z` at 9 where `22px` gives 31), `max-height:
+calc(50% + 1px)` `none` (39 for 31).
+
+Now `bm-kept-add` stashes the add in `bm-abs-min-add`/`bm-abs-max-add` (the
+cells a spent percentage leaves its add in, D2027), marks it with bit
+1048576 or 2097152 of `bm-border-box`, and sets the cell nought or `none`,
+as a spent one's (CSS 2.1 10.7); the percentage stays kept. Before the walk
+reads a kept limit (`bm-resolve-blocks-in`), `bm-kept-add-back` puts the
+add back in the cell, so the resolving walk adds it as before and a walk
+that keeps it again stashes it again. `bm-spend-pending` leaves the
+meantime values. Under `border-box` the kept edges come off as for a bare
+one.
+
+### 68.3 A static box in an atomic on a vertical page (D2058)
+
+`rd-static-in-atomic` (D2051) returned nought on any vertical page: a
+placement (`rd-fp-*`) is the fragment's physical corner, which D2051 read as
+the inline (x) and block (y) offsets. On `vertical-rl` and `vertical-lr`
+pages `TT` after `x` in an inline-block sat in the first line's column
+(390,20 and 2,20 with `text-orientation: upright`; in a span, 366,42 and
+26,42), and alone in an empty inline-block at the page's corner. `rd-fp-logical`
+reads a placement back: horizontal x/y; vertical inline y, block x on
+`vertical-lr` and, on `vertical-rl`, the page's room less the fragment's
+right edge (`rd-place-descend` measures that page from its area's right
+edge). Differences between two placements on one page (the in-flow
+containing block's case) cancel the room. Not on `sideways-*` pages (their
+inline axis runs bottom to top there) nor where the parent's fragment is not
+in the page's mode (orthogonal): those still answer nought.
+
+### 68.4 A ruby in an inline-block: not a bug (no decision)
+
+§66.4 read `contain-paint-ignored-cases-ruby-containing-block-001`'s wrappers
+as nought wide because a ruby is not counted in an inline-block's
+shrink-to-fit. It is counted: `a<inline-block><ruby>XY<rt>z</rt></ruby></inline-block>b`
+puts `b` where an inline-block holding `XY` does (18,9), a wide annotation
+(`X` over `zzzzzz`) where the bare ruby does (20), in `rb`, `rbc`, `rtc`
+and `rt` forms. The wrappers are nought because each holds only an
+`&emsp;` (in `rt`, `rtc`, `rb`, `rbc`): U+2003 is an other space separator
+at the end of the line, which css-text-3 4.1.3 hangs under `white-space:
+normal` and 8.2 leaves out of the intrinsic sizes. The same without ruby:
+`a<inline-block>&emsp;</inline-block>b` puts `b` at 5 (as an empty one),
+`W&emsp;` as `W` (15); with `white-space: pre` the em space counts (15).
+No change.
+
+Seen on the way, not fixed (parking lot):
+
+- An intrinsic `width` keyword (`min-content`, `max-content`,
+  `fit-content`) on an inline-block, a float or a flex item takes no room in
+  its line or its container: `a<inline-block style="width:min-content">XY</inline-block>b`
+  draws `b` at 5 (at 18 for `width: auto`), a `width: min-content` float
+  lets `b` sit at 0, a flex item of that width lets the next item start at 0.
+  D2051's textinput probes are this (they lay out, the line does not make
+  room).
+- A `minmax(10px, 30px)` row in a 60px grid (`align-content: start`) is
+  12px, its item's content, where 12.4 makes its base 10px and 12.6 grows it
+  to its 30px limit (`z` in the next row at 21, not 39); also at `height:
+  60px`, so not D2056's.
+
+### 68.5 Rows, mutants, gates
+
+Rows (kin/scripts/engine.go): D2056 the eight forms against the grid at the
+explicit height (a column's flexed grid, a stretched row item,
+`align-content: end`, `1fr 1fr`, a 10px row gap in a 60px column, a grid in
+a stretched grid, a grid in a 40px grid area, `align-content: start`), and
+the two indefinite forms (an `auto`-height column's `flex: 1` grid, a row
+item under `align-items: flex-start`) against a grid that is no item; D2057
+the four `calc()` forms (plus, a maximum, minus, `border-box`) in a column
+and a row against their lengths; D2058 `vertical-rl` and `vertical-lr`, after
+`x` and on a relative block, against a span.
+
+Mutants, each in a throwaway worktree off the code commit (removed after),
+run remotely (`engine:D205`, M10 `engine:D1815`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `bl-relay-redo` answers 0 for a grid | 53006429737 | D2056 |
+| M2 `bl-grid-own` ignores `forced` | 53006475974 | D2056 |
+| M3 `align-content`'s own size not the forced one | 53006521524 | D2056 |
+| M4 the `fr` share from `bl-grid-definite` | 53006574378 | D2056 |
+| M5 `gfdef` from `bl-grid-definite` | 53006624187 | survived, an equivalent mutant: the definite `fr` share (M4's) re-sizes every flexible row from the same size afterwards, as under a `height` (same glyphs in twelve `fr`/`max-height`/implicit-row forms, local probe) |
+| M6 a `calc()` limit spent (no `bm-kept-add`) | 53006672510 | D2057 |
+| M7 no `bm-kept-add-back` | 53006723769 | D2057 |
+| M8 `rd-fp-logical` reads every page as horizontal | 53006776272 | D2058 |
+| M9 `vertical-rl` read as `vertical-lr` | 53006817532 | D2058 |
+| M10 no whole-grid guard in `bl-relay-redo` | 53006870347 | D1815 (index out of range) |
+
+Gates: run 53007905933 (base 0ceec364f, the code commit before the D1407
+row below): every gate PASS but `engine` -- `unit`, `identity`, `limits`,
+the grid and flex gates (`gridplace`, `gridtrack`, `gridline`, `gridgap`,
+`subgrid`, `flexline`, `flexcross`, `flexmain`), `linebox`, `driver`,
+`harnesses`, all 8 `eagerwin:--loop` groups, `eagerwin:--fuzz`,
+`eagerwin:--flows`, `bb ci reach`'s (`positioned`, `absolute`, `bg-stream`,
+`bglazy`, `cascade`, `computed`, `shape`), `fragassert`, `driverboxtree`,
+`driverrows`, `driverdocs` (cascade, computed), `check`, `values`, `tables`,
+`running`, `pagebox`, `xref`, `footnote`, `logical`, `automin`, `multicol`;
+the inventory 1,916 inputs, 0 changed, the four hosts agree. `engine` (8,108
+of 8,109) failed D1407's `subgrid rows: (control) its own rows without
+subgrid`: a grid item spanning the parent's two `auto` rows (50px and 10px)
+whose own rows are its 20px and 30px items. Stretched to its 60px area it is
+now laid out at that definite height, and its two `auto` rows share the 10px
+(12.8): its second item at 25px, not 20px. The row pinned the old
+content-sized rows; it now reads 25px (`1600`). Run 53013353720 on the final tree
+(code commit 09f829c31): `engine` 8,109 of 8,109 and `subgrid` PASS.
+Locally on the final tree: `bb unit`, `bb limits`, `bb api-diff`, `bb
+eagerwin`: exit 0, no FAIL. (The first remote attempt, 53006226653, was
+cancelled: `bm-kept-add-back` read `model` twice in one call, which Rust
+refuses (E0499); bound to a local.)
+
+### 68.6 Left
+
+- PageOf has no fragment of a box an offset carries past its containing
+  block's first page (§66.5, unchanged).
+- A grid item of a flex row's line split across pages, and a grid that broke
+  or is a continuation, is not laid out again at its final size.
+- `rd-static-in-atomic` on `sideways-*` pages and for an orthogonal parent.
+- The intrinsic `width` keyword on an atomic, float or flex item, and the
+  `minmax()` row, above.
+
+## 69. §68.6's two finds: an intrinsic size keyword is its content's size, a grid row with a length maximum grows to it; an atomic inline's advance clamped (D2059-D2061)
+
+### 69.1 An intrinsic size keyword (D2059)
+
+css-sizing-3 3.2: `min-content`, `max-content`, `fit-content` and
+`fit-content(<length-percentage>)` on `width`, `min-width`, `max-width` are
+the box's content's sizes. The grammar accepted them and `ul-eval-text`
+evaluated them as nought: `a<span style="display:inline-block;
+width:min-content">XY ab</span>b` drew `b` at 5, not 18; a float or a flex
+item the same; a block's `max-width: max-content` collapsed it;
+`fit-content(50%)` panicked in `abs-length-split` (a percentage kept for the
+second walk that was no length).
+
+The fix, in four places:
+
+- READ (`usedlen`): `ul-size-kw-at` names the keyword (`kwt-size-keyword`,
+  ASCII folded; `fit-content(` ... `)` by its name and closing parenthesis).
+  `ul-eval-slot` gives a keyword an invalid value for the four inline slots,
+  `fit-content(L)`'s argument evaluated as a length; `ul-size`/`ul-min`/
+  `ul-max` read it as `auto`/nought/`none`; `ul-close-node` keeps no
+  percentage for one.
+- RECORD (`layoutfill`): `bm-size-kw` (cold field 60) holds the size's,
+  minimum's and maximum's keyword, `bm-fit-arg` (61) `fit-content(L)`'s
+  length. Not for a replaced element (its natural size is `auto`'s).
+- SIZE (`round`): `rd-kw-of` is the keyword's size from the box's intrinsic
+  row (min-content, max-content, `fit-content(L)` clamped between them, `L`
+  of the `box-sizing` box); `rd-kw-bounds` writes keyword clamps.
+  `rd-shrink-inline-blocks` sizes every non-table box with a keyword width
+  (an atomic, float or out-of-flow box's `fit-content` is its shrink-to-fit,
+  a block's and an item's instead of stretching), marking it shrunk so the
+  loop decides it again; `rd-keyword-items` does a flex or grid item's before
+  its container lays it out (its base size, css-flexbox-1 9.2; no `auto` to
+  stretch, css-grid-2 6.2), not counted in `rd-flex-widths`' tracks.
+  `rd-flex-lines` clears the shrunk mark once flexed. `rd-abs-widths` and
+  `rd-fx-size` solve an absolutely positioned box's keyword as a given
+  `width` (10.3.7). `tl-one-width` takes a table's from its columns' minimum
+  or maximum (`fit-content` is `auto`'s already).
+- CONTRIBUTE (`intrinsic`): `in-own-said` reads a keyword box's own size as
+  `auto`, so its intrinsic row is its content's, not the size written from
+  it (css-sizing-3 5.2: the keyword's contribution is that row).
+  `mg-any-shrinks` counts a keyword box. In a paragraph's measure
+  (`tp-atomics-to`, the float fold) `in-atomic-inner` gives a keyword
+  inline-block or float its keyword's size for both contributions, from its
+  content: a `min-content` inline-block in a `max-content` float or flex item
+  had been measured at its own max-content (`b` at 33, not 19), a
+  `max-content` one in a `min-content` float at its min-content (13, not
+  27). Found by mutant M9 surviving (below): no row nested keywords.
+
+In the block axis a keyword is the automatic size (`height: min-content` is
+`auto`), a minimum's nought and a maximum's `none`. Before, a `max-height`
+keyword collapsed the box to nought. Chrome clamps `height: 50px;
+max-height: min-content` to the content height; left (§69.5). `fit-content()`
+of a percentage is `fit-content`.
+
+### 69.2 A grid row with a length maximum (D2060)
+
+css-grid-2 12.4: a fixed maximum is the growth limit; 12.6: positive free
+space is distributed equally to all tracks, frozen at their limits. D1846's
+`bl-grid-maximise-rows` grew only split rows (an `auto` minimum with an
+intrinsic maximum), so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed
+at their item's 12px in a 60px grid (`z` at 21, not 39). `bl-grid-grows`
+takes every non-flexible row with a length maximum too, `bl-grid-limit` its
+length. Without a definite height or maximum `bl-grid-maximise-in` had
+returned nought; the grid is sized under a max-content constraint, the free
+space infinite (12.6), so every such row is set to its limit
+(`bl-grid-maximise-rows` with -1). Columns were right (`gt-maximise`);
+`fit-content(30px)` and `minmax(min-content, max-content)` rows already are
+their content (their limits).
+
+### 69.3 An atomic inline's advance (D2061)
+
+Found on the way: `tp-atomic-width` advanced the line by the authored
+`width`, unclamped, while layout drew the clamped box -- `width: 0;
+min-width: 14px` drew `b` over the box (at 5), `width: 100px; max-width:
+14px` left an 86px hole. Now clamped (`bm-clamp-inline`, CSS 2.1 10.4).
+Not caused by D2059; it shows because a keyword minimum is now a clamp.
+
+### 69.4 Rows, mutants, gates
+
+Rows (kin/scripts/engine.go, each form against an equivalent explicit one):
+D2059 fifteen forms -- `min-content` on an inline-block, a float, a flex item
+against `XY<br>ab`; `max-content` on an inline-block and a no-shrink flex
+item in a 20px box against `white-space: nowrap`; a block's `min-content`,
+`max-content`, `fit-content`, `max-width: max-content`/`min-content`,
+`fit-content(50%)` with `margin-left: auto` against right floats;
+`fit-content(25px)` against `max-width: 25px`; `width: 0; min-width:
+max-content` against `nowrap`; a table's `min-content`/`max-content` against
+`XY<br>ab` and `nowrap` tables; a grid item; an absolute box at `right: 0`;
+`height: min-content` against `auto`; and three nested ones (a
+`min-content` inline-block in a `max-content` float and flex item, a
+`max-content` one in a `min-content` float) against `auto` forms. B14's Thai
+`width: min-content` row pinned the nought width (every break opportunity
+taken, `ที่|มี`); it now compares with a `width: 1px` table cell's lines
+(its min-content width, css-tables-3 3.9), where `ที่มี` fits. D2061 `width: 0; min-width: 14px`,
+`width: 100px; max-width: 14px`, an empty `min-width: 14px` against `width:
+14px`. D2060 `minmax(10px, 30px)` at a 60px and an `auto` height,
+`minmax(auto, 30px)` both ways against `30px`; two `minmax(10px, 30px)` rows
+and an `auto` one in 50px against `19px 19px` (18px free shared, 9 each);
+controls a column, `fit-content(30px)`, `minmax(min-content, max-content)`.
+Laws: `test-size-keywords` (usedlentest), the min-content slot `auto`, the
+arenas 86, the keyword tables 80.
+
+Mutants, each in a throwaway worktree off the code commit (M1-M10 0fb1c31d5,
+M9 again and M11 17020dca4), in the kin source, run remotely
+(`engine:D20`). A first batch put the mutants in `gen/go` alone; the
+engine script emits before it builds, so a fresh worktree (no
+`.emit-stamp`) rebuilt `gen/` from the unmutated source and two of them
+"survived" (runs 53038863787, 53039085291); discarded, every mutant redone
+in `kin/`.
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `ul-size-kw-at` answers none | 53041061580 | D2059 |
+| M2 `rd-keyword-items` does nothing | 53041092884 | D2059 |
+| M3 `rd-kw-of` reads `min-content` as `max-content` | 53041120808 | D2059 |
+| M4 `tl-one-width` ignores the keyword | 53041152558 | D2059 |
+| M5 `rd-abs-widths` solves a keyword width as `auto` | 53041181474 | D2059 |
+| M6 `bl-grid-grows` leaves a length maximum's row | 53041210267 | D2060 |
+| M7 an `auto`-height grid's rows not grown | 53041238964 | D2060 |
+| M8 `tp-atomic-width` unclamped | 53041267609 | D2059, D2061 |
+| M9 `in-own-said` reads the written size | 53041298739, 53045988752 | survived: the written size is the keyword's size of the same row, a fixpoint; it would differ only where a keyword box's content moves between rounds, which no form here does. Its first run is what found §69.1's nested contribution |
+| M10 `rd-fx-size` ignores the keyword | 53041331036 | D2059 |
+| M11 `in-atomic-inner` is `in-inner` | 53046026253 | D2059 (nested) |
+
+Gates: run 53052894104 on the final tree rebased on main ee36dba27 (code
+commits 334746e8e, 0d28476c0): every gate PASS -- `engine`, `unit`,
+`identity`, `limits`, the grid and flex gates (`gridplace`, `gridtrack`,
+`gridline`, `gridgap`, `subgrid`, `flexline`, `flexcross`, `flexmain`),
+`linebox`, `automin`, `driver`, `harnesses`, all 8 `eagerwin:--loop` groups,
+`eagerwin:--fuzz`, `eagerwin:--flows`, `bb ci reach`'s (`positioned`,
+`absolute`, `annot`, `bg-stream`, `bglazy`, `blend`, `cascade`, `color`,
+`computed`, `counters`, `cssparse`, `driverrows`, `fontface`, `fontmatch`,
+`fontpick`, `fontrun`, `imageset`, `lines`, `namedpage`, `pagesel`,
+`pdfimage`, `selectors`, `shape`, `softmask`, `supports`, `values`),
+`fragassert`, `driverboxtree`, `driverdocs` (cascade, computed), `check`,
+`tables`, `running`, `pagebox`, `xref`, `footnote`, `logical`, `multicol`
+(`jp2` not run: it fails on the runner on main). Locally on the rebased
+tree: `bb unit`, `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no FAIL.
+Earlier runs: 53038544043 (0fb1c31d5: all PASS but `engine`'s B14 Thai
+`min-content` row, rewritten above), 53046090556 (17020dca4, cancelled:
+its `driverrows` runner hung past an hour; the same gate passed in 53052894104
+on the same code).
+
+Inventory (data/d2059/inventory-summary.json): 1,916 inputs, 5 changed, the
+four hosts agree. Each uses `width: min-content`, which was nought and is now
+the content's min-content width; before/after PDFs compared:
+
+- `test/acceptance/textinput/probes.html`: the `min-*` and `space-*`
+  `width: min-content` inline-block probes, which broke at every letter in a
+  nought-wide box: `min-break-word` and `min-nowrap` are now `AAAA` on one
+  line (`overflow-wrap: break-word` does not lower min-content, css-text-3
+  5.5), `min-anywhere` stays a letter a line (it does).
+- `test/driver/render/doc.html`: the `width: min-content; max-width: 150px`
+  block (`and a` on one line, no longer a word a line); the rest of the page
+  moves up by the lines it saved.
+- `test/wpt/css/css-multicol/multicol-width-004.html`: the bordered
+  `width: min-content` multicol is its content's 100px, not nought (same
+  glyphs; WPT expects 80px and 150px, a multicol's own min-content -- §69.5).
+- `test/wpt/css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html`
+  and its reference: the bordered `width: min-content` boxes are their
+  longest word wide, not nought (same glyphs).
+
+### 69.5 Left
+
+- `max-height`/`min-height` keywords against an explicit `height` (Chrome
+  clamps to the content height; css-sizing-3 3.2 makes the block-axis
+  keywords the automatic size, so nome's `none` is defensible).
+- `fit-content(<percentage>)` read as `fit-content`.
+- A keyword inside a shrink-to-fit parent reads the parent's width of the
+  pass before (decided again by the loop, at most 4 rounds).
+- A multicol's own min-content width (css-multicol-1: its column width, not
+  its content's; multicol-width-004 expects 80px, nome gives 100px).
+- M9 (`in-own-said`) survives: no form moves a keyword box's content between
+  rounds.
+
+## 70. The hunt's (al), (ak), (aj): an anonymous cell's mixed children, a float in an orthogonal root, a pin before a relaxation (D2065-D2067)
+
+§67.3 left three `repro` rows. Each traced on the Go arm (scratch probes in
+`bl-layout-body`, `pl-tok-matches`, `pj-unsettled-cuts`,
+`rd-bands-step-pages`, `pj-page-cands-x`, `rd-avoid-probe-drops`).
+
+### 70.1 (al) 121320 and 120751: an anonymous cell holding lines and a block (D2065)
+
+Both minimize to a `<tbody>` whose first child is a `display: grid` `<tr>`
+(121320: three rows; 120751: four). The grid row is no table box, so the
+white space before it survives stage one of css-tables-3 2.2.1 (its
+neighbour is not a table-non-root box) and stage two wraps the run --
+the white space and the grid -- in one anonymous row and cell. `wrap-into`
+attached the run with `attach-run`, as a run already grouped, so the cell
+had an inline child (the text) and a block child (the grid): CSS 2.1
+9.2.1.1's anonymous block was never made. The text pass gave the cell
+lines; `bl-layout-body` walked its block child as well, deferred the grid
+(taller than the room, `break-inside: avoid` in 121320), retreated to
+child 1, and the capped pass -- whose `bl-capped` still takes the first
+attached child -- deferred it again: retreat 1 from upto 1, D1952's check.
+Not the check's fault, and not a walk to teach about mixed boxes: the box
+tree was wrong. `wrap-into` now attaches with `attach-grouped` (kin,
+boxtree): the cell's inline run gets its anonymous block. A table or a row
+holds only table boxes after `table-fix`, so grouping changes nothing there.
+121320's minimized document now renders exactly as the same document
+without the white space.
+
+Fixtures: boxtree row `an anonymous cell around an inline and a block
+groups them (D2065)` (`<div class=t>x<p>y</p></div>`, `.t{display:table}`:
+`anon-cell[anon['x']|p['y']]`); engine rows `D2065 an anonymous cell's
+children are grouped` over docs/research/data/d2065 (the two minimized
+documents render); `fuzz-known.txt` `fixed` rows 120751 and 121320 (were
+`repro`). Mutant `wrap-into` back to `attach-run`: `bb boxtree` 135 of 136
+(the new row), engine D2065 rows RED.
+
+### 70.2 (ak) 121720: traced, not fixed (D2066)
+
+Minimized to three units (docs/research/data/d2066/vertical-float-121720.html):
+a paragraph, one with `break-before: page`, and a 40 mm `writing-mode:
+vertical-rl` box holding a left float and text. The 1-page loop's window
+anchored at the forced break meets reason 9 on its second attempt: its own
+anchor record has the footnote queue -1, `pl-token-ahead`'s mark, set by
+`pj-unsettled-cuts` (D1991): box 12 (the vertical box's text) is read
+against a row its placements do not give. The cause is the rows: a float
+inside an orthogonal flow root banded in the page's axes (the row's block
+range 17 mm is the float's height, its inline size in `vertical-rl`), so
+round 0 gives a row, round 1, broken against it, gives none, and the
+two-state cycle is pinned (D1069) to the union. The whole render draws the
+float over the vertical text. The window before cut at the forced break
+without the vertical box in it, so the mark lands on a record already
+committed. Fixing it is banding a float inside an orthogonal root in that
+root's own mode (`rd-para-bands-at` and the text pass's line windows for a
+turned root) -- writing-mode work, not a window rule; left as the `repro`
+row, its description now the cause.
+
+### 70.3 (aj) 120463: which rule wins, and the frame path made to find it (D2067)
+
+D1764 (flow 0's page-local fit) and D1916 (the frame path) state one rule:
+in a cycle, a paragraph whose union is no member's rows drops rule 3 first,
+else it is pinned. D1676 and D1993 add the order: flow 0 judges the first
+changed paragraph and lays the rest again after its refit; the frame path,
+which judges a whole cycle at once, relaxes a later paragraph only past a
+page the same in every member, and D1975 pins none after one it relaxed.
+The answer for 120463 is the single sequential pass's (as D2041): flow 0's.
+Two causes, each its own document:
+
+* The 12-unit cut (data/d2067/pin-then-relax-120463.html): the frame path's
+  cycle (rounds 2-4) pinned box 25 (union a member's rows) and, in the same
+  step, relaxed box 48, whose rows changed only because 25's did; relaxed,
+  48 re-broke and settled elsewhere. Flow 0 pins 25 at round 1 and 48,
+  laid out after the pin, settles with its widows. D1993's test now applies
+  after a pin as after a relaxation (`last-pin`, `rd-relax-would`): a later
+  paragraph the pin may have moved, with no page between the same in every
+  member, is neither relaxed nor pinned in that step, and is judged again
+  if its cycle comes back. A paragraph whose rule 3 is already one is
+  pinned as before.
+* The 38-unit document (data/d2067/push-past-deferred-120463.html): u37 is
+  a right float that does not fit page 6 and is deferred to page 7; u38
+  after it (`orphans: 3; widows: 5`, three lines at full width) fits at page
+  6's foot on flow 0. The frame path, a round late, broke it beside the
+  float, four lines that its widows refuse to split, so it moved whole to
+  page 7 and stayed there: D2041's two fixpoints again. D2042's probe
+  refused it twice: `rd-push-probe-y` stops at any float sibling (here the
+  deferred u37, -1), and the float was not u38's own
+  (`rd-holds-float-on`). Now the walk steps over a float whose first
+  placement is past the page before (`rd-deferred-past`; any other float
+  still ends it), and a paragraph pushed by its widows (`alone`) is probed
+  beside any float; an avoid box keeps D2001's own-float test. The probe
+  drops u38's rows, the next round lays it at full width on page 6, it fits,
+  and the loop settles on flow 0's answer.
+
+Each document needs its own fix: with the wait off the 12-unit cut's
+flows differ and the 39-unit repro's agree; with the probe change off the
+39- and 38-unit documents differ and the 12-unit cut's agree (the cut
+dropped the units that defer u37's float). Frame path only: flow 0's bytes
+cannot change (every document here renders flow 0 byte for byte as
+before). SPEC 2.2.1 amended (a pin as a relaxation; the float need not be
+the paragraph's own).
+
+Fixtures: engine rows `D2067 ...` (flow 1's pins and relaxations and
+whether its PDF is flow 0's: `pins 1 relaxed 0 equal true`, `pins 0 relaxed
+0 equal true`); `fuzz-known.txt` 120463 a `fixed` row.
+
+### 70.4 Mutants, gates, inventory
+
+Mutants (each baked into gen/go and run through the engine rows): `wrap-into`
+with `attach-run` RED (both D2065 rows: the D1952 error; `bb boxtree` 135 of
+136); the pin wait off RED (the 12-unit row `pins 1 relaxed 1 equal false`);
+`rd-deferred-past` answering 0 RED and `alone` no longer exempt from the
+own-float test RED (the 38-unit row unequal).
+
+Gates: run 53061930891 on the code commit rebased onto dea403b9a: `engine`,
+`unit`, `identity`, `limits`, `floats`, `footnote`, `driver`, `harnesses`,
+`boxtree`, `driverboxtree`, `tables`, all 8 `eagerwin:--loop` groups,
+`eagerwin:--fuzz`, `eagerwin:--flows`, and `bb ci reach`'s (`bg-stream`,
+`bglazy`, `positioned`, `absolute`, `annot`, `cascade`, `color`,
+`computed`, `counters`, `cssparse`, `driverrows`, `fontface`, `fontmatch`,
+`fontpick`, `fontrun`, `imageset`, `namedpage`, `pagesel`, `selectors`,
+`shape`, `supports`, `values`): PASS. Inventory 1,916 inputs, 0 changed,
+the four hosts agree: no tracked input holds an anonymous cell with an
+inline and a block, or the two frame-path cycles. Locally: `bb unit`, `bb
+limits`, `bb api-diff`, `bb eagerwin`: exit 0, no FAIL.
+
+### 70.5 Left
+
+* (ak) 121720: a float inside an orthogonal flow root banded in the page's
+  axes (70.2).

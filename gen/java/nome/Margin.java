@@ -3264,6 +3264,10 @@ final class Margin {
             if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
                 return 1;
             }
+            // D2059: or a box with an intrinsic size keyword (`rd-shrink-inline-blocks`, `rd-keyword-items`).
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmSizeKw()) != 0) {
+                return 1;
+            }
             if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (inner != Display.itFlow())) {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
                     if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) {

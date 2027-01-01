@@ -627,6 +627,48 @@ func ulHasPctAt(t []byte, from int32, to int32) int32 {
 	return 0
 }
 
+func ulFitOpen(t []byte, from int32, to int32) int32 {
+	// Where `fit-content(`'s argument starts in `t`'s `from`..`to`
+	// (past its parenthesis), or -1.
+	var p int32 = from
+	for (p < to) && (port.BlobU8(t, p) != 40) {
+		p += 1
+	}
+	if p >= to {
+		return -1
+	}
+	return p + 1
+}
+
+func UlSizeKwAt(t []byte, from int32, to int32) int32 {
+	// Which intrinsic size keyword `t`'s `from`..`to` (trimmed) is:
+	// `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
+	// function, nought for anything else -- a length, `auto`, `none`.
+	// One byte decides most texts: only an `m` or an `f` can start one.
+	if from >= to {
+		return 0
+	}
+	var c int32 = kwtable.KwFold(port.BlobU8(t, from))
+	if (c != 109) && (c != 102) {
+		return 0
+	}
+	var w int32 = kwtable.KwIndex(t, from, to, kwtable.KwtSizeKeyword())
+	if w >= 0 {
+		return w + sizing.SzKwMin()
+	}
+	if port.BlobU8(t, to-1) != 41 {
+		return 0
+	}
+	var open int32 = ulFitOpen(t, from, to)
+	if open < 0 {
+		return 0
+	}
+	if kwtable.KwIndex(t, from, open-1, kwtable.KwtSizeKeyword()) == 2 {
+		return sizing.SzKwFitArg()
+	}
+	return 0
+}
+
 func ulHasLhAt(t []byte, from int32, to int32) int32 {
 	// 1 when the text spells `lh` anywhere, any case (`rlh` too). A
 	// false positive costs one lookup.
@@ -803,7 +845,8 @@ func ulCloseNode(t []byte, rows *port.Cells, sizes *port.Cells, um *port.Cells, 
 		if at >= 0 {
 			var from int32 = ulFrom(t, rows, at)
 			var to int32 = ulTo(t, rows, at)
-			if ulHasPctAt(t, from, to) == 1 {
+			// D2059: not `fit-content(50%)`, which is no percentage size.
+			if (ulHasPctAt(t, from, to) == 1) && (UlSizeKwAt(t, from, to) == 0) {
 				var cw int32 = usedtext.UtWriter(rows, el, slot)
 				var em int32 = UlFontSize(sizes, cw, root)
 				var clh int32 = 0
@@ -1182,6 +1225,25 @@ func ulEvalText(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, e
 	return late
 }
 
+func ulEvalSlot(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, em int32, sizes *port.Cells, um *port.Cells, cqv *port.Cells, nodes *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, lens *port.Cells, lhv int32, rlhv int32) int32 {
+	if (k >= UlWidth()) && (k <= UlMaxHeight()) {
+		var kw int32 = UlSizeKwAt(b, lfrom, lto)
+		if kw != 0 {
+			var open int32 = ulFitOpen(b, lfrom, lto)
+			if (kw == sizing.SzKwFitArg()) && (ulHasPctAt(b, open, lto-1) == 0) {
+				return ulEvalText(b, open, lto-1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
+			}
+			port.CellsPush(lens, cssvalues.EvInvalid())
+			port.CellsPush(lens, 0)
+			port.CellsPush(lens, 0)
+			port.CellsPush(lens, 0)
+			port.CellsPush(lens, 0)
+			return 0
+		}
+	}
+	return ulEvalText(b, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
+}
+
 func ulFillRun(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, lhs *port.Cells, fresh int32, area int32) int32 {
 	// `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
 	// when `fresh` is 1, else kept from an earlier fill of the same nodes
@@ -1334,7 +1396,7 @@ func ulFillRun(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 							lhv = ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref)
 							rlhv = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref)
 						}
-						got = ulEvalText(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
+						got = ulEvalSlot(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
 					}
 					// D1803/4: for an absolute box the padding box
 					// that supplies the basis may belong to a distant
@@ -1888,14 +1950,32 @@ func UlBlank(t []byte, rows *port.Cells, el int32, k int32) int32 {
 	return 0
 }
 
-func UlHasPct(t []byte, rows *port.Cells, el int32, k int32) int32 {
-	// 1 when slot `k`'s text has a `%` in it anywhere -- bare or
-	// inside a `calc()` -- which makes it layout's (D877, D906).
+func UlSizeKw(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// D2059: `ul-size-kw-at` of slot `k`'s text, nought for none.
 	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
 	if i < 0 {
 		return 0
 	}
-	return ulHasPctAt(t, ulFrom(t, rows, i), ulTo(t, rows, i))
+	return UlSizeKwAt(t, ulFrom(t, rows, i), ulTo(t, rows, i))
+}
+
+func UlHasPct(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// 1 when slot `k`'s text has a `%` in it anywhere -- bare or
+	// inside a `calc()` -- which makes it layout's (D877, D906).
+	// D2059: not `fit-content(50%)`'s, which is no percentage size.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return 0
+	}
+	var from int32 = ulFrom(t, rows, i)
+	var to int32 = ulTo(t, rows, i)
+	if ulHasPctAt(t, from, to) == 0 {
+		return 0
+	}
+	if UlSizeKwAt(t, from, to) != 0 {
+		return 0
+	}
+	return 1
 }
 
 func UlPctOf(t []byte, rows *port.Cells, el int32, k int32) int32 {
@@ -1963,6 +2043,9 @@ func UlSize(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int
 	if UlHasPct(t, rows, el, k) == 1 {
 		return sizing.SzAuto()
 	}
+	if UlSizeKw(t, rows, el, k) != 0 {
+		return sizing.SzAuto()
+	}
 	return UlLength(lens, el, k)
 }
 
@@ -1977,6 +2060,9 @@ func UlMin(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int3
 		return 0
 	}
 	if UlWord(t, rows, el, k) == 0 {
+		return 0
+	}
+	if UlSizeKw(t, rows, el, k) != 0 {
 		return 0
 	}
 	return UlLength(lens, el, k)
@@ -1998,6 +2084,9 @@ func UlMax(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int3
 		return sizing.SzNoMax()
 	}
 	if UlWord(t, rows, el, k) == 1 {
+		return sizing.SzNoMax()
+	}
+	if UlSizeKw(t, rows, el, k) != 0 {
 		return sizing.SzNoMax()
 	}
 	return UlLength(lens, el, k)

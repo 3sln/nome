@@ -1303,6 +1303,32 @@ internal static class Layoutfill {
             Blocklayout.BmSetBoundPct(model, row, 1, maxp);
         }
         Blocklayout.BmSetBounds(model, row, Usedlen.UlMin(t, rows, lens, el, minK), Usedlen.UlMax(t, rows, lens, el, maxK));
+        // D2059: AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2) on the
+        // inline size or its clamps, which `ul-size` read as `auto` and
+        // `ul-min`/`ul-max` as none: kept for `rd-shrink-inline-blocks`, `rd-keyword-items`. Not a
+        // replaced element's, whose `auto` is its natural size.
+        if ((nwpx < 0) && (frame == 0)) {
+            int skw = Usedlen.UlSizeKw(t, rows, el, pctK);
+            int nkw = Usedlen.UlSizeKw(t, rows, el, minK);
+            int xkw = Usedlen.UlSizeKw(t, rows, el, maxK);
+            if (nkw == Sizing.SzKwFitArg()) {
+                nkw = Sizing.SzKwFit();
+            }
+            if (xkw == Sizing.SzKwFitArg()) {
+                xkw = Sizing.SzKwFit();
+            }
+            if ((skw + (nkw + xkw)) > 0) {
+                int code = skw + ((nkw * 8) + (xkw * 32));
+                if (skw == Sizing.SzKwFitArg()) {
+                    if (Usedlen.UlSort(lens, el, pctK) == Cssvalues.EvInvalid()) {
+                        code = (code - skw) + Sizing.SzKwFit();
+                    } else {
+                        Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmFitArg(), Usedlen.UlLength(lens, el, pctK));
+                    }
+                }
+                Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmSizeKw(), code);
+            }
+        }
         if (blockp != Sizing.SzAuto()) {
             Blocklayout.BmSetBlockPct(model, row, blockp);
             Blocklayout.BmSetBlockPctAdd(model, row, Usedlen.UlPctAdd(t, rows, lens, el, blockK));

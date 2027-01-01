@@ -1208,6 +1208,18 @@ pub(crate) fn wrap_into(mut boxes: &mut crate::port::Cells, mut kids: &mut crate
     // generated table itself, which 2.2.1 says is an INLINE-table when
     // the parent would inlinify its children -- so the caller hands
     // down which, because only the caller knows its own outer type.
+    // 
+    // AND ITS CHILDREN ARE GROUPED, not attached as one run (D2065):
+    // an anonymous CELL is a block container like any other (Tables 3
+    // 2.2.1 wraps the misparented run in it whole), so a run that is
+    // an inline -- the white space before a `display: grid` `<tr>` in a
+    // `<tbody>`, which stage one keeps, its neighbour not a table box
+    // -- and a block needs CSS 2.1 9.2.1.1's anonymous block around
+    // the inline. Attached as one run the cell held lines AND a block
+    // child, which no walk is written for: the block walk deferred the
+    // block and retreated to it for ever (D1952's check, fuzz 121320
+    // and 120751). A table or a row holds only table boxes after
+    // `table-fix`, so grouping wraps nothing there.
     let top: i32 = crate::port::cells_len(scratch);
     let mut i: i32 = from;
     while i < stop {
@@ -1217,7 +1229,7 @@ pub(crate) fn wrap_into(mut boxes: &mut crate::port::Cells, mut kids: &mut crate
     let outer: i32 = if_inline_table(want, tbl_outer);
     let b: i32 = bx_add(boxes, -1, outer, want, 0);
     let m: i32 = table_fix(boxes, kids, scratch, text, nodes, top, stop - from, want, ot_block());
-    attach_run(boxes, kids, scratch, top, m, b, -1);
+    attach_grouped(boxes, kids, scratch, text, nodes, b, top, m, 0, crate::port::cells_len(kids), want);
     crate::port::cells_drop(scratch, top);
     return b;
 }

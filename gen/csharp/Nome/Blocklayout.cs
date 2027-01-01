@@ -164,6 +164,12 @@ internal static class Blocklayout {
     public static int BmAbsEdges() {
         return Tabledata.TdColdBase() + 59;
     }
+    public static int BmSizeKw() {
+        return Tabledata.TdColdBase() + 60;
+    }
+    public static int BmFitArg() {
+        return Tabledata.TdColdBase() + 61;
+    }
     public static int BmEdgeAvail() {
         return Tabledata.TdColdBase() + 48;
     }
@@ -280,6 +286,10 @@ internal static class Blocklayout {
             return Sizing.SzAuto();
         }
         return Port.CellsAt(model, (box * BmStride()) + BmInlineSize());
+    }
+    public static int BmKwInline(Port.Cells model, int box) {
+        // D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).
+        return BmAt(model, box, BmSizeKw()) % 8;
     }
     public static int BmMaxOf(Port.Cells model, int box) {
         // The computed `max-inline-size`, or `sz-no-max` for a box the arena
@@ -1298,6 +1308,10 @@ internal static class Blocklayout {
         while (j < 2) {
             int bcell = BmBlockBoundPct() + j;
             int bpct = Tabledata.TdColdGet(model, brow, bcell);
+            // D2057: a kept `calc()` one's length back in its cell first.
+            if (Sizing.SzIsAuto(bpct) == 0) {
+                BmKeptAddBack(model, box, j);
+            }
             // D2046: KEPT, as a `height` is (D1457, D2038), where the
             // containing block is an item layout makes definite (`pend`
             // 5) and the percentage is bare: `min-height: 50%` under a
@@ -1307,6 +1321,13 @@ internal static class Blocklayout {
             if (((Sizing.SzIsAuto(bpct) == 0) && (Sizing.SzIsAuto(cblock) == 1)) && (((pend & 5) == 5) && ((pend & 8) == 0))) {
                 int kadd = Tabledata.TdColdGet(model, brow, BmMinBlock() + j);
                 if ((kadd == 0) || (kadd == Sizing.SzNoMax())) {
+                    bpct = Sizing.SzAuto();
+                } else {
+                    // D2057 (note §68): A `calc()` ONE IS KEPT TOO, what it
+                    // adds stashed (`bm-kept-add`) and its cell meanwhile
+                    // nought or `none`, as a spent one's (CSS 2.1 10.7):
+                    // `min-height: calc(50% + 2px)` was spent nought.
+                    BmKeptAdd(model, box, j, kadd);
                     bpct = Sizing.SzAuto();
                 }
             }
@@ -1622,6 +1643,41 @@ internal static class Blocklayout {
             }
         }
         return BmResolveKids(model, facts, boxes, kids, box, inner);
+    }
+    internal static int BmKeptAdd(Port.Cells model, int box, int j, int add) {
+        // D2057: box `box`'s kept `calc()` percentage minimum (`j` 0) or
+        // maximum (1) block size: the length `add` it adds stashed in
+        // `bm-abs-min-add` (the add a spent one leaves there, D2027) with bit
+        // 1048576 or 2097152 of `bm-border-box`, and the limit's cell nought
+        // or `none` until the percentage resolves.
+        int row = box * BmStride();
+        int bit = 1048576 * (j + 1);
+        int flags = Port.CellsAt(model, row + BmBorderBox());
+        Tabledata.TdColdPut(model, row, BmAbsMinAdd() + j, add);
+        if ((flags & bit) == 0) {
+            Port.CellsSet(model, row + BmBorderBox(), flags + bit);
+        }
+        if (j == 0) {
+            Tabledata.TdColdPut(model, row, BmMinBlock(), 0);
+        } else {
+            Tabledata.TdColdPut(model, row, BmMaxBlock(), Sizing.SzNoMax());
+        }
+        return 0;
+    }
+    internal static int BmKeptAddBack(Port.Cells model, int box, int j) {
+        // D2057: `bm-kept-add` undone: the stashed length back in the
+        // limit's cell, for the walk to resolve or keep again.
+        int row = box * BmStride();
+        int bit = 1048576 * (j + 1);
+        int flags = Port.CellsAt(model, row + BmBorderBox());
+        if ((flags & bit) == 0) {
+            return 0;
+        }
+        Port.CellsSet(model, row + BmBorderBox(), flags - bit);
+        // Bound to a local: Rust refuses `model` twice in one call (E0499).
+        int add = Tabledata.TdColdGet(model, row, BmAbsMinAdd() + j);
+        Tabledata.TdColdPut(model, row, BmMinBlock() + j, add);
+        return 1;
     }
     public static int BmHoldGrid(Port.Cells model, Port.Cells facts, Port.Cells boxes, int box, int size) {
         // D2052: a grid `box` that is a stretched or flexed item (`bm-set-flexed`)
@@ -7549,7 +7605,7 @@ internal static class Blocklayout {
                 int wy = Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2);
                 if (wl >= l0) {
                     if (wl < stop) {
-                        Port.CellsPush(wredo, BlFlexRedo(boxes, facts, frags, wbox, wf, Port.CellsAt(kidbuf, (kmark + (count * 3)) + wi)));
+                        Port.CellsPush(wredo, BlRelayRedo(boxes, facts, model, frags, tokens, wbox, wf, Port.CellsAt(kidbuf, (kmark + (count * 3)) + wi)));
                         Port.CellsSet(kidbuf, kmark + (linked * 3), wx);
                         Port.CellsSet(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
                         Port.CellsSet(kidbuf, (kmark + (linked * 3)) + 2, Fragment.FrAt(frags, wf, Fragment.FfBlockSize()));
@@ -7593,7 +7649,8 @@ internal static class Blocklayout {
                                 wyin = wsin * BlRowSliceIn(tokens, boxes, wkid);
                                 // D1603: a stretched flex container at its
                                 // stretched size (B25 leftovers (53), cd11).
-                                if ((wsin == 0) && (Port.CellsAt(wredo, wi) == 1)) {
+                                // D2056: a flex container only (`bl-flex-redo`).
+                                if (((wsin == 0) && (Port.CellsAt(wredo, wi) == 1)) && (Boxtree.BxAt(boxes, wkid, Boxtree.BfInner()) == Display.ItFlex())) {
                                     wfx = wforced;
                                 }
                                 rf = BlRowItemCutAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wsroom, wsin, 1, wfx, mode, dir);
@@ -10696,6 +10753,38 @@ internal static class Blocklayout {
         }
         return 1;
     }
+    internal static int BlRelayRedo(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells frags, Port.Cells tokens, int kid, int f, int natural) {
+        // D2056 (note §68): whether a placed item is laid out again at its
+        // final size by `bl-flex-relay`: a flex container (`bl-flex-redo`), or
+        // a grid container whose `height` is `auto` sized otherwise than its
+        // content -- a stretched or flexed item's size is definite
+        // (css-flexbox-1 9.8, css-grid-2 11 and 6.6), and its `auto` rows
+        // stretch to it (12.8) -- not a row subgrid (its rows are its parent's).
+        if (BlFlexRedo(boxes, facts, frags, kid, f, natural) == 1) {
+            return 1;
+        }
+        if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) != Display.ItGrid()) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfHeightAuto()) != 1) {
+            return 0;
+        }
+        if (BlSubRows(model, kid) == 1) {
+            return 0;
+        }
+        if (Fragment.FrAt(frags, f, Fragment.FfBlockSize()) == natural) {
+            return 0;
+        }
+        // A whole grid only: not one that broke or a continuation, whose rows
+        // are its fragment's (`bl-grid-at` reads its token).
+        if (Fragment.FrAt(frags, f, Fragment.FfBreak()) != Fragment.FrComplete()) {
+            return 0;
+        }
+        if (BlResumed(tokens, kid) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int BlFlexRedoSize(Port.Cells boxes, Port.Cells facts, Port.Cells frags, Port.Cells model, int kid, int f, int natural, int inside) {
         // D1603: the content block size a split row's item `kid` is laid
         // out at -- its final one less its edges, where `bl-flex-redo` lays
@@ -10731,6 +10820,7 @@ internal static class Blocklayout {
         // content block size `forced`: the same empty float arena, and
         // the row or column algorithm asked directly with it. D1603: and
         // against `room` (`lu-none` for none), a split row's stretched item.
+        // D2056: a grid's run with it (`bl-relay-redo`).
         int saved = Port.CellsLen(flts);
         int smark = Port.CellsLen(kidbuf);
         int fdir = BmAt(model, kid, BmFlexDir());
@@ -10741,7 +10831,9 @@ internal static class Blocklayout {
             i += 1;
         }
         Port.CellsDrop(flts, 0);
-        if (fdir < 2) {
+        if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItGrid()) {
+            f = BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, -1, mode, dir, 0, 0, forced);
+        } else if (fdir < 2) {
             f = BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, mode, dir, fdir, forced);
         } else {
             f = BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, -1, Breaks.BkTypePage(), mode, dir, fdir - 2, forced);
@@ -10767,7 +10859,7 @@ internal static class Blocklayout {
             int f = Port.CellsAt(kidbuf, kmark + (i * 3));
             int fb = Fragment.FrAt(frags, f, Fragment.FfBox());
             int fnat = Port.CellsAt(kidbuf, nat + i);
-            if (BlFlexRedo(boxes, facts, frags, fb, f, fnat) == 1) {
+            if (BlRelayRedo(boxes, facts, model, frags, tokens, fb, f, fnat) == 1) {
                 need += 1;
             }
             i += 1;
@@ -10783,7 +10875,7 @@ internal static class Blocklayout {
             int f = Port.CellsAt(kidbuf, kmark + (s * 3));
             int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
             int snat = Port.CellsAt(kidbuf, nat + s);
-            int sredo = BlFlexRedo(boxes, facts, frags, kb, f, snat);
+            int sredo = BlRelayRedo(boxes, facts, model, frags, tokens, kb, f, snat);
             Port.CellsPush(kidbuf, kb);
             Port.CellsPush(kidbuf, Fragment.FrAt(frags, f, Fragment.FfBlockSize()));
             Port.CellsPush(kidbuf, sredo);
@@ -10819,7 +10911,7 @@ internal static class Blocklayout {
             int f = Port.CellsAt(kidbuf, ibase + (i * 3));
             int fbox = Fragment.FrAt(frags, f, Fragment.FfBox());
             int fnat = Port.CellsAt(kidbuf, nat + i);
-            if (BlFlexRedo(boxes, facts, frags, fbox, f, fnat) == 1) {
+            if (BlRelayRedo(boxes, facts, model, frags, tokens, fbox, f, fnat) == 1) {
                 need += 1;
             }
             i += 1;
@@ -11281,12 +11373,55 @@ internal static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlGridGrows(Port.Cells model, int gtab, int gexp, int row) {
+        // D2060: 1 for a row 12.6 grows: every row but a flexible one has a
+        // growth limit, and 12.6 shares the free space among all of them --
+        // a split row (`bl-grid-split-row`) up to its items' outer sizes, a
+        // row with a length maximum up to that length. D1846 took the split
+        // rows alone, so `minmax(10px, 30px)` and `minmax(auto, 30px)` stayed
+        // at their items' 12px under a definite height. The other rows'
+        // bases are their limits already (their items' outer sizes).
+        int maxk = BlGridRowKind(model, gtab, gexp, row, 2);
+        if (maxk == Gridtrack.GtFlex()) {
+            return 0;
+        }
+        if (maxk == Gridtrack.GtLength()) {
+            return 1;
+        }
+        return BlGridSplitRow(model, gtab, gexp, row);
+    }
+    internal static int BlGridLimit(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int row) {
+        // D2060: row `row`'s growth limit for 12.6: its length maximum
+        // (12.4), else its items' outer sizes (`cands`'s sixth run).
+        if (BlGridRowKind(model, gtab, gexp, row, 2) == Gridtrack.GtLength()) {
+            return BlGridRowKind(model, gtab, gexp, row, 3);
+        }
+        return Port.CellsAt(cands, (nrows * 5) + row);
+    }
     internal static int BlGridMaximiseRows(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int free) {
         // D1846: css-grid-2 12.6 under a definite height: `free` (the
         // height less every row's base and the gaps) shared equally among
-        // the split rows with an intrinsic maximum (`bl-grid-split-row`, not
-        // a flexible one), each frozen at its growth limit (`cands`'s sixth
-        // run); in layout units, a remainder unit by unit from the first.
+        // the rows it grows (`bl-grid-grows`), each frozen at its growth
+        // limit (`bl-grid-limit`); in layout units, a remainder unit by unit
+        // from the first. D2060: `free` negative is infinite free space (an
+        // `auto` height, sized under a max-content constraint, 12.1): every
+        // such row at its limit.
+        if (free < 0) {
+            int grown = 0;
+            int r = 0;
+            while (r < nrows) {
+                if (BlGridGrows(model, gtab, gexp, r) == 1) {
+                    int have = Port.CellsAt(cands, r);
+                    int lim = BlGridLimit(model, cands, gtab, gexp, nrows, r);
+                    if (have < lim) {
+                        Port.CellsSet(cands, r, lim);
+                        grown += lim - have;
+                    }
+                }
+                r += 1;
+            }
+            return grown;
+        }
         int left = free;
         int again = 1;
         while ((left > 0) && (again == 1)) {
@@ -11294,7 +11429,7 @@ internal static class Blocklayout {
             int r = 0;
             again = 0;
             while (r < nrows) {
-                if ((BlGridSplitRow(model, gtab, gexp, r) == 1) && ((BlGridRowKind(model, gtab, gexp, r, 2) != Gridtrack.GtFlex()) && (Port.CellsAt(cands, r) < Port.CellsAt(cands, (nrows * 5) + r)))) {
+                if ((BlGridGrows(model, gtab, gexp, r) == 1) && (Port.CellsAt(cands, r) < BlGridLimit(model, cands, gtab, gexp, nrows, r))) {
                     open += 1;
                 }
                 r += 1;
@@ -11306,9 +11441,9 @@ internal static class Blocklayout {
                     share = 1;
                 }
                 while ((q < nrows) && (left > 0)) {
-                    if ((BlGridSplitRow(model, gtab, gexp, q) == 1) && (BlGridRowKind(model, gtab, gexp, q, 2) != Gridtrack.GtFlex())) {
+                    if (BlGridGrows(model, gtab, gexp, q) == 1) {
                         int have = Port.CellsAt(cands, q);
-                        int lim = Port.CellsAt(cands, (nrows * 5) + q);
+                        int lim = BlGridLimit(model, cands, gtab, gexp, nrows, q);
                         int give = share;
                         // A limit below the base (a spanning item grew it,
                         // 12.5 step 5) is the base: nothing to give.
@@ -11342,16 +11477,20 @@ internal static class Blocklayout {
         }
         return hi;
     }
-    internal static int BlGridMaximiseIn(Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int gtab, int gexp, int nrows, int vis, int rgap, int gspent) {
+    internal static int BlGridMaximiseIn(Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int gtab, int gexp, int nrows, int vis, int rgap, int gspent, int forced) {
         // D1846: 12.6 for grid `box` where its height is definite (and not
         // spent by a continuation): what it leaves past the rows' bases and
-        // the visible gaps, to `bl-grid-maximise-rows`.
+        // the visible gaps, to `bl-grid-maximise-rows`. D2056: `forced`, a
+        // stretched or flexed item's size (`bl-grid-own`), is definite.
         if (gspent == 1) {
             return 0;
         }
         int own = BmAt(model, box, BmBlockSize());
         if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) != 0) {
             own = Sizing.SzAuto();
+        }
+        if (forced != Lu.LuNone()) {
+            own = forced;
         }
         // D1857: AN `auto` HEIGHT UNDER A DEFINITE `max-height`: the free
         // space is infinite (an `auto` height is sized as under a
@@ -11365,8 +11504,9 @@ internal static class Blocklayout {
         if (Sizing.SzIsAuto(own) == 1) {
             own = BlGridMaxRoom(model, facts, box);
         }
+        // D2060: and no maximum either: the free space is infinite (12.6).
         if (own < 0) {
-            return 0;
+            return BlGridMaximiseRows(model, cands, gtab, gexp, nrows, -1);
         }
         int used = rgap * (vis - 1);
         int r = 0;
@@ -13017,7 +13157,7 @@ internal static class Blocklayout {
             Port.CellsPush(kidbuf, Port.CellsAt(cands, j));
             j += 1;
         }
-        int nu = BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, Port.NewCells(), intr, heights, box, avail, Lu.LuNone(), -1, mode, dir, 0, 1);
+        int nu = BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, Port.NewCells(), intr, heights, box, avail, Lu.LuNone(), -1, mode, dir, 0, 1, Lu.LuNone());
         int jr = r0;
         while ((jr < gbend) && ((jr < nu) && (jr < nrows))) {
             if (jr == r0) {
@@ -13504,16 +13644,27 @@ internal static class Blocklayout {
         }
         return Lu.LuClamp(size);
     }
+    internal static int BlGridOwn(Port.Cells facts, Port.Cells model, int box, int forced) {
+        // D2056: grid `box`'s definite content block size, or -1: `forced`
+        // where it is laid out at one (`bl-relay-redo`), else its `height`.
+        if (forced != Lu.LuNone()) {
+            return forced;
+        }
+        return BlGridDefinite(facts, model, box);
+    }
     internal static int BlGridSizeLeft(Port.Cells model, int box, int definite, int carried) {
         return Lu.LuMax(0, Lu.LuMax(definite, BmAt(model, box, BmMinBlock())) - carried);
     }
-    internal static int BlGridRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes) {
+    internal static int BlGridRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes, int forced) {
         // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
         // items wholly above the window and stops past the room or a
         // measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
         // sized cannot be shown to give the unbounded answer.
         // D1539: with `sizes` 1 it answers the row count once the rows are
         // sized, their sizes in `cands` (`bl-grid-full`).
+        // D2056: with `forced` (`lu-none`: none) a DEFINITE content block size
+        // it is laid out at, as its `height` were (`bl-grid-own`): a stretched
+        // or flexed item's (`bl-relay-redo`).
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
@@ -13720,10 +13871,8 @@ internal static class Blocklayout {
         Port.Cells grlist = Port.NewCells();
         int gfdef = 0;
         int gfrac = 0;
-        if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
-            if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
-                gfdef = 1;
-            }
+        if (BlGridOwn(facts, model, box, forced) >= 0) {
+            gfdef = 1;
         }
         // D1857: 2, an `auto` height under a definite `max-height`
         // (`bl-grid-maximise-in`): indefinite for the flexible rows, and
@@ -13797,21 +13946,19 @@ internal static class Blocklayout {
                 gi += 1;
             }
             // D1846: rows left out may have bases of their own (D1431).
-            if ((BlGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1)) {
+            if ((BlGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent, forced) > 0) && (partial == 1)) {
                 return -1;
             }
             if (fsum > 0) {
-                if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
-                    if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
-                        int gdefh = BmAt(model, box, BmBlockSize());
-                        int gshare = BlGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
-                        BlGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0);
-                    }
+                int gdefh = BlGridOwn(facts, model, box, forced);
+                if (gdefh >= 0) {
+                    int gshare = BlGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
+                    BlGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0);
                 }
             }
         }
         if (gtab < 0) {
-            if ((BlGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1)) {
+            if ((BlGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent, forced) > 0) && (partial == 1)) {
                 return -1;
             }
         }
@@ -13828,9 +13975,14 @@ internal static class Blocklayout {
         int vr = 0;
         // D1531: not on a continuation that has spent it (`gspent`):
         // its rows are overflow, and the whole grid's rows passed it.
-        if ((Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) && (gspent == 0)) {
-            if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
-                own = BmAt(model, box, BmBlockSize());
+        if (gspent == 0) {
+            int gdef = BlGridOwn(facts, model, box, forced);
+            if (gdef >= 0) {
+                if (forced == Lu.LuNone()) {
+                    own = BmAt(model, box, BmBlockSize());
+                } else {
+                    own = forced;
+                }
             }
         }
         while (ar < nrows) {
@@ -14325,9 +14477,7 @@ internal static class Blocklayout {
                     }
                     gr += 1;
                 }
-                if ((Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) && (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0)) {
-                    gown = Lu.LuClamp(BmAt(model, box, BmBlockSize()));
-                }
+                gown = BlGridOwn(facts, model, box, forced);
                 if ((gown < 0) && (BlAutoCut(boxes, facts, model, box) == 1)) {
                     if (Aspectratio.ArSizeContained(model, box) == 1) {
                         gown = BlFlexAutoMain(model, box, 0);
@@ -14704,7 +14854,9 @@ internal static class Blocklayout {
         // fragment's to consume (ghx's last 20px were 300px again).
         if ((r0 == 0) && (ginside == 0)) {
             if (@out == Fragment.FrComplete()) {
-                if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
+                if (forced != Lu.LuNone()) {
+                    content = forced;
+                } else if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
                     if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
                         content = BmAt(model, box, BmBlockSize());
                     }
@@ -14735,7 +14887,7 @@ internal static class Blocklayout {
         // (D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled
         // it): the grid container is a block-level box like any other,
         // and its own height was its rows' alone.
-        if ((r0 == 0) && (ginside == 0)) {
+        if (((r0 == 0) && (ginside == 0)) && (forced == Lu.LuNone())) {
             if (@out == Fragment.FrComplete()) {
                 if ((Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 1) || (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1)) {
                     // D1439: an empty box's when SIZE-CONTAINED (css-contain-2
@@ -14747,7 +14899,7 @@ internal static class Blocklayout {
                 }
             }
         }
-        int definite = BlGridDefinite(facts, model, box);
+        int definite = BlGridOwn(facts, model, box, forced);
         int carried = BlSizeCarried(tokens, boxes, box);
         int left = BlGridSizeLeft(model, box, definite, carried);
         int took = 0;
@@ -15019,7 +15171,7 @@ internal static class Blocklayout {
             int gmarkR = Port.CellsLen(results);
             int gmarkK = Port.CellsLen(kidbuf);
             int gmarkS = Port.CellsLen(struts);
-            int gb = BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1, 0);
+            int gb = BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1, 0, Lu.LuNone());
             if (gb >= 0) {
                 return gb;
             }
@@ -15029,7 +15181,7 @@ internal static class Blocklayout {
             Port.CellsDrop(kidbuf, gmarkK);
             Port.CellsDrop(struts, gmarkS);
         }
-        return BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0, 0);
+        return BlGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0, 0, Lu.LuNone());
     }
     public static int BlGrid(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         return BlGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, mode, dir);
@@ -16705,6 +16857,42 @@ internal static class Blocklayout {
         }
         return Lu.LuMax(Lu.LuOne(), room);
     }
+    internal static int BlMcFloatsOpen(Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells tokens, int box) {
+        // D2053: 1 where a float in `box`'s subtree whose reference is not
+        // the column (`float-reference: page`, or another) is not yet placed
+        // (its token is not `fr-pf-placed`): it reserves room on a page the
+        // cut's single unbounded column has none of, so `bl-mc-cut`'s bound is
+        // not proven. A column float is: the cut's column lays it out at its
+        // place, and the balanced columns hold it whole in one of them, so
+        // both count its size once, and a measure without a room defers
+        // nothing past its last column. Floats placed on an earlier
+        // fragment, and those outside the box, are no part of the measure.
+        int nb = Boxtree.BxCount(boxes);
+        int meta = BlPfMetadata(brk, nb);
+        Port.Cells stack = Port.NewCells();
+        if (meta < 0) {
+            return 0;
+        }
+        Port.CellsPush(stack, box);
+        while (Port.CellsLen(stack) > 0) {
+            int top = Port.CellsLen(stack) - 1;
+            int b = Port.CellsAt(stack, top);
+            int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+            int k = 0;
+            Port.CellsDrop(stack, top);
+            if (((BlPfStyleAt(brk, meta, b, 0) > 0) && (BlPfStyleAt(brk, meta, b, 0) != (Breaks.BkTypeColumn() + 1))) && (BlTokenAt(tokens, b) != Fragment.FrPfPlaced())) {
+                return 1;
+            }
+            while (k < n) {
+                int c = Boxtree.BxKid(boxes, kids, b, k);
+                if ((c >= 0) && (c < nb)) {
+                    Port.CellsPush(stack, c);
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
     internal static int BlMcCut(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int isize, int ncol, int ebs, int mcap, int mode, int dir) {
         // A cut fragment for `box`'s measure past `mcap`, or -1 (above).
         int nb = Boxtree.BxCount(boxes);
@@ -16718,7 +16906,11 @@ internal static class Blocklayout {
         if (need < 1) {
             need = 1;
         }
-        if (BlPfMetadata(brk, nb) >= 0) {
+        // D2053: only a float still to place in this box that is not a
+        // column float refuses (it was any page float in the document, so
+        // a multicol spine holding column floats balanced all its rest
+        // twice a page: fuzz 90185).
+        if (BlMcFloatsOpen(boxes, kids, brk, tokens, box) == 1) {
             return -1;
         }
         if (ncol > 64) {

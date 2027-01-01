@@ -272,6 +272,161 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-gen-') as tmp:
         got, r = gen('args', *args)
         check(got is None and says in r.stderr.decode(), f'{" ".join(args)}: refused, saying so', r.stderr.decode()[-400:])
 
+# --- D2062: --expander TAG=exec:[...] ----------------------------------------
+# A custom element expanded by a program over JSON lines (docs/guide/cli.md,
+# "Expanders"). The guide's card.py runs as written; every render is compared
+# with the same document with the program's answers written as declarative
+# shadow roots, byte for byte. The requests a program is sent are logged by
+# the program and compared with what this gate expects: the attributes in
+# order, the light children as HTML that parses back to them, one request a
+# distinct element (the answers memoised by input), one process a program
+# however many tags name it. Every failure is `expander-failed` naming the tag
+# and the cause, and nothing is written.
+with tempfile.TemporaryDirectory(prefix='nome-cli-exp-') as tmp:
+    app = Path(tmp)
+    run = lambda *a: subprocess.run([binary, *a], cwd=app, capture_output=True)
+    page = lambda body: '<!doctype html><html lang="en"><head><title>Cards</title></head><body>' + body + '</body></html>'
+    def pdf(name, html, *args):
+        (app / f'{name}.html').write_text(html)
+        out = app / f'{name}.pdf'
+        r = run(f'{name}.html', '-o', out.name, *args)
+        return (out.read_bytes() if r.returncode == 0 and out.exists() else None), r
+    # The guide's example: its three blocks run as written.
+    blocks = re.findall(r'```(\w+) unverified: bb cli runs this block \(expander-card[^\n]*\n(.*?)```',
+                        (ROOT / 'docs/guide/cli.md').read_text(), re.S)
+    if len(blocks) != 3:
+        check(False, 'the guide\'s expander example has its three blocks', str(len(blocks)))
+    else:
+        (_, prog), (_, cards), (_, command) = blocks
+        (app / 'card.py').write_text(prog)
+        (app / 'cards.html').write_text(cards)
+        c = subprocess.run(['sh', '-c', command], cwd=app, capture_output=True, text=True,
+                           env=dict(os.environ, PATH=str(binary.parent) + os.pathsep + os.environ['PATH']))
+        got = (app / 'cards.pdf').read_bytes() if c.returncode == 0 and (app / 'cards.pdf').exists() else None
+        card = lambda t: f'<template shadowrootmode="open"><div class="card"><h2>{t}</h2><slot></slot></div></template>'
+        want, d = pdf('cards-dsd', cards.replace('<x-card title="Revenue &amp; costs">', '<x-card title="Revenue &amp; costs">' + card('Revenue &amp; costs'))
+                                          .replace('<x-card title="Outlook">', '<x-card title="Outlook">' + card('Outlook')))
+        check(got is not None and got == want and cards.count('<x-card') == 2,
+              'the guide\'s card.py: each card\'s shadow root from the program, the DSD document\'s bytes', c.stderr[-800:] + d.stderr.decode()[-400:])
+    # A program that logs each request (and its pid) and answers from it: the
+    # shadow shows the tag and the attributes, the children come back as sent.
+    (app / 'echo.py').write_text('''import json, os, sys
+log = open(sys.argv[1], "a")
+for line in sys.stdin:
+    q = json.loads(line)
+    log.write(json.dumps({"pid": os.getpid(), "q": q}) + "\\n"); log.flush()
+    a = " ".join(k + "=" + v for k, v in q["attributes"].items())
+    print(json.dumps({"shadow": "<b>" + q["tag"] + "</b><i>" + a.replace("&", "&amp;").replace("<", "&lt;") + "</i><slot></slot>",
+                      "children": q["children"], "state": "s"}), flush=True)
+''')
+    def logged(name):
+        p = app / f'{name}.log'
+        return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+    echo = lambda tag, log: f'{tag}=exec:' + json.dumps(['python3', 'echo.py', f'{log}.log'])
+    def shadow(tag, attrs):
+        a = ' '.join(f'{k}={v}' for k, v in attrs).replace('&', '&amp;').replace('<', '&lt;')
+        return f'<template shadowrootmode="open"><b>{tag}</b><i>{a}</i><slot></slot></template>'
+    # Children and attributes: escaping in text and values, a void element, a
+    # raw-text style, a template's contents, a child's closed declarative
+    # shadow root, SVG's camelCase and xlink:href, a comment, a no-break space.
+    kids = ('<p class="a">x &amp; y &lt;b&gt; z&nbsp;w</p><br><img src="i.png" alt="a &quot;q&quot;"><style>p > b { color: red }</style>'
+            '<template><i>t</i></template><x-inner><template shadowrootmode="closed"><b>s</b></template>light</x-inner>'
+            '<svg viewBox="0 0 1 1"><use xlink:href="#a"></use></svg><!-- note -->')
+    attrs = [('title', 'T'), ('data-q', 'say "hi" & <go>'), ('lang', 'en')]
+    open_tag = '<x-card title="T" data-q=\'say "hi" &amp; <go>\' lang="en">'
+    got, r = pdf('kids', page(open_tag + kids + '</x-card>'), '--expander', echo('x-card', 'kids'))
+    want, _ = pdf('kids-dsd', page(open_tag + shadow('x-card', attrs) + kids + '</x-card>'))
+    seen = logged('kids')
+    check(len(seen) == 1 and seen[0]['q'] == {'tag': 'x-card', 'attributes': dict(attrs), 'children': kids}
+          and list(seen[0]['q']['attributes']) == [k for k, _ in attrs],
+          'a request carries the tag, the attributes in document order and the light children as the HTML they parse from',
+          json.dumps(seen)[:1200] + r.stderr.decode()[-400:])
+    check(got is not None and got == want, 'and its answer (children sent back as given) is the DSD document\'s bytes', r.stderr.decode()[-800:])
+    # Several tags: two naming one argv share a process, a third its own; a
+    # repeated element is one request (memoised by input), a distinct one is not.
+    body = ''.join(f'<{t} n="{n}"><p>{t} {n}</p></{t}>' for t, n in
+                   [('x-a', 1), ('x-b', 1), ('x-a', 1), ('x-c', 1), ('x-a', 2), ('x-b', 1), ('x-c', 1)])
+    dsd = ''.join(f'<{t} n="{n}">{shadow(t, [("n", str(n))])}<p>{t} {n}</p></{t}>' for t, n in
+                  [('x-a', 1), ('x-b', 1), ('x-a', 1), ('x-c', 1), ('x-a', 2), ('x-b', 1), ('x-c', 1)])
+    got, r = pdf('tags', page(body), '--expander', echo('x-a', 'ab'), '--expander', echo('x-b', 'ab'), '--expander', echo('x-c', 'c'))
+    want, _ = pdf('tags-dsd', page(dsd))
+    ab, c = logged('ab'), logged('c')
+    check(got is not None and got == want, 'three tags, three --expanders: the DSD document\'s bytes', r.stderr.decode()[-800:])
+    check([(x['q']['tag'], x['q']['attributes']['n']) for x in ab] == [('x-a', '1'), ('x-b', '1'), ('x-a', '2')]
+          and len({x['pid'] for x in ab}) == 1 and [x['q']['tag'] for x in c] == ['x-c'] and {x['pid'] for x in c} != {x['pid'] for x in ab},
+          'one process a program (x-a and x-b share one, x-c has its own), one request a distinct element, in document order',
+          json.dumps(ab + c)[:1200])
+    # With a --generator in the same document; and a long one with
+    # eager-window-pages=0, whose windows decline an expander as they do a
+    # generator (the library's `render_eager`): each element asked once.
+    (app / 'rows.csv').write_text('a,b\n1,2\n3,4\n')
+    table = ('<template shadowrootmode="open"><table part="table"><thead><tr part="header"><th>a</th><th>b</th></tr></thead><tbody>'
+             '<tr part="row"><td>1</td><td>2</td></tr><tr part="row"><td>3</td><td>4</td></tr></tbody></table></template>')
+    got, r = pdf('gen', page('<x-card n="1"><p>c</p></x-card><x-rows></x-rows>'), '--expander', echo('x-card', 'gen'),
+                 '--generator', 'x-rows=file:rows.csv')
+    want, _ = pdf('gen-dsd', page(f'<x-card n="1">{shadow("x-card", [("n", "1")])}<p>c</p></x-card><x-rows>{table}</x-rows>'))
+    check(got is not None and got == want and len(logged('gen')) == 1, 'an --expander beside a --generator: the DSD document\'s bytes',
+          r.stderr.decode()[-800:])
+    words = 'word ' * 60
+    long = ''.join(f'<x-card n="{i}"><p>{words}</p></x-card>' for i in range(240))
+    want, _ = pdf('long-dsd', page(''.join(f'<x-card n="{i}">{shadow("x-card", [("n", str(i))])}<p>{words}</p></x-card>' for i in range(240))),
+                  '--setting', 'eager-window-pages=0')
+    got, r = pdf('long', page(long), '--setting', 'eager-window-pages=0', '--expander', echo('x-card', 'long'))
+    check(got is not None and got == want and len(logged('long')) == 240,
+          'a long document with eager-window-pages=0: the windowed DSD document\'s bytes, each of its 240 cards asked once', r.stderr.decode()[-800:] + f' {len(logged("long"))}')
+    # A resource asked for: its bytes in hex through the render's resolvers
+    # (under --root), null for one nothing resolves.
+    (app / 'tpl.html').write_bytes('<div class="t">\t\u00e9<slot></slot></div>'.encode())
+    (app / 'res.py').write_text('''import json, sys
+for line in sys.stdin:
+    out = []
+    for url in ["tpl.html", "missing.html"]:
+        print(json.dumps({"ask": "resource", "url": url}), flush=True)
+        out.append(json.loads(sys.stdin.readline())["bytes"])
+    tpl = bytes.fromhex(out[0]).decode() if out[0] is not None else "NONE"
+    print(json.dumps({"shadow": tpl + ("" if out[1] is None else "FOUND"), "children": None, "state": None}), flush=True)
+''')
+    got, r = pdf('res', page('<x-card><p>c</p></x-card>'), '--root', '.', '--expander', 'x-card=exec:["python3","res.py"]')
+    want, _ = pdf('res-dsd', page('<x-card><template shadowrootmode="open"><div class="t">\t\u00e9<slot></slot></div></template><p>c</p></x-card>'))
+    check(got is not None and got == want, 'an {"ask":"resource"} is answered with the bytes in hex, null for one nothing resolves; a null member is absent',
+          r.stderr.decode()[-800:])
+    # Failures: expander-failed, the tag and the cause; no file.
+    sayer = lambda body: 'x-card=exec:' + json.dumps(['python3', '-c', 'import sys, json\nfor line in sys.stdin:\n' + body])
+    for name, spec, extra, says in [
+        ('exit', 'x-card=exec:' + json.dumps(['sh', '-c', 'read l; echo "no such card" >&2; exit 3']), [],
+         'expander-failed: the expander for <x-card> failed: sh exited with status 3: no such card'),
+        ('missing', 'x-card=exec:["nome-no-such-program-d2062"]', [], 'the expander for <x-card> failed: cannot run nome-no-such-program-d2062'),
+        ('closed', 'x-card=exec:' + json.dumps(['sh', '-c', 'read l; exec 1>&-; sleep 2']), [], 'sh closed its standard output without answering'),
+        ('json', sayer('    print("{shadow: 1}", flush=True)'), [], 'python3 answered a line that is not JSON (a member name expected at byte 1): {shadow: 1}'),
+        ('array', sayer('    print("[1]", flush=True)'), [], 'python3 answered a line that is not a JSON object: [1]'),
+        ('number', sayer('    print(json.dumps({"shadow": 1}), flush=True)'), [], 'python3 answered "shadow" that is not a string or null'),
+        ('member', sayer('    print(json.dumps({"shadwo": "x"}), flush=True)'), [], 'python3 answered a member "shadwo"; an answer\'s are "shadow", "children" and "state"'),
+        ('error', sayer('    print(json.dumps({"error": "x-card needs a title"}), flush=True)'), [], 'failed: python3 said: x-card needs a title'),
+        ('ask', sayer('    print(json.dumps({"ask": "state", "node": 1}), flush=True)\n    sys.stdin.readline()'), [],
+         'python3 asked for "state", which an exec: expander cannot: the CLI answers "resource" alone'),
+        ('slow', 'x-card=exec:' + json.dumps(['sh', '-c', 'read l; sleep 60']), ['--limit', 'stage-ms=1500'],
+         'failed: sh did not answer within 1500 ms (the stage-ms limit)'),
+    ]:
+        t0 = __import__('time').monotonic()
+        got, r = pdf(f'fail-{name}', page('<x-card><p>c</p></x-card>'), *extra, '--expander', spec)
+        took = __import__('time').monotonic() - t0
+        err = r.stderr.decode()
+        check(got is None and r.returncode != 0 and not (app / f'fail-{name}.pdf').exists() and says in err
+              and 'panicked' not in err and (name != 'slow' or took < 30),
+              f'{name}: expander-failed, saying {says[-60:]!r}; no file', err[-800:] + f' ({took:.1f}s)')
+    # Arguments.
+    for args, says in [(['--expander', 'x-card=file:cards.csv'], '--expander x-card=file:cards.csv: SOURCE is exec:["PROGRAM","ARG",...] (an expander is a program'),
+                       (['--expander', 'card=exec:x'], '--expander card=exec:x: card is not a custom element name'),
+                       (['--expander', 'x-card'], '--expander x-card: TAG=SOURCE, SOURCE being exec:'),
+                       (['--expander', 'x-card=exec:["sh",1]'], 'exec:[...] is a JSON array of strings'),
+                       (['--expander', 'x-card=exec:[]'], 'exec: needs a program'),
+                       (['--expander'], '--expander requires a value'),
+                       (['--generator', 'x-card=file:rows.csv', '--expander', 'x-card=exec:x'], '--expander x-card: <x-card> already has a --generator; a tag has one'),
+                       (['--expander', 'x-card=exec:x', '--expander', 'x-card=exec:y'], '--expander x-card: <x-card> already has a --expander')]:
+        r = run('kids.html', '-o', 'args.pdf', *args)
+        check(r.returncode != 0 and says in r.stderr.decode() and not (app / 'args.pdf').exists(),
+              f'{" ".join(args)}: refused, saying so', r.stderr.decode()[-400:])
+
 # The guide's financial report from a CSV file (docs/guide/cli.md), its blocks
 # run as written: the sqlite3 command makes ledger.csv, the files are written,
 # the command renders; the PDF is the DSD document's (Python's csv reader, the

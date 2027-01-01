@@ -257,6 +257,17 @@ internal static class Intrinsic {
         }
         return InIsFloat(facts, model, kid);
     }
+    internal static int InOwnSaid(Port.Cells model, int box) {
+        // D2059: box `box`'s inline size as ITS OWN row reads it: `auto`
+        // where an intrinsic keyword wrote it (`rd-kw-of`), which
+        // is its content's and so is decided from this row again each
+        // pass; its parent's fold still takes the written size
+        // (`in-contrib`), the keyword's contribution (css-sizing-3 5.2).
+        if (Blocklayout.BmKwInline(model, box) > 0) {
+            return Sizing.SzAuto();
+        }
+        return Blocklayout.BmInlineOf(model, box);
+    }
     internal static int InSitsBeside(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
         // Whether in-flow child `kid` sits beside a float run before it.
         if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
@@ -418,7 +429,7 @@ internal static class Intrinsic {
         if (Blocklayout.BmOrthoMode(model, box) >= 0) {
             return InAt(intr, box, field);
         }
-        int said = Blocklayout.BmInlineOf(model, box);
+        int said = InOwnSaid(model, box);
         if (Sizing.SzIsAuto(said) == 0) {
             if (field == InMin()) {
                 if (Blocklayout.BmCompressible(model, box) == 1) {
@@ -434,6 +445,40 @@ internal static class Intrinsic {
             return InInnerMax(boxes, kids, facts, model, intr, box, field);
         }
         return InInnerMin(boxes, kids, facts, model, intr, box, field);
+    }
+    public static int InAtomicInner(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
+        // D2059: an atomic inline's or a float's inner size as its
+        // paragraph measures it (`tp-atomics-to`, the float fold): a
+        // `min-content` or `max-content` width is that size for both
+        // contributions, `fit-content(L)` `L` between the two (css-sizing-3
+        // 5.2: a box's contribution is its size), from its content
+        // (`in-inner`, which reads such a box's own size as `auto`) -- not
+        // the size cell, which `rd-kw-of` writes only after this round's
+        // measure, so a `max-content` flex item holding a `min-content`
+        // inline-block was laid out at the inline-block's content width.
+        int kw = Blocklayout.BmKwInline(model, box);
+        if (kw == Sizing.SzKwMin()) {
+            return InInner(boxes, kids, facts, model, intr, box, InMin());
+        }
+        if (kw == Sizing.SzKwMax()) {
+            return InInner(boxes, kids, facts, model, intr, box, InMax());
+        }
+        if (kw == Sizing.SzKwFitArg()) {
+            int lo = InInner(boxes, kids, facts, model, intr, box, InMin());
+            int hi = InInner(boxes, kids, facts, model, intr, box, InMax());
+            int arg = Blocklayout.BmAt(model, box, Blocklayout.BmFitArg());
+            if (Blocklayout.BmIsBorderBox(model, box) == 1) {
+                arg -= Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
+            }
+            if (arg < lo) {
+                arg = lo;
+            }
+            if (arg > hi) {
+                arg = hi;
+            }
+            return arg;
+        }
+        return InInner(boxes, kids, facts, model, intr, box, field);
     }
     public static int InContentMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box) {
         // D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
@@ -451,7 +496,7 @@ internal static class Intrinsic {
         // replaced element's (its natural size; its suggestions are
         // `ar-flex-minimum`'s). A size-contained box with a `width` is not
         // seen here (its content would count; it should be nought).
-        if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1) {
+        if (Sizing.SzIsAuto(InOwnSaid(model, box)) == 1) {
             return InAt(intr, box, InMin());
         }
         if (Blocklayout.BmOrthoMode(model, box) >= 0) {
@@ -532,14 +577,14 @@ internal static class Intrinsic {
         // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
         // cell holding blocks (a paragraph's row was already its text). Not an
         // orthogonal cell, whose row is its turned border box (D1359).
-        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1)) {
+        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && (Sizing.SzIsAuto(InOwnSaid(model, box)) == 1)) {
             Port.Cells tw = Port.NewCells();
             if (Tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
                 InSet(intr, box, Port.CellsAt(tw, 0), Port.CellsAt(tw, 1));
                 return 1;
             }
         }
-        int said = Blocklayout.BmInlineOf(model, box);
+        int said = InOwnSaid(model, box);
         if ((Sizing.SzIsAuto(said) == 0) && ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItTableCell()) || (Blocklayout.BmOrthoMode(model, box) >= 0))) {
             if (Blocklayout.BmCompressible(model, box) == 1) {
                 InSet(intr, box, 0, Lu.LuClamp(said));

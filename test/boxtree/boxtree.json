@@ -211,6 +211,12 @@
    "want": "html[body[anon-wrap[div[div[div['a']]|anon-row[anon-cell['tail']]]]]]"
   },
   {
+   "name": "an anonymous cell around an inline and a block groups them (D2065)",
+   "html": "<div class=t>x<p>y</p></div>",
+   "css": ".t{display:table}",
+   "want": "html[body[anon-wrap[div[anon-row[anon-cell[anon['x']|p['y']]]]]]]"
+  },
+  {
    "name": "a cell inside an inline gets an INLINE table, so the inline is not broken",
    "html": "<div><span>a<i class=c>b</i>c</span></div>",
    "css": ".c{display:table-cell} span{display:inline}",

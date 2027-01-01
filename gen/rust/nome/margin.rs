@@ -3315,6 +3315,10 @@ pub(crate) fn mg_any_shrinks(boxes: &mut crate::port::Cells, model: &mut crate::
         if (inner == it_flex()) || (inner == it_grid()) {
             return 1;
         }
+        // D2059: or a box with an intrinsic size keyword (`rd-shrink-inline-blocks`, `rd-keyword-items`).
+        if bm_at(model, b, bm_size_kw()) != 0 {
+            return 1;
+        }
         if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (inner != it_flow()) {
             if bx_at(boxes, b, bf_count()) > 0 {
                 if sz_is_auto(bm_inline_of(model, b)) == 1 {

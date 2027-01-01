@@ -331,6 +331,109 @@ nome report.html -o report.pdf --generator x-ledger=file:ledger.csv --row-templa
 The thead repeats on every page; the PDF is the same as `report.html` with
 the 2,000 rows written into `<x-ledger><template shadowrootmode="open">`.
 
+## Expanders: custom elements from a program
+
+`--expander TAG=exec:["PROGRAM","ARG",...]` expands the custom element
+`<TAG>` with a program (D2062; [SPEC 2.0](../../SPEC.md#20-stage-0--expansion-custom-elements-without-script)),
+as an SDK's expander does: the program is given the element and answers its
+shadow root, its replacement children and its state. The argv is
+`--generator`'s: a JSON array of strings, run with **no shell**, or
+`exec:PROGRAM` for a program with no arguments. It may repeat, one per tag; a
+tag has one `--expander` or one `--generator`, not both.
+
+The protocol is JSON lines on the program's standard input and output. One
+process per program, started at its first element and given every element of
+every tag that names the same argv, one request at a time:
+
+```json
+{"tag":"x-card","attributes":{"title":"Hi"},"children":"<p>The body.</p>"}
+```
+
+`attributes` are the element's, in document order (`xlink:href` with its
+prefix); `children` is its light children as HTML (HTML's fragment
+serialization: text escaped, a template's contents, a child's declarative
+shadow root as its `<template shadowrootmode>`), so it parses back to the same
+children. The program answers one line, each member optional:
+
+```json
+{"shadow":"<div class=\"card\"><h2>Hi</h2><slot></slot></div>","children":"...","state":"..."}
+```
+
+- `shadow`: the shadow root's markup. Absent, `null` or `""` declines one: the
+  element renders its light children (to render nothing, answer a shadow root
+  with no slot, such as `"<!---->"`).
+- `children`: replaces the light children; absent, `null` or `""` keeps them.
+- `state`: text recorded in the element's expansion annotation.
+- or `{"error":"SENTENCE"}`, which fails the render with that sentence.
+
+Before it answers, the program may ask for a resource, as an SDK expander's
+`ctx.resource` does: it writes `{"ask":"resource","url":"URL"}` and reads one
+line back, `{"bytes":"HEX"}` (two hexadecimal digits a byte) or
+`{"bytes":null}` when nothing resolves it. The URL is resolved as the
+document's are: a relative one against the input, files only under `--root`,
+hosts only with `--allow-host`, every byte under the `resource` and `fetches`
+[limits](../limits.md). No other context operation crosses the pipe:
+`state`, `expand` and `acquire`/`release` need a node or a
+provider ([SPEC 2.0.2](../../SPEC.md#202-the-expansion-context-and-contextual-custom-elements)) a program cannot hold, so an `ask` for anything
+but `resource` fails the render naming it. A program that needs data reads it
+itself, or through `resource`.
+
+**The program must be a function of its request** (SPEC 2.0, property 4): the
+same request gets the same answer, whatever came before it. The command relies
+on it: an element whose tag, attributes and children it has answered before
+takes that answer without asking again, asks included (a thousand identical
+`<x-badge>`s are one request; a second pass of a render, for a
+[language resource](#language-resources), asks nothing). Its standard input is
+closed when the command is done; one still running a second later is killed.
+A long document with an `--expander` is not rendered a window of pages at a
+time (EW2, D1885: the eager windows decline it, as they do a `--generator`'s
+document); `--threads` works as for any document.
+
+Every failure is `expander-failed: the expander for <TAG> failed: CAUSE` and
+nothing is written: a program that cannot be started; one that exits or closes
+its output before answering (`PROGRAM exited with status S: STDERR`, its
+stderr's last 2 KiB; stderr is otherwise not shown); a line that is not a JSON
+object, a member that is not a string, an unknown member or ask; an `error`;
+and an answer that takes longer than the `stage-ms` [limit](../limits.md)
+(`PROGRAM did not answer within N ms (the stage-ms limit)`, the program
+killed), since the call is the expansion stage's to wait for.
+
+### An expander in Python
+
+`card.py`, a card with a title:
+
+```python unverified: bb cli runs this block (expander-card, kin/scripts/cli, D2062)
+import html, json, sys
+
+for line in sys.stdin:
+    element = json.loads(line)
+    title = html.escape(element["attributes"].get("title", ""))
+    shadow = f'<div class="card"><h2>{title}</h2><slot></slot></div>'
+    print(json.dumps({"shadow": shadow}), flush=True)
+```
+
+the document, `cards.html`,
+
+```html unverified: bb cli runs this block (expander-card, kin/scripts/cli, D2062)
+<!doctype html>
+<html lang="en">
+<head><title>Cards</title></head>
+<body>
+  <x-card title="Revenue &amp; costs"><p>Both rose.</p></x-card>
+  <x-card title="Outlook"><p>Steady.</p></x-card>
+</body>
+</html>
+```
+
+and the command:
+
+```sh unverified: bb cli runs this block (expander-card, kin/scripts/cli, D2062)
+nome cards.html -o cards.pdf --expander 'x-card=exec:["python3","card.py"]'
+```
+
+The PDF is the same as `cards.html` with each card's shadow root written into
+it as `<template shadowrootmode="open">`.
+
 ## Lazy expansion
 
 `--lazy-report` writes a line per shadow host the render expanded to standard error, `nome: lazy-expansion: <tag> <node> lazy` or `... eager <reason>` ([SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642)), a `--generator` element among them.

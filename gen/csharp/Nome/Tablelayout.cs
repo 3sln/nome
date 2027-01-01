@@ -842,6 +842,30 @@ internal static class Tablelayout {
         if (want < 0) {
             want = TlStretchWant(boxes, model, parents, grid, wrap, cb);
         }
+        // D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its
+        // min-content or max-content width (`tl-intrinsic`'s row), or
+        // `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.
+        int tkw = Blocklayout.BmKwInline(model, grid);
+        if ((tkw > 0) && (want < 0)) {
+            int tlo = Blocklayout.BlInAt(intr, grid, Blocklayout.BlInMin());
+            int thi = Blocklayout.BlInAt(intr, grid, Blocklayout.BlInMax());
+            if (tkw == Sizing.SzKwMin()) {
+                want = tlo + outerEdges;
+            }
+            if (tkw == Sizing.SzKwMax()) {
+                want = thi + outerEdges;
+            }
+            if (tkw == Sizing.SzKwFitArg()) {
+                int targ = Blocklayout.BmAt(model, grid, Blocklayout.BmFitArg());
+                if (targ < tlo) {
+                    targ = tlo;
+                }
+                if (targ > thi) {
+                    targ = thi;
+                }
+                want = targ + outerEdges;
+            }
+        }
         if (want >= 0) {
             want -= outerEdges;
             basis = want;

@@ -129,7 +129,7 @@
                                 ln-line-width ln-line-start ln-visible-end
                                 ln-line-count ln-fit-cut-x ln-ow-normal]]
             [nome.intrinsic :refer [in-stride in-min in-max in-para-min
-                                    in-para-max in-inner in-outer
+                                    in-para-max in-inner in-atomic-inner in-outer
                                     in-para-min-x in-para-max-x
                                     in-widest]]
             [nome.round :refer [rd-is-inline-block rd-ib-layout
@@ -140,7 +140,7 @@
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-clamp-inline bm-ortho-mode bm-flip-mode bm-align-pad-of bm-clamped-block bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -1611,8 +1611,8 @@
                                 (cells-push saved c)
                                 (cells-push saved cdelta)))))
                       (if (== (tp-shrinks boxes facts model box) 1)
-                        (let [^I32 inner (in-inner boxes kids facts model intr box
-                                                   field)
+                        (let [^I32 inner (in-atomic-inner boxes kids facts model intr box
+                                                          field)
                               ^I32 want (in-outer model box inner)
                               ^I32 delta (- want (sh-advance-at buf j))]
                           (if (!= delta 0)
@@ -1683,10 +1683,10 @@
       (do (let [^I32 fb (cells-at owner i)]
             (if (== (cells-at cps i) (pa-object))
               (if (== (pa-float-box facts model fb) 1)
-                (let [^I32 fmin (in-inner boxes kids facts model intr fb
-                                          (in-min))
-                      ^I32 fmax (in-inner boxes kids facts model intr fb
-                                          (in-max))
+                (let [^I32 fmin (in-atomic-inner boxes kids facts model intr fb
+                                                 (in-min))
+                      ^I32 fmax (in-atomic-inner boxes kids facts model intr fb
+                                                 (in-max))
                       ^I32 omin (in-outer model fb fmin)]
                   (if (> omin pmin)
                     (set pmin omin))
@@ -2812,6 +2812,12 @@
       (if (> (bx-at boxes b (bf-count)) 0)
         (return (sz-auto))
         (set size 0)))
+    (comment "D2061: AND ITS SIZE IS THE ONE `min-width` AND `max-width` GIVE")
+    (comment "(CSS 2.1 10.4), as layout draws it (`bl-inline-size`): the line")
+    (comment "advanced by the authored `width` alone, so `width: 100px;")
+    (comment "max-width: 14px` left an 86px hole after the box and `width: 0;")
+    (comment "min-width: 14px` drew the next text over it.")
+    (set size (bm-clamp-inline model b size))
     (if (== (sz-is-auto ms) 1) (set ms 0))
     (if (== (sz-is-auto me) 1) (set me 0))
     (return (+ (+ size (bm-at model b (bm-edges-inline-start)))

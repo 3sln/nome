@@ -1696,7 +1696,7 @@ final class Textpass {
                                 }
                             }
                             if (tpShrinks(boxes, facts, model, box) == 1) {
-                                int inner = Intrinsic.inInner(boxes, kids, facts, model, intr, box, field);
+                                int inner = Intrinsic.inAtomicInner(boxes, kids, facts, model, intr, box, field);
                                 int want = Intrinsic.inOuter(model, box, inner);
                                 int delta = want - Shape.shAdvanceAt(buf, j);
                                 if (delta != 0) {
@@ -1760,8 +1760,8 @@ final class Textpass {
             int fb = Port.cellsAt(owner, i);
             if (Port.cellsAt(cps, i) == Para.paObject()) {
                 if (Para.paFloatBox(facts, model, fb) == 1) {
-                    int fmin = Intrinsic.inInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMin());
-                    int fmax = Intrinsic.inInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMax());
+                    int fmin = Intrinsic.inAtomicInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMin());
+                    int fmax = Intrinsic.inAtomicInner(boxes, kids, facts, model, intr, fb, Intrinsic.inMax());
                     int omin = Intrinsic.inOuter(model, fb, fmin);
                     if (omin > pmin) {
                         pmin = omin;
@@ -3040,6 +3040,12 @@ final class Textpass {
                 size = 0;
             }
         }
+        // D2061: AND ITS SIZE IS THE ONE `min-width` AND `max-width` GIVE
+        // (CSS 2.1 10.4), as layout draws it (`bl-inline-size`): the line
+        // advanced by the authored `width` alone, so `width: 100px;
+        // max-width: 14px` left an 86px hole after the box and `width: 0;
+        // min-width: 14px` drew the next text over it.
+        size = Blocklayout.bmClampInline(model, b, size);
         if (Sizing.szIsAuto(ms) == 1) {
             ms = 0;
         }

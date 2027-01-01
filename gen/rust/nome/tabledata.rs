@@ -17,16 +17,19 @@ pub fn td_cold_base() -> i32 {
     return 1048576;
 }
 pub fn td_cold_count() -> i32 {
-    return 60;
+    return 62;
 }
 pub fn td_cold_tag() -> i32 {
     return -1774001;
 }
 pub fn td_cold_width() -> i32 {
-    return 62;
+    return 64;
 }
 pub fn td_cold_default(field: i32) -> i32 {
     let k: i32 = field - td_cold_base();
+    if k >= 60 {
+        return 0;
+    }
     if k >= 54 {
         return sz_auto();
     }

@@ -1501,6 +1501,25 @@ func main() {
 		// 250 -> 1,000 paragraphs: fixed 3.8x, `bl-mc-cut` never cutting
 		// (D1652's mutant) 15.1x.
 		ratio("multicol columns (ST21)", multicol, 250, 4, 7.6)
+		// D2053 (fuzz 90185): AND WITH COLUMN FLOATS IN IT. `bl-mc-cut`
+		// refused every measure of a document holding any page float, so a
+		// multicol with a `float-reference: column` float balanced all its
+		// rest twice a page; now only a float in the box still to place that
+		// is not a column float refuses.
+		multicolFloats := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>` + base + `.mc{columns:3;column-gap:10px;column-fill:balance}p{margin:4px 0}` +
+				`.cf{float:top;float-reference:column;height:30px;border:1px solid}</style><div class=mc>`)
+			for i := 0; i < n; i++ {
+				fl := ""
+				if i%50 == 7 {
+					fl = "<div class=cf>f</div>"
+				}
+				fmt.Fprintf(&b, "<p>%d %s%s</p>", i, words(i, 12+i%9), fl)
+			}
+			return b.String() + "</div>"
+		}
+		ratio("multicol columns with column floats (D2053)", multicolFloats, 250, 4, 7.6)
 		// 100 -> 800 sections: fixed 7.4x, the geometry slots never found
 		// (D1654's mutant) 31.2x.
 		ratio("alternating page geometry (ST22)", breaks, 100, 8, 15.2)
@@ -4149,13 +4168,15 @@ func main() {
         // D1407: SUBGRID ROWS (css-grid-2 9). The subgrid spans the
         // parent's two auto rows; its 20px and 30px items sit in them beside
         // the parent's 50px and 10px ones, so the rows are 50px and 30px and
-        // the second item starts 50px down (its own rows put it at 20px). Its
+        // the second item starts 50px down (its own rows put it at 25px: D2056,
+        // stretched to its 60px area it is laid out at that definite height and
+        // its two auto rows share the 10px left, css-grid-2 12.8). Its
         // 40px padding is a margin on the first row's item (9.3), and a
         // stretched item is as tall as its row.
         sgr:=func(sub, kids string) string {return `<div style="display:grid;grid-template-columns:100px 100px"><div class=g style="grid-row:span 2;display:grid;grid-template-columns:100px;`+sub+`">`+kids+`</div><div style="height:50px"></div><div style="height:10px"></div></div>`}
         two:=`<div style="height:20px"></div><div style="height:30px"></div>`
         check("D1407 subgrid rows: its items sit in the parent's rows",blue(sgr("grid-template-rows:subgrid",two)),"[0,0,6400,1280 0,3200,6400,1920]")
-        check("D1407 subgrid rows: (control) its own rows without subgrid",blue(sgr("",two)),"[0,0,6400,1280 0,1280,6400,1920]")
+        check("D1407 subgrid rows: (control) its own rows without subgrid",blue(sgr("",two)),"[0,0,6400,1280 0,1600,6400,1920]")
         check("D1407 subgrid rows: its padding is a margin on the first row's item",blue(sgr("grid-template-rows:subgrid;padding-top:40px",two)),"[0,2560,6400,1280 0,3840,6400,1920]")
         check("D1407 subgrid rows: a stretched item is its row's height",blue(sgr("grid-template-rows:subgrid",`<div></div><div style="height:30px"></div>`)),"[0,0,6400,3200 0,3200,6400,1920]")
         check("D1407 subgrid rows: its items size the parent's rows",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px"><div style="grid-row:span 2;display:grid;grid-template-rows:subgrid"><div style="height:20px"></div><div style="height:30px"></div></div><div style="height:50px"></div><div style="height:10px"></div></div>`),"[0,0,6400,5120 6400,0,6400,3200 6400,3200,6400,640]")
@@ -13615,6 +13636,181 @@ func main() {
 			check("D2052 a grid that is a stretched row item or a column's flexed item holds its stretched item's percentage child at its laid-out size (a row, a column, a row in a flexed item, a row in a stretched item), as at the length",
 				gridHeld("", "flex:1", "height:50%")+" / "+gridHeld("height:40px", "height:40px;flex:none", "height:20px"),
 				"10,29 | 0,29 | 0,29 | 10,29 / 10,29 | 0,29 | 0,29 | 10,29")
+			// D2056 (note §68): A GRID THAT IS A STRETCHED OR FLEXED ITEM IS
+			// LAID OUT AT ITS FINAL SIZE, as a flex container is (D1255): its
+			// size is definite (css-flexbox-1 9.8, css-grid-2 11 and 6.6) and
+			// its `auto` rows stretch to it (12.8), its `fr` rows share it
+			// (12.7), `align-content` aligns in it. It was laid out at its
+			// content size and grown, so `z` at the end of a column flex item
+			// in it was at 9 (the row 12px) where `height: 40px` puts it at 37.
+			// Each against the grid at that explicit size: a column's flexed
+			// grid, a stretched row item, `align-content: end`, two `1fr`
+			// rows, a 10px row gap in a 60px column, a grid in a stretched
+			// grid, a grid stretched to a grid area; `align-content: start`
+			// does not stretch (9 both); and where the item is not stretched
+			// or flexed to a definite size (an `auto`-height column, a row
+			// `align-items: flex-start`) the grid stays at its content.
+			endZ := `<div style="display:flex;flex-direction:column;justify-content:flex-end">z</div>`
+			gridFinal := func(colG, rowG, gridG, inner string) string {
+				col := func(h, gs, in string) string {
+					return body(`<div style="display:flex;flex-direction:column;height:` + h + `"><div style="display:grid;` + gs + `">` + in + `</div></div>`)
+				}
+				return col("40px", colG, endZ) + " | " +
+					body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div style="display:grid;`+rowG+`">`+endZ+`</div></div>`) + " | " +
+					col("40px", colG+"align-content:end", `<div>z</div>`) + " | " +
+					col("40px", colG+"grid-template-rows:1fr 1fr", `<div>a</div><div>z</div>`) + " | " +
+					col("60px", strings.ReplaceAll(colG, "40px", "60px")+"row-gap:10px", `<div>a</div><div>z</div>`) + " | " +
+					body(`<div style="display:flex"><div style="height:40px;width:10px"></div><div style="display:grid;`+rowG+`"><div style="display:grid;`+inner+`">`+endZ+`</div></div></div>`) + " | " +
+					body(`<div style="display:grid;grid-template-rows:40px"><div style="display:grid;`+gridG+`">`+endZ+`</div></div>`) + " | " +
+					col("40px", colG+"align-content:start", endZ)
+			}
+			check("D2056 a grid that is a stretched or flexed item is laid out at its final size (a column's flexed grid, a stretched row item, align-content:end, 1fr rows, a row gap, a grid in a stretched grid, a grid in a grid area, align-content:start), as at the explicit height",
+				gridFinal("flex:1;", "", "", "")+" / "+gridFinal("height:40px;flex:none;", "height:40px", "height:40px", "height:40px"),
+				"0,37 | 10,37 | 0,37 | 0,9 0,29 | 0,9 0,44 | 10,37 | 0,37 | 0,9 / 0,37 | 10,37 | 0,37 | 0,9 0,29 | 0,9 0,44 | 10,37 | 0,37 | 0,9")
+			check("D2056 a grid that is an item of an auto-height column or a row item that is not stretched stays at its content size, as a grid that is no item",
+				body(`<div style="display:flex;flex-direction:column"><div style="display:grid;flex:1">`+endZ+`</div></div>`)+" | "+
+					body(`<div style="display:flex;align-items:flex-start"><div style="height:40px;width:10px"></div><div style="display:grid">`+endZ+`</div></div>`)+" / "+
+					body(`<div style="display:grid">`+endZ+`</div>`)+" | "+
+					body(`<div style="display:flex;align-items:flex-start"><div style="height:40px;width:10px"></div><div style="display:block">`+endZ+`</div></div>`),
+				"0,9 | 10,9 / 0,9 | 10,9")
+			// D2057 (note §68): A `calc()` PERCENTAGE MINIMUM OR MAXIMUM UNDER A
+			// STRETCHED ROW ITEM OR A COLUMN'S FLEXED ITEM IS KEPT, as a bare
+			// one is (D2046): what it adds was in the limit's cell, so it was
+			// spent -- `min-height: calc(50% + 2px)` nought (`z` at 9),
+			// `max-height: calc(50% + 1px)` `none` (39). The item is 42px (its
+			// 30px child and `z`) for the maximum, 40px for the minimum. Each
+			// against the length: calc(50% + 2px) 22px, calc(50% + 1px) 22px,
+			// calc(50% - 4px) 16px, and a border-box one with 4px padding.
+			keptCalc := func(min22, max22, min16, bb22 string) string {
+				return keptCol(min22) + " | " + keptCol("height:30px;"+max22) + " | " + keptCol(min16) + " | " +
+					keptCol("box-sizing:border-box;padding-top:4px;"+bb22) + " | " +
+					keptRow(min22) + " | " + keptRow("height:30px;"+max22) + " | " + keptRow(min16) + " | " +
+					keptRow("box-sizing:border-box;padding-top:4px;"+bb22)
+			}
+			check("D2057 a calc() percentage min-height or max-height under a column's flexed item or a stretched row item is kept (plus, a maximum, minus, border-box), as at the length",
+				keptCalc("min-height:calc(50% + 2px)", "max-height:calc(50% + 1px)", "min-height:calc(50% - 4px)", "min-height:calc(50% + 2px)")+" / "+
+					keptCalc("min-height:22px", "max-height:22px", "min-height:16px", "min-height:22px"),
+				"0,31 | 0,31 | 0,25 | 0,31 | 10,31 | 10,31 | 10,25 | 10,31 / 0,31 | 0,31 | 0,25 | 0,31 | 10,31 | 10,31 | 10,25 | 10,31")
+			// D2058 (note §68): A STATIC BOX IN AN ATOMIC ON A VERTICAL PAGE is
+			// where the atomic is, as on a horizontal one (D2051): the flow
+			// placements are physical and were read as horizontal offsets, so
+			// on `vertical-rl` and `vertical-lr` pages `TT` after `x` in an
+			// inline-block sat in the first line's column (390,20; 2,20).
+			// Read back to logical offsets (`rd-fp-logical`), each against
+			// the same in a plain span: after `x`, and on a relative block.
+			vAbs := func(wmode, open, close string) string {
+				s := `<style>html{writing-mode:` + wmode + `;text-orientation:upright}</style>`
+				return lastRun(s+`q<br>q<br>ab`+open+`x<span style="position:absolute">TT</span>`+close+`b`) + " " +
+					lastRun(s+`<div style="position:relative">q<br>ab`+open+`x<span style="position:absolute">TT</span>`+close+`b</div>`)
+			}
+			check("D2058 a static box in an inline-block on a vertical-rl or vertical-lr page is at its place on the line (after x; a relative block), as in a span",
+				vAbs("vertical-rl", `<span style="display:inline-block">`, `</span>`)+" | "+vAbs("vertical-lr", `<span style="display:inline-block">`, `</span>`)+" / "+
+					vAbs("vertical-rl", `<span>`, `</span>`)+" | "+vAbs("vertical-lr", `<span>`, `</span>`),
+				"366,42 378,42 | 26,42 14,42 / 366,42 378,42 | 26,42 14,42")
+			// D2059 (note §69): AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2)
+			// IS ITS CONTENT'S SIZE. `min-content`, `max-content`,
+			// `fit-content` and `fit-content(L)` were read as lengths of
+			// nought: an inline-block, float or flex item of `width:
+			// min-content` took no room (`b` at 5, not 18), a block's
+			// `max-width: max-content` collapsed it, `fit-content(50%)`
+			// panicked. Each against a form whose `auto` size is that size:
+			// min-content as `XY<br>ab` (the widest word), max-content as
+			// `white-space: nowrap` in a 20px box, a block's keyword width or
+			// bound with `margin-left: auto` as a right float of the same
+			// content, `fit-content(25px)` as `max-width: 25px`, a keyword
+			// minimum on a `width: 0` box, a table, a grid item, an
+			// absolutely positioned box at `right: 0`, `height: min-content`
+			// as `auto`.
+			ib := `<span style="display:inline-block`
+			kwForms := func(mc, xc, fit25, wmin, rfmin, rfmax, rfmin2, tmin, tmax, gmin, amin, hmin string) string {
+				narrow := func(in string) string { return body(`<div style="width:20px">` + in + `</div>`) }
+				return body(`a`+ib+mc+`</span>b`) + " | " + narrow(`a`+ib+xc+`</span>b`) + " | " +
+					body(`<div style="float:left`+mc+`</div>b`) + " | " +
+					body(`<div style="display:flex"><div style="`+strings.TrimPrefix(mc, `;`)+`</div><div>b</div></div>`) + " | " +
+					body(`<div style="display:flex;width:20px"><div style="flex-shrink:0`+xc+`</div><div>b</div></div>`) + " | " +
+					body(rfmin) + " | " + body(rfmax) + " | " + body(rfmin2) + " | " +
+					body(`a`+ib+fit25+`</span>b`) + " | " + narrow(`a`+ib+wmin+`</span>b`) + " | " +
+					body(tmin) + " | " + narrow(tmax) + " | " + body(gmin) + " | " + body(amin) + " | " + body(hmin)
+			}
+			check("D2059 an intrinsic size keyword is its content's size (min-content and max-content on an inline-block, a float, a flex item; a block's min-content, max-content, fit-content, max-width; fit-content(L); a keyword minimum; a table; a grid item; an absolute box; height), as the auto form of that size",
+				kwForms(`;width:min-content">XY ab`, `;width:max-content">XY ab`, `;width:fit-content(25px)">XY ab cd`, `;width:0;min-width:max-content">XY ab`,
+					`<div style="width:min-content;margin-left:auto">XY ab</div><div style="max-width:min-content;margin-left:auto">XY ab</div>`,
+					`<div style="width:max-content;margin-left:auto">XY ab</div><div style="width:fit-content;margin-left:auto">XY ab</div><div style="max-width:max-content;margin-left:auto">XY ab</div>`,
+					`<div style="width:fit-content(50%);margin-left:auto">XY ab</div>`,
+					`<table style="width:min-content"><tr><td>XY ab</td><td>b</td></tr></table>`,
+					`<table style="width:max-content"><tr><td>XY ab</td><td>b</td></tr></table>`,
+					`<div style="display:grid;grid-template-columns:auto auto"><div style="width:min-content">XY ab</div><div>b</div></div>`,
+					`<div style="position:relative">q<div style="position:absolute;top:0;right:0;width:min-content">XY ab</div></div>`,
+					`<div style="height:min-content">XY</div>b`)+" / "+
+					kwForms(`;">XY<br>ab`, `;white-space:nowrap">XY ab`, `;max-width:25px">XY ab cd`, `;white-space:nowrap">XY ab`,
+						`<div style="float:right">XY<br>ab</div><div style="clear:both;float:right">XY<br>ab</div>`,
+						`<div style="float:right">XY ab</div><div style="clear:both;float:right">XY ab</div><div style="clear:both;float:right">XY ab</div>`,
+						`<div style="float:right">XY ab</div>`,
+						`<table><tr><td>XY<br>ab</td><td>b</td></tr></table>`,
+						`<table style="white-space:nowrap"><tr><td>XY ab</td><td>b</td></tr></table>`,
+						`<div style="display:grid;grid-template-columns:auto auto"><div>XY<br>ab</div><div>b</div></div>`,
+						`<div style="position:relative">q<div style="position:absolute;top:0;right:0">XY<br>ab</div></div>`,
+						`<div>XY</div>b`),
+				"0,21 5,9 5,21 18,21 | 0,9 0,21 0,33 | 0,9 0,21 13,9 | 0,9 0,21 13,9 | 0,9 27,9 | 386,9 386,21 386,33 386,45 | 372,9 372,21 372,33 | 372,9 | 0,33 5,9 5,21 5,33 30,33 | 0,9 0,21 0,33 | 3,17 3,35 28,26 | 3,17 51,17 | 0,9 0,21 203,9 | 0,9 386,9 386,21 | 0,9 0,21 / 0,21 5,9 5,21 18,21 | 0,9 0,21 0,33 | 0,9 0,21 13,9 | 0,9 0,21 13,9 | 0,9 27,9 | 386,9 386,21 386,33 386,45 | 372,9 372,21 372,33 | 372,9 | 0,33 5,9 5,21 5,33 30,33 | 0,9 0,21 0,33 | 3,17 3,35 28,26 | 3,17 51,17 | 0,9 0,21 203,9 | 0,9 386,9 386,21 | 0,9 0,21")
+			// D2059: A KEYWORD BOX'S CONTRIBUTION IS ITS KEYWORD'S SIZE
+			// (css-sizing-3 5.2), in its paragraph's measure as well: a
+			// `min-content` inline-block in a `max-content` float or flex
+			// item, a `max-content` one in a `min-content` float. The
+			// paragraph measured the inline-block's content (`b` at 33, not
+			// 19; at 13, not 27). Against `XY<br>ab` and `white-space:
+			// nowrap` inline-blocks in `auto` ones.
+			nested := func(outer, inner, text string) string {
+				return body(outer + `q` + ib + inner + `">` + text + `</span></div>b`)
+			}
+			check("D2059 a keyword inline-block contributes its keyword's size to its paragraph (min-content in a max-content float and flex item, max-content in a min-content float), as the auto form of that size",
+				nested(`<div style="float:left;width:max-content">`, `;width:min-content`, `XY ab`)+" | "+
+					body(`<div style="display:flex"><div style="width:max-content">q`+ib+`;width:min-content">XY ab</span></div><div>b</div></div>`)+" | "+
+					nested(`<div style="float:left;width:min-content">`, `;width:max-content`, `XY ab`)+" / "+
+					nested(`<div style="float:left">`, ``, `XY<br>ab`)+" | "+
+					body(`<div style="display:flex"><div>q`+ib+`">XY<br>ab</span></div><div>b</div></div>`)+" | "+
+					nested(`<div style="float:left;width:min-content">`, `;white-space:nowrap`, `XY ab`),
+				"0,21 6,9 6,21 19,9 | 0,21 6,9 6,21 19,9 | 0,9 0,21 27,9 / 0,21 6,9 6,21 19,9 | 0,21 6,9 6,21 19,9 | 0,9 0,21 27,9")
+			// D2061 (note §69): AN ATOMIC INLINE'S LINE ADVANCE IS ITS
+			// CLAMPED SIZE (CSS 2.1 10.4), as layout draws it: `width: 0;
+			// min-width: 14px` drew `b` over the box (5), `width: 100px;
+			// max-width: 14px` left a hole (105). Each against `width:
+			// 14px`, and an empty one's minimum against an empty `width:
+			// 14px` one.
+			check("D2061 an atomic inline advances its line by its size clamped by min-width and max-width (a minimum over width:0, a maximum under 100px, an empty one), as at the clamped width",
+				body(`a`+ib+`;width:0;min-width:14px">XY</span>b`)+" | "+body(`a`+ib+`;width:100px;max-width:14px">XY</span>b`)+" | "+
+					body(`a`+ib+`;min-width:14px"></span>b`)+" / "+
+					body(`a`+ib+`;width:14px">XY</span>b`)+" | "+body(`a`+ib+`;width:14px">XY</span>b`)+" | "+
+					body(`a`+ib+`;width:14px"></span>b`),
+				"0,9 5,9 19,9 | 0,9 5,9 19,9 | 0,9 19,9 / 0,9 5,9 19,9 | 0,9 5,9 19,9 | 0,9 19,9")
+			// D2060 (note §69): 12.6 GROWS EVERY ROW WITH A GROWTH LIMIT, not
+			// only an `auto`-minimum one (D1846): a `minmax(10px, 30px)` row
+			// in a 60px grid (`align-content: start`) stayed at its item's
+			// 12px (`z` at 21) and so did one in an `auto`-height grid, whose
+			// free space is infinite (12.6: sized under a max-content
+			// constraint). Each against the row at its limit: `30px`; two
+			// such rows and an `auto` one (12px, its limit) share a 50px
+			// grid's free space equally, 50 - (10 + 10 + 12) = 18, so
+			// `19px 19px`; `minmax(auto, 30px)` too. Controls already right: a column
+			// (`gt-maximise`), `fit-content(30px)` and `minmax(min-content,
+			// max-content)` rows, whose limits are their content (`auto`).
+			grid := func(tpl, style, items string) string {
+				return body(`<div style="display:grid;` + tpl + `;` + style + `">` + items + `</div>`)
+			}
+			az := `<div>a</div><div>z</div>`
+			rowLimits := func(r1030, r2, rauto, col, fit, mm string) string {
+				return grid("grid-template-rows:"+r1030+" auto", "height:60px;align-content:start", az) + " | " +
+					grid("grid-template-rows:"+r1030+" auto", "", az) + " | " +
+					grid("grid-template-rows:"+r2+" auto", "height:50px;align-content:start", `<div>a</div><div>b</div><div>z</div>`) + " | " +
+					grid("grid-template-rows:"+rauto+" auto", "height:60px;align-content:start", az) + " | " +
+					grid("grid-template-rows:"+rauto+" auto", "", az) + " | " +
+					grid("grid-template-columns:"+col+" auto", "width:100px;justify-content:start", az) + " | " +
+					grid("grid-template-rows:"+fit+" auto", "", az) + " | " +
+					grid("grid-template-rows:"+mm+" auto", "", az)
+			}
+			check("D2060 a grid row with a length maximum grows to it (minmax(10px,30px) at a definite and an auto height, two sharing a definite height, minmax(auto,30px) both ways; controls: a column, fit-content(30px), minmax(min-content,max-content)), as at that length",
+				rowLimits("minmax(10px,30px)", "minmax(10px,30px) minmax(10px,30px)", "minmax(auto,30px)", "minmax(10px,30px)", "fit-content(30px)", "minmax(min-content,max-content)")+" / "+
+					rowLimits("30px", "19px 19px", "30px", "30px", "auto", "auto"),
+				"0,9 0,39 | 0,9 0,39 | 0,9 0,28 0,47 | 0,9 0,39 | 0,9 0,39 | 0,9 30,9 | 0,9 0,21 | 0,9 0,21 / 0,9 0,39 | 0,9 0,39 | 0,9 0,28 0,47 | 0,9 0,39 | 0,9 0,39 | 0,9 30,9 | 0,9 0,21 | 0,9 0,21")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
@@ -26296,6 +26492,39 @@ func main() {
 				st(`<div class="s">a</div>`+cont+`<span class="s">b</span><p>c</p>`)+" | "+
 					st(`<div class="s">a</div>`+cont+`<div class="s">b</div><p>c</p>`),
 				"68@0,-2880 | 68@0,-2880")
+			// D2054 (§65.6): AN OUTLINE TITLE READS THE SAME PAGE. A bookmark
+			// label's `string(hd, start)` takes each box's last page from its
+			// placements (`ef-bookmarks`' `rd-box-last`), the margin box from
+			// the fragments; on page 1 behind the continued `cont` both are
+			// the entry value `a`, where the page's first element assigns
+			// both are its `b`. The heading carries no string of its own.
+			// Before D2047 the first title was `b`.
+			bt := func(body string) string {
+				pdf := string(renderText(`<html><head><style>` + fontCSS +
+					`html{font:32px A;line-height:40px}body{margin:0}p,div,h2{margin:0}h2{font:inherit}` +
+					`@page{size:400px 300px;margin:50px}.s{string-set:hd content()}` +
+					`h2{bookmark-level:1;bookmark-label:string(hd,start)}` +
+					`</style></head><body><p>c</p>` + body + more + `</body></html>`))
+				var ts []string
+				for _, m := range regexp.MustCompile(`<</Title \(([^)]*)\)`).FindAllStringSubmatch(pdf, -1) {
+					ts = append(ts, m[1])
+				}
+				return strings.Join(ts, ",")
+			}
+			// The margin box's glyph ids, without their places.
+			ids := func(ops string) string {
+				var out []string
+				for _, op := range strings.Fields(ops) {
+					out = append(out, strings.SplitN(op, "@", 2)[0])
+				}
+				return strings.Join(out, " ")
+			}
+			check("D2054 outline: a title's string(start) after a block continued onto the page is the entry value, as the margin box's; where its page's first element assigns, its own ("+how+")",
+				bt(`<div class="s">a</div>`+cont+`<span class="s">b</span><h2>h</h2><p>c</p>`)+" "+
+					ids(st(`<div class="s">a</div>`+cont+`<span class="s">b</span><h2>h</h2><p>c</p>`))+" | "+
+					bt(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><h2>h</h2><p>c</p>`)+" "+
+					ids(st(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><h2>h</h2><p>c</p>`)),
+				"a 68 | b 69")
 			check("D2047 string: start where the assigning element is the page's first is its value (a box, a boxless span; "+how+")",
 				st(`<div class="s">a</div>`+cs(3)+`<div class="s">b</div><p>c</p>`)+" | "+
 					st(`<div class="s">a</div>`+cs(3)+`<span class="s">b</span><p>c</p>`),
@@ -31036,8 +31265,13 @@ func main() {
           tlines(200*64, "", thai), "ภาษาไทย|เป็นภาษาที่มี|ระดับเสียง")
         check("B14 Thai: a narrower line breaks at every word",
           tlines(90*64, "", thai), "ภาษา|ไทย|เป็น|ภาษา|ที่มี|ระดับ|เสียง")
+        // D2059: `width: min-content` had been a width of nought, every
+        // opportunity broken (`ที่|มี`); it is the longest word's width, the
+        // lines as in a `width: 1px` table's cell (its min-content width,
+        // css-tables-3 3.9), where `ที่มี` fits.
         check("B14 Thai: min-content is the longest word",
-          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"), "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง")
+          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"),
+          tlines(2000*64, "table{width:1px;border-spacing:0}td{padding:0}", "<table><tr><td>"+thai+"</td></tr></table>"))
         check("B14 Thai: word-break: keep-all does not stop a dictionary break",
           tlines(200*64, "body{word-break:keep-all}", thai), "ภาษาไทย|เป็นภาษาที่มี|ระดับเสียง")
       }
@@ -32465,6 +32699,85 @@ func main() {
 			flows("avoid-push-10819.html"), "pins 0 relaxed 0 equal true")
 		check("D2001 an avoid box pushed whole is probed without its own float's rows (control: fuzz 10834, a box that cannot fit back is not probed)",
 			flows("avoid-probe-cost.html"), "rounds 2 pins 0 relaxed 0 equal true")
+	}
+
+	// D2065 (CSS 2.1 9.2.1.1, css-tables-3 2.2.1): AN ANONYMOUS CELL'S
+	// CHILDREN ARE GROUPED. Fuzz 121320 and 120751 (docs/research/data/d2065,
+	// minimized): a `display: grid` <tr> in a <tbody> is no table box, so the
+	// white space before it is kept (stage one) and both go into one
+	// anonymous row and cell (stage two); the cell held that text as lines
+	// AND the grid as a block child, which no block walk is written for, and
+	// the walk deferred the grid and retreated to it for ever: the whole
+	// render stopped on D1952's internal check. Now the white space is an
+	// anonymous block of its own and the documents render.
+	//
+	// D2067 (SPEC 2.2.1, css-break-3 4.4): A CYCLE RELAXES A PARAGRAPH AFTER
+	// ONE IT PINNED ONLY PAST A PAGE THE SAME IN EVERY MEMBER (D1993's test,
+	// for a pin as for a relaxation), AND A PARAGRAPH PUSHED WHOLE BY ITS
+	// WIDOWS IS PROBED PAST A SIBLING FLOAT DEFERRED BEYOND THE PAGE BEFORE.
+	// Fuzz 120463 (`--units 39 --only links,floats,widows`, the bundled
+	// serif, docs/research/data/d2067): pin-then-relax is its 12-unit cut, a
+	// cycle that pins box 25 and, in the same step, relaxed box 48, whose
+	// cycle was 25's (flow 0 pins 25 and 48 settles with rule 3); the 38-unit
+	// push-past-deferred keeps u37, a right float deferred to page 7, and
+	// u38 after it, three lines at full width at page 6's foot on flow 0 and
+	// four beside the float on page 7 on the frame path, whose probe stopped
+	// at the float (`rd-push-probe-y`) and asked for its own (D2042). Main:
+	// both documents' flows differ.
+	if filter == "" || strings.Contains("D2065 an anonymous cell's children are grouped", filter) ||
+		strings.Contains("D2067 a cycle relaxes a paragraph after one it pinned only past a page the same in every member", filter) ||
+		strings.Contains("D2067 a paragraph pushed whole by its widows is probed past a sibling float deferred beyond the page before", filter) {
+		data := func(dir, name string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data", dir, name))
+		}
+		med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+		render := func(name string) string {
+			src, dErr := data("d2065", name)
+			if dErr != nil {
+				return fmt.Sprint("unreadable: ", dErr)
+			}
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			if _, err := e.Render(string(src), med); err != nil {
+				return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+			}
+			return "rendered"
+		}
+		flows := func(name string) string {
+			src, dErr := data("d2067", name)
+			if dErr != nil {
+				return fmt.Sprint("unreadable: ", dErr)
+			}
+			var pdfs [][]byte
+			got := ""
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				e := mustNome(nomeapi.New(cfg))
+				d := mustNome(e.Expand(string(src)))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				pdf, err := e.Render(string(src), med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				pdfs = append(pdfs, pdf)
+			}
+			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D2065 an anonymous cell's children are grouped (fuzz 121320: a break-inside: avoid display: grid row)",
+			render("grid-row-121320.html"), "rendered")
+		check("D2065 an anonymous cell's children are grouped (fuzz 120751: a display: grid row with footnotes and page floats)",
+			render("grid-row-120751.html"), "rendered")
+		check("D2067 a cycle relaxes a paragraph after one it pinned only past a page the same in every member (fuzz 120463, 12 units)",
+			flows("pin-then-relax-120463.html"), "pins 1 relaxed 0 equal true")
+		check("D2067 a paragraph pushed whole by its widows is probed past a sibling float deferred beyond the page before (fuzz 120463, 38 units)",
+			flows("push-past-deferred-120463.html"), "pins 0 relaxed 0 equal true")
 	}
 
 	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED

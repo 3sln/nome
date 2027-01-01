@@ -17,6 +17,18 @@ final class Sizing {
         }
         return 0;
     }
+    public static int szKwMin() {
+        return 1;
+    }
+    public static int szKwMax() {
+        return 2;
+    }
+    public static int szKwFit() {
+        return 3;
+    }
+    public static int szKwFitArg() {
+        return 4;
+    }
     public static int szSize() {
         return 0;
     }

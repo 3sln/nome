@@ -54,10 +54,11 @@
                                    us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
-            [nome.kwtable :refer [kwt-positioned kw-index kw-id-bytes kw-space kwt-vertical-align
-                                  kwt-box-length kwt-bg-size kw-trim-left
+            [nome.kwtable :refer [kwt-positioned kw-index kw-id-bytes kw-space kw-fold kwt-vertical-align
+                                  kwt-box-length kwt-size-keyword kwt-bg-size kw-trim-left
                                   kw-word-end kwt-position-keyword]]
-            [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range sz-signed-pct-of-range]]
+            [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range sz-signed-pct-of-range
+                                 sz-kw-min sz-kw-fit-arg]]
             [nome.wm :refer [wm-physical]]
             [nome.border :refer [bd-computed-width]]
             [nome.lu :refer [lu-one lu-scale]]
@@ -518,6 +519,41 @@
           (set j (+ j 1))))
     (return 0)))
 
+;; D2059: css-sizing-3 3.2's INTRINSIC SIZE KEYWORDS -- `min-content`,
+;; `max-content`, `fit-content` and `fit-content(<length-percentage>)` -- are
+;; no lengths: a box's size, minimum or maximum spelled with one is its
+;; content's (`rd-shrink-inline-blocks`, `rd-keyword-items`), so `ul-size` reads it as `auto`,
+;; `ul-min` as nought and `ul-max` as `none` until layout writes it. They
+;; were read as lengths of nought, so `width: min-content` made an
+;; inline-block, a float or a flex item take no room and `max-width:
+;; max-content` collapsed a block.
+
+(defn ^I32 ul-fit-open [^Blob t ^I32 from ^I32 to]
+  (comment "Where `fit-content(`'s argument starts in `t`'s `from`..`to`")
+  (comment "(past its parenthesis), or -1.")
+  (let [^:mut ^I32 p from]
+    (while (and (< p to) (!= (blob-u8 t p) 40))
+      (set p (+ p 1)))
+    (if (>= p to) (return -1))
+    (return (+ p 1))))
+
+(defn ^:pub ^I32 ul-size-kw-at [^Blob t ^I32 from ^I32 to]
+  (comment "Which intrinsic size keyword `t`'s `from`..`to` (trimmed) is:")
+  (comment "`sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the")
+  (comment "function, nought for anything else -- a length, `auto`, `none`.")
+  (comment "One byte decides most texts: only an `m` or an `f` can start one.")
+  (if (>= from to) (return 0))
+  (let [^I32 c (kw-fold (blob-u8 t from))]
+    (if (and (!= c 109) (!= c 102)) (return 0)))
+  (let [^I32 w (kw-index t from to (kwt-size-keyword))]
+    (if (>= w 0) (return (+ w (sz-kw-min)))))
+  (if (!= (blob-u8 t (- to 1)) 41) (return 0))
+  (let [^I32 open (ul-fit-open t from to)]
+    (if (< open 0) (return 0))
+    (if (== (kw-index t from (- open 1) (kwt-size-keyword)) 2)
+      (return (sz-kw-fit-arg))))
+  (return 0))
+
 ;; ------------------------------------------------------ `lh` and `rlh`
 ;;
 ;; D1437: css-values-4 6.1.1 -- `lh` is the COMPUTED `line-height` of the
@@ -711,7 +747,8 @@
       (do (let [^I32 slot (ul-slot k) ^I32 at (ut-at rows el slot)]
             (if (>= at 0)
               (let [^I32 from (ul-from t rows at) ^I32 to (ul-to t rows at)]
-                (if (== (ul-has-pct-at t from to) 1)
+                (comment "D2059: not `fit-content(50%)`, which is no percentage size.")
+                (if (and (== (ul-has-pct-at t from to) 1) (== (ul-size-kw-at t from to) 0))
                   (let [^I32 cw (ut-writer rows el slot)
                         ^I32 em (ul-font-size sizes cw root)
                         ^:mut ^I32 clh 0
@@ -1014,6 +1051,33 @@
     (cells-push lens sadd)
     (return late)))
 
+;; D2059: A SIZE SLOT SPELLED WITH AN INTRINSIC KEYWORD (`ul-size-kw-at`) is
+;; no length to evaluate: its cells say invalid, and `fit-content(L)`'s are
+;; its argument's, `L` -- unless that is a percentage, which is not read
+;; (the box is `fit-content`'s). `fit-content(50%)` evaluated whole had
+;; split a function as a `calc()` and panicked.
+(defn ^I32 ul-eval-slot [^Blob b ^I32 lfrom ^I32 lto ^I32 k ^I32 el ^I32 lw
+                         ^I32 em ^Cells sizes ^Cells um ^Cells cqv ^Cells nodes
+                         ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
+                         ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                         ^:mut ^Cells ctx ^:mut ^Cells split ^:mut ^Cells lens
+                         ^I32 lhv ^I32 rlhv]
+  (if (and (>= k (ul-width)) (<= k (ul-max-height)))
+    (let [^I32 kw (ul-size-kw-at b lfrom lto)]
+      (if (!= kw 0)
+        (let [^I32 open (ul-fit-open b lfrom lto)]
+          (if (and (== kw (sz-kw-fit-arg)) (== (ul-has-pct-at b open (- lto 1)) 0))
+            (return (ul-eval-text b open (- lto 1) k el lw em sizes um cqv nodes root vw vh
+                                  toks prog ops stack ctx split lens lhv rlhv)))
+          (cells-push lens (ev-invalid))
+          (cells-push lens 0)
+          (cells-push lens 0)
+          (cells-push lens 0)
+          (cells-push lens 0)
+          (return 0)))))
+  (return (ul-eval-text b lfrom lto k el lw em sizes um cqv nodes root vw vh
+                        toks prog ops stack ctx split lens lhv rlhv)))
+
 (defn ^I32 ul-fill-run [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
@@ -1152,7 +1216,7 @@
                             (do (if (and (>= mx 0) (== (ul-has-lh-at t lfrom lto) 1))
                                   (do (set lhv (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))
                                       (set rlhv (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))))
-                                (set got (ul-eval-text t lfrom lto k el lw em sizes um cqv
+                                (set got (ul-eval-slot t lfrom lto k el lw em sizes um cqv
                                                        nodes root vw vh toks prog ops stack
                                                        ctx split lens lhv rlhv))))
                           (comment "D1803/4: for an absolute box the padding box")
@@ -1611,13 +1675,24 @@
       (return 1))
     (return 0)))
 
-(defn ^:pub ^I32 ul-has-pct [^Blob t ^Cells rows ^I32 el ^I32 k]
-  (comment "1 when slot `k`'s text has a `%` in it anywhere -- bare or")
-  (comment "inside a `calc()` -- which makes it layout's (D877, D906).")
+(defn ^:pub ^I32 ul-size-kw [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "D2059: `ul-size-kw-at` of slot `k`'s text, nought for none.")
   (let [^I32 i (ut-at rows el (ul-slot k))]
     (if (< i 0)
       (return 0))
-    (return (ul-has-pct-at t (ul-from t rows i) (ul-to t rows i)))))
+    (return (ul-size-kw-at t (ul-from t rows i) (ul-to t rows i)))))
+
+(defn ^:pub ^I32 ul-has-pct [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "1 when slot `k`'s text has a `%` in it anywhere -- bare or")
+  (comment "inside a `calc()` -- which makes it layout's (D877, D906).")
+  (comment "D2059: not `fit-content(50%)`'s, which is no percentage size.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 from (ul-from t rows i) ^I32 to (ul-to t rows i)]
+      (if (== (ul-has-pct-at t from to) 0) (return 0))
+      (if (!= (ul-size-kw-at t from to) 0) (return 0))
+      (return 1))))
 
 (defn ^:pub ^I32 ul-pct-of [^Blob t ^Cells rows ^I32 el ^I32 k]
   (comment "Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a")
@@ -1669,6 +1744,8 @@
     (return (sz-auto)))
   (if (== (ul-has-pct t rows el k) 1)
     (return (sz-auto)))
+  (if (!= (ul-size-kw t rows el k) 0)
+    (return (sz-auto)))
   (return (ul-length lens el k)))
 
 (defn ^:pub ^I32 ul-min [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
@@ -1680,6 +1757,8 @@
   (if (== (ul-blank t rows el k) 1)
     (return 0))
   (if (== (ul-word t rows el k) 0)
+    (return 0))
+  (if (!= (ul-size-kw t rows el k) 0)
     (return 0))
   (return (ul-length lens el k)))
 
@@ -1696,6 +1775,8 @@
   (if (== (ul-blank t rows el k) 1)
     (return (sz-no-max)))
   (if (== (ul-word t rows el k) 1)
+    (return (sz-no-max)))
+  (if (!= (ul-size-kw t rows el k) 0)
     (return (sz-no-max)))
   (return (ul-length lens el k)))
 

@@ -542,6 +542,46 @@ final class Usedlen {
         }
         return 0;
     }
+    public static int ulFitOpen(byte[] t, int from, int to) {
+        // Where `fit-content(`'s argument starts in `t`'s `from`..`to`
+        // (past its parenthesis), or -1.
+        int p = from;
+        while ((p < to) && (Port.blobU8(t, p) != 40)) {
+            p += 1;
+        }
+        if (p >= to) {
+            return -1;
+        }
+        return p + 1;
+    }
+    public static int ulSizeKwAt(byte[] t, int from, int to) {
+        // Which intrinsic size keyword `t`'s `from`..`to` (trimmed) is:
+        // `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
+        // function, nought for anything else -- a length, `auto`, `none`.
+        // One byte decides most texts: only an `m` or an `f` can start one.
+        if (from >= to) {
+            return 0;
+        }
+        int c = Kwtable.kwFold(Port.blobU8(t, from));
+        if ((c != 109) && (c != 102)) {
+            return 0;
+        }
+        int w = Kwtable.kwIndex(t, from, to, Kwtable.kwtSizeKeyword());
+        if (w >= 0) {
+            return w + Sizing.szKwMin();
+        }
+        if (Port.blobU8(t, to - 1) != 41) {
+            return 0;
+        }
+        int open = ulFitOpen(t, from, to);
+        if (open < 0) {
+            return 0;
+        }
+        if (Kwtable.kwIndex(t, from, open - 1, Kwtable.kwtSizeKeyword()) == 2) {
+            return Sizing.szKwFitArg();
+        }
+        return 0;
+    }
     public static int ulHasLhAt(byte[] t, int from, int to) {
         // 1 when the text spells `lh` anywhere, any case (`rlh` too). A
         // false positive costs one lookup.
@@ -710,7 +750,8 @@ final class Usedlen {
             if (at >= 0) {
                 int from = ulFrom(t, rows, at);
                 int to = ulTo(t, rows, at);
-                if (ulHasPctAt(t, from, to) == 1) {
+                // D2059: not `fit-content(50%)`, which is no percentage size.
+                if ((ulHasPctAt(t, from, to) == 1) && (ulSizeKwAt(t, from, to) == 0)) {
                     int cw = Usedtext.utWriter(rows, el, slot);
                     int em = ulFontSize(sizes, cw, root);
                     int clh = 0;
@@ -1075,6 +1116,24 @@ final class Usedlen {
         Port.cellsPush(lens, sadd);
         return late;
     }
+    public static int ulEvalSlot(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, Port.Cells sizes, Port.Cells um, Port.Cells cqv, Port.Cells nodes, int root, int vw, int vh, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells lens, int lhv, int rlhv) {
+        if ((k >= ulWidth()) && (k <= ulMaxHeight())) {
+            int kw = ulSizeKwAt(b, lfrom, lto);
+            if (kw != 0) {
+                int open = ulFitOpen(b, lfrom, lto);
+                if ((kw == Sizing.szKwFitArg()) && (ulHasPctAt(b, open, lto - 1) == 0)) {
+                    return ulEvalText(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+                }
+                Port.cellsPush(lens, Cssvalues.evInvalid());
+                Port.cellsPush(lens, 0);
+                Port.cellsPush(lens, 0);
+                Port.cellsPush(lens, 0);
+                Port.cellsPush(lens, 0);
+                return 0;
+            }
+        }
+        return ulEvalText(b, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+    }
     public static int ulFillRun(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh, Port.Cells lhs, int fresh, int area) {
         // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
         // when `fresh` is 1, else kept from an earlier fill of the same nodes
@@ -1227,7 +1286,7 @@ final class Usedlen {
                                 lhv = ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                                 rlhv = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                             }
-                            got = ulEvalText(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+                            got = ulEvalSlot(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
                         }
                         // D1803/4: for an absolute box the padding box
                         // that supplies the basis may belong to a distant
@@ -1748,14 +1807,31 @@ final class Usedlen {
         }
         return 0;
     }
-    public static int ulHasPct(byte[] t, Port.Cells rows, int el, int k) {
-        // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
-        // inside a `calc()` -- which makes it layout's (D877, D906).
+    public static int ulSizeKw(byte[] t, Port.Cells rows, int el, int k) {
+        // D2059: `ul-size-kw-at` of slot `k`'s text, nought for none.
         int i = Usedtext.utAt(rows, el, ulSlot(k));
         if (i < 0) {
             return 0;
         }
-        return ulHasPctAt(t, ulFrom(t, rows, i), ulTo(t, rows, i));
+        return ulSizeKwAt(t, ulFrom(t, rows, i), ulTo(t, rows, i));
+    }
+    public static int ulHasPct(byte[] t, Port.Cells rows, int el, int k) {
+        // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
+        // inside a `calc()` -- which makes it layout's (D877, D906).
+        // D2059: not `fit-content(50%)`'s, which is no percentage size.
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return 0;
+        }
+        int from = ulFrom(t, rows, i);
+        int to = ulTo(t, rows, i);
+        if (ulHasPctAt(t, from, to) == 0) {
+            return 0;
+        }
+        if (ulSizeKwAt(t, from, to) != 0) {
+            return 0;
+        }
+        return 1;
     }
     public static int ulPctOf(byte[] t, Port.Cells rows, int el, int k) {
         // Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a
@@ -1818,6 +1894,9 @@ final class Usedlen {
         if (ulHasPct(t, rows, el, k) == 1) {
             return Sizing.szAuto();
         }
+        if (ulSizeKw(t, rows, el, k) != 0) {
+            return Sizing.szAuto();
+        }
         return ulLength(lens, el, k);
     }
     public static int ulMin(byte[] t, Port.Cells rows, Port.Cells lens, int el, int k) {
@@ -1831,6 +1910,9 @@ final class Usedlen {
             return 0;
         }
         if (ulWord(t, rows, el, k) == 0) {
+            return 0;
+        }
+        if (ulSizeKw(t, rows, el, k) != 0) {
             return 0;
         }
         return ulLength(lens, el, k);
@@ -1851,6 +1933,9 @@ final class Usedlen {
             return Sizing.szNoMax();
         }
         if (ulWord(t, rows, el, k) == 1) {
+            return Sizing.szNoMax();
+        }
+        if (ulSizeKw(t, rows, el, k) != 0) {
             return Sizing.szNoMax();
         }
         return ulLength(lens, el, k);

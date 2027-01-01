@@ -1766,8 +1766,12 @@ This stage owns:
   an `auto`-height item's that outer size, else its content -- and as growth
   limit their outer sizes, and 12.6 shares the room the height leaves equally
   among the non-flexible such rows up to their limits before the flexible rows
-  and the stretch take the rest; without a definite height the free space is
-  infinite and every row is its limit, as before -- unless the grid's
+  and the stretch take the rest -- and (D2060) among the rows whose maximum is
+  a length, up to that length (12.4: a fixed maximum is the growth limit), so
+  a `minmax(10px, 30px)` or `minmax(auto, 30px)` row is 30px and not its
+  item's 12px where the height leaves room; without a definite height the
+  free space is infinite (12.6: the grid is sized under a max-content
+  constraint) and every row is its limit, a length maximum's too -- unless the grid's
   `max-height` is definite and the limits pass it, where 12.6 is redone
   against that maximum (D1857: `redo this step, treating the available grid
   space as equal to the grid container's inner size when it's sized to its
@@ -1842,7 +1846,9 @@ This stage owns:
   or of a wrapping row, is laid out again at its used size (§9.4 step 11,
   D1457)**: a child's percentage height under it is kept, not spent, when
   percentages resolve, and a bare percentage `min-height` or `max-height`
-  (D2046; nought and `none` meanwhile; a `calc()` one is still spent), a
+  (D2046; nought and `none` meanwhile) or a `calc()` one (D2057: what it
+  adds stashed meanwhile, `calc(50% + 2px)` is the percentage plus 2px once it
+  resolves), a
   `border-box` one's block edges taken off when it resolves; the document is laid out once, unpaginated, and the
   item's first fragment's size (less its edges) is what such children
   resolve against, a percentage of one of them too. The item keeps that
@@ -1865,9 +1871,17 @@ This stage owns:
   rows and stretched items stayed at their content, so an item's kept
   percentage child read that; where an item of it has one, the grid takes its
   size as its `min-height` and `max-height` and the item waits for the next
-  layout, in which the rows stretch to it (css-grid-2 12.8). A grid with no
-  such percentage is still not laid out again at its final size, its `auto`
-  rows not stretched (open). **A `display: table`
+  layout, in which the rows stretch to it (css-grid-2 12.8). **And a grid
+  that is a flexed or stretched item with an `auto` height is laid out again
+  at its final size (D2056)**, as a flex container is, that size definite as
+  its `height` would be (css-flexbox-1 9.8, css-grid-2 11 and 6.6): its
+  `auto` rows stretch to it under `align-content: normal`/`stretch` (12.8),
+  its `fr` rows share it (12.7), `align-content` aligns the rows in it, and a
+  grid or flex item stretched to those rows is laid out again in turn. Only
+  where its final size differs from its content size, and not on a flex
+  row's line split across pages (laid out there at its content size) nor
+  where the grid itself breaks or continues across pages; not a row subgrid,
+  whose rows are its parent's. **A `display: table`
   item is stretched (D1627, css-flexbox-1 4):** its wrapper is the item and
   takes the table's `align-self` and, in a flex container, its `flex-grow`,
   `flex-shrink` and `flex-basis` (D1838: `the flex longhands apply to the
@@ -2213,8 +2227,11 @@ This stage owns:
   atomic's origin and the first page. A box whose STATIC POSITION is in an
   atomic its containing block is outside (an inline-block's line, an inline
   flex container's sole item) is carried through the atomic's flow placement
-  on its line (D2051), on horizontal pages: it was drawn at its offset inside
-  the atomic from the containing block's corner. A relatively positioned inline's glyphs, decorations and
+  on its line (D2051), on horizontal and (D2058) `vertical-rl`/`vertical-lr`
+  pages, the placement's physical corner read back to logical offsets (the
+  block axis of a `vertical-rl` page from its area's right edge); not on a
+  `sideways-*` page or where the parent's mode is not the page's: it was
+  drawn at its offset inside the atomic from the containing block's corner. A relatively positioned inline's glyphs, decorations and
   background move in every writing mode (`left` across the line, `top` along
   it), and a percentage offset -- negative too, on any box -- is of the
   nearest block container's physical width or height, `auto` where that is
@@ -2763,7 +2780,10 @@ This stage owns:
 
   **Tables have their own grid layout (D1127).** The repaired box tree supplies
   the wrapper, captions and anonymous table objects (CSS 2.1 §17.2.1 and
-  CSS Tables 3's box model). Captions take their `caption-side`; the wrapper's
+  CSS Tables 3's box model). An anonymous cell is a block container like any
+  other: its children are grouped by CSS 2.1 §9.2.1.1, so a misparented run
+  of an inline and a block (the white space before a `display: grid` row in
+  a row group) holds the inline in an anonymous block (D2065). Captions take their `caption-side`; the wrapper's
   width is the grid's border-box width and its margins surround both.
   Production column sizing calls the fixed and automatic algorithms of
   §17.5.2 (D322/D323), from intrinsic cell widths, spans and column widths.
@@ -3502,7 +3522,13 @@ last page and before the later one's first page is laid out the same in
 every round of the cycle (D1993): the layout after such a page follows from
 that page's end, so the earlier relaxation cannot have moved the later
 paragraph. A paragraph with no such page is neither relaxed nor pinned in
-that step, and is judged again if its cycle comes back. Flow 0's page-local
+that step, and is judged again if its cycle comes back. The same holds for
+a paragraph after one the step PINNED (D2067): a pin moves the paragraphs
+after it as a relaxation does, so one the pin may have moved, with no such
+page between, is neither relaxed nor pinned in that step (fuzz 120463: the
+frame path relaxed a paragraph whose cycle was an earlier pinned one's, and
+settled where flow 0, which pins the first and lays the rest again after
+it, does not). Flow 0's page-local
 fit relaxes the first changed paragraph and reads the rest again after its
 refit (D1676), and this is the same answer without a cycle a relaxation.
 At a fixpoint the frame path also PROBES A PARAGRAPH PUSHED WHOLE
@@ -3524,7 +3550,7 @@ its own on that page and could have started on the page before, where the
 paragraph has no rows, has its rows dropped; the next round lays it out at
 the earlier page's width, and if the box still does not fit it moves again
 and its float's rows come back. So does A PARAGRAPH ITS WIDOWS PUSH WHOLE
-BESIDE ITS OWN FLOAT (D2042): where no `break-inside: avoid` ancestor holds
+BESIDE A FLOAT (D2042, D2067): where no `break-inside: avoid` ancestor holds
 it, the box pushed is the paragraph with each container it starts at its
 page's top, nothing in flow before it there (the anonymous block of a `div`
 whose float comes first is the `div`'s, and the float the `div`'s), and the
@@ -3533,7 +3559,12 @@ started on the page before, meet `orphans` and leave fewer than `widows`.
 Beside its own float its lines are narrowed and more; at that page's width
 they may fit, with the float, which does not, deferred to the next page --
 what a single sequential pass gives and flow 0's page-local fit finds (fuzz
-108527, D2041: the two flows settled on these two fixpoints). The probes
+108527, D2041: the two flows settled on these two fixpoints). The float
+need not be the paragraph's own (D2067): an earlier sibling's float that
+did not fit the page before is deferred to this one, and the place the
+paragraph would have started steps over a float whose first placement is
+past the page before (it takes no room there); any other float still ends
+the walk (fuzz 120463: u38 after u37's deferred right float). The probes
 share D1967's widow probe's one run.
 A frame restores each box's style inputs from the raw model, but not what
 the passes after that model own: a table cell's inline size is the table's
@@ -6750,6 +6781,30 @@ nought (a minimum). A compressible picture's minimum stays nought, a box
 `rd-shrink-inline-blocks` shrank contributes its last used width (as every
 other box already did), and an orthogonal flow root its turned border box --
 turned whether or not its inline size is definite (D1867).
+
+An INTRINSIC SIZE KEYWORD (css-sizing-3 3.2; D2059) -- `min-content`,
+`max-content`, `fit-content`, `fit-content(<length>)` -- on an inline size,
+`min-width` or `max-width` is the box's content's: `min-content` its
+min-content size, `max-content` its max-content size, `fit-content`
+`min(max-content, max(min-content, stretch-fit))` (an `auto` inline-block's,
+float's or absolutely positioned box's shrink-to-fit, so the same as `auto`
+for them; a block's, flex or grid item's instead of stretching), and
+`fit-content(L)` that with `L` (of the `box-sizing` box) for the stretch-fit
+size; then clamped (CSS 2.1 10.4). The box's own intrinsic row is still its
+content's, its parent folds the keyword's size (css-sizing-3 5.2) -- a
+paragraph's measure too, for a keyword inline-block or float. A flex
+item's keyword size is its base size and clamps (css-flexbox-1 9.2), a grid
+item's is no `auto` one to stretch, a table's is its columns' min-content or
+max-content width, an absolutely positioned box's a given `width` in 10.3.7.
+A replaced element's keyword is `auto` (its natural size). In the BLOCK axis
+a keyword is the automatic size (css-sizing-3 3.2: `height: min-content` is
+`auto`), a minimum's nought and a maximum's `none` -- not the content height
+Chrome clamps an explicit `height` to (parking lot). `fit-content()` of a
+percentage is `fit-content` (it had panicked); a bound's `fit-content()` is
+`fit-content`. They had been lengths of nought: `width: min-content` took no
+room on a line or in a flex container, `max-width: max-content` collapsed a
+block. An ATOMIC INLINE'S LINE ADVANCE is its size clamped by `min-width` and
+`max-width` (D2061, 10.4), as layout draws it.
 
 A percentage `height`, `min-height` or `max-height` is of the containing
 block's USED height where that is definite (CSS 2.1 §10.5, §10.7; D2021): a

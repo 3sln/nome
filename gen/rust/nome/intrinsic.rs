@@ -269,6 +269,17 @@ pub(crate) fn in_counts(facts: &mut crate::port::Cells, model: &mut crate::port:
     }
     return in_is_float(facts, model, kid);
 }
+pub(crate) fn in_own_said(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2059: box `box`'s inline size as ITS OWN row reads it: `auto`
+    // where an intrinsic keyword wrote it (`rd-kw-of`), which
+    // is its content's and so is decided from this row again each
+    // pass; its parent's fold still takes the written size
+    // (`in-contrib`), the keyword's contribution (css-sizing-3 5.2).
+    if bm_kw_inline(model, r#box) > 0 {
+        return sz_auto();
+    }
+    return bm_inline_of(model, r#box);
+}
 pub(crate) fn in_sits_beside(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
     // Whether in-flow child `kid` sits beside a float run before it.
     if af_at(facts, kid, af_bfc()) == 1 {
@@ -430,7 +441,7 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     if bm_ortho_mode(model, r#box) >= 0 {
         return in_at(intr, r#box, field);
     }
-    let said: i32 = bm_inline_of(model, r#box);
+    let said: i32 = in_own_said(model, r#box);
     if sz_is_auto(said) == 0 {
         if field == in_min() {
             if bm_compressible(model, r#box) == 1 {
@@ -446,6 +457,40 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
         return in_inner_max(boxes, kids, facts, model, intr, r#box, field);
     }
     return in_inner_min(boxes, kids, facts, model, intr, r#box, field);
+}
+pub fn in_atomic_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // D2059: an atomic inline's or a float's inner size as its
+    // paragraph measures it (`tp-atomics-to`, the float fold): a
+    // `min-content` or `max-content` width is that size for both
+    // contributions, `fit-content(L)` `L` between the two (css-sizing-3
+    // 5.2: a box's contribution is its size), from its content
+    // (`in-inner`, which reads such a box's own size as `auto`) -- not
+    // the size cell, which `rd-kw-of` writes only after this round's
+    // measure, so a `max-content` flex item holding a `min-content`
+    // inline-block was laid out at the inline-block's content width.
+    let kw: i32 = bm_kw_inline(model, r#box);
+    if kw == sz_kw_min() {
+        return in_inner(boxes, kids, facts, model, intr, r#box, in_min());
+    }
+    if kw == sz_kw_max() {
+        return in_inner(boxes, kids, facts, model, intr, r#box, in_max());
+    }
+    if kw == sz_kw_fit_arg() {
+        let lo: i32 = in_inner(boxes, kids, facts, model, intr, r#box, in_min());
+        let hi: i32 = in_inner(boxes, kids, facts, model, intr, r#box, in_max());
+        let mut arg: i32 = bm_at(model, r#box, bm_fit_arg());
+        if bm_is_border_box(model, r#box) == 1 {
+            arg -= lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + lu_clamp(bm_at(model, r#box, bm_edges_inline_end()));
+        }
+        if arg < lo {
+            arg = lo;
+        }
+        if arg > hi {
+            arg = hi;
+        }
+        return arg;
+    }
+    return in_inner(boxes, kids, facts, model, intr, r#box, field);
 }
 pub fn in_content_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
@@ -463,7 +508,7 @@ pub fn in_content_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     // replaced element's (its natural size; its suggestions are
     // `ar-flex-minimum`'s). A size-contained box with a `width` is not
     // seen here (its content would count; it should be nought).
-    if sz_is_auto(bm_inline_of(model, r#box)) == 1 {
+    if sz_is_auto(in_own_said(model, r#box)) == 1 {
         return in_at(intr, r#box, in_min());
     }
     if bm_ortho_mode(model, r#box) >= 0 {
@@ -544,14 +589,14 @@ pub(crate) fn in_fill_pre(boxes: &mut crate::port::Cells, kids: &mut crate::port
     // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
     // cell holding blocks (a paragraph's row was already its text). Not an
     // orthogonal cell, whose row is its turned border box (D1359).
-    if (bx_at(boxes, r#box, bf_inner()) == it_table()) && (sz_is_auto(bm_inline_of(model, r#box)) == 1) {
+    if (bx_at(boxes, r#box, bf_inner()) == it_table()) && (sz_is_auto(in_own_said(model, r#box)) == 1) {
         let tw: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if tl_intrinsic(boxes, kids, model, intr, r#box, tw) == 1 {
             in_set(intr, r#box, crate::port::cells_at(tw, 0), crate::port::cells_at(tw, 1));
             return 1;
         }
     }
-    let said: i32 = bm_inline_of(model, r#box);
+    let said: i32 = in_own_said(model, r#box);
     if (sz_is_auto(said) == 0) && ((bx_at(boxes, r#box, bf_inner()) != it_table_cell()) || (bm_ortho_mode(model, r#box) >= 0)) {
         if bm_compressible(model, r#box) == 1 {
             in_set(intr, r#box, 0, lu_clamp(said));

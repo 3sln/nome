@@ -542,6 +542,46 @@ internal static class Usedlen {
         }
         return 0;
     }
+    internal static int UlFitOpen(byte[] t, int from, int to) {
+        // Where `fit-content(`'s argument starts in `t`'s `from`..`to`
+        // (past its parenthesis), or -1.
+        int p = from;
+        while ((p < to) && (Port.BlobU8(t, p) != 40)) {
+            p += 1;
+        }
+        if (p >= to) {
+            return -1;
+        }
+        return p + 1;
+    }
+    public static int UlSizeKwAt(byte[] t, int from, int to) {
+        // Which intrinsic size keyword `t`'s `from`..`to` (trimmed) is:
+        // `sz-kw-min`, `sz-kw-max`, `sz-kw-fit`, `sz-kw-fit-arg` for the
+        // function, nought for anything else -- a length, `auto`, `none`.
+        // One byte decides most texts: only an `m` or an `f` can start one.
+        if (from >= to) {
+            return 0;
+        }
+        int c = Kwtable.KwFold(Port.BlobU8(t, from));
+        if ((c != 109) && (c != 102)) {
+            return 0;
+        }
+        int w = Kwtable.KwIndex(t, from, to, Kwtable.KwtSizeKeyword());
+        if (w >= 0) {
+            return w + Sizing.SzKwMin();
+        }
+        if (Port.BlobU8(t, to - 1) != 41) {
+            return 0;
+        }
+        int open = UlFitOpen(t, from, to);
+        if (open < 0) {
+            return 0;
+        }
+        if (Kwtable.KwIndex(t, from, open - 1, Kwtable.KwtSizeKeyword()) == 2) {
+            return Sizing.SzKwFitArg();
+        }
+        return 0;
+    }
     internal static int UlHasLhAt(byte[] t, int from, int to) {
         // 1 when the text spells `lh` anywhere, any case (`rlh` too). A
         // false positive costs one lookup.
@@ -710,7 +750,8 @@ internal static class Usedlen {
             if (at >= 0) {
                 int from = UlFrom(t, rows, at);
                 int to = UlTo(t, rows, at);
-                if (UlHasPctAt(t, from, to) == 1) {
+                // D2059: not `fit-content(50%)`, which is no percentage size.
+                if ((UlHasPctAt(t, from, to) == 1) && (UlSizeKwAt(t, from, to) == 0)) {
                     int cw = Usedtext.UtWriter(rows, el, slot);
                     int em = UlFontSize(sizes, cw, root);
                     int clh = 0;
@@ -1075,6 +1116,24 @@ internal static class Usedlen {
         Port.CellsPush(lens, sadd);
         return late;
     }
+    internal static int UlEvalSlot(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, Port.Cells sizes, Port.Cells um, Port.Cells cqv, Port.Cells nodes, int root, int vw, int vh, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells lens, int lhv, int rlhv) {
+        if ((k >= UlWidth()) && (k <= UlMaxHeight())) {
+            int kw = UlSizeKwAt(b, lfrom, lto);
+            if (kw != 0) {
+                int open = UlFitOpen(b, lfrom, lto);
+                if ((kw == Sizing.SzKwFitArg()) && (UlHasPctAt(b, open, lto - 1) == 0)) {
+                    return UlEvalText(b, open, lto - 1, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+                }
+                Port.CellsPush(lens, Cssvalues.EvInvalid());
+                Port.CellsPush(lens, 0);
+                Port.CellsPush(lens, 0);
+                Port.CellsPush(lens, 0);
+                Port.CellsPush(lens, 0);
+                return 0;
+            }
+        }
+        return UlEvalText(b, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+    }
     internal static int UlFillRun(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh, Port.Cells lhs, int fresh, int area) {
         // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
         // when `fresh` is 1, else kept from an earlier fill of the same nodes
@@ -1227,7 +1286,7 @@ internal static class Usedlen {
                                 lhv = UlLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                                 rlhv = UlRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                             }
-                            got = UlEvalText(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
+                            got = UlEvalSlot(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
                         }
                         // D1803/4: for an absolute box the padding box
                         // that supplies the basis may belong to a distant
@@ -1748,14 +1807,31 @@ internal static class Usedlen {
         }
         return 0;
     }
-    public static int UlHasPct(byte[] t, Port.Cells rows, int el, int k) {
-        // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
-        // inside a `calc()` -- which makes it layout's (D877, D906).
+    public static int UlSizeKw(byte[] t, Port.Cells rows, int el, int k) {
+        // D2059: `ul-size-kw-at` of slot `k`'s text, nought for none.
         int i = Usedtext.UtAt(rows, el, UlSlot(k));
         if (i < 0) {
             return 0;
         }
-        return UlHasPctAt(t, UlFrom(t, rows, i), UlTo(t, rows, i));
+        return UlSizeKwAt(t, UlFrom(t, rows, i), UlTo(t, rows, i));
+    }
+    public static int UlHasPct(byte[] t, Port.Cells rows, int el, int k) {
+        // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
+        // inside a `calc()` -- which makes it layout's (D877, D906).
+        // D2059: not `fit-content(50%)`'s, which is no percentage size.
+        int i = Usedtext.UtAt(rows, el, UlSlot(k));
+        if (i < 0) {
+            return 0;
+        }
+        int from = UlFrom(t, rows, i);
+        int to = UlTo(t, rows, i);
+        if (UlHasPctAt(t, from, to) == 0) {
+            return 0;
+        }
+        if (UlSizeKwAt(t, from, to) != 0) {
+            return 0;
+        }
+        return 1;
     }
     public static int UlPctOf(byte[] t, Port.Cells rows, int el, int k) {
         // Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a
@@ -1818,6 +1894,9 @@ internal static class Usedlen {
         if (UlHasPct(t, rows, el, k) == 1) {
             return Sizing.SzAuto();
         }
+        if (UlSizeKw(t, rows, el, k) != 0) {
+            return Sizing.SzAuto();
+        }
         return UlLength(lens, el, k);
     }
     public static int UlMin(byte[] t, Port.Cells rows, Port.Cells lens, int el, int k) {
@@ -1831,6 +1910,9 @@ internal static class Usedlen {
             return 0;
         }
         if (UlWord(t, rows, el, k) == 0) {
+            return 0;
+        }
+        if (UlSizeKw(t, rows, el, k) != 0) {
             return 0;
         }
         return UlLength(lens, el, k);
@@ -1851,6 +1933,9 @@ internal static class Usedlen {
             return Sizing.SzNoMax();
         }
         if (UlWord(t, rows, el, k) == 1) {
+            return Sizing.SzNoMax();
+        }
+        if (UlSizeKw(t, rows, el, k) != 0) {
             return Sizing.SzNoMax();
         }
         return UlLength(lens, el, k);

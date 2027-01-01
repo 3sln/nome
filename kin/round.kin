@@ -83,6 +83,7 @@
                                       bm-inline-pct bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
+                                      bm-size-kw bm-fit-arg bm-kw-inline bm-is-border-box bm-border-box
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build bl-flip bl-flip-start bl-flip-end
                                       bm-grid-w bm-float bl-line-count
@@ -120,7 +121,7 @@
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
-            [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
+            [nome.sizing :refer [sz-auto sz-is-auto sz-no-max sz-kw-min sz-kw-max sz-kw-fit sz-kw-fit-arg]]
             [nome.breaks :refer [bk-no bk-type-page bk-forces bk-auto bk-combine bk-avoids
                                  bk-left bk-right bk-recto bk-verso
                                  bk-type-column bk-clone]]
@@ -3639,6 +3640,115 @@
           (set k (+ k 1))))
     (return 1)))
 
+;; D2059: css-sizing-3 3.2's INTRINSIC SIZE KEYWORDS on an inline size or its
+;; clamps (`bm-size-kw`). `min-content` is the box's min-content size,
+;; `max-content` its max-content size, `fit-content` (and a bound's
+;; `fit-content()`) `min(max-content, max(min-content, stretch-fit))` -- the
+;; shrink-to-fit an `auto` inline-block or float already has -- and
+;; `fit-content(L)` that with `L` for the stretch-fit size (css-sizing-3 3.2,
+;; 5.2), each its CONTENT size here as `bl-in-at`'s rows are, then clamped
+;; (10.4). They were lengths of nought: `width: min-content` made an
+;; inline-block, a float or a flex item take no room on its line or in its
+;; container, and `max-width: max-content` collapsed a block. A size written
+;; here is marked `bm-shrunk`, so each pass decides it again from the new
+;; rows, as a shrunk inline-block's; a flex item's flexed size is the flex
+;; algorithm's (`rd-flex-lines` clears the mark).
+(defn ^I32 rd-kw-of [^Cells model ^Cells intr ^I32 b ^I32 kw ^I32 avail]
+  (comment "Keyword `kw`'s content size for box `b`, `avail` the stretch-fit")
+  (comment "content size (-1 unknown: `max-content`'s).")
+  (let [^I32 lo (bl-in-at intr b (bl-in-min))
+        ^I32 hi (bl-in-at intr b (bl-in-max))
+        ^:mut ^I32 room avail]
+    (if (== kw (sz-kw-min)) (return lo))
+    (if (== kw (sz-kw-max)) (return hi))
+    (if (== kw (sz-kw-fit-arg))
+      (let [^:mut ^I32 arg (bm-at model b (bm-fit-arg))]
+        (if (== (bm-is-border-box model b) 1)
+          (set arg (- arg (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                             (lu-clamp (bm-at model b (bm-edges-inline-end)))))))
+        (set room arg)))
+    (if (< room 0)
+      (if (== kw (sz-kw-fit-arg)) (set room 0) (return hi)))
+    (if (> lo room) (set room lo))
+    (if (> room hi) (return hi))
+    (return room)))
+
+(defn ^I32 rd-kw-bounds [^:mut ^Cells model ^Cells intr ^I32 b ^I32 avail]
+  (comment "Box `b`'s keyword clamps written from its rows; 1 where one moved.")
+  (let [^I32 code (bm-at model b (bm-size-kw))
+        ^I32 nkw (rem (quot code 8) 4)
+        ^I32 xkw (rem (quot code 32) 4)
+        ^I32 row (* b (bm-stride))
+        ^:mut ^I32 add 0
+        ^:mut ^I32 moved 0]
+    (comment "Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`")
+    (comment "clamp, which that walk will take the edges off.")
+    (if (== (bit-and (cells-at model (+ row (bm-border-box))) 1) 1)
+      (set add (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                  (lu-clamp (bm-at model b (bm-edges-inline-end))))))
+    (if (> nkw 0)
+      (let [^I32 v (+ (rd-kw-of model intr b nkw avail) add)]
+        (if (!= v (bm-at model b (bm-min-inline-size)))
+          (do (td-cold-put model row (bm-min-inline-size) v) (set moved 1)))))
+    (if (> xkw 0)
+      (let [^I32 v (+ (rd-kw-of model intr b xkw avail) add)]
+        (if (!= v (bm-at model b (bm-max-inline-size)))
+          (do (td-cold-put model row (bm-max-inline-size) v) (set moved 1)))))
+    (return moved)))
+
+(defn ^I32 rd-kw-self-sized [^Cells boxes ^Cells facts ^Cells model ^I32 b]
+  (comment "1 where box `b`'s `fit-content` inline size is what its `auto`")
+  (comment "already is -- an atomic inline, a float, an out-of-flow box -- so")
+  (comment "only the keywords that are not shrink-to-fit are written for it.")
+  (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bx-at boxes b (bf-inner)) (it-flow)))
+    (return 1))
+  (if (!= (bm-at model b (bm-float)) 0) (return 1))
+  (if (!= (af-at facts b (af-flow)) 1) (return 1))
+  (return 0))
+
+(defn ^I32 rd-keyword-one [^:mut ^Cells model ^Cells boxes ^Cells facts
+                           ^Cells intr ^Cells widths ^I32 b]
+  (comment "Box `b`'s keyword clamps and keyword inline size written from")
+  (comment "its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for")
+  (comment "the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor")
+  (comment "a box whose size is no longer `auto` or this pass's.")
+  (if (or (== (bm-at model b (bm-size-kw)) 0) (>= (bm-ortho-mode model b) 0))
+    (return 0))
+  (if (== (bx-at boxes b (bf-inner)) (it-table)) (return 0))
+  (let [^:mut ^I32 avail -1 ^I32 kw (bm-kw-inline model b)]
+    (if (< b (cells-len widths)) (set avail (cells-at widths b)))
+    (rd-kw-bounds model intr b avail)
+    (if (and (> kw 0)
+             (or (== (sz-is-auto (bm-inline-of model b)) 1) (== (bm-at model b (bm-shrunk)) 1)))
+      (if (or (!= kw (sz-kw-fit))
+              (and (>= avail 0) (== (rd-kw-self-sized boxes facts model b) 0)))
+        (let [^I32 kwsize (rd-kw-of model intr b kw avail)
+              ^:mut ^I32 used (bm-clamp-inline model b kwsize)]
+          (if (< used 0) (set used 0))
+          (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
+          (td-cold-put model (* b (bm-stride)) (bm-shrunk) 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-keyword-items [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                   ^Cells facts ^Cells intr ^Cells widths]
+  (comment "Every flex and grid item's keyword size and clamps")
+  (comment "(`rd-keyword-one`) before their containers size them: a flex")
+  (comment "item's is its base size and clamps (css-flexbox-1 9.2 step 3), a")
+  (comment "grid item's no `auto` one to stretch (css-grid-2 6.2). Every other")
+  (comment "box's is `rd-shrink-inline-blocks`'s, which counts it.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))]
+            (if (or (== inner (it-flex)) (== inner (it-grid)))
+              (let [^I32 many (bx-at boxes b (bf-count)) ^:mut ^I32 c 0]
+                (while (< c many)
+                  (do (let [^I32 kid (bx-kid boxes kids b c)]
+                        (if (and (>= kid 0) (< kid n))
+                          (rd-keyword-one model boxes facts intr widths kid)))
+                      (set c (+ c 1)))))))
+          (set b (+ b 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 rd-atomic-stride [] (return 6))
 
 (defn ^:pub ^I32 rd-shrink-inline-blocks [^:mut ^Cells model ^Cells boxes
@@ -3673,8 +3783,10 @@
       (do (cells-push widths (bm-at model b (bm-inline-size)))
           (comment "ONLY ITS OWN (D1240): an absolutely positioned box's")
           (comment "pre-solved width (`rd-abs-widths`) is that function's to redo.")
+          (comment "D2059: and a keyword size's, decided again below.")
           (if (== (bm-at model b (bm-shrunk)) 1)
-            (if (or (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bm-at model b (bm-float)) 0))
+            (if (or (or (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bm-at model b (bm-float)) 0))
+                    (> (bm-kw-inline model b) 0))
               (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (sz-auto))))
           (set b (+ b 1))))
     (let [^:mut ^I32 ratio-box 0]
@@ -3682,9 +3794,16 @@
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
+    (comment "D2059: the keyword clamps first, which the sizes below meet.")
     (set b 0)
     (while (< b n)
-      (do (let [^:mut ^I32 shrinks 0]
+      (do (if (and (>= (bm-at model b (bm-size-kw)) 8) (< (bm-ortho-mode model b) 0))
+            (set wrote (+ wrote (rd-kw-bounds model intr b (cells-at widths b)))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^:mut ^I32 shrinks 0
+                ^I32 kw (bm-kw-inline model b)]
             (comment "AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13")
             (comment "S1): `float` blockifies, so a float's own OUTER is")
             (comment "block and this is the one place that has to ask")
@@ -3694,6 +3813,16 @@
                 (set shrinks 1)))
             (if (!= (bm-at model b (bm-float)) 0)
               (set shrinks 1))
+            (comment "D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,")
+            (comment "of any kind, empty too (its rows are nought): `fit-content`")
+            (comment "a block's or a flex or grid item's as an inline-block's `auto`")
+            (comment "(css-sizing-3 3.2), the others `rd-kw-of`'s. Not an")
+            (comment "out-of-flow box's `fit-content`, which is its `auto`.")
+            (comment "A table's is `tl-widths`' (`tl-one-width`).")
+            (if (> kw 0)
+              (if (or (!= kw (sz-kw-fit)) (== (af-at facts b (af-flow)) 1))
+                (if (!= (bx-at boxes b (bf-inner)) (it-table))
+                  (set shrinks 2))))
             (comment "NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is")
             (comment "placed as a block at its column's foot, so it fills the")
             (comment "column's width as a page footnote fills its area.")
@@ -3704,7 +3833,7 @@
             (if (>= (bm-ortho-mode model b) 0)
               (set shrinks 0))
             (if (> shrinks 0)
-              (if (> (bx-at boxes b (bf-count)) 0)
+              (if (or (> (bx-at boxes b (bf-count)) 0) (== shrinks 2))
                 (if (> (+ (sz-is-auto (bm-inline-of model b))
                           (bm-at model b (bm-shrunk))) 0)
                   (let [^I32 hi (bl-in-at intr b (bl-in-max))
@@ -3715,6 +3844,8 @@
                     (comment "3.5): its base and its annotations do not break.")
                     (if (== (bx-at boxes b (bf-inner)) (it-ruby-segment))
                       (set lo hi))
+                    (if (and (> kw 0) (!= kw (sz-kw-fit)))
+                      (set used (rd-kw-of model intr b kw used)))
                     (if (< used lo)
                       (set used lo))
                     (if (> used hi)
@@ -4303,12 +4434,18 @@
             (if (and (and (== (sz-is-auto (bm-pct-of model box)) 1) (< (bm-ortho-mode model box) 0))
                      (or (== (bm-at model box (bm-shrunk)) 1) (== (sz-is-auto (bm-inline-of model box)) 1)))
               (let [^I32 ls (mp-eval model box 102 wide (rd-fx-inset rows i (rd-fx-inline-start) (rd-fx-inline-start-pct) wide))
-                    ^I32 le (mp-eval model box 103 wide (rd-fx-inset rows i (rd-fx-inline-end) (rd-fx-inline-end-pct) wide))]
+                    ^I32 le (mp-eval model box 103 wide (rd-fx-inset rows i (rd-fx-inline-end) (rd-fx-inline-end-pct) wide))
+                    ^I32 akw (bm-kw-inline model box)
+                    ^:mut ^I32 asize (sz-auto)]
+                (comment "D2059: a keyword width other than `fit-content` is its")
+                (comment "size (`rd-kw-of`), solved as a given `width` (10.3.7).")
+                (if (and (> akw 0) (!= akw (sz-kw-fit)))
+                  (set asize (rd-kw-of model intr box akw -1)))
                 (if (or (!= ls (po-auto)) (!= le (po-auto)))
                   (do (po-inline wide
                                  (bm-at model box (bm-edges-inline-start)) 0 0
                                  (bm-at model box (bm-edges-inline-end))
-                                 (sz-auto) ls le
+                                 asize ls le
                                  (bm-at model box (bm-margin-inline-start))
                                  (bm-at model box (bm-margin-inline-end))
                                  0
@@ -4402,6 +4539,9 @@
                       (if (and (>= kid 0) (< (bm-ortho-mode model kid) 0))
                         (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
                                        (cells-at target m))
+                            (comment "D2059: a keyword base size flexed is no keyword's now.")
+                            (if (> (bm-kw-inline model kid) 0)
+                              (td-cold-put model (* kid (bm-stride)) (bm-shrunk) 0))
                             (mp-owned model kid 0)
                             (comment "THE FLEXED WIDTH IS THE USED ONE, a percentage")
                             (comment "`width` too (D1298; css-flexbox-1 9.7): left a")
@@ -4621,6 +4761,9 @@
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
+    (comment "D2059: a flex or grid item's keyword size and clamps first")
+    (comment "(`rd-keyword-items`).")
+    (rd-keyword-items model boxes kids facts intr widths)
     (let [^Cells gridded (new-cells) ^:mut ^I32 gb 0 ^:mut ^I32 rgb 0]
       (while (< gb n)
         (do (cells-push gridded 0)
@@ -7776,6 +7919,14 @@
     (return (rd-bands-count out))))
 
 
+(defn ^I32 rd-deferred-past [^Cells placed ^Cells ix ^I32 box ^I32 page]
+  (comment "D2067: 1 when `box` has a placement and its first is on a page")
+  (comment "after `page`.")
+  (let [^I32 fp (rd-bix-first ix box)]
+    (if (< fp 0) (return 0))
+    (if (> (rd-fp-at placed fp (rd-fp-page)) page) (return 1)))
+  (return 0))
+
 ;; D2000: WHERE A PUSHED PARAGRAPH WOULD HAVE STARTED on page `page`, the page
 ;; before its first placement: the block offset its border box would have
 ;; there, or -1. CSS 2.1 8.3.1: its top border edge is the end of the last
@@ -7792,8 +7943,9 @@
 ;; page's top (it was pushed with it) and it establishes no formatting
 ;; context; its start margin collapses with the child's unless it has a
 ;; start border or padding, which then lies between them (D2000, (z)'s
-;; first child). A float, a sibling not placed complete on `page`, or a
-;; container that started earlier ends the walk with -1, as D1994's did.
+;; first child). A float (but one deferred past `page`, D2067), a sibling
+;; not placed complete on `page`, or a container that started earlier ends
+;; the walk with -1, as D1994's did.
 (defn ^:pub ^I32 rd-push-probe-y [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
                                   ^Cells facts ^Cells model ^Cells ix ^I32 para ^I32 page]
   (let [^:mut ^I32 child para ^:mut ^I32 pos 0 ^:mut ^I32 neg 0 ^:mut ^I32 extra 0]
@@ -7809,8 +7961,12 @@
         (set j (- k 1))
         (while (>= j 0)
           (let [^I32 s (bx-kid boxes kids parent j)]
-            (if (== (rd-is-float facts model s) 1) (return -1))
-            (if (!= (af-at facts s (af-flow)) 1)
+            (comment "D2067: a float placed first on a page after this one was")
+            (comment "deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):")
+            (comment "stepped over. Any other float stops the walk, as before.")
+            (if (== (rd-is-float facts model s) 1)
+              (if (== (rd-deferred-past placed ix s page) 0) (return -1)))
+            (if (or (== (rd-is-float facts model s) 1) (!= (af-at facts s (af-flow)) 1))
               (set j (- j 1))
               (let [^I32 plast (- (rd-bix-placed-hi ix s) 1)]
                 (if (< plast (rd-bix-placed-lo ix s)) (return -1))
@@ -8065,6 +8221,16 @@
                           (or (> (bl-break-at brk para (bl-orphans)) 1)
                               (> (bl-break-at brk para (bl-widows)) 1))))
               (do (set owner (rd-push-owner placed boxes kids facts model ix para)) (set alone 1)))
+            (comment "D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS")
+            (comment "OWN. A float of an earlier sibling that did not fit the page")
+            (comment "before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a")
+            (comment "single pass lays the paragraph after it where its full-width")
+            (comment "lines fit, on the page before, beside nothing (flow 0's page-")
+            (comment "local fit; fuzz 120463's u38 after u37's right float). Read a")
+            (comment "round late the frame path broke it beside that float, it moved")
+            (comment "whole by its widows and stayed: the same fixpoint D2041 leaves.")
+            (comment "So a paragraph pushed by its widows (`alone`) is probed beside")
+            (comment "any float; an avoid box keeps D2001's own-float test.")
             (if (and (>= owner 0) (>= pp 0))
               (let [^I32 bp (rd-bix-first ix owner)]
                 (if (>= bp 0)
@@ -8076,7 +8242,8 @@
                                             (and (== (fr-is-complete frags (rd-fp-at placed bp (rd-fp-frag))) 1)
                                                  (and (or (>= owner (cells-len probed)) (== (cells-at probed owner) 0))
                                                       (and (<= page (cells-len budget))
-                                                           (== (rd-holds-float-on placed ix owner page) 1))))))))
+                                                           (or (== alone 1)
+                                                               (== (rd-holds-float-on placed ix owner page) 1)))))))))
                       (let [^I32 y0 (rd-push-probe-y frags placed boxes kids facts model ix owner (- page 1))
                             ^I32 pf (rd-fp-at placed pp (rd-fp-frag))
                             ^I32 pw (- (fr-at frags pf (ff-inline-size))
@@ -8241,6 +8408,17 @@
       (return 0))
     (cells-set brk (+ at (bl-orphans)) 1)
     (cells-set brk (+ at (bl-widows)) 1))
+  (return 1))
+
+(defn ^I32 rd-relax-would [^Cells brk ^I32 box]
+  (comment "D2067: 1 where `rd-relax-rule3` would change `box` (it is in")
+  (comment "`brk` and its `orphans` or `widows` is above one), without the")
+  (comment "change.")
+  (if (< box 0) (return 0))
+  (let [^I32 at (* box (bl-stride))]
+    (if (>= (+ at (bl-widows)) (cells-len brk)) (return 0))
+    (if (and (<= (cells-at brk (+ at (bl-orphans))) 1) (<= (cells-at brk (+ at (bl-widows))) 1))
+      (return 0)))
   (return 1))
 
 (defn ^I32 rd-bh-float-count [^Cells a]
@@ -8442,6 +8620,7 @@
   (let [^I32 n (rd-bh-rounds hix)
         ^I32 relaxed-in (cells-len relaxed)
         ^:mut ^I32 last-relax -1
+        ^:mut ^I32 last-pin -1
         ^:mut ^I32 found -1
         ^:mut ^I32 pinned 0
         ^:mut ^I32 j (cells-at hix 0)]
@@ -8529,6 +8708,21 @@
                         (if (and (== member 0) (>= last-relax 0))
                           (if (== (rd-ph-apart ph phx found n last-relax p) 0)
                             (set member 1)))
+                        (comment "D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits")
+                        (comment "the same way, neither relaxed nor pinned: the pinned")
+                        (comment "paragraph's next layout moves it, as a relaxed one's")
+                        (comment "does (D1975), so its cycle may be the earlier one's alone.")
+                        (comment "A single sequential pass -- flow 0's page-local fit, which")
+                        (comment "pins the first and reads the later ones again from the")
+                        (comment "pages laid out after it -- relaxes it only if it still")
+                        (comment "cycles there (fuzz 120463: flow 0 pins box 25 and box 48")
+                        (comment "settles with rule 3; the frame path relaxed 48 in the step")
+                        (comment "that pinned 25, and settled elsewhere).")
+                        (if (and (== member 0) (>= last-pin 0))
+                          (if (== (rd-ph-apart ph phx found n last-pin p) 0)
+                            (if (== (rd-relax-would brk p) 1)
+                              (do (set member 1)
+                                  (set floats-differ 0)))))
                         (if (== member 0)
                           (if (== (rd-relax-rule3 brk p) 1)
                             (do (cells-push relaxed p)
@@ -8548,6 +8742,7 @@
                     (if (== floats-differ 1)
                       (let [^:mut ^I32 u 0]
                         (set pinned (+ pinned 1))
+                        (set last-pin p)
                         (while (< u (rd-bands-count union))
                           (do (if (== (rd-bh-frame union u) 0)
                                 (rd-bh-push-row union u adds))
@@ -9587,6 +9782,12 @@
     (return filled)))
 
 (defn ^I32 rd-fx-size [^Cells model ^I32 box ^I32 avail]
+  (comment "D2059: a keyword width other than `fit-content` is its written")
+  (comment "size, which no containing block changes (`rd-kw-of`).")
+  (let [^I32 kw (bm-kw-inline model box)]
+    (if (and (> kw 0) (!= kw (sz-kw-fit)))
+      (if (== (sz-is-auto (bm-inline-of model box)) 0)
+        (return (bm-inline-of model box)))))
   (if (== (bm-at model box (bm-shrunk)) 1) (return (sz-auto)))
   (return (bm-used-inline model box avail)))
 
@@ -11496,11 +11697,14 @@
   (comment "tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s")
   (comment "containing block is not in that tree: the atomic does not hold the")
   (comment "box, and the static position must be carried through the atomic's")
-  (comment "flow placement. Horizontal pages only (a placement is physical).")
-  (if (!= (wm-vertical mode) 0) (return 0))
+  (comment "flow placement. D2058: a placement is physical, read back to logical")
+  (comment "offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and")
+  (comment "`vertical-lr` pages, the parent in the page's mode; not a sideways one.")
+  (if (or (== mode (wm-sideways-rl)) (== mode (wm-sideways-lr))) (return 0))
   (let [^I32 f0 (rd-first-ix frags fix parent)
         ^I32 cb (po-container parents posn box)]
     (if (< f0 0) (return 0))
+    (if (!= (fr-at frags f0 (ff-mode)) mode) (return 0))
     (if (!= (bx-at boxes (rd-atomic-root frags links pix fix parent) (bf-outer)) (ot-inline))
       (return 0))
     (let [^:mut ^I32 at f0 ^:mut ^I32 steps 0]
@@ -11509,6 +11713,24 @@
             (set at (rd-parent-ix frags links pix at))
             (set steps (+ steps 1))))))
   (return 1))
+
+(defn ^I32 rd-fp-logical [^Cells frags ^Cells flow ^Cells sizes ^I32 next
+                           ^I32 row ^I32 mode ^I32 block]
+  (comment "D2058: placement `row`'s fragment's logical inline (`block` 0) or")
+  (comment "block (1) offset on its page area, on a page of mode `mode`: a")
+  (comment "placement is the fragment's physical corner (`rd-place-descend`).")
+  (comment "`vertical-rl` measures the block axis from the area's right edge,")
+  (comment "the page's room wide, to the fragment's own.")
+  (let [^I32 x (rd-fp-at flow row (rd-fp-inline))
+        ^I32 y (rd-fp-at flow row (rd-fp-block))]
+    (if (== (wm-vertical mode) 0)
+      (if (== block 0) (return x) (return y)))
+    (if (== block 0) (return y))
+    (if (== mode (wm-vertical-lr)) (return x))
+    (let [^I32 f (rd-fp-at flow row (rd-fp-frag))
+          ^I32 fw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                            (fr-at frags f (ff-mode)))]
+      (return (- (rd-page-room sizes (rd-fp-at flow row (rd-fp-page)) next) (+ x fw))))))
 
 (defn ^I32 rd-static-later [^Cells boxes ^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells fch ^Cells model
                             ^Cells brk ^Cells posn ^Cells lines ^Cells heights
@@ -11653,8 +11875,8 @@
                 ^:mut ^I32 ioff (rd-carry-ix frags links pix fp -1 0)
                 ^:mut ^I32 q 0]
             (if (== inatomic 1)
-              (do (set off (+ sb (rd-fp-at flow fprow (rd-fp-block))))
-                  (set ioff (rd-fp-at flow fprow (rd-fp-inline)))))
+              (do (set off (+ sb (rd-fp-logical frags flow sizes next fprow mode 1)))
+                  (set ioff (rd-fp-logical frags flow sizes next fprow mode 0))))
             (while (< q fpage)
               (do (set off (+ off (rd-page-room sizes q next)))
                   (set q (+ q 1))))
@@ -11697,8 +11919,10 @@
                         (let [^:mut ^I32 ci (rd-carry-ix frags links pix fp cbk 0)
                               ^:mut ^I32 cbb (rd-carry-ix frags links pix fp cbk 1)]
                           (if (== inatomic 1)
-                            (do (set ci (- (rd-fp-at flow fprow (rd-fp-inline)) (rd-fp-at flow cbrow (rd-fp-inline))))
-                                (set cbb (- (rd-fp-at flow fprow (rd-fp-block)) (rd-fp-at flow cbrow (rd-fp-block))))))
+                            (do (set ci (- (rd-fp-logical frags flow sizes next fprow mode 0)
+                                           (rd-fp-logical frags flow sizes next cbrow mode 0)))
+                                (set cbb (- (rd-fp-logical frags flow sizes next fprow mode 1)
+                                            (rd-fp-logical frags flow sizes next cbrow mode 1)))))
                           (if (== ltr 1)
                               (cells-set rows (+ at (rd-fx-inline-hypo))
                                          (- (+ si ci)

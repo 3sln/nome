@@ -339,7 +339,7 @@ func TestSizesAndBounds(t *testing.T) {
 	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlWidth(), 2), 3200, "50%")
 	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlHeight(), 2), 6400, "calc(100% - 20px)")
 	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlHeight(), 3), -1280, "less 20px")
-	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlWidth(), 1), 0, "min-content is no length: nought, as every host had it")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlWidth(), 1), sizing.SzAuto(), "min-content is no length: auto until layout sizes it (D2059)")
 	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlHeight(), 1), sizing.SzAuto(), "nothing is auto")
 	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMinWidth(), 4), 0, "a bare percentage bound adds nothing")
 	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlMinWidth(), 4), 0, "auto is no minimum")
@@ -619,4 +619,19 @@ func TestLhOfText(t *testing.T) {
 	port.AssertEq(t, usedlen.UlLhOfText(port.TextBlob("2lh"), toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 960, 0, 51200, 38400), 1920, "lh is the parent's")
 	port.AssertEq(t, usedlen.UlLhOfText(port.TextBlob("1rlh"), toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 960, 640, 51200, 38400), 640, "rlh the root's")
 	port.AssertEq(t, usedlen.UlLhOfText(port.TextBlob("normal"), toks, prog, ops, stack, ctx, 0, 6, 1024, 1024, 0, 0, 51200, 38400), -1, "normal is the caller's")
+}
+
+func TestSizeKeywords(t *testing.T) {
+	var kt []byte = port.TextBlob("min-contentMAX-CONTENTfit-contentfit-content(5px)fit-content(50%)minmax(1px,2px)min-contents10pxmaxfit-content(1px")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 0, 11), 1, "min-content")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 11, 22), 2, "MAX-CONTENT, case folded")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 22, 33), 3, "fit-content")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 33, 49), 4, "fit-content(5px)")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 49, 65), 4, "fit-content(50%)")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 65, 80), 0, "minmax() is no size keyword")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 80, 92), 0, "min-contents")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 92, 96), 0, "a length")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 96, 99), 0, "max")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 99, 114), 0, "an unclosed function")
+	port.AssertEq(t, usedlen.UlSizeKwAt(kt, 0, 0), 0, "nothing")
 }

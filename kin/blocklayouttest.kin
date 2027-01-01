@@ -533,8 +533,8 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (+ (bm-stride) (td-cold-count)) 84
-             "the 69 fields of D1177's row: 23 hot cells, a record pointer and 46 cold ones (D1774, D1854's four clamps), D1846's four, D1856's two, D1857's one and a spare; D2027's six")
+  (assert-eq (+ (bm-stride) (td-cold-count)) 86
+             "the 69 fields of D1177's row: 23 hot cells, a record pointer and 46 cold ones (D1774, D1854's four clamps), D1846's four, D1856's two, D1857's one and a spare; D2027's six; D2059's two")
   ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
   ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
   ;; caller that never sets the cell gets the initial value's behaviour.

@@ -3748,6 +3748,145 @@ func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, x
 	return 1
 }
 
+func rdKwOf(model *port.Cells, intr *port.Cells, b int32, kw int32, avail int32) int32 {
+	// Keyword `kw`'s content size for box `b`, `avail` the stretch-fit
+	// content size (-1 unknown: `max-content`'s).
+	var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
+	var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+	var room int32 = avail
+	if kw == sizing.SzKwMin() {
+		return lo
+	}
+	if kw == sizing.SzKwMax() {
+		return hi
+	}
+	if kw == sizing.SzKwFitArg() {
+		var arg int32 = blocklayout.BmAt(model, b, blocklayout.BmFitArg())
+		if blocklayout.BmIsBorderBox(model, b) == 1 {
+			arg -= lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))
+		}
+		room = arg
+	}
+	if room < 0 {
+		if kw == sizing.SzKwFitArg() {
+			room = 0
+		} else {
+			return hi
+		}
+	}
+	if lo > room {
+		room = lo
+	}
+	if room > hi {
+		return hi
+	}
+	return room
+}
+
+func rdKwBounds(model *port.Cells, intr *port.Cells, b int32, avail int32) int32 {
+	// Box `b`'s keyword clamps written from its rows; 1 where one moved.
+	var code int32 = blocklayout.BmAt(model, b, blocklayout.BmSizeKw())
+	var nkw int32 = (code / 8) % 4
+	var xkw int32 = (code / 32) % 4
+	var row int32 = b * blocklayout.BmStride()
+	var add int32 = 0
+	var moved int32 = 0
+	// Not converted yet (`bm-resolve-edges-in`'s bit 1): a `border-box`
+	// clamp, which that walk will take the edges off.
+	if (port.CellsAt(model, row+blocklayout.BmBorderBox()) & 1) == 1 {
+		add = lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))
+	}
+	if nkw > 0 {
+		var v int32 = rdKwOf(model, intr, b, nkw, avail) + add
+		if v != blocklayout.BmAt(model, b, blocklayout.BmMinInlineSize()) {
+			tabledata.TdColdPut(model, row, blocklayout.BmMinInlineSize(), v)
+			moved = 1
+		}
+	}
+	if xkw > 0 {
+		var v int32 = rdKwOf(model, intr, b, xkw, avail) + add
+		if v != blocklayout.BmAt(model, b, blocklayout.BmMaxInlineSize()) {
+			tabledata.TdColdPut(model, row, blocklayout.BmMaxInlineSize(), v)
+			moved = 1
+		}
+	}
+	return moved
+}
+
+func rdKwSelfSized(boxes *port.Cells, facts *port.Cells, model *port.Cells, b int32) int32 {
+	// 1 where box `b`'s `fit-content` inline size is what its `auto`
+	// already is -- an atomic inline, a float, an out-of-flow box -- so
+	// only the keywords that are not shrink-to-fit are written for it.
+	if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) {
+		return 1
+	}
+	if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+		return 1
+	}
+	if adjoin.AfAt(facts, b, adjoin.AfFlow()) != 1 {
+		return 1
+	}
+	return 0
+}
+
+func rdKeywordOne(model *port.Cells, boxes *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, b int32) int32 {
+	widthsV := widths.V
+	// Box `b`'s keyword clamps and keyword inline size written from
+	// its rows (`rd-kw-of`), `widths` `bl-content-inline`'s answer for
+	// the stretch-fit size. Not an orthogonal root (7.3.2 sizes it) nor
+	// a box whose size is no longer `auto` or this pass's.
+	if (blocklayout.BmAt(model, b, blocklayout.BmSizeKw()) == 0) || (blocklayout.BmOrthoMode(model, b) >= 0) {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
+		return 0
+	}
+	var avail int32 = -1
+	var kw int32 = blocklayout.BmKwInline(model, b)
+	if b < int32(len(widthsV)) {
+		avail = widthsV[b]
+	}
+	rdKwBounds(model, intr, b, avail)
+	if (kw > 0) && ((sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1)) {
+		if (kw != sizing.SzKwFit()) || ((avail >= 0) && (rdKwSelfSized(boxes, facts, model, b) == 0)) {
+			var kwsize int32 = rdKwOf(model, intr, b, kw, avail)
+			var used int32 = blocklayout.BmClampInline(model, b, kwsize)
+			if used < 0 {
+				used = 0
+			}
+			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+			tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmShrunk(), 1)
+		}
+	}
+	return 0
+}
+
+func RdKeywordItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells) int32 {
+	// Every flex and grid item's keyword size and clamps
+	// (`rd-keyword-one`) before their containers size them: a flex
+	// item's is its base size and clamps (css-flexbox-1 9.2 step 3), a
+	// grid item's no `auto` one to stretch (css-grid-2 6.2). Every other
+	// box's is `rd-shrink-inline-blocks`'s, which counts it.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+			var many int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var c int32 = 0
+			for c < many {
+				var kid int32 = boxtree.BxKid(boxes, kids, b, c)
+				if (kid >= 0) && (kid < n) {
+					rdKeywordOne(model, boxes, facts, intr, widths, kid)
+				}
+				c += 1
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func RdAtomicStride() int32 {
 	return 6
 }
@@ -3783,8 +3922,9 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		port.CellsPush(widths, blocklayout.BmAt(model, b, blocklayout.BmInlineSize()))
 		// ONLY ITS OWN (D1240): an absolutely positioned box's
 		// pre-solved width (`rd-abs-widths`) is that function's to redo.
+		// D2059: and a keyword size's, decided again below.
 		if blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1 {
-			if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0) {
+			if ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) || (blocklayout.BmKwInline(model, b) > 0) {
 				port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), sizing.SzAuto())
 			}
 		}
@@ -3796,9 +3936,18 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		ratioBox += 1
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	// D2059: the keyword clamps first, which the sizes below meet.
+	b = 0
+	for b < n {
+		if (blocklayout.BmAt(model, b, blocklayout.BmSizeKw()) >= 8) && (blocklayout.BmOrthoMode(model, b) < 0) {
+			wrote += rdKwBounds(model, intr, b, port.CellsAt(widths, b))
+		}
+		b += 1
+	}
 	b = 0
 	for b < n {
 		var shrinks int32 = 0
+		var kw int32 = blocklayout.BmKwInline(model, b)
 		// AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
 		// S1): `float` blockifies, so a float's own OUTER is
 		// block and this is the one place that has to ask
@@ -3810,6 +3959,19 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		}
 		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
 			shrinks = 1
+		}
+		// D2059: A BOX WHOSE INLINE SIZE IS AN INTRINSIC KEYWORD,
+		// of any kind, empty too (its rows are nought): `fit-content`
+		// a block's or a flex or grid item's as an inline-block's `auto`
+		// (css-sizing-3 3.2), the others `rd-kw-of`'s. Not an
+		// out-of-flow box's `fit-content`, which is its `auto`.
+		// A table's is `tl-widths`' (`tl-one-width`).
+		if kw > 0 {
+			if (kw != sizing.SzKwFit()) || (adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) {
+				if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItTable() {
+					shrinks = 2
+				}
+			}
 		}
 		// NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
 		// placed as a block at its column's foot, so it fills the
@@ -3823,7 +3985,7 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 			shrinks = 0
 		}
 		if shrinks > 0 {
-			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+			if (boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0) || (shrinks == 2) {
 				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
 					var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
 					var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
@@ -3833,6 +3995,9 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 					// 3.5): its base and its annotations do not break.
 					if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItRubySegment() {
 						lo = hi
+					}
+					if (kw > 0) && (kw != sizing.SzKwFit()) {
+						used = rdKwOf(model, intr, b, kw, used)
 					}
 					if used < lo {
 						used = lo
@@ -4535,8 +4700,15 @@ func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *p
 		if ((sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 1) && (blocklayout.BmOrthoMode(model, box) < 0)) && ((blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) || (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1)) {
 			var ls int32 = layoutplans.MpEval(model, box, 102, wide, rdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide))
 			var le int32 = layoutplans.MpEval(model, box, 103, wide, rdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide))
+			var akw int32 = blocklayout.BmKwInline(model, box)
+			var asize int32 = sizing.SzAuto()
+			// D2059: a keyword width other than `fit-content` is its
+			// size (`rd-kw-of`), solved as a given `width` (10.3.7).
+			if (akw > 0) && (akw != sizing.SzKwFit()) {
+				asize = rdKwOf(model, intr, box, akw, -1)
+			}
 			if (ls != positioned.PoAuto()) || (le != positioned.PoAuto()) {
-				positioned.PoInline(wide, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), sizing.SzAuto(), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), 0, blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), 0, poi)
+				positioned.PoInline(wide, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), asize, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), 0, blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), 0, poi)
 				var used int32 = blocklayout.BmClampInline(model, box, positioned.PoSize(poi))
 				if used < 0 {
 					used = 0
@@ -4638,6 +4810,10 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 			}
 			if (kid >= 0) && (blocklayout.BmOrthoMode(model, kid) < 0) {
 				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, m))
+				// D2059: a keyword base size flexed is no keyword's now.
+				if blocklayout.BmKwInline(model, kid) > 0 {
+					tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmShrunk(), 0)
+				}
 				layoutplans.MpOwned(model, kid, 0)
 				// THE FLEXED WIDTH IS THE USED ONE, a percentage
 				// `width` too (D1298; css-flexbox-1 9.7): left a
@@ -4875,6 +5051,9 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 		ratioBox += 1
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	// D2059: a flex or grid item's keyword size and clamps first
+	// (`rd-keyword-items`).
+	RdKeywordItems(model, boxes, kids, facts, intr, widths)
 	var gridded *port.Cells = port.NewCells()
 	var gb int32 = 0
 	var rgb int32 = 0
@@ -8462,6 +8641,19 @@ func RdBandsMerge(boxes *port.Cells, bands *port.Cells, pins *port.Cells, out *p
 	return RdBandsCount(out)
 }
 
+func rdDeferredPast(placed *port.Cells, ix *port.Cells, box int32, page int32) int32 {
+	// D2067: 1 when `box` has a placement and its first is on a page
+	// after `page`.
+	var fp int32 = RdBixFirst(ix, box)
+	if fp < 0 {
+		return 0
+	}
+	if RdFpAt(placed, fp, RdFpPage()) > page {
+		return 1
+	}
+	return 0
+}
+
 func RdPushProbeY(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, ix *port.Cells, para int32, page int32) int32 {
 	var child int32 = para
 	var pos int32 = 0
@@ -8493,10 +8685,15 @@ func RdPushProbeY(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids
 		j = k - 1
 		for j >= 0 {
 			var s int32 = boxtree.BxKid(boxes, kids, parent, j)
+			// D2067: a float placed first on a page after this one was
+			// deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):
+			// stepped over. Any other float stops the walk, as before.
 			if RdIsFloat(facts, model, s) == 1 {
-				return -1
+				if rdDeferredPast(placed, ix, s, page) == 0 {
+					return -1
+				}
 			}
-			if adjoin.AfAt(facts, s, adjoin.AfFlow()) != 1 {
+			if (RdIsFloat(facts, model, s) == 1) || (adjoin.AfAt(facts, s, adjoin.AfFlow()) != 1) {
 				j -= 1
 			} else {
 				var plast int32 = RdBixPlacedHi(ix, s) - 1
@@ -8782,11 +8979,21 @@ func RdAvoidProbeDrops(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 				owner = rdPushOwner(placed, boxes, kids, facts, model, ix, para)
 				alone = 1
 			}
+			// D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS
+			// OWN. A float of an earlier sibling that did not fit the page
+			// before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a
+			// single pass lays the paragraph after it where its full-width
+			// lines fit, on the page before, beside nothing (flow 0's page-
+			// local fit; fuzz 120463's u38 after u37's right float). Read a
+			// round late the frame path broke it beside that float, it moved
+			// whole by its widows and stayed: the same fixpoint D2041 leaves.
+			// So a paragraph pushed by its widows (`alone`) is probed beside
+			// any float; an avoid box keeps D2001's own-float test.
 			if (owner >= 0) && (pp >= 0) {
 				var bp int32 = RdBixFirst(ix, owner)
 				if bp >= 0 {
 					var page int32 = RdFpAt(placed, bp, RdFpPage())
-					if (page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= int32(len(probedV))) || (probedV[owner] == 0)) && ((page <= int32(len(budgetV))) && (rdHoldsFloatOn(placed, ix, owner, page) == 1))))))) {
+					if (page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= int32(len(probedV))) || (probedV[owner] == 0)) && ((page <= int32(len(budgetV))) && ((alone == 1) || (rdHoldsFloatOn(placed, ix, owner, page) == 1)))))))) {
 						var y0 int32 = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, owner, page-1)
 						var pf int32 = RdFpAt(placed, pp, RdFpFrag())
 						var pw int32 = fragment.FrAt(frags, pf, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
@@ -8985,6 +9192,24 @@ func RdRelaxRule3(brk *port.Cells, box int32) int32 {
 	}
 	brkV[at+blocklayout.BlOrphans()] = 1
 	brkV[at+blocklayout.BlWidows()] = 1
+	return 1
+}
+
+func rdRelaxWould(brk *port.Cells, box int32) int32 {
+	brkV := brk.V
+	// D2067: 1 where `rd-relax-rule3` would change `box` (it is in
+	// `brk` and its `orphans` or `widows` is above one), without the
+	// change.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = box * blocklayout.BlStride()
+	if (at + blocklayout.BlWidows()) >= int32(len(brkV)) {
+		return 0
+	}
+	if (brkV[at+blocklayout.BlOrphans()] <= 1) && (brkV[at+blocklayout.BlWidows()] <= 1) {
+		return 0
+	}
 	return 1
 }
 
@@ -9219,6 +9444,7 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 	var n int32 = RdBhRounds(hix)
 	var relaxedIn int32 = port.CellsLen(relaxed)
 	var lastRelax int32 = -1
+	var lastPin int32 = -1
 	var found int32 = -1
 	var pinned int32 = 0
 	var j int32 = port.CellsAt(hix, 0)
@@ -9329,6 +9555,24 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 							member = 1
 						}
 					}
+					// D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits
+					// the same way, neither relaxed nor pinned: the pinned
+					// paragraph's next layout moves it, as a relaxed one's
+					// does (D1975), so its cycle may be the earlier one's alone.
+					// A single sequential pass -- flow 0's page-local fit, which
+					// pins the first and reads the later ones again from the
+					// pages laid out after it -- relaxes it only if it still
+					// cycles there (fuzz 120463: flow 0 pins box 25 and box 48
+					// settles with rule 3; the frame path relaxed 48 in the step
+					// that pinned 25, and settled elsewhere).
+					if (member == 0) && (lastPin >= 0) {
+						if RdPhApart(ph, phx, found, n, lastPin, p) == 0 {
+							if rdRelaxWould(brk, p) == 1 {
+								member = 1
+								floatsDiffer = 0
+							}
+						}
+					}
 					if member == 0 {
 						if RdRelaxRule3(brk, p) == 1 {
 							port.CellsPush(relaxed, p)
@@ -9353,6 +9597,7 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 				if floatsDiffer == 1 {
 					var u int32 = 0
 					pinned += 1
+					lastPin = p
 					for u < RdBandsCount(union) {
 						if rdBhFrame(union, u) == 0 {
 							rdBhPushRow(union, u, adds)
@@ -10478,6 +10723,14 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 }
 
 func rdFxSize(model *port.Cells, box int32, avail int32) int32 {
+	// D2059: a keyword width other than `fit-content` is its written
+	// size, which no containing block changes (`rd-kw-of`).
+	var kw int32 = blocklayout.BmKwInline(model, box)
+	if (kw > 0) && (kw != sizing.SzKwFit()) {
+		if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 0 {
+			return blocklayout.BmInlineOf(model, box)
+		}
+	}
 	if blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1 {
 		return sizing.SzAuto()
 	}
@@ -12357,13 +12610,18 @@ func rdStaticInAtomic(boxes *port.Cells, frags *port.Cells, links *port.Cells, p
 	// tree (its root's box is inline-level, `rd-atomic-root`) and box `box`'s
 	// containing block is not in that tree: the atomic does not hold the
 	// box, and the static position must be carried through the atomic's
-	// flow placement. Horizontal pages only (a placement is physical).
-	if wm.WmVertical(mode) != 0 {
+	// flow placement. D2058: a placement is physical, read back to logical
+	// offsets by `rd-fp-logical` -- horizontal, `vertical-rl` and
+	// `vertical-lr` pages, the parent in the page's mode; not a sideways one.
+	if (mode == wm.WmSidewaysRl()) || (mode == wm.WmSidewaysLr()) {
 		return 0
 	}
 	var f0 int32 = RdFirstIx(frags, fix, parent)
 	var cb int32 = positioned.PoContainer(parents, posn, box)
 	if f0 < 0 {
+		return 0
+	}
+	if fragment.FrAt(frags, f0, fragment.FfMode()) != mode {
 		return 0
 	}
 	if boxtree.BxAt(boxes, rdAtomicRoot(frags, links, pix, fix, parent), boxtree.BfOuter()) != display.OtInline() {
@@ -12379,6 +12637,32 @@ func rdStaticInAtomic(boxes *port.Cells, frags *port.Cells, links *port.Cells, p
 		steps += 1
 	}
 	return 1
+}
+
+func rdFpLogical(frags *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, row int32, mode int32, block int32) int32 {
+	// D2058: placement `row`'s fragment's logical inline (`block` 0) or
+	// block (1) offset on its page area, on a page of mode `mode`: a
+	// placement is the fragment's physical corner (`rd-place-descend`).
+	// `vertical-rl` measures the block axis from the area's right edge,
+	// the page's room wide, to the fragment's own.
+	var x int32 = RdFpAt(flow, row, RdFpInline())
+	var y int32 = RdFpAt(flow, row, RdFpBlock())
+	if wm.WmVertical(mode) == 0 {
+		if block == 0 {
+			return x
+		} else {
+			return y
+		}
+	}
+	if block == 0 {
+		return y
+	}
+	if mode == wm.WmVerticalLr() {
+		return x
+	}
+	var f int32 = RdFpAt(flow, row, RdFpFrag())
+	var fw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+	return RdPageRoom(sizes, RdFpAt(flow, row, RdFpPage()), next) - (x + fw)
 }
 
 func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32, mode int32) int32 {
@@ -12541,8 +12825,8 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 		var ioff int32 = rdCarryIx(frags, links, pix, fp, -1, 0)
 		var q int32 = 0
 		if inatomic == 1 {
-			off = sb + RdFpAt(flow, fprow, RdFpBlock())
-			ioff = RdFpAt(flow, fprow, RdFpInline())
+			off = sb + rdFpLogical(frags, flow, sizes, next, fprow, mode, 1)
+			ioff = rdFpLogical(frags, flow, sizes, next, fprow, mode, 0)
 		}
 		for q < fpage {
 			off += RdPageRoom(sizes, q, next)
@@ -12596,8 +12880,8 @@ func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix 
 				var ci int32 = rdCarryIx(frags, links, pix, fp, cbk, 0)
 				var cbb int32 = rdCarryIx(frags, links, pix, fp, cbk, 1)
 				if inatomic == 1 {
-					ci = RdFpAt(flow, fprow, RdFpInline()) - RdFpAt(flow, cbrow, RdFpInline())
-					cbb = RdFpAt(flow, fprow, RdFpBlock()) - RdFpAt(flow, cbrow, RdFpBlock())
+					ci = rdFpLogical(frags, flow, sizes, next, fprow, mode, 0) - rdFpLogical(frags, flow, sizes, next, cbrow, mode, 0)
+					cbb = rdFpLogical(frags, flow, sizes, next, fprow, mode, 1) - rdFpLogical(frags, flow, sizes, next, cbrow, mode, 1)
 				}
 				if ltr == 1 {
 					rowsV[at+RdFxInlineHypo()] = ((si + ci) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))

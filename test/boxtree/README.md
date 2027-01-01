@@ -143,6 +143,7 @@ needs or -1 for a child already where it belongs.
 | --- | --- |
 | `a table-root's non-table children get a row and a cell` | stage two, and the row's own fixup then makes the cell |
 | `and a trailing run of them, after a real row` | either end |
+| `an anonymous cell around an inline and a block groups them (D2065)` | the cell is a block container, so CSS 2.1 §9.2.1.1 wraps the inline run in an anonymous block; attached as one run the cell held lines and a block child, which the block walk cannot break (fuzz 121320, 120751: the white space before a `display: grid` `<tr>`) |
 | `cells with no row and no table get both, in that order` | stage three, where a cell wants a row and the row it gets is misparented itself |
 | `a run and not a child, so three cells are one row` | `each sequence of consecutive children`, which the spec says six times |
 | `a misparented row group gets a table` | and `a misparented caption gets one too` |

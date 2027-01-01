@@ -1303,6 +1303,32 @@ final class Layoutfill {
             Blocklayout.bmSetBoundPct(model, row, 1, maxp);
         }
         Blocklayout.bmSetBounds(model, row, Usedlen.ulMin(t, rows, lens, el, minK), Usedlen.ulMax(t, rows, lens, el, maxK));
+        // D2059: AN INTRINSIC SIZE KEYWORD (css-sizing-3 3.2) on the
+        // inline size or its clamps, which `ul-size` read as `auto` and
+        // `ul-min`/`ul-max` as none: kept for `rd-shrink-inline-blocks`, `rd-keyword-items`. Not a
+        // replaced element's, whose `auto` is its natural size.
+        if ((nwpx < 0) && (frame == 0)) {
+            int skw = Usedlen.ulSizeKw(t, rows, el, pctK);
+            int nkw = Usedlen.ulSizeKw(t, rows, el, minK);
+            int xkw = Usedlen.ulSizeKw(t, rows, el, maxK);
+            if (nkw == Sizing.szKwFitArg()) {
+                nkw = Sizing.szKwFit();
+            }
+            if (xkw == Sizing.szKwFitArg()) {
+                xkw = Sizing.szKwFit();
+            }
+            if ((skw + (nkw + xkw)) > 0) {
+                int code = skw + ((nkw * 8) + (xkw * 32));
+                if (skw == Sizing.szKwFitArg()) {
+                    if (Usedlen.ulSort(lens, el, pctK) == Cssvalues.evInvalid()) {
+                        code = (code - skw) + Sizing.szKwFit();
+                    } else {
+                        Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitArg(), Usedlen.ulLength(lens, el, pctK));
+                    }
+                }
+                Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmSizeKw(), code);
+            }
+        }
         if (blockp != Sizing.szAuto()) {
             Blocklayout.bmSetBlockPct(model, row, blockp);
             Blocklayout.bmSetBlockPctAdd(model, row, Usedlen.ulPctAdd(t, rows, lens, el, blockK));

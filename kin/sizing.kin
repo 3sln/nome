@@ -45,6 +45,12 @@
     (return 1))
   (return 0))
 
+;; D2059: css-sizing-3 3.2's intrinsic size keywords as `nome.usedlen`'s
+;; `ul-size-kw-at` reads them and `bm-size-kw` keeps them: nought is none.
+(defn ^:pub ^I32 sz-kw-min [] (return 1))
+(defn ^:pub ^I32 sz-kw-max [] (return 2))
+(defn ^:pub ^I32 sz-kw-fit [] (return 3))
+(defn ^:pub ^I32 sz-kw-fit-arg [] (return 4))
 (defn ^:pub ^I32 sz-size [] (return 0))
 (defn ^:pub ^I32 sz-margin-start [] (return 1))
 (defn ^:pub ^I32 sz-margin-end [] (return 2))

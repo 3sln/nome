@@ -19,6 +19,9 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::exec::{self, Child};
+use crate::json::Json;
+
 /// Where a generator's rows come from.
 #[derive(Clone, Debug)]
 pub enum Source {
@@ -45,31 +48,17 @@ pub struct Spec {
 /// `TAG=SOURCE`: `file:PATH`, `-` or `stdin:`, `exec:["PROGRAM","ARG",...]`
 /// (a JSON array of strings: argv, no shell) or `exec:PROGRAM`.
 pub fn parse_spec(value: &str) -> Result<Spec, String> {
-    let (tag, source) = value.split_once('=')
-        .ok_or_else(|| format!("--generator {value}: TAG=SOURCE, SOURCE being file:PATH, - (standard input) or exec:[\"PROGRAM\",\"ARG\",...]"))?;
-    if !tag.contains('-') || tag.starts_with('-') {
-        return Err(format!("--generator {value}: {tag} is not a custom element name (it needs a hyphen)"));
-    }
+    const HELP: &str = "file:PATH, - (standard input) or exec:[\"PROGRAM\",\"ARG\",...]";
+    let (tag, source) = exec::split_tag("--generator", value, HELP)?;
     let source = if source == "-" || source == "stdin:" {
         Source::Stdin
     } else if let Some(p) = source.strip_prefix("file:") {
         if p.is_empty() { return Err(format!("--generator {value}: file: needs a path")); }
         Source::File(PathBuf::from(p))
     } else if let Some(cmd) = source.strip_prefix("exec:") {
-        let argv = if cmd.trim_start().starts_with('[') {
-            match Json::parse(cmd) {
-                Ok(Json::Arr(items)) => items.into_iter().map(|j| match j { Json::Str(s) => Ok(s), _ => Err(()) })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| format!("--generator {value}: exec:[...] is a JSON array of strings"))?,
-                _ => return Err(format!("--generator {value}: exec:[...] is a JSON array of strings")),
-            }
-        } else {
-            vec![cmd.to_string()]
-        };
-        if argv.is_empty() || argv[0].is_empty() { return Err(format!("--generator {value}: exec: needs a program")); }
-        Source::Exec(argv)
+        Source::Exec(exec::parse_argv("--generator", value, cmd)?)
     } else {
-        return Err(format!("--generator {value}: SOURCE is file:PATH, - (standard input) or exec:[\"PROGRAM\",\"ARG\",...]"));
+        return Err(format!("--generator {value}: SOURCE is {HELP}"));
     };
     Ok(Spec { tag: tag.to_string(), source, format: None, template: None, frame: None })
 }
@@ -265,7 +254,7 @@ fn open(spec: &Spec) -> Result<(nome::Frame, Box<dyn Rows>), String> {
         Source::File(p) => (Box::new(std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?), None),
         Source::Stdin => (Box::new(std::io::stdin()), None),
         Source::Exec(argv) => {
-            let mut c = Child::spawn(argv)?;
+            let mut c = Child::spawn(argv, false)?;
             let out = c.stdout()?;
             (out, Some(c))
         }
@@ -281,66 +270,6 @@ fn open(spec: &Spec) -> Result<(nome::Frame, Box<dyn Rows>), String> {
     if let Some(t) = &spec.template { compile_template(t, rows.columns())?; }
     let (head, tail) = match &spec.frame { Some(f) => f.clone(), None => default_frame(rows.columns()) };
     Ok((nome::Frame { head, tail, state: String::new() }, rows))
-}
-
-// ------------------------------------------------------------- a program
-
-/// A running `exec:` source: its stdout is the rows; its stderr is drained
-/// on a thread, the last 2 KiB kept for the error a failure becomes.
-struct Child {
-    argv0: String,
-    proc: std::process::Child,
-    stderr: Option<std::thread::JoinHandle<Vec<u8>>>,
-}
-
-impl Child {
-    fn spawn(argv: &[String]) -> Result<Child, String> {
-        use std::process::{Command, Stdio};
-        let mut proc = Command::new(&argv[0]).args(&argv[1..])
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
-            .spawn().map_err(|e| format!("cannot run {}: {e}", argv[0]))?;
-        let mut err = proc.stderr.take().expect("piped");
-        let stderr = std::thread::spawn(move || {
-            let mut tail: Vec<u8> = Vec::new();
-            let mut buf = [0u8; 8192];
-            loop {
-                match err.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        tail.extend_from_slice(&buf[..n]);
-                        if tail.len() > 4096 { tail.drain(..tail.len() - 2048); }
-                    }
-                }
-            }
-            if tail.len() > 2048 { tail.drain(..tail.len() - 2048); }
-            tail
-        });
-        Ok(Child { argv0: argv[0].clone(), proc, stderr: Some(stderr) })
-    }
-
-    /// The program's standard output, taken once.
-    fn stdout(&mut self) -> Result<Box<dyn Read>, String> {
-        let out = self.proc.stdout.take().ok_or_else(|| format!("{}: no standard output", self.argv0))?;
-        Ok(Box::new(out))
-    }
-
-    /// Waits (after killing it, when the rows stopped early); a non-zero
-    /// exit is an error naming the program, its status and its stderr's tail.
-    fn finish(&mut self, early: bool) -> Result<(), String> {
-        if early { let _ = self.proc.kill(); }
-        let status = self.proc.wait().map_err(|e| format!("{}: {e}", self.argv0))?;
-        let tail = self.stderr.take().and_then(|h| h.join().ok()).unwrap_or_default();
-        if early || status.success() { return Ok(()); }
-        let said = String::from_utf8_lossy(&tail).trim().to_string();
-        let how = match status.code() { Some(c) => format!("exited with status {c}"), None => "was killed by a signal".to_string() };
-        Err(if said.is_empty() { format!("{} {how}", self.argv0) } else { format!("{} {how}: {said}", self.argv0) })
-    }
-}
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        if let Ok(None) = self.proc.try_wait() { let _ = self.proc.kill(); let _ = self.proc.wait(); }
-    }
 }
 
 fn finish_child(child: &mut Option<Child>, early: bool) -> Result<(), String> {
@@ -446,173 +375,6 @@ impl Rows for Csv {
 }
 
 // ------------------------------------------------------------- JSON lines
-
-#[derive(Debug, Clone)]
-enum Json { Null, Bool(bool), Num(String), Str(String), Arr(Vec<Json>), Obj(Vec<(String, Json)>) }
-
-impl Json {
-    fn parse(s: &str) -> Result<Json, String> {
-        let b = s.as_bytes();
-        let mut i = 0;
-        let v = json_value(b, &mut i)?;
-        skip_ws(b, &mut i);
-        if i != b.len() { return Err(format!("text after the value at byte {i}")); }
-        Ok(v)
-    }
-
-    /// A value as a cell's text: a string as itself, a number as written,
-    /// `true`/`false`, null as nothing, an array or object as compact JSON.
-    fn cell(&self) -> String {
-        match self {
-            Json::Null => String::new(),
-            Json::Str(s) => s.clone(),
-            _ => { let mut o = String::new(); self.write(&mut o); o }
-        }
-    }
-
-    fn write(&self, o: &mut String) {
-        match self {
-            Json::Null => o.push_str("null"),
-            Json::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
-            Json::Num(n) => o.push_str(n),
-            Json::Str(s) => {
-                o.push('"');
-                for c in s.chars() {
-                    match c {
-                        '"' => o.push_str("\\\""),
-                        '\\' => o.push_str("\\\\"),
-                        '\n' => o.push_str("\\n"),
-                        '\r' => o.push_str("\\r"),
-                        '\t' => o.push_str("\\t"),
-                        c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-                        c => o.push(c),
-                    }
-                }
-                o.push('"');
-            }
-            Json::Arr(v) => {
-                o.push('[');
-                for (k, x) in v.iter().enumerate() { if k > 0 { o.push(','); } x.write(o); }
-                o.push(']');
-            }
-            Json::Obj(v) => {
-                o.push('{');
-                for (k, (n, x)) in v.iter().enumerate() {
-                    if k > 0 { o.push(','); }
-                    Json::Str(n.clone()).write(o);
-                    o.push(':');
-                    x.write(o);
-                }
-                o.push('}');
-            }
-        }
-    }
-}
-
-fn skip_ws(b: &[u8], i: &mut usize) { while *i < b.len() && matches!(b[*i], b' ' | b'\t' | b'\n' | b'\r') { *i += 1; } }
-
-fn json_value(b: &[u8], i: &mut usize) -> Result<Json, String> {
-    skip_ws(b, i);
-    let Some(&c) = b.get(*i) else { return Err("a value was expected".to_string()) };
-    let lit = |i: &mut usize, w: &str, v: Json| -> Result<Json, String> {
-        if b[*i..].starts_with(w.as_bytes()) { *i += w.len(); Ok(v) } else { Err(format!("an unknown word at byte {}", *i)) }
-    };
-    match c {
-        b'n' => lit(i, "null", Json::Null),
-        b't' => lit(i, "true", Json::Bool(true)),
-        b'f' => lit(i, "false", Json::Bool(false)),
-        b'"' => json_string(b, i).map(Json::Str),
-        b'[' => {
-            *i += 1;
-            let mut v = Vec::new();
-            skip_ws(b, i);
-            if b.get(*i) == Some(&b']') { *i += 1; return Ok(Json::Arr(v)); }
-            loop {
-                v.push(json_value(b, i)?);
-                skip_ws(b, i);
-                match b.get(*i) {
-                    Some(b',') => *i += 1,
-                    Some(b']') => { *i += 1; return Ok(Json::Arr(v)); }
-                    _ => return Err(format!("`,` or `]` expected at byte {}", *i)),
-                }
-            }
-        }
-        b'{' => {
-            *i += 1;
-            let mut v = Vec::new();
-            skip_ws(b, i);
-            if b.get(*i) == Some(&b'}') { *i += 1; return Ok(Json::Obj(v)); }
-            loop {
-                skip_ws(b, i);
-                if b.get(*i) != Some(&b'"') { return Err(format!("a member name expected at byte {}", *i)); }
-                let k = json_string(b, i)?;
-                skip_ws(b, i);
-                if b.get(*i) != Some(&b':') { return Err(format!("`:` expected at byte {}", *i)); }
-                *i += 1;
-                v.push((k, json_value(b, i)?));
-                skip_ws(b, i);
-                match b.get(*i) {
-                    Some(b',') => *i += 1,
-                    Some(b'}') => { *i += 1; return Ok(Json::Obj(v)); }
-                    _ => return Err(format!("`,` or `}}` expected at byte {}", *i)),
-                }
-            }
-        }
-        b'-' | b'0'..=b'9' => {
-            let s = *i;
-            if b[*i] == b'-' { *i += 1; }
-            let digits = |i: &mut usize| { let s = *i; while *i < b.len() && b[*i].is_ascii_digit() { *i += 1; } *i > s };
-            if !digits(i) { return Err(format!("a number expected at byte {s}")); }
-            if b.get(*i) == Some(&b'.') { *i += 1; if !digits(i) { return Err(format!("a fraction expected at byte {}", *i)); } }
-            if matches!(b.get(*i), Some(b'e') | Some(b'E')) {
-                *i += 1;
-                if matches!(b.get(*i), Some(b'+') | Some(b'-')) { *i += 1; }
-                if !digits(i) { return Err(format!("an exponent expected at byte {}", *i)); }
-            }
-            Ok(Json::Num(String::from_utf8_lossy(&b[s..*i]).into_owned()))
-        }
-        _ => Err(format!("a value expected at byte {}", *i)),
-    }
-}
-
-fn json_string(b: &[u8], i: &mut usize) -> Result<String, String> {
-    *i += 1;
-    let mut out: Vec<u8> = Vec::new();
-    loop {
-        let Some(&c) = b.get(*i) else { return Err("a string is not closed".to_string()) };
-        *i += 1;
-        match c {
-            b'"' => return String::from_utf8(out).map_err(|_| "a string is not UTF-8".to_string()),
-            b'\\' => {
-                let Some(&e) = b.get(*i) else { return Err("a string is not closed".to_string()) };
-                *i += 1;
-                match e {
-                    b'"' => out.push(b'"'), b'\\' => out.push(b'\\'), b'/' => out.push(b'/'),
-                    b'b' => out.push(8), b'f' => out.push(12), b'n' => out.push(b'\n'), b'r' => out.push(b'\r'), b't' => out.push(b'\t'),
-                    b'u' => {
-                        let hex = |i: &mut usize| -> Result<u32, String> {
-                            let h = b.get(*i..*i + 4).ok_or("a \\u escape needs four hex digits")?;
-                            *i += 4;
-                            u32::from_str_radix(std::str::from_utf8(h).map_err(|_| "bad \\u escape")?, 16).map_err(|_| "bad \\u escape".to_string())
-                        };
-                        let mut cp = hex(i)?;
-                        if (0xD800..0xDC00).contains(&cp) && b.get(*i..*i + 2) == Some(b"\\u") {
-                            *i += 2;
-                            let lo = hex(i)?;
-                            if (0xDC00..0xE000).contains(&lo) { cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); }
-                        }
-                        let ch = char::from_u32(cp).unwrap_or('\u{fffd}');
-                        let mut tmp = [0u8; 4];
-                        out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
-                    }
-                    _ => return Err(format!("an unknown escape \\{}", e as char)),
-                }
-            }
-            c if c < 0x20 => return Err("a control character in a string".to_string()),
-            c => out.push(c),
-        }
-    }
-}
 
 /// JSON lines: one object a line. The columns are the first object's
 /// member names, in order; a later object's members are read by name, one

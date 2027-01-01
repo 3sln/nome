@@ -296,6 +296,18 @@ func inCounts(facts *port.Cells, model *port.Cells, kid int32) int32 {
 	return inIsFloat(facts, model, kid)
 }
 
+func inOwnSaid(model *port.Cells, box int32) int32 {
+	// D2059: box `box`'s inline size as ITS OWN row reads it: `auto`
+	// where an intrinsic keyword wrote it (`rd-kw-of`), which
+	// is its content's and so is decided from this row again each
+	// pass; its parent's fold still takes the written size
+	// (`in-contrib`), the keyword's contribution (css-sizing-3 5.2).
+	if blocklayout.BmKwInline(model, box) > 0 {
+		return sizing.SzAuto()
+	}
+	return blocklayout.BmInlineOf(model, box)
+}
+
 func inSitsBeside(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, kid int32) int32 {
 	// Whether in-flow child `kid` sits beside a float run before it.
 	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
@@ -463,7 +475,7 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	if blocklayout.BmOrthoMode(model, box) >= 0 {
 		return InAt(intr, box, field)
 	}
-	var said int32 = blocklayout.BmInlineOf(model, box)
+	var said int32 = inOwnSaid(model, box)
 	if sizing.SzIsAuto(said) == 0 {
 		if field == InMin() {
 			if blocklayout.BmCompressible(model, box) == 1 {
@@ -479,6 +491,41 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 		return inInnerMax(boxes, kids, facts, model, intr, box, field)
 	}
 	return inInnerMin(boxes, kids, facts, model, intr, box, field)
+}
+
+func InAtomicInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
+	// D2059: an atomic inline's or a float's inner size as its
+	// paragraph measures it (`tp-atomics-to`, the float fold): a
+	// `min-content` or `max-content` width is that size for both
+	// contributions, `fit-content(L)` `L` between the two (css-sizing-3
+	// 5.2: a box's contribution is its size), from its content
+	// (`in-inner`, which reads such a box's own size as `auto`) -- not
+	// the size cell, which `rd-kw-of` writes only after this round's
+	// measure, so a `max-content` flex item holding a `min-content`
+	// inline-block was laid out at the inline-block's content width.
+	var kw int32 = blocklayout.BmKwInline(model, box)
+	if kw == sizing.SzKwMin() {
+		return InInner(boxes, kids, facts, model, intr, box, InMin())
+	}
+	if kw == sizing.SzKwMax() {
+		return InInner(boxes, kids, facts, model, intr, box, InMax())
+	}
+	if kw == sizing.SzKwFitArg() {
+		var lo int32 = InInner(boxes, kids, facts, model, intr, box, InMin())
+		var hi int32 = InInner(boxes, kids, facts, model, intr, box, InMax())
+		var arg int32 = blocklayout.BmAt(model, box, blocklayout.BmFitArg())
+		if blocklayout.BmIsBorderBox(model, box) == 1 {
+			arg -= lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
+		}
+		if arg < lo {
+			arg = lo
+		}
+		if arg > hi {
+			arg = hi
+		}
+		return arg
+	}
+	return InInner(boxes, kids, facts, model, intr, box, field)
 }
 
 func InContentMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32) int32 {
@@ -497,7 +544,7 @@ func InContentMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 	// replaced element's (its natural size; its suggestions are
 	// `ar-flex-minimum`'s). A size-contained box with a `width` is not
 	// seen here (its content would count; it should be nought).
-	if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1 {
+	if sizing.SzIsAuto(inOwnSaid(model, box)) == 1 {
 		return InAt(intr, box, InMin())
 	}
 	if blocklayout.BmOrthoMode(model, box) >= 0 {
@@ -582,14 +629,14 @@ func inFillPre(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	// (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
 	// cell holding blocks (a paragraph's row was already its text). Not an
 	// orthogonal cell, whose row is its turned border box (D1359).
-	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable()) && (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1) {
+	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable()) && (sizing.SzIsAuto(inOwnSaid(model, box)) == 1) {
 		var tw *port.Cells = port.NewCells()
 		if tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1 {
 			inSet(intr, box, port.CellsAt(tw, 0), port.CellsAt(tw, 1))
 			return 1
 		}
 	}
-	var said int32 = blocklayout.BmInlineOf(model, box)
+	var said int32 = inOwnSaid(model, box)
 	if (sizing.SzIsAuto(said) == 0) && ((boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItTableCell()) || (blocklayout.BmOrthoMode(model, box) >= 0)) {
 		if blocklayout.BmCompressible(model, box) == 1 {
 			inSet(intr, box, 0, lu.LuClamp(said))

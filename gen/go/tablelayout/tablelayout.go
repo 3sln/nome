@@ -901,6 +901,30 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	if want < 0 {
 		want = tlStretchWant(boxes, model, parents, grid, wrap, cb)
 	}
+	// D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its
+	// min-content or max-content width (`tl-intrinsic`'s row), or
+	// `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.
+	var tkw int32 = blocklayout.BmKwInline(model, grid)
+	if (tkw > 0) && (want < 0) {
+		var tlo int32 = blocklayout.BlInAt(intr, grid, blocklayout.BlInMin())
+		var thi int32 = blocklayout.BlInAt(intr, grid, blocklayout.BlInMax())
+		if tkw == sizing.SzKwMin() {
+			want = tlo + outerEdges
+		}
+		if tkw == sizing.SzKwMax() {
+			want = thi + outerEdges
+		}
+		if tkw == sizing.SzKwFitArg() {
+			var targ int32 = blocklayout.BmAt(model, grid, blocklayout.BmFitArg())
+			if targ < tlo {
+				targ = tlo
+			}
+			if targ > thi {
+				targ = thi
+			}
+			want = targ + outerEdges
+		}
+	}
 	if want >= 0 {
 		want -= outerEdges
 		basis = want

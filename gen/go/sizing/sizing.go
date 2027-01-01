@@ -23,6 +23,22 @@ func SzIsAuto(v int32) int32 {
 	return 0
 }
 
+func SzKwMin() int32 {
+	return 1
+}
+
+func SzKwMax() int32 {
+	return 2
+}
+
+func SzKwFit() int32 {
+	return 3
+}
+
+func SzKwFitArg() int32 {
+	return 4
+}
+
 func SzSize() int32 {
 	return 0
 }

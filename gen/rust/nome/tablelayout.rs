@@ -853,6 +853,30 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     if want < 0 {
         want = tl_stretch_want(boxes, model, parents, grid, wrap, cb);
     }
+    // D2059: A TABLE'S INTRINSIC SIZE KEYWORD (css-sizing-3 3.2): its
+    // min-content or max-content width (`tl-intrinsic`'s row), or
+    // `fit-content(L)` that row's fit over `L`; `fit-content` is `auto`.
+    let tkw: i32 = bm_kw_inline(model, grid);
+    if (tkw > 0) && (want < 0) {
+        let tlo: i32 = bl_in_at(intr, grid, bl_in_min());
+        let thi: i32 = bl_in_at(intr, grid, bl_in_max());
+        if tkw == sz_kw_min() {
+            want = tlo + outer_edges;
+        }
+        if tkw == sz_kw_max() {
+            want = thi + outer_edges;
+        }
+        if tkw == sz_kw_fit_arg() {
+            let mut targ: i32 = bm_at(model, grid, bm_fit_arg());
+            if targ < tlo {
+                targ = tlo;
+            }
+            if targ > thi {
+                targ = thi;
+            }
+            want = targ + outer_edges;
+        }
+    }
     if want >= 0 {
         want -= outer_edges;
         basis = want;

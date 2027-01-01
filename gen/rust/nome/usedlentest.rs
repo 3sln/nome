@@ -321,7 +321,7 @@ fn test_sizes_and_bounds() {
     crate::port::assert_eq(bx(rows, lens, 0, ul_width(), 2), 3200, "50%");
     crate::port::assert_eq(bx(rows, lens, 0, ul_height(), 2), 6400, "calc(100% - 20px)");
     crate::port::assert_eq(bx(rows, lens, 0, ul_height(), 3), -1280, "less 20px");
-    crate::port::assert_eq(bx(rows, lens, 1, ul_width(), 1), 0, "min-content is no length: nought, as every host had it");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_width(), 1), sz_auto(), "min-content is no length: auto until layout sizes it (D2059)");
     crate::port::assert_eq(bx(rows, lens, 1, ul_height(), 1), sz_auto(), "nothing is auto");
     crate::port::assert_eq(bx(rows, lens, 0, ul_min_width(), 4), 0, "a bare percentage bound adds nothing");
     crate::port::assert_eq(bx(rows, lens, 1, ul_min_width(), 4), 0, "auto is no minimum");
@@ -595,4 +595,19 @@ fn test_lh_of_text() {
     crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("2lh")[..], toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 960, 0, 51200, 38400), 1920, "lh is the parent's");
     crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("1rlh")[..], toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 960, 640, 51200, 38400), 640, "rlh the root's");
     crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("normal")[..], toks, prog, ops, stack, ctx, 0, 6, 1024, 1024, 0, 0, 51200, 38400), -1, "normal is the caller's");
+}
+#[test]
+fn test_size_keywords() {
+    let kt: &[u8] = (&crate::port::text_blob("min-contentMAX-CONTENTfit-contentfit-content(5px)fit-content(50%)minmax(1px,2px)min-contents10pxmaxfit-content(1px")[..]);
+    crate::port::assert_eq(ul_size_kw_at(kt, 0, 11), 1, "min-content");
+    crate::port::assert_eq(ul_size_kw_at(kt, 11, 22), 2, "MAX-CONTENT, case folded");
+    crate::port::assert_eq(ul_size_kw_at(kt, 22, 33), 3, "fit-content");
+    crate::port::assert_eq(ul_size_kw_at(kt, 33, 49), 4, "fit-content(5px)");
+    crate::port::assert_eq(ul_size_kw_at(kt, 49, 65), 4, "fit-content(50%)");
+    crate::port::assert_eq(ul_size_kw_at(kt, 65, 80), 0, "minmax() is no size keyword");
+    crate::port::assert_eq(ul_size_kw_at(kt, 80, 92), 0, "min-contents");
+    crate::port::assert_eq(ul_size_kw_at(kt, 92, 96), 0, "a length");
+    crate::port::assert_eq(ul_size_kw_at(kt, 96, 99), 0, "max");
+    crate::port::assert_eq(ul_size_kw_at(kt, 99, 114), 0, "an unclosed function");
+    crate::port::assert_eq(ul_size_kw_at(kt, 0, 0), 0, "nothing");
 }

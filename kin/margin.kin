@@ -92,7 +92,7 @@
             [nome.textpass :refer [tp-text-pass tp-text-pass-inc]]
             [nome.inlinerect :refer [ir-cb-rects]]
             [nome.intrinsic :refer [in-fill]]
-            [nome.blocklayout :refer [bl-layout bm-at bm-put bm-stride bm-inline-of bm-align-pad bm-clear-content-block
+            [nome.blocklayout :refer [bl-layout bm-at bm-put bm-stride bm-inline-of bm-size-kw bm-align-pad bm-clear-content-block
                                       bm-margin-block-start bm-margin-block-end
                                       bm-margin-inline-start
                                       bm-margin-inline-end
@@ -2760,6 +2760,9 @@
     (while (< b n)
       (let [^I32 inner (bx-at boxes b (bf-inner))]
         (if (or (== inner (it-flex)) (== inner (it-grid)))
+          (return 1))
+        (comment "D2059: or a box with an intrinsic size keyword (`rd-shrink-inline-blocks`, `rd-keyword-items`).")
+        (if (!= (bm-at model b (bm-size-kw)) 0)
           (return 1))
         (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= inner (it-flow)))
           (if (> (bx-at boxes b (bf-count)) 0)

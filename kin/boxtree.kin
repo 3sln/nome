@@ -1207,6 +1207,18 @@
   (comment "generated table itself, which 2.2.1 says is an INLINE-table when")
   (comment "the parent would inlinify its children -- so the caller hands")
   (comment "down which, because only the caller knows its own outer type.")
+  (comment "")
+  (comment "AND ITS CHILDREN ARE GROUPED, not attached as one run (D2065):")
+  (comment "an anonymous CELL is a block container like any other (Tables 3")
+  (comment "2.2.1 wraps the misparented run in it whole), so a run that is")
+  (comment "an inline -- the white space before a `display: grid` `<tr>` in a")
+  (comment "`<tbody>`, which stage one keeps, its neighbour not a table box")
+  (comment "-- and a block needs CSS 2.1 9.2.1.1's anonymous block around")
+  (comment "the inline. Attached as one run the cell held lines AND a block")
+  (comment "child, which no walk is written for: the block walk deferred the")
+  (comment "block and retreated to it for ever (D1952's check, fuzz 121320")
+  (comment "and 120751). A table or a row holds only table boxes after")
+  (comment "`table-fix`, so grouping wraps nothing there.")
   (let [^I32 top (cells-len scratch)
         ^:mut ^I32 i from]
     (while (< i stop)
@@ -1216,7 +1228,8 @@
           ^I32 b (bx-add boxes -1 outer want 0)
           ^I32 m (table-fix boxes kids scratch text nodes top (- stop from)
                             want (ot-block))]
-      (attach-run boxes kids scratch top m b -1)
+      (attach-grouped boxes kids scratch text nodes b top m 0
+                      (cells-len kids) want)
       (cells-drop scratch top)
       (return b))))
 
