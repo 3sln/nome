@@ -10938,3 +10938,126 @@ D2073 attempts (53089945910, 53093990266; 72.2).
 - A shape in a vertical paragraph on a vertical page is read through the
   same turn (the D2072 rows put the roots on a horizontal page; D2071's rows
   cover a `sideways-lr` page for floats without shapes).
+
+## 73. (an) and (am) fixed: a broken float's run past a window's units, a later pin in a pin's step, a push beside a float's rest (D2074-D2076)
+
+### 73.1 (an) 131284: the window asks for more units (D2074)
+
+§72.2's case: u214, a right float broken over three `chap` pages, ends on
+the `app` page u224 starts; every page draws the float's whole box cut
+there (css-break-3 5.4.1, `ir-block-strips`), so a committed page's bytes
+read the size of the float's last fragment, and that fragment's page was
+laid out by a window whose units stopped before u224 -- under the last
+page name it knew. The Go arm instrumented (each block window's committed
+pages, its floats placed on more than one page, each resident unit's first
+page): the two windows that committed pages 1 and 2 of the float held 20
+units starting on pages 0-3 and placed the float on pages 1-5; every other
+window holding a broken float had a unit starting on or after its last
+page.
+
+Neither direction §72.2 named was taken. Reading the float's later
+fragments only as far as the window's units name their pages and declining
+otherwise is attempt (ii) narrowed, still a decline; painting the clipped
+box from the page's own fragment changes every whole render with a broken
+float. The window instead asks for more units, as a window with no cut does
+(D1897's `pl-grow`, doubled up to twice a production window's weight, then
+the decline): once `pl-pages` has cut a block window that is not the last,
+`pj-float-run-reach` (`nome.projloop`) finds a float placed on a committed
+page and on a page past every resident unit's start, and answers `pl-grow`.
+The grown window's units start on that page or later, so it names it as
+the whole render does. It marks no page no cut, so the cut is the window's
+own and D2029's check (`pj-pin-carry`) runs on it as before -- what broke
+attempt (i). 131284: 39 and 24 windows, equal (main 41 and 27, unequal);
+block/pin-lost-refused and 4581 declined as before; 60103 63 and 46
+windows equal; book/192 928 and 792, realistic/24 83 and 97 windows, equal
+(Go arm, locally).
+
+### 73.2 (am) 131083's 13-unit cut: a later pin waits (D2075)
+
+docs/research/data/d2073/pin-flows-131083.html. Instrumented
+(`rd-bands-step-pages`' decisions): the frame path finds a cycle at round 6
+(found 5); box 35 (u1364) has floats differing and a union that is a
+member's rows, so it is pinned; box 38 (u1366), the next, likewise --
+`member` 1, and `rd-ph-apart` after the pin 0 (no page between the same in
+every member). D2067's wait applies only where `member` is 0 (the union no
+member's, about to be relaxed), so box 38 was pinned in the same step, its
+first line narrowed with no float beside it. Flow 0 pins u1364 in its
+page-local fit and lays u1366 again after it: settled, unpinned. The wait
+now applies whether or not the union is a member's rows (the test is
+`last-pin`, then `rd-ph-apart`, then `rd-relax-would`, as D2067's). Flow 1
+`pins 1 relaxed 0`, the PDF flow 0's; flow 0's bytes on this document are
+main's (both PDFs compared).
+
+### 73.3 The rest of 131083: a push beside a float's rest (D2076)
+
+The full seed still failed at 2-page windows. A unit-line ddmin over the
+1,502 units (the Go arm, criterion: a windowed render unequal) gave a
+23-unit cut (docs/research/data/d2076/push-rest-131083.html) whose flows
+differ with no pin: u1362's right float breaks over page 2's end, so its
+fragment fills page 2 to the foot; flow 0 lays u1382 (`widows: 5;
+orphans: 4`) there, four lines narrowed beside it, and six on page 3, five
+beside the float's rest. The frame path, a round late (u1381 laid out
+against rows from where it had been), pushed u1382 whole to page 3 and kept
+it: broken against the rest's rows alone it is eight lines, 4|4 refused by
+its widows -- D1994's fixpoint, but D1994's probe skips a paragraph with
+rows on its page. `rd-push-probe-rows` now also takes a paragraph whose
+rows are all floats' and every float on its page was placed first on an
+earlier page (`rd-floats-continued-on`): its probe rows are the page
+before's at the place it would start, then its own moved down by the
+height of the lines that fit there plus its start edge (its next piece
+starts after a break, with no start edge); `rd-widow-probe-bands` drops its
+own rows before merging the probe's. The next round breaks it into ten
+lines, 4|6 fit, and the rows it derives are the probe's: flow 0's answer.
+Frame path only (`widths` non-empty), so flow 0's bytes cannot change.
+
+Left, (ao): the full seed still fails. Its next cut
+(docs/research/data/d2076/own-float-rest-131083.html) has u1385 open with
+its own 105 mm left float: flow 0 lays it at page 2's foot beside u1362's
+broken float, its own float broken too; the frame path keeps it whole on
+page 3 beside the rest and its own float. D2076's probe takes only a page
+whose floats are all rests, and D2042's avoid probe only a page before with
+no rows at the place; this needs a probe that moves the paragraph with its
+own float onto a page whose float runs to the foot.
+
+### 73.4 Mutants
+
+Each baked into a copy of the generated Go (the Go arm, `ewslice.go`'s
+fuzz entry and a two-flow probe as the engine rows' `flows`), the fixture
+rendered:
+
+| Mutant | Change | Verdict |
+|---|---|---|
+| M1 | `pj-float-run-reach` answers 1 | RED (131284 41/27 windows, unequal) |
+| M2 | D2075's wait only where `member` is 0 (D2067's) | RED (the 13-unit cut `pins 2`, unequal) |
+| M3 | `rd-floats-continued-on` answers 0 | RED (the 23-unit cut unequal) |
+| M4 | own rows not moved down (`down` 0) | RED (the 23-unit cut unequal) |
+| M5 | own rows not dropped before the probe's merge | survives, equivalent |
+| M6 | own rows not appended | RED (an index error) |
+
+M5 is equivalent wherever a float's rest has the inline extent of its
+fragment on the page before (one containing block, one inline geometry on
+both pages): the unmoved copy of the rest's rows covers lines that the
+page before's fragment (to the foot) and the moved copy already narrow with
+the same extent; the cut settles in the same 6 rounds. The drop stays: the
+probe's rows are the paragraph's rows at its probed place, not a union
+with rows of a place it left.
+
+### 73.5 Gates, inventory
+
+Run 53106271876 on the code commit (5ce4e054a, on main 0aaaa00af): engine
+(8,290 of 8,290), unit, identity, limits, floats, driver, harnesses, the
+eight `eagerwin --loop` groups (block/fuzz-131284 39 and 24 windows, equal
+on Go, Rust, Java and C#; block/pin-lost-refused declined; realistic/24 83
+and 97, realistic/96 413 and 403, book/192 928 and 792), `--fuzz` (131284's
+`fixed` row passes, 131083 reported known), `--flows`, `bb ci reach`'s
+bg-stream, bglazy, cascade, computed and shape, and fragassert, boxtree,
+driverboxtree, positioned, absolute, tables: PASS. Inventory 1,916 inputs,
+1,916 byte-identical, the four hosts agree, 0 changed: no tracked input has
+a float broken past a window's units (the inventory renders whole), a
+second pin in a cycle's step, or a paragraph pushed beside a float's rest
+on the frame path. Local: `bb unit` (1,965 laws a language), `bb limits`,
+`bb api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
+
+### 73.6 Left
+
+- (ao) 131083's next cut (73.3), a `repro` row.

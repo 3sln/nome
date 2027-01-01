@@ -838,7 +838,16 @@ tree made must be numbered after everything that outlives it.
   box's rank past the unit's, `pl-pin-name`, `nome.pull`), and a window
   that commits it unpinned, or finds its unit cut past, declines
   (`pl-pin-lost`), as does one that pins a second while one is named
-  (`pl-pins-two`). Each page's token also records the float state
+  (`pl-pins-two`). A BROKEN FLOAT'S LAST PAGE (D2074): a float broken
+  over pages is drawn on each as its whole box cut there (css-break-3
+  5.4.1), so a committed page's bytes read the size of its last fragment,
+  sized by the page it is on; a page after the last page a window's unit
+  starts on is laid out under the last page name the window knows, where
+  the whole render may start its next unit. A window (not the last) that
+  commits a page of a float placed on a page past every resident unit's
+  start asks for more units, as a window with no cut does (`pl-grow`,
+  `pj-float-run-reach`, `nome.projloop`), and declines past the growth
+  limit. Each page's token also records the float state
   (`pl-token-floats`): the floats live beside the token's path -- deferred
   whole or broken and resuming -- counted and digested by their unit
   relative to the token's, their pre-order place in it and their consumed
@@ -3548,7 +3557,10 @@ after it as a relaxation does, so one the pin may have moved, with no such
 page between, is neither relaxed nor pinned in that step (fuzz 120463: the
 frame path relaxed a paragraph whose cycle was an earlier pinned one's, and
 settled where flow 0, which pins the first and lays the rest again after
-it, does not). Flow 0's page-local
+it, does not) -- whether or not its cycle's union is one member's rows, which
+would pin it in the same step (D2075; fuzz 131083: flow 0 pins u1364 and
+u1366, laid out after it, settles unpinned, where the frame path pinned
+both). A paragraph whose rule 3 is already one is pinned as before. Flow 0's page-local
 fit relaxes the first changed paragraph and reads the rest again after its
 refit (D1676), and this is the same answer without a cycle a relaxation.
 At a fixpoint the frame path also PROBES A PARAGRAPH PUSHED WHOLE
@@ -3563,7 +3575,15 @@ with it (no formatting context; its start border and padding between). The
 next round breaks it against them, so lines narrowed beside the float it
 left can meet `widows` there (css-break-3 4.4 takes the later break). If
 they do not, it moves whole again, its rows are none again, and the loop
-settles where it was. And it PROBES AN AVOID BOX PUSHED WHOLE (D2001): a
+settles where it was. A paragraph whose only rows on its page are those of
+floats broken over the page before's end -- each float there placed first
+on an earlier page, the rest of a float that runs to the page before's
+foot (css-break-3 5.4.1) -- is probed too (D2076): its rows are those of
+the page before at that place, then its own moved down by the lines that
+fit there and its start edge, which its next piece, after a break, does not
+have; they replace its own (fuzz 131083: flow 0 laid u1382 at the foot
+beside the float, 4|6; the frame path kept it whole beside the float's
+rest, 4|4 refused). And it PROBES AN AVOID BOX PUSHED WHOLE (D2001): a
 paragraph with float rows whose nearest `break-inside: avoid` ancestor starts
 its page at the top, is placed there once and complete, carries a float of
 its own on that page and could have started on the page before, where the
