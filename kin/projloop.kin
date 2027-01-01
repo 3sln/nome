@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-kind pl-rounds-window pl-abs-feedback pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
+  (:require [nome.pull :refer [pl-kind pl-rounds-window pl-abs-feedback pl-float-run pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
                                  pl-token-unsettled pl-pin-lost pl-pins-two pl-pin-clear pl-pin-box pl-pin-keep pl-pin-name pl-anchor-box pl-next-anchor-box pl-next-pred-box pl-notes-apply pl-notes-out pl-last pl-fwd-next pl-fwd-outside pl-fwd-label pl-loose-check]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-box-last fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
@@ -1632,41 +1632,39 @@
           (set i (+ i 1)))))
     (return marked)))
 
-;; D2073 (fuzz 131284): A BROKEN FLOAT'S PAGES ARE NO CUT. A float that
-;; breaks over pages is drawn on each as its whole box cut (css-break-3 5.4.1,
-;; `ir-block-strips`: the fragments' joined extent), so its first page's
-;; bytes read the size of its last fragment, and that fragment's page is
-;; named by the in-flow unit that starts it -- one past a window's units when
-;; the float runs on past them (131284: a right float on three `chap` pages
-;; ending on the `app` page of the unit after, whose larger bottom margin the
-;; window did not know; the clipped box 7.6pt short). Every page end inside
-;; such a float's run, the cut before each page but its first, is marked as
-;; `pl-token-unsettled` marks one: the window cuts before the float or after
-;; its last page, holding them together with the unit that names that page.
-(defn ^:pub ^I32 pj-float-run-cuts [^Cells boxes ^Cells model ^Cells placed ^:mut ^Cells splits]
-  (comment "Answers how many records it marked.")
-  (let [^I32 nbx (bx-count boxes) ^Cells lo (new-cells) ^Cells hi (new-cells)
-        ^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 marked 0]
+;; D2073 (fuzz 131284, `pl-float-run`): A WINDOW DOES NOT CUT A BROKEN
+;; FLOAT'S RUN. A float that breaks over pages is drawn on each as its whole
+;; box cut (css-break-3 5.4.1, `ir-block-strips`: the fragments' joined
+;; extent), so the pages a window commits read the size of the float's last
+;; fragment, and that fragment's page is named by the in-flow unit that
+;; starts it -- one past the window's units when the float runs on past its
+;; committed pages (131284: a right float on three `chap` pages ending on the
+;; `app` page of the unit after, whose larger bottom margin the window did
+;; not know; the clipped box 7.6pt short). Once `pl-pages` has cut a block
+;; window (its committed pages [cell 5, cell 6)), a float placed on one of
+;; them and on a page after them declines the document. Marking the run's
+;; pages no cut instead moved the cuts past D2029's check (`pin-lost-refused`
+;; windowed, its pinned paragraph wide). Answers 0 on a decline (cell 8).
+(defn ^:pub ^I32 pj-float-run-check [^Cells boxes ^Cells model ^Cells placed ^:mut ^Cells st]
+  (let [^I32 nbx (bx-count boxes) ^I32 lo (cells-at st 5) ^I32 hi (cells-at st 6)
+        ^Cells inside (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 i 0]
+    (if (== (pl-last st) 1) (return 1))
+    (while (< i (rd-fp-count placed))
+      (let [^I32 b (rd-fp-at placed i (rd-fp-box)) ^I32 pg (rd-fp-at placed i (rd-fp-page))]
+        (if (and (>= b 0) (< b nbx) (>= pg lo) (< pg hi))
+          (if (!= (bm-at model b (bm-float)) 0)
+            (do (if (== any 0) (do (cells-fill inside nbx 0) (set any 1)))
+                (cells-set inside b 1))))
+        (set i (+ i 1))))
+    (if (== any 0) (return 1))
+    (set i 0)
     (while (< i (rd-fp-count placed))
       (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
-        (if (and (>= b 0) (< b nbx))
-          (if (!= (bm-at model b (bm-float)) 0)
-            (let [^I32 pg (rd-fp-at placed i (rd-fp-page))]
-              (if (== any 0)
-                (do (cells-fill lo nbx -1) (cells-fill hi nbx -1) (set any 1)))
-              (if (or (< (cells-at lo b) 0) (< pg (cells-at lo b))) (cells-set lo b pg))
-              (if (> pg (cells-at hi b)) (cells-set hi b pg)))))
+        (if (and (>= b 0) (< b nbx) (>= (rd-fp-at placed i (rd-fp-page)) hi))
+          (if (== (cells-at inside b) 1)
+            (do (cells-set st 8 (pl-float-run)) (return 0))))
         (set i (+ i 1))))
-    (if (== any 0) (return 0))
-    (let [^:mut ^I32 fb 0]
-      (while (< fb nbx)
-        (do (if (> (cells-at hi fb) (cells-at lo fb))
-              (let [^:mut ^I32 pg (+ (cells-at lo fb) 1)]
-                (while (<= pg (cells-at hi fb))
-                  (do (set marked (+ marked (pl-token-unsettled splits pg)))
-                      (set pg (+ pg 1))))))
-            (set fb (+ fb 1)))))
-    (return marked)))
+    (return 1)))
 
 ;; D2029 (plan note §59, `pl-pin-lost`): A PINNED PARAGRAPH'S PAGE IS
 ;; COMMITTED BY A WINDOW THAT PINS IT. Once `pl-pages` has cut a block
@@ -3387,15 +3385,16 @@
           (comment "placements do not give (a pin) is no cut (`pj-unsettled-cuts`).")
           (let [^Cells podds (new-cells)]
             (if (== (pl-kind cursor-state) 2)
-              (do (pj-unsettled-cuts boxes tbands bands rplaced splits podds)
-                  (pj-float-run-cuts boxes model rplaced splits)))
+              (pj-unsettled-cuts boxes tbands bands rplaced splits podds))
             (let [^Cells lbox (new-cells)]
               (pj-link-boxes boxes kids model tlinks brk pfbase lbox)
               (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
                 (return 0)))
             (comment "D2029: the window that commits a pinned paragraph's page pins it.")
             (if (== (pl-kind cursor-state) 2)
-              (if (== (pj-pin-carry boxes podds rplaced cursor-state) 0) (return 0))))
+              (do (if (== (pj-pin-carry boxes podds rplaced cursor-state) 0) (return 0))
+                  (comment "D2073: nor cuts a float's run (`pj-float-run-check`).")
+                  (if (== (pj-float-run-check boxes model rplaced cursor-state) 0) (return 0)))))
           (comment "EW7 (b) (D1918): the page base was set where the window's")
           (comment "anchored unit starts, and no page reads a side from insets.")
           (if (== (pl-base-check cursor-state pbase (cells-len pinsets)) 0) (return 0))

@@ -1437,6 +1437,10 @@
 ;; settles by laying the document out again (`xp-proxy-feedback`). A backstop:
 ;; a window with an absolutely positioned or fixed box declines 56 first.
 (defn ^:pub ^I32 pl-abs-feedback [] (return 128))
+;; 144 (D2073, `pj-float-run-check`): a block window commits a page of a
+;; float that breaks on past its committed pages, whose last fragment's page
+;; (named by a unit past the window) its pages' bytes read.
+(defn ^:pub ^I32 pl-float-run [] (return 144))
 
 (defn ^:pub ^I32 pl-pin-clear [^:mut ^Cells st]
   (comment "D2029: no paragraph named to the next window yet.")

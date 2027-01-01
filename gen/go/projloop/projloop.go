@@ -2082,49 +2082,46 @@ func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, p
 	return marked
 }
 
-func PjFloatRunCuts(boxes *port.Cells, model *port.Cells, placed *port.Cells, splits *port.Cells) int32 {
-	// Answers how many records it marked.
+func PjFloatRunCheck(boxes *port.Cells, model *port.Cells, placed *port.Cells, st *port.Cells) int32 {
+	stV := st.V
 	var nbx int32 = boxtree.BxCount(boxes)
-	var lo *port.Cells = port.NewCells()
-	var hi *port.Cells = port.NewCells()
-	var i int32 = 0
+	var lo int32 = stV[5]
+	var hi int32 = stV[6]
+	var inside *port.Cells = port.NewCells()
 	var any int32 = 0
-	var marked int32 = 0
+	var i int32 = 0
+	if pull.PlLast(st) == 1 {
+		return 1
+	}
 	for i < round.RdFpCount(placed) {
 		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
-		if (b >= 0) && (b < nbx) {
+		var pg int32 = round.RdFpAt(placed, i, round.RdFpPage())
+		if (b >= 0) && (b < nbx) && (pg >= lo) && (pg < hi) {
 			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
-				var pg int32 = round.RdFpAt(placed, i, round.RdFpPage())
 				if any == 0 {
-					port.CellsFill(lo, nbx, -1)
-					port.CellsFill(hi, nbx, -1)
+					port.CellsFill(inside, nbx, 0)
 					any = 1
 				}
-				if (port.CellsAt(lo, b) < 0) || (pg < port.CellsAt(lo, b)) {
-					port.CellsSet(lo, b, pg)
-				}
-				if pg > port.CellsAt(hi, b) {
-					port.CellsSet(hi, b, pg)
-				}
+				port.CellsSet(inside, b, 1)
 			}
 		}
 		i += 1
 	}
 	if any == 0 {
-		return 0
+		return 1
 	}
-	var fb int32 = 0
-	for fb < nbx {
-		if port.CellsAt(hi, fb) > port.CellsAt(lo, fb) {
-			var pg int32 = port.CellsAt(lo, fb) + 1
-			for pg <= port.CellsAt(hi, fb) {
-				marked += pull.PlTokenUnsettled(splits, pg)
-				pg += 1
+	i = 0
+	for i < round.RdFpCount(placed) {
+		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		if (b >= 0) && (b < nbx) && (round.RdFpAt(placed, i, round.RdFpPage()) >= hi) {
+			if port.CellsAt(inside, b) == 1 {
+				stV[8] = pull.PlFloatRun()
+				return 0
 			}
 		}
-		fb += 1
+		i += 1
 	}
-	return marked
+	return 1
 }
 
 func pjPlacedOn(placed *port.Cells, b int32, lo int32, hi int32) int32 {
@@ -4236,7 +4233,6 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var podds *port.Cells = port.NewCells()
 		if pull.PlKind(cursorState) == 2 {
 			PjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds)
-			PjFloatRunCuts(boxes, model, rplaced, splits)
 		}
 		var lbox *port.Cells = port.NewCells()
 		pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox)
@@ -4246,6 +4242,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// D2029: the window that commits a pinned paragraph's page pins it.
 		if pull.PlKind(cursorState) == 2 {
 			if pjPinCarry(boxes, podds, rplaced, cursorState) == 0 {
+				return 0
+			}
+			// D2073: nor cuts a float's run (`pj-float-run-check`).
+			if PjFloatRunCheck(boxes, model, rplaced, cursorState) == 0 {
 				return 0
 			}
 		}

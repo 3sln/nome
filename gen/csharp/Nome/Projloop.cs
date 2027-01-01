@@ -1883,49 +1883,45 @@ internal static class Projloop {
         }
         return marked;
     }
-    public static int PjFloatRunCuts(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells splits) {
-        // Answers how many records it marked.
+    public static int PjFloatRunCheck(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells st) {
         int nbx = Boxtree.BxCount(boxes);
-        Port.Cells lo = Port.NewCells();
-        Port.Cells hi = Port.NewCells();
-        int i = 0;
+        int lo = Port.CellsAt(st, 5);
+        int hi = Port.CellsAt(st, 6);
+        Port.Cells inside = Port.NewCells();
         int any = 0;
-        int marked = 0;
+        int i = 0;
+        if (Pull.PlLast(st) == 1) {
+            return 1;
+        }
         while (i < Round.RdFpCount(placed)) {
             int b = Round.RdFpAt(placed, i, Round.RdFpBox());
-            if ((b >= 0) && (b < nbx)) {
+            int pg = Round.RdFpAt(placed, i, Round.RdFpPage());
+            if ((b >= 0) && (b < nbx) && (pg >= lo) && (pg < hi)) {
                 if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
-                    int pg = Round.RdFpAt(placed, i, Round.RdFpPage());
                     if (any == 0) {
-                        Port.CellsFill(lo, nbx, -1);
-                        Port.CellsFill(hi, nbx, -1);
+                        Port.CellsFill(inside, nbx, 0);
                         any = 1;
                     }
-                    if ((Port.CellsAt(lo, b) < 0) || (pg < Port.CellsAt(lo, b))) {
-                        Port.CellsSet(lo, b, pg);
-                    }
-                    if (pg > Port.CellsAt(hi, b)) {
-                        Port.CellsSet(hi, b, pg);
-                    }
+                    Port.CellsSet(inside, b, 1);
                 }
             }
             i += 1;
         }
         if (any == 0) {
-            return 0;
+            return 1;
         }
-        int fb = 0;
-        while (fb < nbx) {
-            if (Port.CellsAt(hi, fb) > Port.CellsAt(lo, fb)) {
-                int pg = Port.CellsAt(lo, fb) + 1;
-                while (pg <= Port.CellsAt(hi, fb)) {
-                    marked += Pull.PlTokenUnsettled(splits, pg);
-                    pg += 1;
+        i = 0;
+        while (i < Round.RdFpCount(placed)) {
+            int b = Round.RdFpAt(placed, i, Round.RdFpBox());
+            if ((b >= 0) && (b < nbx) && (Round.RdFpAt(placed, i, Round.RdFpPage()) >= hi)) {
+                if (Port.CellsAt(inside, b) == 1) {
+                    Port.CellsSet(st, 8, Pull.PlFloatRun());
+                    return 0;
                 }
             }
-            fb += 1;
+            i += 1;
         }
-        return marked;
+        return 1;
     }
     internal static int PjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
         // 1 when box b has a placement on a page in [lo, hi).
@@ -3959,7 +3955,6 @@ internal static class Projloop {
             Port.Cells podds = Port.NewCells();
             if (Pull.PlKind(cursorState) == 2) {
                 PjUnsettledCuts(boxes, tbands, bands, rplaced, splits, podds);
-                PjFloatRunCuts(boxes, model, rplaced, splits);
             }
             Port.Cells lbox = Port.NewCells();
             PjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
@@ -3969,6 +3964,10 @@ internal static class Projloop {
             // D2029: the window that commits a pinned paragraph's page pins it.
             if (Pull.PlKind(cursorState) == 2) {
                 if (PjPinCarry(boxes, podds, rplaced, cursorState) == 0) {
+                    return 0;
+                }
+                // D2073: nor cuts a float's run (`pj-float-run-check`).
+                if (PjFloatRunCheck(boxes, model, rplaced, cursorState) == 0) {
                     return 0;
                 }
             }

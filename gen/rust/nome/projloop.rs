@@ -1936,49 +1936,45 @@ pub fn pj_unsettled_cuts(boxes: &mut crate::port::Cells, read: &mut crate::port:
     }
     return marked;
 }
-pub fn pj_float_run_cuts(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut splits: &mut crate::port::Cells) -> i32 {
-    // Answers how many records it marked.
+pub fn pj_float_run_check(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
     let nbx: i32 = bx_count(boxes);
-    let lo: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let hi: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut i: i32 = 0;
+    let lo: i32 = crate::port::cells_at(st, 5);
+    let hi: i32 = crate::port::cells_at(st, 6);
+    let inside: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut any: i32 = 0;
-    let mut marked: i32 = 0;
+    let mut i: i32 = 0;
+    if pl_last(st) == 1 {
+        return 1;
+    }
     while i < rd_fp_count(placed) {
         let b: i32 = rd_fp_at(placed, i, rd_fp_box());
-        if (b >= 0) && (b < nbx) {
+        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+        if (b >= 0) && (b < nbx) && (pg >= lo) && (pg < hi) {
             if bm_at(model, b, bm_float()) != 0 {
-                let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
                 if any == 0 {
-                    crate::port::cells_fill(lo, nbx, -1);
-                    crate::port::cells_fill(hi, nbx, -1);
+                    crate::port::cells_fill(inside, nbx, 0);
                     any = 1;
                 }
-                if (crate::port::cells_at(lo, b) < 0) || (pg < crate::port::cells_at(lo, b)) {
-                    crate::port::cells_set(lo, b, pg);
-                }
-                if pg > crate::port::cells_at(hi, b) {
-                    crate::port::cells_set(hi, b, pg);
-                }
+                crate::port::cells_set(inside, b, 1);
             }
         }
         i += 1;
     }
     if any == 0 {
-        return 0;
+        return 1;
     }
-    let mut fb: i32 = 0;
-    while fb < nbx {
-        if crate::port::cells_at(hi, fb) > crate::port::cells_at(lo, fb) {
-            let mut pg: i32 = crate::port::cells_at(lo, fb) + 1;
-            while pg <= crate::port::cells_at(hi, fb) {
-                marked += pl_token_unsettled(splits, pg);
-                pg += 1;
+    i = 0;
+    while i < rd_fp_count(placed) {
+        let b: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if (b >= 0) && (b < nbx) && (rd_fp_at(placed, i, rd_fp_page()) >= hi) {
+            if crate::port::cells_at(inside, b) == 1 {
+                crate::port::cells_set(st, 8, pl_float_run());
+                return 0;
             }
         }
-        fb += 1;
+        i += 1;
     }
-    return marked;
+    return 1;
 }
 pub(crate) fn pj_placed_on(placed: &mut crate::port::Cells, b: i32, lo: i32, hi: i32) -> i32 {
     // 1 when box b has a placement on a page in [lo, hi).
@@ -4012,7 +4008,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let podds: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if pl_kind(cursor_state) == 2 {
             pj_unsettled_cuts(boxes, tbands, bands, rplaced, splits, podds);
-            pj_float_run_cuts(boxes, model, rplaced, splits);
         }
         let lbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
         pj_link_boxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
@@ -4022,6 +4017,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // D2029: the window that commits a pinned paragraph's page pins it.
         if pl_kind(cursor_state) == 2 {
             if pj_pin_carry(boxes, podds, rplaced, cursor_state) == 0 {
+                return 0;
+            }
+            // D2073: nor cuts a float's run (`pj-float-run-check`).
+            if pj_float_run_check(boxes, model, rplaced, cursor_state) == 0 {
                 return 0;
             }
         }
