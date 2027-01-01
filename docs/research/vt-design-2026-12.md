@@ -398,6 +398,11 @@ decoders say whether they are (VT-15).
 
 ### 4.5 Audio: a segment list, nome mixes nothing
 
+*As built in VT7: SPEC-VT §4 and §5, VT-200..VT-213 (segments carry the
+source, muted state and sample indices; the plan goes to the encoder's
+`open` as `StreamInfo.Audio`, with bytes only for an encoder that takes
+audio; 48 kHz stereo; canonical JSON from `nome.vtaudio`).*
+
 nome produces no samples (VT-16). Every media element with audio
 (`probe.has_audio`, or every `<audio>`) contributes **segments**: maximal
 intervals in which it is connected, playing, unmuted, with constant
@@ -574,8 +579,8 @@ As built in VT5 (VT-160; Go spelling, the other hosts alike):
 | part | meaning |
 | --- | --- |
 | `Name()` | for diagnostics (`encoder-failed: the \`NAME\` encoder failed: ...`) |
-| `Capabilities()` | `{Formats, Alpha}`: the frame formats it takes, preferred first (`rgba8` premultiplied, `rgba8-straight`; VT-55's record names), and whether it keeps alpha (an encoder without it gets `vt-alpha-dropped` once a scene when a frame has transparency) |
-| `Open(StreamInfo, w)` | `{Width, Height, Fps "N/D", Start, Duration, Frames, Pictures, DPI, Format, Audio}` (Audio empty until VT7) and the caller's writer; answers a session |
+| `Capabilities()` | `{Formats, Alpha, Audio}`: the frame formats it takes, preferred first (`rgba8` premultiplied, `rgba8-straight`; VT-55's record names), whether it keeps alpha (an encoder without it gets `vt-alpha-dropped` once a scene when a frame has transparency) and whether it takes sound (VT7, VT-205: without it, `vt-audio-dropped` once a scene when the plan has sound) |
+| `Open(StreamInfo, w)` | `{Width, Height, Fps "N/D", Start, Duration, Frames, Pictures, DPI, Format, Audio}` (Audio the sequence's audio plan, VT-204, with each source's bytes when the encoder takes audio) and the caller's writer; answers a session |
 | `session.Frame(Picture)` | `{Index, Span, Time, Width, Height, Pixels, Damage}` in index order, one call at a time: a **picture** is a run of `Span` identical consecutive frames (the event group and animation fingerprint say so before any raster, §8.2), which is what `repeat_of` was; `Damage` the regions changed since the previous picture, nil when unknown |
 | `session.Finish()` | flushes; answers the bytes written; any error fails with `encoder-failed` |
 | `session.Notice(s)` | optional: one sentence about the stream |
@@ -626,10 +631,12 @@ The existing render command gains the flags; no new top-level verb (VT-18):
     nome in.html --timeline t.json -o out.apng --fps 25 --size 600x400
     nome in.html --timeline t.json -o frames.png         a PNG a frame: frames-1.png ... (the existing page naming)
     nome in.html --timeline t.json -o frames/%05d.png    a PNG a frame: frames/00001.png ... (printf-style, from 1)
-    nome in.html --timeline t.json -o out.mp4 --fps 30 --size 1920x1080 --encoder exec:ffmpeg
-    nome in.html --timeline t.json -o out.webm --encoder 'exec:["ffmpeg","-f","rawvideo","-pix_fmt","rgba","-s","{width}x{height}","-r","{fps}","-i","-","{audio}","{output}"]'
+    nome in.html --timeline t.json -o out.mp4 --fps 30 --size 1920x1080 --encoder ffmpeg
+    nome in.html --timeline t.json -o out.webm --encoder 'exec:["ffmpeg","-f","rawvideo","-pix_fmt","rgba","-s","{width}x{height}","-framerate","{fps}","-i","-","{output}"]'
+    nome in.html --timeline t.json -o out.mov --encoder 'exec:["my-mixer","--plan","{audio}","{output}"]'
     nome in.html --timeline t.json --range 2s..4s -o part.gif --threads 8
     nome timeline check t.json [--html in.html] [--strict]
+    nome timeline check t.json --html in.html --json [--root DIR] [--decoder ffmpeg] [--range A..B] [--fps N/D]   diagnostics and the audio plan (VT-211)
     nome timeline fmt t.json [-w]
     nome timeline summary t.json --html in.html [--format json|otio]
 
@@ -645,13 +652,15 @@ The existing render command gains the flags; no new top-level verb (VT-18):
   {width}x{height} -r {fps} -i -`; with `{output}` in its argv the program
   writes the file itself, else its standard output is the file. The file
   is written as `OUTPUT.part` and renamed when the program exits 0; a
-  program that fails is `encoder-failed` and leaves no file. `{audio}` and
-  `exec:ffmpeg` are VT7's.
+  program that fails is `encoder-failed` and leaves no file. As built in
+  VT7 (VT-207): `{audio}` is the path of the audio plan's `plan.json`, in a
+  temporary directory beside every source under the plan's `file` names,
+  removed when the program exits; an argv without it takes no audio.
 - `--quality thumbnail|draft|preview|review|master` picks the preset;
-  `--output-scale S` is `--size`'s rational spelling (VT-165). `exec:ffmpeg`
-  (one bare program, no arguments) means the CLI's stock ffmpeg recipe:
-  container from the extension, audio segments as inputs with the filter
-  graph built from §4.5, each `Blob` passed as a temporary file.
+  `--output-scale S` is `--size`'s rational spelling (VT-165). `--encoder
+  ffmpeg` (or `exec:` with one bare program named ffmpeg) is the CLI's stock
+  recipe (VT-208..VT-210): codec by extension and preset, BT.709 tv, exact
+  `N/D`, audio mixed in samples from the plan's sources.
 - `--at` without `--timeline` uses the in-document timeline (or none:
   animations of the base at `t`). `--at` is the `time` setting; `--setting
   time=3.2s` is the same thing.
@@ -727,7 +736,7 @@ Wasm surface `bb wasm`.
 | VT4 (**done**, branch `vt4`) | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
 | VT5 (**done**, branches `vt5`, `vt5b`) | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows (Go contiguous, Rust strided chains, VT-172), frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm + C ABI/C++/Dart/pod (VT-171), vello-gpu's texture fallback (VT-174), kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
 | VT6 (**done**, branch `vt6`) | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
-| VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
+| VT7 (**done**, branch `vt7`) | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
 | VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]` (the editor itself is out of scope, VT-36: the surface is the API only, no deck scrubber card) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
 | VT9 | **Paint-only fast path** | `paint-only` bit, layout reuse within a group, display-list overlay | `bb identity` + `bb vt`: fast path bytes == full path bytes over every fixture (a check setting forces the full path); bench | L |
 
@@ -1392,6 +1401,137 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   decoder (sources opened in parallel), supplies the answers and retries.
   Supplied frames leave module memory once read; `media-bytes` keeps the
   pictures. Two source lines of one URL share one JS session.
+
+### VT7's decisions (VT-200 .. VT-213)
+
+- **VT-200 A segment is a stretch of one source at one state; muted ones
+  are kept.** `vm-segments` folds the media clock into maximal stretches in
+  which the element is connected, playing and has a source, at one source,
+  rate, volume and muted state, split where a looping medium wraps. A muted
+  stretch is a segment marked `muted: true`: a mixer plays none of it, an
+  editor sees where the element would sound, and a later unmute is a new
+  segment that starts where the clock is.
+- **VT-201 A volume or rate change splits the segment; no keyframes.** The
+  encoder gets constant segments only (a fade is a run of `volume` cues,
+  each a segment). Keyframes would make every mixer interpolate the same way
+  to stay identical, and ffmpeg's `volume` expressions, Web Audio's
+  `linearRampToValueAtTime` and an NLE's clip gain do not; constant pieces
+  they all play exactly. A `dur` ramp remains a later extension (section 9).
+- **VT-202 Merging needs everything to continue.** A stretch merges into the
+  previous one only when the source, the muted state, the rate and the gain
+  are the same and neither clock jumps (the previous end is this start, and
+  its media end is this `in`). VT6's fold compared rate, gain and the
+  clocks only, so a `src` change that landed at the continuing position
+  merged two sources into one segment; the source and muted comparisons fix
+  that.
+- **VT-203 What sounds, and who it is.** Every `<audio>` whose source did
+  not fail, and every `<video>` whose decoder said `has_audio` (a video with
+  no decoder, or without sound, contributes nothing). An element is named by
+  its ordinal in first-seen order (`element`), its tag and its `id`
+  attribute when it had one at first sight (`id`, else null), so an editor
+  can tie a segment to a node without the engine's node numbers.
+- **VT-204 The plan: 48 kHz stereo, exact times and sample indices,
+  canonical JSON from kin.** `nome.vtaudio` turns the segments into the
+  sequence's AUDIO PLAN: rate 48000 and 2 channels fixed (the production
+  addendum's delivery format; a host-chosen rate is a later option), the
+  sequence's start `A` and its exact duration `count * D/N`, and each
+  segment clipped to that. Times stay exact rationals (`start`, `end`, `in`,
+  `out`, `rate`, `gain` as text); each segment also has sample indices by
+  one absolute mapping, `s(t) = floor(t * rate + 1/2)` (VT-81): `at =
+  s(start) - s(A)`, `length = s(end) - s(start)`, `from = s(in)`, `to =
+  s(out)`, so adjacent segments tile without gap or overlap and 29.97 fps
+  never drifts; `samples = s(A + duration) - s(A)`. `va-json` writes the
+  canonical JSON (fixed key order, two-space indent, one source or segment
+  a line), the same bytes on every host; hosts parse nothing and expose it
+  as `AudioPlan.JSON` beside typed fields.
+- **VT-205 Only an encoder that takes audio gets the bytes; the rest are
+  told once.** `EncoderCapabilities.Audio` (every host) says whether an
+  encoder takes sound. `Encode` with one that does loads each source's bytes
+  through the resource port into `AudioSource.Blob`; with one that does not
+  (the built-in GIF, APNG and PNG), the plan is still in `StreamInfo.Audio`
+  without bytes, and a plan with a segment that is not muted adds one
+  `vt-audio-dropped` warning a scene. `Frames` has no encoder: its
+  StreamInfo carries the plan without bytes and says nothing.
+  `Scene.Audio(seq)` answers the plan with the bytes.
+- **VT-206 A source that fails when the plan loads it is dropped, said, and
+  the plan remade.** The blob load at plan time may be the first time a
+  `<audio>`'s bytes are wanted (no decoder opens them). A failure marks the
+  source failed in the media sources table (as a failed decoder open does),
+  the plan is made again without it, and one `vt-media-load` warning is
+  added (deduplicated with the decoder's). A partial plan is never handed
+  over.
+- **VT-207 `{audio}` is a file path: the plan's JSON beside its sources.**
+  An `--encoder exec:[...]` argv containing `{audio}` takes audio; the CLI
+  writes a temporary directory holding `plan.json` (VT-204's bytes) and
+  every source under the plan's `file` name (`source-N` plus the URL's
+  extension), substitutes the plan's path, and removes the directory when
+  the program has exited. An ffmpeg filter graph as the placeholder was
+  rejected: it would fix one program's syntax into the contract, need the
+  inputs spliced into the argv around it, and hide the exact times and ids
+  an editor or a non-ffmpeg mixer (sox, a DAW script) wants. An argv
+  without `{audio}` takes none (VT-205's warning).
+- **VT-208 The stock recipe: `--encoder ffmpeg`.** `--encoder ffmpeg` (or
+  `exec:` naming a program called ffmpeg, no arguments) builds ffmpeg's argv
+  by extension and `--quality`: `.mp4`/`.m4v`/`.mkv` libx264 High yuv420p at
+  crf 30/26/20/16/12 (thumbnail .. master; master in `.mp4` is libx265 crf
+  14 tagged `hvc1` when the local ffmpeg has it), AAC 96k..320k, `.mp4`
+  `+faststart`; `.mov` ProRes 4444 (`prores_ks -profile:v 4`; master 4444
+  XQ, profile 5), `yuva444p10le`, `-alpha_bits 16 -vendor apl0`, PCM
+  s24le; `.webm` VP9 constant quality (crf 40..18, realtime for thumbnail
+  and draft), `yuva420p`, Opus 64k..256k. Alpha is kept (and
+  `Capabilities.Alpha` says so) for `.mov` and `.webm` only. The rate is the
+  exact `N/D` as `-framerate` and `-r`. The recipe runs `ffmpeg -encoders`
+  first; a codec the extension needs that the local ffmpeg lacks is an
+  `encoder-failed` naming it, before any frame, and no file. The output
+  goes to `OUTPUT.part` with an explicit `-f` (ffmpeg cannot infer the
+  container from `.part`) and is renamed when ffmpeg exits 0.
+- **VT-209 The recipe mixes in samples.** Each heard segment is its source
+  (input 1 on, each source once, `asplit` per use) resampled to 48 kHz
+  stereo, `atrim` to `from..to`, `asetpts`, `atempo` (chained within 0.5..2),
+  `volume` (the gain), `apad`/`atrim` to exactly `length` and `adelay` by
+  `at` samples; `amix` (`normalize=0`, so levels are the gains) over an
+  `anullsrc` of exactly `samples`, cut to `samples`. A mono source is put in
+  both channels at full level (`pan`), as browsers play it (Web Audio's
+  up-mix), not swresample's -3 dB centre; other layouts down-mix by
+  swresample's defaults, which are Web Audio's coefficients. Channel counts
+  come from ffprobe beside ffmpeg. Muted segments are not inputs; a plan
+  with nothing heard has no audio stream.
+- **VT-210 Colour: BT.709, tv range, tagged on the frames.** sRGB code values
+  are converted by swscale with the BT.709 matrix into limited range
+  (`accurate_rnd+full_chroma_int`) and tagged BT.709 primaries, transfer and
+  matrix (VT-61). The tags are set by `setparams` in the graph as well as by
+  the output options: ffmpeg 9 takes the frames' properties and ignored
+  `-color_primaries`/`-color_trc` alone (ffprobe said `unknown`).
+- **VT-211 `nome timeline check --json` is the editor's plan.** With
+  `--html DOC`, `--json` prints `{"diagnostics": [...], "audio": PLAN}`
+  (`audio` null with `audio-refused` when the scene refuses), the plan
+  being the same bytes `{audio}` gets, re-indented. The document's media
+  resolve against its own directory, or `--root`, and `--decoder` says what
+  they are, so the plan is the one an encode of the same `--range` and
+  `--fps` would get.
+- **VT-212 The wrappers carry the plan as JSON plus blobs.** The typed
+  fields are the four hosts'; a wrapper hands over VT-204's JSON and the
+  bytes, one per source, and parses nothing. C: `nome_stream_info` gains
+  `audio` (the JSON), `audio_sources` and `audio_blobs` (`nome_audio_blob`,
+  NULL bytes when the encoder's new `audio` flag is 0);
+  `nome_scene_audio(scene, range, fps, &blobs, &count)` answers the JSON
+  and the bytes (`nome_audio_blobs_free`). C++ and Dart: `AudioPlan {json,
+  blobs}`, `StreamInfo.audio`, `EncoderCapabilities.audio`,
+  `Scene.audio(seq)`. The pod: `encoder-open` carries `audio` and
+  `audio-blobs` (hex or null), `encode-start`'s encoder map takes `audio`,
+  and `scene-audio` answers `{json, blobs}`. The JavaScript SDK: the module
+  loads no bytes (`nome_scene_sequence`'s `audio` argument: 0 frames, 1 an
+  encoder that takes audio, 2 one that does not, which says
+  `vt-audio-dropped`); `info.audio` is the parsed plan (its canonical text
+  kept as a non-enumerable `json`), and when `capabilities.audio` is true
+  the SDK fetches each source through the engine's resolvers into
+  `sources[i].blob` (a `data:` URL through the module's `nome_data_url`);
+  a failed fetch is told to the module (`nome_media_failed`), which plans
+  again without it and says `vt-media-load`. `scene.audio(seq)` is the
+  same plan.
+- **VT-213 CI installs ffmpeg.** The gates workflow's apt line gains
+  `ffmpeg`, so `bb cli`'s `--decoder ffmpeg` and `--encoder ffmpeg` checks
+  run on the runner rather than skipping.
 
 ### Production defaults accepted (owner, 2026-12-31)
 

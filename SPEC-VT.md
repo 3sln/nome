@@ -230,11 +230,43 @@ the frame before, scaled to the requested size. It runs one ffmpeg a
 picture, about 50 ms at 64x48. Stills nome cannot decode (JPEG) do not
 go through the decoder yet.
 
-**Audio** is a list of segments `{element, source, start, end, in, rate,
-gain}`: maximal intervals in which the element is connected, playing and
-unmuted at constant rate and volume, split at loop wraps and merged where
-the position continues (`vm-segments`, internal in VT6; VT7 gives it to the
-encoder with each URL's blob). nome produces no samples.
+**Audio** (VT7, `nome.vtaudio`; VT-200..VT-213). nome produces no
+samples: a sequence has an **audio plan**, the segments an encoder mixes.
+A segment is a maximal stretch in which one element is connected, playing
+and has a source, at one source, rate, volume and muted state, split at
+loop wraps; a volume or rate change starts a new one (no ramps); it merges
+into the previous one only when source, muted state, rate and gain are the
+same and neither clock jumps. Muted stretches are segments marked `muted`
+(a mixer plays none). Elements that sound: every `<audio>` whose source did
+not fail, every `<video>` whose decoder says `has_audio`. The plan is 48000
+Hz, 2 channels, covering the sequence's frames exactly (`A` to `A +
+count*D/N`, segments clipped to it); times are exact, and each segment also
+has sample indices by `s(t) = floor(t*48000 + 1/2)`: `at = s(start) -
+s(A)`, `length = s(end) - s(start)`, `from = s(in)`, `to = s(out)`; the
+plan's `samples = s(A + duration) - s(A)`. Its canonical JSON, the same
+bytes on every host:
+
+    {
+      "nome-audio": 1,
+      "rate": 48000,
+      "channels": 2,
+      "layout": "stereo",
+      "start": "0s",
+      "duration": "4s",
+      "samples": 192000,
+      "sources": [
+        {"source": 0, "url": "https://vt.test/m/tone.tpm", "file": "source-0.tpm"}
+      ],
+      "segments": [
+        {"element": 0, "tag": "audio", "id": "music", "source": 0, "muted": false, "start": "0s", "end": "1s", "in": "0s", "out": "1s", "rate": "1", "gain": "1", "at": 0, "length": 48000, "from": 0, "to": 48000}
+      ]
+    }
+
+`element` is the element's ordinal in first-seen order, `id` its `id`
+attribute (else null), `source` an index into `sources`, `file` a name for
+the source's bytes (`source-N` and the URL's extension), `rate` and `gain`
+exact decimals. A source whose bytes fail to load when the plan is made is
+dropped with a `vt-media-load` warning and the plan remade.
 
 ## 5. Frames and encoders
 
@@ -264,12 +296,16 @@ contiguous chains; Rust draws up to a window of strided chains at once
 when there is more than one chain. A `frames`, `encode` or
 `render_frames` callback may call its own scene (VT-175).
 
-**`Encoder` port**: `name`; `capabilities` `{formats, alpha}` (frame
-format names, §9, preferred first: `rgba8` premultiplied, `rgba8-straight`;
-an encoder without alpha adds one `vt-alpha-dropped` warning a scene when
-a frame has transparency); `open(info, writer)` with `{width, height, fps
-"N/D", start, duration, frames, pictures, dpi, format, audio}` (audio empty
-until VT7) answering a session; `frame(picture)` with `{index, span, time,
+**`Encoder` port**: `name`; `capabilities` `{formats, alpha, audio}`
+(frame format names, §9, preferred first: `rgba8` premultiplied,
+`rgba8-straight`; an encoder without alpha adds one `vt-alpha-dropped`
+warning a scene when a frame has transparency; one without audio, as the
+built-ins, adds one `vt-audio-dropped` warning a scene when the plan has a
+segment that is not muted); `open(info, writer)` with `{width, height, fps
+"N/D", start, duration, frames, pictures, dpi, format, audio}` answering a
+session, `audio` the audio plan (§4) as typed fields and its `json`, with
+each source's bytes (`blob`) only when the encoder takes audio (`frames`
+gets the plan without bytes); `frame(picture)` with `{index, span, time,
 width, height, pixels, damage}` in index order; `finish()` answering the
 bytes written; optional `notice(sentence)`. Any failure is
 `encoder-failed`, returned, and the scene stays usable. A library never
@@ -293,7 +329,7 @@ first, then in time order; `each` answering true cancels (VT-27).
 `Scene.diagnostics`,
 `canonical`, `summary`, `state_at`, `render_frame`, `frames(seq, settings,
 each)`, `encode(seq, settings, encoder, writer)`,
-`audio`, `thumbnails`, `node_origin`; same shape on every host (`bb
+`audio(seq)` (the audio plan with each source's bytes, §4), `thumbnails`, `node_origin`; same shape on every host (`bb
 embedders`). The C ABI (`nome_scene_new`, `nome_scene_frames`,
 `nome_scene_encode` over a `nome_encoder` table, `nome_encoder_builtin`),
 C++, Dart and the pod (`scene-encode`, `encode-start`/`frames-start`
@@ -310,7 +346,13 @@ and leave the module usable. VT6: `Config.media_decoder(d)` and
 `Scene.close()` on every host (§4; the C ABI's `nome_config_media_decoder`
 and `nome_scene_close`, the pod's `config-media-decoder`, `scene-frames`
 and `scene-close` with `decoder-answer`, the JavaScript SDK's async
-`config.mediaDecoder` and `await scene.close()`). Settings: `time`, `fps`,
+`config.mediaDecoder` and `await scene.close()`). VT7: the audio plan on every wrapper
+as its JSON and each source's bytes (VT-212: the C ABI's
+`nome_stream_info.audio`/`audio_blobs`, the `nome_encoder.audio` flag and
+`nome_scene_audio`; C++ and Dart `AudioPlan`; the pod's `encoder-open`
+`audio`/`audio-blobs` and `scene-audio`; the JavaScript SDK's parsed
+`info.audio` with `blob`s fetched through its resolvers when
+`capabilities.audio`, and `await scene.audio(seq)`). Settings: `time`, `fps`,
 `frame-size`, `strict-timeline`, `quality`, `output-scale`. Limits:
 `frames`, `frame-window-bytes`, `media-bytes`.
 
@@ -321,12 +363,30 @@ frame, numbered from 1) and `.mp4`, `.webm`, `.mov`, `.mkv` (need
 `--encoder`, else `vt-encoder-required`) join D2007's inference; a
 sequence is rendered when `--fps`, `--range` or `--encoder` is given or
 the output names one, and `--at` is absent. `--quality NAME` and
-`--output-scale S`. `--encoder exec:[...]` (VT-167): argv placeholders
-`{width} {height} {fps} {frames} {output}`; standard input is `frames`
-straight RGBA8 frames of `width*height*4` bytes, no header; with
-`{output}` the program writes the file, else its standard output is the
-file; the file appears only when the program exits 0. `nome timeline
-check|fmt|summary`.
+`--output-scale S`. `--encoder exec:[...]` (VT-167, VT-207): argv
+placeholders `{width} {height} {fps} {frames} {output} {audio}`; standard
+input is `frames` straight RGBA8 frames of `width*height*4` bytes, no
+header; with `{output}` the program writes the file, else its standard
+output is the file; the file appears only when the program exits 0.
+`{audio}` is the path of the audio plan's JSON (`plan.json`) in a
+temporary directory holding each source's bytes under its `file` name,
+removed when the program exits; an argv without `{audio}` takes no audio.
+`--encoder ffmpeg` is the stock recipe (VT-208..VT-210), by extension and
+`--quality` (thumbnail, draft, preview, review, master):
+
+| `-o` | video | audio |
+| --- | --- | --- |
+| `.mp4`, `.m4v`, `.mkv` | libx264 High, yuv420p, crf 30/26/20/16/12 (master `.mp4`: libx265 crf 14, `hvc1`, when present); `.mp4` `+faststart` | AAC 96k..320k |
+| `.mov` | ProRes 4444 (`prores_ks` profile 4; master 4444 XQ), yuva444p10le, 16-bit alpha, vendor `apl0` | PCM s24le |
+| `.webm` | VP9 constant quality crf 40..18, yuva420p | Opus 64k..256k |
+
+all converted with the BT.709 matrix to tv range and tagged BT.709
+(primaries, transfer, matrix), at the exact `N/D`, audio mixed from the
+plan in samples at 48 kHz stereo (a mono source in both channels at full
+level), written to `OUTPUT.part` and renamed; a codec the local ffmpeg
+lacks is `encoder-failed` naming it. `nome timeline check|fmt|summary`;
+`nome timeline check T.json --html DOC --json [--root DIR] [--decoder ...]
+[--range A..B] [--fps N/D]` prints `{"diagnostics": [...], "audio": PLAN}`.
 
 ## 7. Diagnostics
 
