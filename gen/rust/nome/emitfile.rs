@@ -1746,6 +1746,109 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
     }
     return crate::port::cells_len(out);
 }
+pub fn ef_frame_format() -> i32 {
+    return 3;
+}
+pub fn ef_frame_magic() -> i32 {
+    return 826692174;
+}
+pub(crate) fn ef_put32(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    // Little-endian, two's complement.
+    let mut u: i32 = v;
+    let mut k: i32 = 0;
+    if v < 0 {
+        let w: i64 = (v as i64) + (4294967296 as i64);
+        crate::port::cells_push(out, (w % (256 as i64)) as i32);
+        crate::port::cells_push(out, ((w / (256 as i64)) % (256 as i64)) as i32);
+        crate::port::cells_push(out, ((w / (65536 as i64)) % (256 as i64)) as i32);
+        crate::port::cells_push(out, (w / (16777216 as i64)) as i32);
+        return 0;
+    }
+    while k < 4 {
+        crate::port::cells_push(out, u % 256);
+        u = u / 256;
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells) -> i32 {
+    // VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
+    // as `ef-raster-pages` lowers it and drawn through the raster port
+    // as the NEXT FRAME OF THE CHAIN the host installed
+    // (`frame-history-take`: the surface and frame ids and the previous
+    // frame's history; VT-105), so only what changed is redrawn, and the
+    // history it leaves goes back (`frame-history-keep`). `out` is the
+    // raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
+    // page count, the regions redrawn (-1 all, else that many x0 y0 x1
+    // y1), each a little-endian word, then premultiplied RGBA8 rows.
+    crate::port::cells_drop(out, 0);
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zhead: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zprev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let page_pictures: i32 = ep_page_bg_keys(geo, keys);
+    let mut svg: i32 = 0;
+    if pages < 1 {
+        return 0;
+    }
+    sl_apply(svgprepared, paintimages, tags);
+    ef_plain_pictures(boxes, t, styles, paintimages, lattice, bgbase, ((pictures).len() as i32) / 3, plain);
+    rt_profile_data(profiles, data);
+    ef_image_rows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    svg = si_needed(rows);
+    let pidbase: i32 = (crate::port::cells_len(rows) / pd_image_stride()) - bgbase - page_pictures;
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifted: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let page_budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let after: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let drawn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let left: i32 = ep_page_geo(geo, prog, 0, pcx_geo_area_left());
+    let top: i32 = ep_page_geo(geo, prog, 0, pcx_geo_area_top());
+    let w: i32 = ef_raster_dimension(ep_page_geo(geo, prog, 0, pcx_geo_box_width()), dpi);
+    let h: i32 = ef_raster_dimension(ep_page_geo(geo, prog, 0, pcx_geo_box_height()), dpi);
+    lk_budget_copy(limit_budget, page_budget);
+    ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, 0, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
+    svg = ep_lower_page(tape, radii, paintimages, geo, prog, 0, pidbase, bgbase, faces, svgprepared, svg, rows, data, page_budget, dpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    crate::port::cells_push(matrix, 65536);
+    crate::port::cells_push(matrix, 0);
+    crate::port::cells_push(matrix, 0);
+    crate::port::cells_push(matrix, 65536);
+    crate::port::cells_push(matrix, left * 16);
+    crate::port::cells_push(matrix, top * 16);
+    dl_put_transform(shifted, matrix);
+    ep_copy(tape, shifted);
+    dl_put_untransform(shifted);
+    crate::port::frame_history_take(ids, before);
+    if rr_render_frame_drawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, page_budget, rr_png_page(), 1, ids, before, after, drawn) < 0 {
+        panic!("{}", "kin rasterisation failed for this frame");
+    }
+    crate::port::frame_history_keep(after);
+    ef_put32(out, ef_frame_magic());
+    ef_put32(out, w);
+    ef_put32(out, h);
+    ef_put32(out, pages);
+    ef_put32(out, crate::port::cells_at(drawn, 0));
+    let mut k: i32 = 0;
+    while k < (4 * crate::port::cells_at(drawn, 0)) {
+        ef_put32(out, crate::port::cells_at(drawn, k + 1));
+        k += 1;
+    }
+    crate::port::cells_append(out, pixels, 2, (w * h) * 4);
+    return crate::port::cells_len(out);
+}
 pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, text_setting: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2087,6 +2190,9 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     jb_profile_table(job, profiles);
     if ef_job_setting(job, sk_output_format()) == 1 {
         return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles);
+    }
+    if ef_job_setting(job, sk_output_format()) == ef_frame_format() {
+        return ef_frame_page(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles);
     }
     if ef_job_setting(job, sk_output_format()) == 2 {
         return ef_svg_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, ef_job_setting(job, sk_svg_text()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limit_budget, profiles);

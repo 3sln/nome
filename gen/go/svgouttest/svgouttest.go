@@ -61,7 +61,8 @@ func svtPage(tape *port.Cells, out *port.Cells) int32 {
 
 func TestSvgOutputIsASettingValue(t *testing.T) {
 	port.AssertEq(t, settings.SkHolds(9, 2), 1, "output-format 2 is SVG")
-	port.AssertEq(t, settings.SkHolds(9, 3), 0, "there is no fourth format")
+	port.AssertEq(t, settings.SkHolds(9, 3), 1, "output-format 3 is VT5's raw sequence frame")
+	port.AssertEq(t, settings.SkHolds(9, 4), 0, "there is no fifth format")
 	port.AssertEq(t, settings.SkHolds(11, 1), 1, "svg-text 1 is outline")
 	port.AssertEq(t, settings.SkHolds(11, 2), 0, "svg-text has two values")
 }

@@ -164,8 +164,10 @@ pub fn sk_most(kind: i32) -> i32 {
     if kind == sk_forms() {
         return af_interactive();
     }
+    // 3 is a scene frame's raw pixels (VT5, `ef-frame-format`): the
+    // hosts' scenes set it, and no setting name reaches it.
     if kind == sk_output_format() {
-        return 2;
+        return 3;
     }
     if kind == sk_svg_text() {
         return 1;

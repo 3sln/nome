@@ -72,7 +72,7 @@ internal static class Png {
         }
         return c ^ PnCrcMask();
     }
-    internal static int PnBe32(Port.Cells @out, long v) {
+    public static int PnBe32(Port.Cells @out, long v) {
         // §7.1: a four-byte unsigned integer, `stored with the most
         // significant byte first`.
         Port.CellsPush(@out, (int) ((v / ((long) 16777216)) % ((long) 256)));
@@ -81,7 +81,7 @@ internal static class Png {
         Port.CellsPush(@out, (int) (v % ((long) 256)));
         return 0;
     }
-    internal static int PnChunk(Port.Cells @out, int t0, int t1, int t2, int t3, Port.Cells body) {
+    public static int PnChunk(Port.Cells @out, int t0, int t1, int t2, int t3, Port.Cells body) {
         // §5.3: a length that `counts only the data field, not itself,
         // the chunk type, or the CRC`; four type bytes; the data; and a
         // CRC `calculated on the preceding bytes in the chunk, including
@@ -325,7 +325,7 @@ internal static class Png {
         }
         return 0;
     }
-    internal static int PnSignature(Port.Cells @out) {
+    public static int PnSignature(Port.Cells @out) {
         // §5.2: `the first eight bytes of a PNG datastream always contain
         // the following hexadecimal values: 89 50 4E 47 0D 0A 1A 0A`.
         Port.CellsPush(@out, 137);
@@ -338,7 +338,7 @@ internal static class Png {
         Port.CellsPush(@out, 10);
         return 0;
     }
-    internal static int PnIhdr(Port.Cells body, int w, int h) {
+    public static int PnIhdr(Port.Cells body, int w, int h) {
         // §11.2.1's thirteen bytes: width, height, bit depth, colour
         // type, compression method, filter method, interlace method.
         Port.CellsDrop(body, 0);
@@ -359,13 +359,13 @@ internal static class Png {
         Port.CellsPush(body, 0);
         return 0;
     }
-    internal static int PnSrgb(Port.Cells body) {
+    public static int PnSrgb(Port.Cells body) {
         // §11.3.2.5's one byte, and Table 16's value 1.
         Port.CellsDrop(body, 0);
         Port.CellsPush(body, 1);
         return 0;
     }
-    internal static int PnGama(Port.Cells body) {
+    public static int PnGama(Port.Cells body) {
         // §11.3.2.4: `a four-byte unsigned integer, representing gamma
         // times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --
         // the number, not the division.
@@ -373,7 +373,7 @@ internal static class Png {
         PnBe32(body, (long) 45455);
         return 0;
     }
-    internal static int PnChrm(Port.Cells body) {
+    public static int PnChrm(Port.Cells body) {
         // §11.3.2.3's eight values, all of Table 17's: the white point
         // and the three primaries, each `times 100000`.
         Port.CellsDrop(body, 0);
@@ -405,7 +405,7 @@ internal static class Png {
         long n = (((long) dpi) * ((long) 5000)) + ((long) 64);
         return (int) (n / ((long) 127));
     }
-    internal static int PnPhys(Port.Cells body, int dpi) {
+    public static int PnPhys(Port.Cells body, int dpi) {
         // §11.3.4.3: pixels per unit on each axis and a unit specifier,
         // where `1: unit is the metre`. SQUARE PIXELS, because the
         // surface has no idea they could be anything else -- a raster of

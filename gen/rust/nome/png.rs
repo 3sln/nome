@@ -71,7 +71,7 @@ pub fn pn_crc(buf: &mut crate::port::Cells, from: i32, to: i32) -> i64 {
     }
     return c ^ pn_crc_mask();
 }
-pub(crate) fn pn_be32(mut out: &mut crate::port::Cells, v: i64) -> i32 {
+pub fn pn_be32(mut out: &mut crate::port::Cells, v: i64) -> i32 {
     // §7.1: a four-byte unsigned integer, `stored with the most
     // significant byte first`.
     crate::port::cells_push(out, ((v / (16777216 as i64)) % (256 as i64)) as i32);
@@ -80,7 +80,7 @@ pub(crate) fn pn_be32(mut out: &mut crate::port::Cells, v: i64) -> i32 {
     crate::port::cells_push(out, (v % (256 as i64)) as i32);
     return 0;
 }
-pub(crate) fn pn_chunk(mut out: &mut crate::port::Cells, t0: i32, t1: i32, t2: i32, t3: i32, body: &mut crate::port::Cells) -> i32 {
+pub fn pn_chunk(mut out: &mut crate::port::Cells, t0: i32, t1: i32, t2: i32, t3: i32, body: &mut crate::port::Cells) -> i32 {
     // §5.3: a length that `counts only the data field, not itself,
     // the chunk type, or the CRC`; four type bytes; the data; and a
     // CRC `calculated on the preceding bytes in the chunk, including
@@ -324,7 +324,7 @@ pub fn pn_raw(buf: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mu
     }
     return 0;
 }
-pub(crate) fn pn_signature(mut out: &mut crate::port::Cells) -> i32 {
+pub fn pn_signature(mut out: &mut crate::port::Cells) -> i32 {
     // §5.2: `the first eight bytes of a PNG datastream always contain
     // the following hexadecimal values: 89 50 4E 47 0D 0A 1A 0A`.
     crate::port::cells_push(out, 137);
@@ -337,7 +337,7 @@ pub(crate) fn pn_signature(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 10);
     return 0;
 }
-pub(crate) fn pn_ihdr(mut body: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+pub fn pn_ihdr(mut body: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
     // §11.2.1's thirteen bytes: width, height, bit depth, colour
     // type, compression method, filter method, interlace method.
     crate::port::cells_drop(body, 0);
@@ -358,13 +358,13 @@ pub(crate) fn pn_ihdr(mut body: &mut crate::port::Cells, w: i32, h: i32) -> i32 
     crate::port::cells_push(body, 0);
     return 0;
 }
-pub(crate) fn pn_srgb(mut body: &mut crate::port::Cells) -> i32 {
+pub fn pn_srgb(mut body: &mut crate::port::Cells) -> i32 {
     // §11.3.2.5's one byte, and Table 16's value 1.
     crate::port::cells_drop(body, 0);
     crate::port::cells_push(body, 1);
     return 0;
 }
-pub(crate) fn pn_gama(mut body: &mut crate::port::Cells) -> i32 {
+pub fn pn_gama(mut body: &mut crate::port::Cells) -> i32 {
     // §11.3.2.4: `a four-byte unsigned integer, representing gamma
     // times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --
     // the number, not the division.
@@ -372,7 +372,7 @@ pub(crate) fn pn_gama(mut body: &mut crate::port::Cells) -> i32 {
     pn_be32(body, 45455 as i64);
     return 0;
 }
-pub(crate) fn pn_chrm(mut body: &mut crate::port::Cells) -> i32 {
+pub fn pn_chrm(mut body: &mut crate::port::Cells) -> i32 {
     // §11.3.2.3's eight values, all of Table 17's: the white point
     // and the three primaries, each `times 100000`.
     crate::port::cells_drop(body, 0);
@@ -404,7 +404,7 @@ pub fn pn_ppm(dpi: i32) -> i32 {
     let n: i64 = ((dpi as i64) * (5000 as i64)) + (64 as i64);
     return (n / (127 as i64)) as i32;
 }
-pub(crate) fn pn_phys(mut body: &mut crate::port::Cells, dpi: i32) -> i32 {
+pub fn pn_phys(mut body: &mut crate::port::Cells, dpi: i32) -> i32 {
     // §11.3.4.3: pixels per unit on each axis and a unit specifier,
     // where `1: unit is the metre`. SQUARE PIXELS, because the
     // surface has no idea they could be anything else -- a raster of

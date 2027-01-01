@@ -234,6 +234,15 @@ fn main() {
         "memory-arenas" => memory_arenas_scenario(),
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         "sink" => sink_scenario(),
+        "encoder" => encoder_scenario(),
+        "frames" => {
+            let sc = nome_api::Engine::new(&nome_api::Config::new()).scene(ENCODER_DOC, None).unwrap();
+            let none = std::collections::HashMap::new();
+            match sc.frames(&nome_api::Sequence { range: String::new(), fps: String::new() }, &none, |_| Ok(())) {
+                Ok(()) => "no breach".to_string(),
+                Err(e) => e.message().to_string(),
+            }
+        }
         "raster" => raster_scenario(),
         "generators" => generators_scenario(&std::env::args().nth(2).unwrap()),
         "replay" => replay_scenario(false),
@@ -676,6 +685,79 @@ fn held_spill_scenario(cases: &str) -> String {
         Ok(_) => out.push("no-error".to_string()),
         Err(e) => out.push(format!("{}:{}", e.kind().as_str(), e.name())),
     }
+    out.join(" ")
+}
+
+// VT5: the Encoder port's contract (limits.go's encoderScenario).
+const ENCODER_DOC: &str = r##"<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"64x48","fps":10,"duration":"2s","cues":[
+ {"id":"a","at":"0.5s","op":"class","target":"#b","add":"on"},
+ {"id":"t","at":"1.2s","op":"text","target":"#b","text":"two"}]}</script>
+ <style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id="b">one</p></body></html>"##;
+
+#[derive(Default)]
+struct ProbeState { next: usize, frames: usize, order: bool, finished: usize }
+struct ProbeEncoder { fail_open: bool, fail_at: Option<usize>, st: std::rc::Rc<std::cell::RefCell<ProbeState>> }
+struct ProbeSession { fail_at: Option<usize>, st: std::rc::Rc<std::cell::RefCell<ProbeState>> }
+impl nome_api::Encoder for ProbeEncoder {
+    fn name(&self) -> String { "probe".into() }
+    fn capabilities(&self) -> nome_api::EncoderCapabilities {
+        nome_api::EncoderCapabilities { formats: vec!["rgba8".into()], alpha: true }
+    }
+    fn open(&self, info: &nome_api::StreamInfo, _out: &mut dyn std::io::Write)
+        -> Result<Box<dyn nome_api::EncoderSession>, String> {
+        if self.fail_open { return Err("no codec".into()); }
+        { let mut s = self.st.borrow_mut(); s.frames = info.frames; s.order = true; }
+        Ok(Box::new(ProbeSession { fail_at: self.fail_at, st: self.st.clone() }))
+    }
+}
+impl nome_api::EncoderSession for ProbeSession {
+    fn frame(&mut self, f: &nome_api::Picture<'_>, _out: &mut dyn std::io::Write) -> Result<(), String> {
+        let mut s = self.st.borrow_mut();
+        if f.index != s.next || f.span < 1 || f.pixels.len() != (f.width * f.height * 4) as usize { s.order = false; }
+        s.next = f.index + f.span;
+        if let Some(k) = self.fail_at { if f.index >= k { return Err("disk full".into()); } }
+        Ok(())
+    }
+    fn finish(&mut self, _out: &mut dyn std::io::Write) -> Result<u64, String> { self.st.borrow_mut().finished += 1; Ok(0) }
+}
+
+fn encoder_scenario() -> String {
+    use nome_api::{Config, Engine, Sequence, BuiltinEncoder};
+    use std::collections::HashMap;
+    let mut out: Vec<String> = Vec::new();
+    fn word<T>(r: Result<T, nome_api::Error>) -> String {
+        match r { Ok(_) => "no-error".to_string(), Err(e) => format!("{}:{}", e.kind().as_str(), e.name()) }
+    }
+    let seq = Sequence { range: String::new(), fps: String::new() };
+    let none = HashMap::new();
+    let gif = |sc: &nome_api::Scene| -> Vec<u8> {
+        let enc = BuiltinEncoder::new("gif").unwrap();
+        let mut b = Vec::new();
+        match sc.encode(&seq, &none, &enc, &mut b) { Ok(_) => b, Err(e) => e.to_string().into_bytes() }
+    };
+    let probe = |fail_open: bool, fail_at: Option<usize>| {
+        let st = std::rc::Rc::new(std::cell::RefCell::new(ProbeState::default()));
+        (ProbeEncoder { fail_open, fail_at, st: st.clone() }, st)
+    };
+    let sc = Engine::new(&Config::new()).scene(ENCODER_DOC, None).unwrap();
+    let first = gif(&sc);
+    let (p, _) = probe(true, None);
+    out.push(word(sc.encode(&seq, &none, &p, &mut std::io::sink())));
+    let (p, _) = probe(false, Some(7));
+    out.push(word(sc.encode(&seq, &none, &p, &mut std::io::sink())));
+    let mut lc = Config::new(); lc.limit("frames", 5).unwrap();
+    let limited = Engine::new(&lc).scene(ENCODER_DOC, None).unwrap();
+    let (p, st) = probe(false, None);
+    let r = limited.encode(&seq, &none, &p, &mut std::io::sink());
+    if st.borrow().next == 0 { out.push(word(r)); } else { out.push(format!("framed-past-the-limit({})", st.borrow().next)); }
+    let mut wc = Config::new(); wc.threads(4);
+    let wide = Engine::new(&wc).scene(ENCODER_DOC, None).unwrap();
+    let (p, st) = probe(false, None);
+    let r = wide.encode(&seq, &none, &p, &mut std::io::sink());
+    let q = st.borrow();
+    if r.is_ok() && q.order && q.next == q.frames && q.frames == 20 && q.finished == 1 { out.push("serial".into()); }
+    else { out.push(format!("not-serial({:?} order={} next={} frames={} finished={})", r.err().map(|e| e.to_string()), q.order, q.next, q.frames, q.finished)); }
+    if gif(&sc) == first && gif(&wide) == first && first.len() > 100 { out.push("reused".into()); } else { out.push("not-reused".into()); }
     out.join(" ")
 }
 

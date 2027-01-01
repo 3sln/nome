@@ -1,0 +1,280 @@
+;; VT5: `nome.vtseq`, a scene's frame SEQUENCE (SPEC-VT 5, design §6.2).
+;;
+;; A sequence is frames at `start + i*D/N` for a rate N/D, every one whose
+;; time is before the range's end (VT-160). This module is the arithmetic
+;; every host and the JavaScript SDK share, so a sequence has one frame count,
+;; one set of frame times and one set of delays everywhere:
+;;
+;;   * `vs-plan` reads a range `A..B` and a rate into a PLAN: the rate, the
+;;     start and end times and the frame count. Either end of a range may be
+;;     left out (0, and the scene's duration); times take `s`, `ms`, `f` (at
+;;     the sequence's rate), `N/Ds` and the timeline's marks. An empty rate is
+;;     the timeline's, else 30. A count past the `frames` limit is a breach.
+;;   * `vs-time` is frame i's time, exactly (VT-4), in canonical text.
+;;   * `vs-cs`, `vs-apng-delay` are the encoders' delays: GIF's centiseconds
+;;     and APNG's u16 fractions, each ROUNDED ON THE CUMULATIVE TIME, never
+;;     frame by frame, so 30 fps is 3, 3, 4, 3, 3, 4 centiseconds and a
+;;     minute of GIF lasts a minute (VT-163).
+;;   * `vs-window` is how many frames a window holds in flight (VT-75):
+;;     `clamp(frame-window-bytes / frame bytes, 1, 16)`, a function of the
+;;     frame's size and a limit and never of the thread count.
+;;   * `vs-preset-dpi` is the quality preset's raster scale (VT-72, VT-165).
+(ns nome.vtseq
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-len
+                               bytes-blob i64 i32]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop limit-breach-at]]
+            [nome.vtime :refer [vt-parse-rate vt-put vt-num vt-den vt-add vt-cmp vt-format
+                                vt-gcd vr-ok]]
+            [nome.json :refer [js-string-of]]
+            [nome.timeline :refer [tl-time tl-ev-cue tl-ev-time tc-stride th-fps-n th-fps-d th-size
+                                   th-member tp-k-duration]]
+            [nome.limits :refer [lk-frames lk-frame-window-bytes lk-bound lk-actual]]
+            [kin.lang :refer [defdata defn return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+;; ------------------------------------------------------------ words
+
+(defdata vs-phrases
+  :emitter nome.lang/phrases
+  :data ["vt-range: `"
+         "` is not a range nome takes: say `A..B`, two times (`s`, `ms`, `f` or a mark), the second after the first; either may be left out."
+         "vt-range: the scene has no duration, so a range needs its end (`A..B`)."
+         "vt-fps: `"
+         "` is not a frame rate nome takes: say an integer, `N/D` or an NTSC rate such as 29.97."
+         "vt-range: `"
+         "` holds no frame at this rate."]
+  :accessors {^I32 vs-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 vs-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (vs-phrase-at 0 (+ 1 (* k 2)))
+        ^I32 n (vs-phrase-at 0 (+ 2 (* k 2)))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (vs-phrase-at 0 (+ start i)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 vs-say-blob [^:mut ^Bytes out ^Blob b]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (bytes-push out (blob-u8 b i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 vs-refuse [^:mut ^Bytes out ^I32 k ^Blob quoted ^I32 tail]
+  (vs-say out k)
+  (if (>= tail 0) (do (vs-say-blob out quoted) (vs-say out tail)))
+  (return -1))
+
+;; ------------------------------------------------------------ the plan
+
+(defn ^:pub ^I32 vs-size [] (return 9))
+(defn ^:pub ^I32 vs-fps-n [] (return 0))
+(defn ^:pub ^I32 vs-fps-d [] (return 1))
+(defn ^:pub ^I32 vs-start [] (return 2))
+(defn ^:pub ^I32 vs-end [] (return 5))
+(defn ^:pub ^I32 vs-count-at [] (return 8))
+
+(defn ^:pub ^I32 vs-count [^Cells plan] (return (cells-at plan (vs-count-at))))
+
+(defn ^:pub ^I32 vs-duration [^Blob b ^Cells t ^Cells hd ^Cells marks ^Cells cues ^Cells order
+                              ^:mut ^Cells out ^I32 at]
+  (comment "The scene's duration (VT-9) into `out` at `at`: the timeline's")
+  (comment "`duration`, else the time of its last event, else 0. Answers 1")
+  (comment "when the scene has one above 0.")
+  (vt-put out at (i64 0) (i64 1))
+  (if (< (cells-len hd) (th-size)) (return 0))
+  (let [^I32 dm (cells-at hd (+ (th-member) (tp-k-duration)))]
+    (if (>= dm 0)
+      (let [^Bytes s (new-bytes)]
+        (js-string-of b t dm s)
+        (let [^Blob v (bytes-blob s)]
+          (if (!= (tl-time v (blob-len v) hd b t marks 1 out at) 0)
+            (vt-put out at (i64 0) (i64 1)))))
+      (if (> (cells-len order) 0)
+        (let [^I32 e (cells-at order (- (cells-len order) 1))
+              ^I32 ea (+ (* (tl-ev-cue e) (tc-stride)) (tl-ev-time e))]
+          (vt-put out at (vt-num cues ea) (vt-den cues ea))))))
+  (if (> (vt-num out at) (i64 0)) (return 1))
+  (return 0))
+
+(defn ^I32 vs-at-frame [^Cells plan ^I32 i ^:mut ^Cells out ^I32 at]
+  (comment "start + i*D/N into `out` at `at`; `vr-...`.")
+  (return (vt-add (vt-num plan (vs-start)) (vt-den plan (vs-start))
+                  (* (i64 i) (i64 (cells-at plan (vs-fps-d)))) (i64 (cells-at plan (vs-fps-n)))
+                  out at)))
+
+(defn ^I32 vs-range-time [^Blob v ^I32 from ^I32 to ^Cells hd ^Blob b ^Cells t ^Cells marks
+                          ^:mut ^Cells out ^I32 at]
+  (comment "One end of a range into `out` at `at`: 0 ok, else refused.")
+  (let [^Bytes s (new-bytes) ^:mut ^I32 i from]
+    (while (< i to) (do (bytes-push s (blob-u8 v i)) (set i (+ i 1))))
+    (let [^Blob w (bytes-blob s)]
+      (return (tl-time w (blob-len w) hd b t marks 1 out at)))))
+
+(defn ^:pub ^I32 vs-plan [^Blob span ^Blob fps ^Blob b ^Cells t ^Cells hd ^Cells marks
+                          ^Cells cues ^Cells order ^:mut ^Cells plan ^:mut ^Bytes refusal]
+  (comment "The sequence over `span` (`A..B`, either side optional; empty")
+  (comment "is the whole scene) at rate `fps` (empty: the timeline's, else")
+  (comment "30) into `plan` (`vs-size` cells). Answers the frame count, or -1")
+  (comment "with `refusal` as `name: message`. `b`, `t`, `hd`, `marks`,")
+  (comment "`cues` and `order` are the scene's timeline (empty: none).")
+  (cells-drop plan 0)
+  (let [^:mut ^I32 k 0]
+    (while (< k (vs-size)) (do (cells-push plan 0) (set k (+ k 1)))))
+  (comment "THE RATE.")
+  (let [^Cells rate (new-cells)]
+    (if (> (blob-len fps) 0)
+      (if (!= (vt-parse-rate fps 0 (blob-len fps) rate) (vr-ok))
+        (return (vs-refuse refusal 3 fps 4)))
+      (if (and (>= (cells-len hd) (th-size)) (> (cells-at hd (th-fps-n)) 0))
+        (do (cells-push rate (cells-at hd (th-fps-n))) (cells-push rate (cells-at hd (th-fps-d))))
+        (do (cells-push rate 30) (cells-push rate 1))))
+    (cells-set plan (vs-fps-n) (cells-at rate 0))
+    (cells-set plan (vs-fps-d) (cells-at rate 1)))
+  (comment "A HEADER WITH THE SEQUENCE'S RATE, so a range's `f` counts its")
+  (comment "frames; a scene with no timeline has an empty one.")
+  (let [^Cells h2 (new-cells) ^:mut ^I32 z 0]
+    (if (>= (cells-len hd) (th-size))
+      (while (< z (cells-len hd)) (do (cells-push h2 (cells-at hd z)) (set z (+ z 1))))
+      (while (< z (th-size)) (do (cells-push h2 -1) (set z (+ z 1)))))
+    (cells-set h2 (th-fps-n) (cells-at plan (vs-fps-n)))
+    (cells-set h2 (th-fps-d) (cells-at plan (vs-fps-d)))
+    (let [^I32 n (blob-len span) ^:mut ^I32 dots -1 ^:mut ^I32 i 0]
+      (while (< (+ i 1) n)
+        (do (if (and (< dots 0) (and (== (blob-u8 span i) 46) (== (blob-u8 span (+ i 1)) 46)))
+              (set dots i))
+            (set i (+ i 1))))
+      (if (and (> n 0) (< dots 0)) (return (vs-refuse refusal 0 span 1)))
+      (vt-put plan (vs-start) (i64 0) (i64 1))
+      (if (> dots 0)
+        (if (!= (vs-range-time span 0 dots h2 b t marks plan (vs-start)) 0)
+          (return (vs-refuse refusal 0 span 1))))
+      (if (and (>= dots 0) (< (+ dots 2) n))
+        (if (!= (vs-range-time span (+ dots 2) n h2 b t marks plan (vs-end)) 0)
+          (return (vs-refuse refusal 0 span 1)))
+        (if (== (vs-duration b t hd marks cues order plan (vs-end)) 0)
+          (return (vs-refuse refusal 2 span -1))))
+      (if (>= (vt-cmp (vt-num plan (vs-start)) (vt-den plan (vs-start))
+                      (vt-num plan (vs-end)) (vt-den plan (vs-end))) 0)
+        (return (vs-refuse refusal 0 span 1)))))
+  (comment "THE COUNT: the least i whose time is at or past the end, found by")
+  (comment "halving under the `frames` limit (every comparison exact); a")
+  (comment "range the limit cannot hold is the limit's breach.")
+  (let [^Cells at (new-cells) ^I32 bound (lk-bound (lk-frames))
+        ^:mut ^I32 lo 0 ^:mut ^I32 hi bound]
+    (vt-put at 0 (i64 0) (i64 1))
+    (if (or (!= (vs-at-frame plan bound at 0) (vr-ok))
+            (< (vt-cmp (vt-num at 0) (vt-den at 0) (vt-num plan (vs-end)) (vt-den plan (vs-end))) 0))
+      (do (limit-breach-at (lk-frames) (lk-actual (+ (i64 bound) (i64 1))) bound) (return -1)))
+    (comment "Invariant: frame `lo` is before the end or lo is 0; frame `hi`")
+    (comment "is at or past it.")
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+        (if (and (== (vs-at-frame plan mid at 0) (vr-ok))
+                 (>= (vt-cmp (vt-num at 0) (vt-den at 0) (vt-num plan (vs-end)) (vt-den plan (vs-end))) 0))
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (if (== lo 0) (return (vs-refuse refusal 5 span 6)))
+    (cells-set plan (vs-count-at) lo)
+    (return lo)))
+
+(defn ^:pub ^I32 vs-time [^Cells plan ^I32 i ^:mut ^Bytes out]
+  (comment "Frame `i`'s time in canonical text (`vt-format`); 1, or 0 when it")
+  (comment "leaves the exact range.")
+  (let [^Cells at (new-cells)]
+    (vt-put at 0 (i64 0) (i64 1))
+    (if (!= (vs-at-frame plan i at 0) (vr-ok)) (return 0))
+    (vt-format (vt-num at 0) (vt-den at 0) out)
+    (return 1)))
+
+(defn ^:pub ^I32 vs-start-text [^Cells plan ^:mut ^Bytes out]
+  (vt-format (vt-num plan (vs-start)) (vt-den plan (vs-start)) out)
+  (return 0))
+
+(defn ^:pub ^I32 vs-duration-text [^Cells plan ^:mut ^Bytes out]
+  (comment "The sequence's length, count * D / N, in canonical text.")
+  (vt-format (* (i64 (vs-count plan)) (i64 (cells-at plan (vs-fps-d)))) (i64 (cells-at plan (vs-fps-n))) out)
+  (return 0))
+
+(defn ^I32 vs-digits [^:mut ^Bytes out ^I64 v]
+  (if (>= v (i64 10)) (vs-digits out (quot v (i64 10))))
+  (bytes-push out (+ 48 (i32 (rem v (i64 10)))))
+  (return 0))
+
+(defn ^:pub ^I32 vs-rate-text [^Cells plan ^:mut ^Bytes out]
+  (comment "The rate as `N/D`, always with its denominator, as an encoder's")
+  (comment "stream information carries it.")
+  (vs-digits out (i64 (cells-at plan (vs-fps-n))))
+  (bytes-push out 47)
+  (vs-digits out (i64 (cells-at plan (vs-fps-d))))
+  (return 0))
+
+;; ------------------------------------------------------------ windows, sizes, presets
+
+(defn ^:pub ^I32 vs-window [^I32 w ^I32 h]
+  (comment "VT-75: frames in flight, clamp(frame-window-bytes / (w*h*4), 1,")
+  (comment "16) -- a function of the frame's size and a limit, never of the")
+  (comment "thread count, so windows (and everything merged by them) are the")
+  (comment "same at every `--threads`.")
+  (let [^I64 bytes (* (* (i64 w) (i64 h)) (i64 4)) ^I64 limit (i64 (lk-bound (lk-frame-window-bytes)))]
+    (if (<= bytes (i64 0)) (return 16))
+    (let [^I64 n (quot limit bytes)]
+      (if (< n (i64 1)) (return 1))
+      (if (> n (i64 16)) (return 16))
+      (return (i32 n)))))
+
+(defn ^:pub ^I32 vs-raster-size [^I32 css ^I32 dpi]
+  (comment "A CSS length in px as raster pixels at `dpi`, every partly")
+  (comment "covered pixel counted (`ef-raster-dimension`'s rule).")
+  (return (i32 (quot (+ (* (i64 css) (i64 dpi)) (i64 95)) (i64 96)))))
+
+(defn ^:pub ^I32 vs-thumbnail-width [] (return 320))
+
+(defn ^:pub ^I32 vs-preset-dpi [^I32 quality ^I32 w]
+  (comment "VT-72's output scale of quality preset `quality` (`sk-quality`'s")
+  (comment "codes) as a raster dpi for a scene `w` CSS px wide: `draft` 0.5,")
+  (comment "`thumbnail` fits `vs-thumbnail-width` (whole dpi, rounded down,")
+  (comment "at least 1), `preview`, `review` and `master` 1. An explicit")
+  (comment "`output-scale` or `raster-dpi` wins over it (the hosts apply it")
+  (comment "only when neither is set).")
+  (if (== quality 2) (return 48))
+  (if (== quality 1)
+    (if (> w 0)
+      (let [^I64 d (quot (* (i64 96) (i64 (vs-thumbnail-width))) (i64 w))]
+        (if (< d (i64 1)) (return 1))
+        (if (> d (i64 96)) (return 96))
+        (return (i32 d)))))
+  (return 96))
+
+;; ------------------------------------------------------------ delays
+
+(defn ^:pub ^I64 vs-round-at [^I32 fps-n ^I32 fps-d ^I32 j ^I32 units]
+  (comment "Frame boundary `j` (time j*D/N from the sequence's start) in")
+  (comment "`units` a second, rounded half up: floor((2*units*j*D + N) / 2N).")
+  (comment "The delay of frames [i, i+k) is vs-round-at(i+k) - vs-round-at(i),")
+  (comment "so rounding never accumulates (VT-163).")
+  (let [^I64 num (+ (* (* (i64 (* 2 units)) (i64 j)) (i64 fps-d)) (i64 fps-n))]
+    (return (quot num (* (i64 2) (i64 fps-n))))))
+
+(defn ^:pub ^I32 vs-cs [^I32 fps-n ^I32 fps-d ^I32 i ^I32 k]
+  (comment "GIF's delay, in centiseconds, of a picture shown for frames")
+  (comment "[i, i+k): cumulative rounding, so 0 only above 100 fps.")
+  (return (i32 (- (vs-round-at fps-n fps-d (+ i k) 100) (vs-round-at fps-n fps-d i 100)))))
+
+(defn ^:pub ^I32 vs-apng-delay [^I32 fps-n ^I32 fps-d ^I32 i ^I32 k ^:mut ^Cells out]
+  (comment "APNG's delay of frames [i, i+k) as [num, den], each at most")
+  (comment "65535: exactly k*D/N reduced when it fits, else rounded on the")
+  (comment "cumulative time in milliseconds, centiseconds or seconds (the")
+  (comment "finest that fits; a hold past 65535 s is held 65535 s).")
+  (cells-drop out 0)
+  (let [^I64 num (* (i64 k) (i64 fps-d)) ^I64 den (i64 fps-n) ^I64 g (vt-gcd num den)]
+    (if (and (<= (quot num g) (i64 65535)) (<= (quot den g) (i64 65535)))
+      (do (cells-push out (i32 (quot num g))) (cells-push out (i32 (quot den g))) (return 0))))
+  (let [^I64 ms (- (vs-round-at fps-n fps-d (+ i k) 1000) (vs-round-at fps-n fps-d i 1000))]
+    (if (<= ms (i64 65535)) (do (cells-push out (i32 ms)) (cells-push out 1000) (return 0))))
+  (let [^I32 cs (vs-cs fps-n fps-d i k)]
+    (if (<= cs 65535) (do (cells-push out cs) (cells-push out 100) (return 0))))
+  (let [^I64 s (- (vs-round-at fps-n fps-d (+ i k) 1) (vs-round-at fps-n fps-d i 1))]
+    (if (> s (i64 65535)) (cells-push out 65535) (cells-push out (i32 s)))
+    (cells-push out 1))
+  (return 0))

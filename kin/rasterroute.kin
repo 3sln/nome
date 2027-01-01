@@ -219,14 +219,23 @@
 
 ;; ------------------------------------------------------- the built-in
 
+(defn ^I32 rr-drawn [^:mut ^Cells drawn ^I32 count ^Cells regions]
+  (cells-drop drawn 0)
+  (cells-push drawn count)
+  (if (> count 0) (cells-append drawn regions 0 (* count 4)))
+  (return 0))
+
 (defn ^I32 rr-builtin [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                        ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
                        ^:mut ^Cells pixels ^:mut ^Cells budget ^Cells format ^Cells frame
-                       ^Cells before ^:mut ^Cells after]
+                       ^Cells before ^:mut ^Cells after ^:mut ^Cells drawn]
   (comment "The built-in draws the unit; a frame of a sequence only where it")
   (comment "differs from `before` (VT-105). Answers `rdl-render`'s status,")
   (comment "and the regions redrawn in the frame's sentence's terms: -1 all.")
+  (comment "`drawn` gets them as [count, x0 y0 x1 y1 ...] (VT5's encoders).")
   (cells-drop after 0)
+  (cells-drop drawn 0)
+  (cells-push drawn -1)
   (if (< (cells-len frame) 4)
     (do (if (< (rdl-render tape faces data rows bgbase dpi w h x y pixels budget) 0) (return -2))
         (return -1)))
@@ -246,7 +255,9 @@
     (let [^Cells shown (new-cells)]
       (rr-shown frame before count shown)
       (rr-history-put after shown 0 dpi w h x y format keys pixels 0))
+    (rr-drawn drawn count regions)
     (return count)))
+
 
 ;; ------------------------------------------------------- the backend
 
@@ -307,10 +318,10 @@
         (set py (+ py 1)))))
   (return 0))
 
-(defn ^:pub ^I32 rr-render-frame [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
-                                 ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
-                                 ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index
-                                 ^Cells frame ^Cells before ^:mut ^Cells after]
+(defn ^:pub ^I32 rr-render-frame-drawn [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                                       ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                                       ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index
+                                       ^Cells frame ^Cells before ^:mut ^Cells after ^:mut ^Cells drawn]
   (comment "`rdl-render`, through the installed raster backend when the tier,")
   (comment "its capabilities and the format let it draw the unit. `frame` is")
   (comment "[surface hi, lo, frame hi, lo] for a frame of a sequence (empty")
@@ -320,11 +331,11 @@
     (ff-display format)
     (if (or (< caps (i64 0)) (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
             (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels))))
-      (let [^I32 quiet (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+      (let [^I32 quiet (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after drawn)]
         (if (== quiet -2) (return -1))
         (return 0)))
     (if (== (rr-reference-tier) 1)
-      (let [^I32 tier (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+      (let [^I32 tier (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after drawn)]
         (if (== tier -2) (return -1))
         (rr-note unit index w h 2 (i64 0) tier)
         (return 0)))
@@ -333,7 +344,7 @@
           ^I64 needs (bit-or (i64 used) (rt-format-needs format))
           ^I64 missing (rr-route caps needs)]
       (if (or (< used 0) (!= missing (i64 0)))
-        (let [^I32 fell (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+        (let [^I32 fell (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after drawn)]
           (if (== fell -2) (return -1))
           (rr-note unit index w h 0 missing fell)
           (return 0)))
@@ -341,12 +352,12 @@
             ^Cells request (new-cells) ^Cells items (new-cells) ^Cells keys (new-cells) ^Cells regions (new-cells)
             ^Cells shown (new-cells) ^:mut ^I32 count -1]
         (if (< (rt-encode tape faces data rows bgbase dpi w h x y outline needs 0 stream reg arena) 0)
-          (let [^I32 raw (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+          (let [^I32 raw (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after drawn)]
             (if (== raw -2) (return -1))
             (rr-note unit index w h -1 (i64 0) raw)
             (return 0)))
         (if (< (rr-define reg arena faces data rows) 0)
-          (let [^I32 undecoded (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after)]
+          (let [^I32 undecoded (rr-builtin tape faces data rows bgbase dpi w h x y pixels budget format frame before after drawn)]
             (if (== undecoded -2) (return -1))
             (rr-note unit index w h -1 (i64 0) undecoded)
             (return 0)))
@@ -369,8 +380,16 @@
         (if (>= (cells-len frame) 4)
           (do (rr-shown frame before count shown)
               (rr-history-put after shown 1 dpi w h x y format keys out 0)))
+        (rr-drawn drawn count regions)
         (rr-note unit index w h 1 (i64 0) count)
         (return 0)))))
+
+(defn ^:pub ^I32 rr-render-frame [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                                 ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                                 ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index
+                                 ^Cells frame ^Cells before ^:mut ^Cells after]
+  (return (rr-render-frame-drawn tape faces data rows bgbase dpi w h x y pixels budget unit index
+                                 frame before after (new-cells))))
 
 (defn ^:pub ^I32 rr-render [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                            ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y

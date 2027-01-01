@@ -2138,6 +2138,8 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         13 => ("ENTITIES", 1048576),
         14 => ("WORK", 8),
         15 => ("GENERATED_BYTES", 1073741824),
+        16 => ("FRAMES", 1000000),
+        17 => ("FRAME_WINDOW_BYTES", 1073741824),
         _ => ("UNKNOWN", 0),
     }
 }
@@ -2606,5 +2608,74 @@ pub fn held_get(k: i32, dst: &mut Cells) -> i32 {
         let mut h = h.borrow_mut();
         if k < 0 || k as usize >= h.at.len() { return 0; }
         h.get(k as usize, dst)
+    })
+}
+
+// ------------------------------------------- a scene's frame chain (VT5)
+//
+// VT-164 (VT-105): one chain of a scene's frames -- the surface and frame
+// ids the next frame is drawn as, and the history the frame before it left
+// (its item keys and pixels), which the next frame redraws from only where
+// the two differ. Installed on the thread for one frame's emission.
+
+/// One chain of a scene's frames; `frame` is the id of the next one.
+pub struct FrameHistory {
+    pub surface: u64,
+    pub frame: u64,
+    cells: Cells,
+}
+
+impl FrameHistory {
+    pub fn new(surface: u64) -> FrameHistory { FrameHistory { surface, frame: 0, cells: Cells::new() } }
+}
+
+thread_local! {
+    static HISTORY: std::cell::Cell<*mut FrameHistory> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+/// `h` as this thread's frame chain until the scope drops.
+pub struct HistoryScope { prev: *mut FrameHistory }
+
+impl HistoryScope {
+    pub fn enter(h: &mut FrameHistory) -> HistoryScope {
+        HistoryScope { prev: HISTORY.with(|c| c.replace(h as *mut FrameHistory)) }
+    }
+}
+
+impl Drop for HistoryScope {
+    fn drop(&mut self) { HISTORY.with(|c| c.set(self.prev)); }
+}
+
+fn history_mut<R>(f: impl FnOnce(Option<&mut FrameHistory>) -> R) -> R {
+    let p = HISTORY.with(|c| c.get());
+    // SAFETY: set only by `HistoryScope::enter`, whose borrow outlives the scope.
+    if p.is_null() { f(None) } else { f(Some(unsafe { &mut *p })) }
+}
+
+// @kin:link:form:frame-history-take: {:template "crate::port::frame_history_take({0}, {1})" :arity 2}
+/// The installed chain's [surface hi, lo, frame hi, lo] into `ids`, and the
+/// previous frame's history moved into `before`. 1, or 0 with no chain.
+pub fn frame_history_take(ids: &mut Cells, before: &mut Cells) -> i32 {
+    cells_drop(ids, 0);
+    history_mut(|h| {
+        let Some(h) = h else { return 0 };
+        cells_push(ids, (h.surface >> 32) as u32 as i32);
+        cells_push(ids, h.surface as u32 as i32);
+        cells_push(ids, (h.frame >> 32) as u32 as i32);
+        cells_push(ids, h.frame as u32 as i32);
+        std::mem::swap(&mut before.v, &mut h.cells.v);
+        cells_drop(&mut h.cells, 0);
+        1
+    })
+}
+
+// @kin:link:form:frame-history-keep: {:template "crate::port::frame_history_keep({0})" :arity 1}
+/// The history a frame left moved into the installed chain. 1, or 0.
+pub fn frame_history_keep(after: &mut Cells) -> i32 {
+    history_mut(|h| {
+        let Some(h) = h else { return 0 };
+        std::mem::swap(&mut after.v, &mut h.cells.v);
+        cells_drop(after, 0);
+        1
     })
 }

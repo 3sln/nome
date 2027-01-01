@@ -1,0 +1,10 @@
+canonical 337 23135b7f90776b1e
+frame 0s 1272 b13060d4c6c32c39
+frame 0.7s 1271 9b84217d046ed3c2
+frame 2s 1479 9fb0bf44a4eea17e
+picture 0 7 0s 483bd05e2d9ec4b6
+picture 7 13 0.7s 86b587e1473846f6
+picture 20 5 2s 70e8459a828b8fa7
+encode gif 1797 571500e7a8e403a2
+encode apng 2389 9ea15d9551d09aff
+encode png 32822 922075addcdc7393

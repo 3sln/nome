@@ -36,6 +36,8 @@ struct Opts {
     timeline: String,
     at: String,
     frame: Vec<(String, String)>,
+    /// VT5: `--sequence=<range>@<fps>` (see driver.go's sequenceStage).
+    sequence: String,
 }
 
 fn die(msg: &str) -> ! {
@@ -46,6 +48,7 @@ fn die(msg: &str) -> ! {
 fn parse_args() -> Opts {
     let mut o = Opts {
         stage: "bundle".to_string(),
+        sequence: String::new(),
         pseudo: String::new(),
         base: String::new(),
         root: String::new(),
@@ -91,6 +94,8 @@ fn parse_args() -> Opts {
             o.timeline = v.to_string();
         } else if let Some(v) = a.strip_prefix("--at=") {
             o.at = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--sequence=") {
+            o.sequence = v.to_string();
         } else if let Some(v) = a.strip_prefix("--frame-setting=") {
             match v.find('=') {
                 Some(i) => o.frame.push((v[..i].to_string(), v[i + 1..].to_string())),
@@ -442,8 +447,36 @@ fn scene_stage(eng: &nome_api::Engine, src: &str, o: &Opts) {
         }
         println!("frame {} {} {}", t, one.len(), fnv64(&one));
     }
+    if !o.sequence.is_empty() { sequence_stage(&sc, &set, o); }
     // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
     diags();
+}
+
+/// VT5's part of `--stage=scene` (driver.go's sequenceStage): each picture
+/// and each built-in encoder's file, as lines every host must print alike.
+fn sequence_stage(sc: &nome_api::Scene, set: &std::collections::HashMap<String, String>, o: &Opts) {
+    let (range, fps) = o.sequence.split_once('@').unwrap_or((o.sequence.as_str(), ""));
+    let seq = nome_api::Sequence { range: range.to_string(), fps: fps.to_string() };
+    let mut lines = Vec::new();
+    if let Err(e) = sc.frames(&seq, set, |p| {
+        lines.push(format!("picture {} {} {} {}", p.index, p.span, p.time, fnv64(p.pixels)));
+        Ok(())
+    }) {
+        println!("refused {}", e);
+        return;
+    }
+    for l in lines { println!("{l}"); }
+    for kind in ["gif", "apng", "png"] {
+        let enc = nome_api::BuiltinEncoder::new(kind).unwrap_or_else(|e| die(&e.to_string()));
+        let mut buf: Vec<u8> = Vec::new();
+        match sc.encode(&seq, set, &enc, &mut buf) {
+            Ok(n) => {
+                if n != buf.len() as u64 { die(&format!("the {kind} encoder says it wrote {n} bytes, the writer got {}", buf.len())); }
+                println!("encode {} {} {}", kind, buf.len(), fnv64(&buf));
+            }
+            Err(e) => { println!("refused {}", e); return; }
+        }
+    }
 }
 
 // ------------------------------------------------------------------ main

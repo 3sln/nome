@@ -257,11 +257,22 @@ internal static class Rasterroute {
         }
         return Rastertape.RtItemKeys(tape, items, faces, data, rows, bgbase, keys);
     }
-    internal static int RrBuiltin(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, Port.Cells format, Port.Cells frame, Port.Cells before, Port.Cells after) {
+    internal static int RrDrawn(Port.Cells drawn, int count, Port.Cells regions) {
+        Port.CellsDrop(drawn, 0);
+        Port.CellsPush(drawn, count);
+        if (count > 0) {
+            Port.CellsAppend(drawn, regions, 0, count * 4);
+        }
+        return 0;
+    }
+    internal static int RrBuiltin(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, Port.Cells format, Port.Cells frame, Port.Cells before, Port.Cells after, Port.Cells drawn) {
         // The built-in draws the unit; a frame of a sequence only where it
         // differs from `before` (VT-105). Answers `rdl-render`'s status,
         // and the regions redrawn in the frame's sentence's terms: -1 all.
+        // `drawn` gets them as [count, x0 y0 x1 y1 ...] (VT5's encoders).
         Port.CellsDrop(after, 0);
+        Port.CellsDrop(drawn, 0);
+        Port.CellsPush(drawn, -1);
         if (Port.CellsLen(frame) < 4) {
             if (Rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0) {
                 return -2;
@@ -297,6 +308,7 @@ internal static class Rasterroute {
         Port.Cells shown = Port.NewCells();
         RrShown(frame, before, count, shown);
         RrHistoryPut(after, shown, 0, dpi, w, h, x, y, format, keys, pixels, 0);
+        RrDrawn(drawn, count, regions);
         return count;
     }
     internal static int RrDefine(Port.Cells reg, Port.Cells arena, byte[][] faces, Port.Cells data, Port.Cells rows) {
@@ -383,7 +395,7 @@ internal static class Rasterroute {
         }
         return 0;
     }
-    public static int RrRenderFrame(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index, Port.Cells frame, Port.Cells before, Port.Cells after) {
+    public static int RrRenderFrameDrawn(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index, Port.Cells frame, Port.Cells before, Port.Cells after, Port.Cells drawn) {
         // `rdl-render`, through the installed raster backend when the tier,
         // its capabilities and the format let it draw the unit. `frame` is
         // [surface hi, lo, frame hi, lo] for a frame of a sequence (empty
@@ -393,14 +405,14 @@ internal static class Rasterroute {
         Port.Cells format = Port.NewCells();
         Frameformat.FfDisplay(format);
         if ((caps < ((long) 0)) || (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > Rasterdl.RdlMaxSide()) || (h > Rasterdl.RdlMaxSide()) || ((((long) w) * ((long) h)) > ((long) Rasterdl.RdlMaxPixels()))) {
-            int quiet = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            int quiet = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
             if (quiet == -2) {
                 return -1;
             }
             return 0;
         }
         if (RrReferenceTier() == 1) {
-            int tier = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            int tier = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
             if (tier == -2) {
                 return -1;
             }
@@ -412,7 +424,7 @@ internal static class Rasterroute {
         long needs = ((long) used) | Rastertape.RtFormatNeeds(format);
         long missing = RrRoute(caps, needs);
         if ((used < 0) || (missing != ((long) 0))) {
-            int fell = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            int fell = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
             if (fell == -2) {
                 return -1;
             }
@@ -430,7 +442,7 @@ internal static class Rasterroute {
         Port.Cells shown = Port.NewCells();
         int count = -1;
         if (Rastertape.RtEncode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, needs, 0, stream, reg, arena) < 0) {
-            int raw = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            int raw = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
             if (raw == -2) {
                 return -1;
             }
@@ -438,7 +450,7 @@ internal static class Rasterroute {
             return 0;
         }
         if (RrDefine(reg, arena, faces, data, rows) < 0) {
-            int undecoded = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+            int undecoded = RrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
             if (undecoded == -2) {
                 return -1;
             }
@@ -471,8 +483,12 @@ internal static class Rasterroute {
             RrShown(frame, before, count, shown);
             RrHistoryPut(after, shown, 1, dpi, w, h, x, y, format, keys, @out, 0);
         }
+        RrDrawn(drawn, count, regions);
         RrNote(unit, index, w, h, 1, (long) 0, count);
         return 0;
+    }
+    public static int RrRenderFrame(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index, Port.Cells frame, Port.Cells before, Port.Cells after) {
+        return RrRenderFrameDrawn(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, unit, index, frame, before, after, Port.NewCells());
     }
     public static int RrRender(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index) {
         // A unit that is no frame of a sequence: no history, no hint.

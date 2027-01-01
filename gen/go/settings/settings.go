@@ -192,8 +192,10 @@ func SkMost(kind int32) int32 {
 	if kind == SkForms() {
 		return acroform.AfInteractive()
 	}
+	// 3 is a scene frame's raw pixels (VT5, `ef-frame-format`): the
+	// hosts' scenes set it, and no setting name reaches it.
 	if kind == SkOutputFormat() {
-		return 2
+		return 3
 	}
 	if kind == SkSvgText() {
 		return 1

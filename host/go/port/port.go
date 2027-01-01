@@ -1327,6 +1327,9 @@ type executionFrame struct {
 	factsInputs []*Cells
 	// emission is the running emission's sink and spill (BG1a, D1623).
 	emission *Emission
+	// history is a scene's changed-region chain (VT5, VT-164): what the
+	// next frame drawn on this thread follows.
+	history *FrameHistory
 }
 
 // Hyphenation is an engine's registry blob (B15), built when a paragraph
@@ -1702,6 +1705,10 @@ func limitSpec(kind int32) (string, int32) {
 		return "WORK", 8
 	case 15:
 		return "GENERATED_BYTES", 1073741824
+	case 16:
+		return "FRAMES", 1000000
+	case 17:
+		return "FRAME_WINDOW_BYTES", 1073741824
 	}
 	return "UNKNOWN", 0
 }

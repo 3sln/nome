@@ -1825,6 +1825,113 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return port.CellsLen(out)
 }
 
+func EfFrameFormat() int32 {
+	return 3
+}
+
+func EfFrameMagic() int32 {
+	return 826692174
+}
+
+func efPut32(out *port.Cells, v int32) int32 {
+	// Little-endian, two's complement.
+	var u int32 = v
+	var k int32 = 0
+	if v < 0 {
+		var w int64 = int64(v) + int64(4294967296)
+		port.CellsPush(out, int32(w%int64(256)))
+		port.CellsPush(out, int32((w/int64(256))%int64(256)))
+		port.CellsPush(out, int32((w/int64(65536))%int64(256)))
+		port.CellsPush(out, int32(w/int64(16777216)))
+		return 0
+	}
+	for k < 4 {
+		port.CellsPush(out, u%256)
+		u = u / 256
+		k += 1
+	}
+	return 0
+}
+
+func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells) int32 {
+	// VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
+	// as `ef-raster-pages` lowers it and drawn through the raster port
+	// as the NEXT FRAME OF THE CHAIN the host installed
+	// (`frame-history-take`: the surface and frame ids and the previous
+	// frame's history; VT-105), so only what changed is redrawn, and the
+	// history it leaves goes back (`frame-history-keep`). `out` is the
+	// raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
+	// page count, the regions redrawn (-1 all, else that many x0 y0 x1
+	// y1), each a little-endian word, then premultiplied RGBA8 rows.
+	port.CellsDrop(out, 0)
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
+	var vidx *port.Cells = port.NewCells()
+	var pidx *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
+	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
+	var svg int32 = 0
+	if pages < 1 {
+		return 0
+	}
+	svgalternative.SlApply(svgprepared, paintimages, tags)
+	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	rastertape.RtProfileData(profiles, data)
+	EfImageRows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	svg = svgimage.SiNeeded(rows)
+	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
+	var tape *port.Cells = port.NewCells()
+	var shifted *port.Cells = port.NewCells()
+	var matrix *port.Cells = port.NewCells()
+	var pageBudget *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var ids *port.Cells = port.NewCells()
+	var before *port.Cells = port.NewCells()
+	var after *port.Cells = port.NewCells()
+	var drawn *port.Cells = port.NewCells()
+	var left int32 = emitloop.EpPageGeo(geo, prog, 0, pagectx.PcxGeoAreaLeft())
+	var top int32 = emitloop.EpPageGeo(geo, prog, 0, pagectx.PcxGeoAreaTop())
+	var w int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, 0, pagectx.PcxGeoBoxWidth()), dpi)
+	var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, 0, pagectx.PcxGeoBoxHeight()), dpi)
+	limits.LkBudgetCopy(limitBudget, pageBudget)
+	emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, 0, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
+	svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, 0, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	port.CellsPush(matrix, 65536)
+	port.CellsPush(matrix, 0)
+	port.CellsPush(matrix, 0)
+	port.CellsPush(matrix, 65536)
+	port.CellsPush(matrix, left*16)
+	port.CellsPush(matrix, top*16)
+	displaylist.DlPutTransform(shifted, matrix)
+	emitloop.EpCopy(tape, shifted)
+	displaylist.DlPutUntransform(shifted)
+	port.FrameHistoryTake(ids, before)
+	if rasterroute.RrRenderFrameDrawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, pageBudget, rasterroute.RrPngPage(), 1, ids, before, after, drawn) < 0 {
+		panic("kin rasterisation failed for this frame")
+	}
+	port.FrameHistoryKeep(after)
+	efPut32(out, EfFrameMagic())
+	efPut32(out, w)
+	efPut32(out, h)
+	efPut32(out, pages)
+	efPut32(out, port.CellsAt(drawn, 0))
+	var k int32 = 0
+	for k < (4 * port.CellsAt(drawn, 0)) {
+		efPut32(out, port.CellsAt(drawn, k+1))
+		k += 1
+	}
+	port.CellsAppend(out, pixels, 2, (w*h)*4)
+	return port.CellsLen(out)
+}
+
 func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, textSetting int32, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, baseurl []byte, links *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var data *port.Cells = port.NewCells()
@@ -2195,6 +2302,9 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	pdfjob.JbProfileTable(job, profiles)
 	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
 		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles)
+	}
+	if efJobSetting(job, settings.SkOutputFormat()) == EfFrameFormat() {
+		return efFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles)
 	}
 	if efJobSetting(job, settings.SkOutputFormat()) == 2 {
 		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget, profiles)

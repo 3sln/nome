@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"sync/atomic"
 	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
@@ -200,6 +202,15 @@ func main() {
 		msg = errorsScenario(os.Args[2])
 	case "sink":
 		msg = sinkScenario()
+	case "encoder":
+		msg = encoderScenario()
+	case "frames":
+		msg = caught(func() {
+			sc := mustNome(mustNome(nome.New(nome.NewConfig())).Scene(encoderDoc, nil))
+			if err := sc.Frames(nome.Sequence{}, nil, func(nome.Picture) error { return nil }); err != nil {
+				panic(err)
+			}
+		})
 	case "held-spill":
 		msg = heldSpillScenario(os.Args[2])
 	case "raster":
@@ -542,6 +553,102 @@ func sinkScenario() string {
 		out = append(out, fmt.Sprintf("not-spilled(%v writes=%d reads=%d)", err, mine.writes, mine.reads))
 	}
 	if again, err := plain.Render(sinkDoc(false), m); err == nil && bytes.Equal(again, first) {
+		out = append(out, "reused")
+	} else {
+		out = append(out, "not-reused")
+	}
+	return strings.Join(out, " ")
+}
+
+// VT5: THE ENCODER PORT'S CONTRACT. An encoder whose Open or Frame fails is
+// `encoder-failed`, a returned error; a sequence past `frames` is that
+// limit's breach before a frame is made; the encoder is called one picture
+// at a time in index order, every frame accounted for by the spans, even on
+// four workers; and the scene encodes the same bytes after the failures.
+const encoderDoc = `<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"64x48","fps":10,"duration":"2s","cues":[
+ {"id":"a","at":"0.5s","op":"class","target":"#b","add":"on"},
+ {"id":"t","at":"1.2s","op":"text","target":"#b","text":"two"}]}</script>
+ <style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id="b">one</p></body></html>`
+
+type probeEncoder struct {
+	failOpen, failAt int
+	next, frames     int
+	inFlight         int32
+	order            bool
+	finished         int
+}
+
+func (p *probeEncoder) Name() string { return "probe" }
+func (p *probeEncoder) Capabilities() nome.EncoderCapabilities {
+	return nome.EncoderCapabilities{Formats: []string{"rgba8"}, Alpha: true}
+}
+func (p *probeEncoder) Open(info nome.StreamInfo, w io.Writer) (nome.EncoderSession, error) {
+	if p.failOpen == 1 {
+		return nil, errors.New("no codec")
+	}
+	p.frames = info.Frames
+	p.order = true
+	return p, nil
+}
+func (p *probeEncoder) Frame(f nome.Picture) error {
+	if atomic.AddInt32(&p.inFlight, 1) != 1 {
+		p.order = false
+	}
+	defer atomic.AddInt32(&p.inFlight, -1)
+	if f.Index != p.next || f.Span < 1 || len(f.Pixels) != f.Width*f.Height*4 {
+		p.order = false
+	}
+	p.next = f.Index + f.Span
+	if p.failAt >= 0 && f.Index >= p.failAt {
+		return errors.New("disk full")
+	}
+	return nil
+}
+func (p *probeEncoder) Finish() (int64, error) { p.finished++; return 0, nil }
+
+func encoderScenario() string {
+	var out []string
+	word := func(err error) string {
+		var e *nome.Error
+		if errors.As(err, &e) {
+			return string(e.Kind) + ":" + e.Name
+		}
+		return fmt.Sprintf("no-error(%v)", err)
+	}
+	seq := nome.Sequence{}
+	gif := func(sc *nome.Scene) []byte {
+		enc, err := nome.BuiltinEncoder("gif")
+		if err != nil {
+			panic(err)
+		}
+		var b bytes.Buffer
+		if _, err := sc.Encode(seq, nil, enc, &b); err != nil {
+			return []byte(err.Error())
+		}
+		return b.Bytes()
+	}
+	sc := mustNome(mustNome(nome.New(nome.NewConfig())).Scene(encoderDoc, nil))
+	first := gif(sc)
+	_, err := sc.Encode(seq, nil, &probeEncoder{failOpen: 1, failAt: -1}, io.Discard)
+	out = append(out, word(err))
+	_, err = sc.Encode(seq, nil, &probeEncoder{failAt: 7}, io.Discard)
+	out = append(out, word(err))
+	limited := mustNome(mustNome(nome.New(nome.NewConfig().Limit("frames", 5))).Scene(encoderDoc, nil))
+	p := &probeEncoder{failAt: -1}
+	_, err = limited.Encode(seq, nil, p, io.Discard)
+	if p.next == 0 {
+		out = append(out, word(err))
+	} else {
+		out = append(out, fmt.Sprintf("framed-past-the-limit(%d)", p.next))
+	}
+	wide := mustNome(mustNome(nome.New(nome.NewConfig().Threads(4))).Scene(encoderDoc, nil))
+	q := &probeEncoder{failAt: -1}
+	if _, err := wide.Encode(seq, nil, q, io.Discard); err == nil && q.order && q.next == q.frames && q.frames == 20 && q.finished == 1 {
+		out = append(out, "serial")
+	} else {
+		out = append(out, fmt.Sprintf("not-serial(%v order=%v next=%d frames=%d finished=%d)", err, q.order, q.next, q.frames, q.finished))
+	}
+	if again := gif(sc); bytes.Equal(again, first) && bytes.Equal(gif(wide), first) && len(first) > 100 {
 		out = append(out, "reused")
 	} else {
 		out = append(out, "not-reused")

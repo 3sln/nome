@@ -12,7 +12,10 @@ use crate::nome::textpass::*;
 
 #[test]
 fn test_limits_catalog_is_complete_and_stable() {
-    crate::port::assert_eq(lk_count(), 16, "catalog includes six production bounds, D1478's entities, D1620's work and D1698's generated-bytes");
+    crate::port::assert_eq(lk_count(), 18, "catalog includes six production bounds, D1478's entities, D1620's work, D1698's generated-bytes and VT5's frames and frame-window-bytes");
+    crate::port::assert_eq(lk_find(&crate::port::text_blob("frames")[..]), lk_frames(), "VT5's sequence length, by its name");
+    crate::port::assert_eq(lk_find(&crate::port::text_blob("frame-window-bytes")[..]), lk_frame_window_bytes(), "VT5's window, by its name");
+    crate::port::assert_eq(lk_default(lk_frames()), 1000000, "a million frames: over nine hours at 30 fps");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("generated-bytes")[..]), lk_generated_bytes(), "D1698's generator budget, by its name");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("work")[..]), lk_work(), "D1620's work budget, by its name");
     crate::port::assert_eq(lk_default(lk_entities()), 1048576, "a megabyte of entity replacement text");

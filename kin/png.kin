@@ -111,7 +111,7 @@
             (set i (+ i 1)))))
     (return (bit-xor c (pn-crc-mask)))))
 
-(defn ^I32 pn-be32 [^:mut ^Cells out ^I64 v]
+(defn ^:pub ^I32 pn-be32 [^:mut ^Cells out ^I64 v]
   (comment "§7.1: a four-byte unsigned integer, `stored with the most")
   (comment "significant byte first`.")
   (cells-push out (i32 (rem (quot v (i64 16777216)) (i64 256))))
@@ -120,7 +120,7 @@
   (cells-push out (i32 (rem v (i64 256))))
   (return 0))
 
-(defn ^I32 pn-chunk [^:mut ^Cells out ^I32 t0 ^I32 t1 ^I32 t2 ^I32 t3
+(defn ^:pub ^I32 pn-chunk [^:mut ^Cells out ^I32 t0 ^I32 t1 ^I32 t2 ^I32 t3
                      ^Cells body]
   (comment "§5.3: a length that `counts only the data field, not itself,")
   (comment "the chunk type, or the CRC`; four type bytes; the data; and a")
@@ -331,7 +331,7 @@
 
 ;; ------------------------------------------------------------- the file
 
-(defn ^I32 pn-signature [^:mut ^Cells out]
+(defn ^:pub ^I32 pn-signature [^:mut ^Cells out]
   (comment "§5.2: `the first eight bytes of a PNG datastream always contain")
   (comment "the following hexadecimal values: 89 50 4E 47 0D 0A 1A 0A`.")
   (cells-push out 137)
@@ -344,7 +344,7 @@
   (cells-push out 10)
   (return 0))
 
-(defn ^I32 pn-ihdr [^:mut ^Cells body ^I32 w ^I32 h]
+(defn ^:pub ^I32 pn-ihdr [^:mut ^Cells body ^I32 w ^I32 h]
   (comment "§11.2.1's thirteen bytes: width, height, bit depth, colour")
   (comment "type, compression method, filter method, interlace method.")
   (cells-drop body 0)
@@ -391,13 +391,13 @@
 ;; shall be used` -- so every number below is the specification's, and a
 ;; decoder that has never heard of sRGB still gets the gamma right.
 
-(defn ^I32 pn-srgb [^:mut ^Cells body]
+(defn ^:pub ^I32 pn-srgb [^:mut ^Cells body]
   (comment "§11.3.2.5's one byte, and Table 16's value 1.")
   (cells-drop body 0)
   (cells-push body 1)
   (return 0))
 
-(defn ^I32 pn-gama [^:mut ^Cells body]
+(defn ^:pub ^I32 pn-gama [^:mut ^Cells body]
   (comment "§11.3.2.4: `a four-byte unsigned integer, representing gamma")
   (comment "times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --")
   (comment "the number, not the division.")
@@ -405,7 +405,7 @@
   (pn-be32 body (i64 45455))
   (return 0))
 
-(defn ^I32 pn-chrm [^:mut ^Cells body]
+(defn ^:pub ^I32 pn-chrm [^:mut ^Cells body]
   (comment "§11.3.2.3's eight values, all of Table 17's: the white point")
   (comment "and the three primaries, each `times 100000`.")
   (cells-drop body 0)
@@ -437,7 +437,7 @@
   (let [^I64 n (+ (* (i64 dpi) (i64 5000)) (i64 64))]
     (return (i32 (quot n (i64 127))))))
 
-(defn ^I32 pn-phys [^:mut ^Cells body ^I32 dpi]
+(defn ^:pub ^I32 pn-phys [^:mut ^Cells body ^I32 dpi]
   (comment "§11.3.4.3: pixels per unit on each axis and a unit specifier,")
   (comment "where `1: unit is the metre`. SQUARE PIXELS, because the")
   (comment "surface has no idea they could be anything else -- a raster of")

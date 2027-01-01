@@ -7,7 +7,10 @@ namespace Nome;
 public static class Limitstest {
     [Xunit.Fact]
     public static void TestLimitsCatalogIsCompleteAndStable() {
-        Port.AssertEq(Limits.LkCount(), 16, "catalog includes six production bounds, D1478's entities, D1620's work and D1698's generated-bytes");
+        Port.AssertEq(Limits.LkCount(), 18, "catalog includes six production bounds, D1478's entities, D1620's work, D1698's generated-bytes and VT5's frames and frame-window-bytes");
+        Port.AssertEq(Limits.LkFind(Port.TextBlob("frames")), Limits.LkFrames(), "VT5's sequence length, by its name");
+        Port.AssertEq(Limits.LkFind(Port.TextBlob("frame-window-bytes")), Limits.LkFrameWindowBytes(), "VT5's window, by its name");
+        Port.AssertEq(Limits.LkDefault(Limits.LkFrames()), 1000000, "a million frames: over nine hours at 30 fps");
         Port.AssertEq(Limits.LkFind(Port.TextBlob("generated-bytes")), Limits.LkGeneratedBytes(), "D1698's generator budget, by its name");
         Port.AssertEq(Limits.LkFind(Port.TextBlob("work")), Limits.LkWork(), "D1620's work budget, by its name");
         Port.AssertEq(Limits.LkDefault(Limits.LkEntities()), 1048576, "a megabyte of entity replacement text");

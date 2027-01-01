@@ -1,0 +1,69 @@
+;; VT5's frame delays (`nome.vtseq`, VT-163): a GIF shows frames in whole
+;; centiseconds and an APNG in a 16-bit fraction, and neither may drift from
+;; the exact clock. Each law is stated against the exact time j*D/N, not
+;; against the rounding the code does, so a delay that is locally plausible
+;; (4 cs a frame at 23.976 fps) but accumulates is caught.
+(ns nome.vtseqtest
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at]]
+            [nome.vtseq :refer [vs-cs vs-apng-delay vs-preset-dpi vs-raster-size]]
+            [kin.lang :refer [defn comment return let set while if do and or + - * < <= > >= == != quot]]))
+
+(defn ^I32 gif-drift-ok [^I32 n ^I32 d ^I32 frames ^I32 hold]
+  (comment "1 when pictures of `hold` frames each, at n/d fps, shown for")
+  (comment "`vs-cs` centiseconds, end every picture within half a")
+  (comment "centisecond of its exact time -- |cum/100 - j*d/n| <= 1/200 -- and")
+  (comment "no picture is shown for 0 cs.")
+  (let [^:mut ^I32 j 0 ^:mut ^I64 cum (i64 0)]
+    (while (< j frames)
+      (do (let [^I32 cs (vs-cs n d j hold)]
+            (if (<= cs 0) (return 0))
+            (set cum (+ cum (i64 cs))))
+          (set j (+ j hold))
+          (let [^I64 err (- (* (i64 2) (* cum (i64 n))) (* (i64 200) (* (i64 j) (i64 d))))]
+            (if (or (> err (i64 n)) (< err (- (i64 0) (i64 n)))) (return 0)))))
+    (return 1)))
+
+(defn ^I32 gif-total [^I32 n ^I32 d ^I32 frames]
+  (let [^:mut ^I32 j 0 ^:mut ^I32 cum 0]
+    (while (< j frames)
+      (do (set cum (+ cum (vs-cs n d j 1))) (set j (+ j 1))))
+    (return cum)))
+
+(defn ^I32 apng-is [^I32 n ^I32 d ^I32 i ^I32 k ^I32 num ^I32 den]
+  (let [^Cells c (new-cells)]
+    (vs-apng-delay n d i k c)
+    (if (and (== (cells-at c 0) num) (== (cells-at c 1) den)) (return 1))
+    (return 0)))
+
+(deftest test-gif-delays-never-drift
+  (assert-eq (gif-drift-ok 24000 1001 24000 1) 1 "23.976 fps, a frame a picture, 1001 s")
+  (assert-eq (gif-drift-ok 24000 1001 24000 7) 1 "23.976 fps, held seven frames")
+  (assert-eq (gif-drift-ok 30000 1001 30000 1) 1 "29.97 fps")
+  (assert-eq (gif-drift-ok 60000 1001 60000 1) 1 "59.94 fps: never 0 cs")
+  (assert-eq (gif-drift-ok 30 1 3000 1) 1 "30 fps")
+  (assert-eq (gif-total 24000 1001 24000) 100100 "24000 frames at 24000/1001 are 1001 s")
+  (assert-eq (gif-total 24000 1001 24) 100 "the first 24 frames are 1.001 s, 100 cs")
+  (assert-eq (vs-cs 24000 1001 0 1) 4 "the first frame, 4.17 cs")
+  (assert-eq (vs-cs 24000 1001 2 1) 5 "the third, ending at 12.51 cs")
+  (assert-eq (vs-cs 10 1 0 7) 70 "a hold of seven frames at 10 fps"))
+
+(deftest test-apng-delays-are-exact-when-they-fit
+  (assert-eq (apng-is 24000 1001 0 1 1001 24000) 1 "one frame at 23.976 fps, exactly")
+  (assert-eq (apng-is 24000 1001 5 24 1001 1000) 1 "24 of them, reduced")
+  (assert-eq (apng-is 10 1 0 7 7 10) 1 "seven at 10 fps")
+  (assert-eq (apng-is 30 1 0 30 1 1) 1 "a second, reduced")
+  (assert-eq (apng-is 24000 1001 0 100 1001 240) 1 "100 frames: 100100/24000 reduces to fit")
+  (assert-eq (apng-is 24000 1001 0 1000 1001 24) 1 "1000 frames: 1001000/24000 reduced")
+  (assert-eq (apng-is 30000 1001 0 67 2236 1000) 1 "67 frames at 29.97: 67067/30000 does not fit; milliseconds, rounded")
+  (assert-eq (apng-is 30000 1001 67 67 2235 1000) 1 "the next 67: cumulative, 4471 - 2236")
+  (assert-eq (apng-is 1 1 0 100000 65535 1) 1 "a hold past 65535 s is held 65535 s"))
+
+(deftest test-presets-scale-only-the-raster
+  (assert-eq (vs-preset-dpi 2 1920) 48 "draft is half scale")
+  (assert-eq (vs-preset-dpi 1 1920) 16 "thumbnail fits 320 px: 1920 at 16 dpi")
+  (assert-eq (vs-raster-size 1920 16) 320 "the thumbnail width")
+  (assert-eq (vs-preset-dpi 1 100) 96 "a scene narrower than a thumbnail is not enlarged")
+  (assert-eq (vs-preset-dpi 3 1920) 96 "preview is full scale")
+  (assert-eq (vs-raster-size 241 48) 121 "a partly covered pixel counts"))

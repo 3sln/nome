@@ -260,11 +260,22 @@ pub(crate) fn rr_frame_keys(tape: &mut crate::port::Cells, faces: &[&[u8]], data
     }
     return rt_item_keys(tape, items, faces, data, rows, bgbase, keys);
 }
-pub(crate) fn rr_builtin(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, format: &mut crate::port::Cells, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rr_drawn(mut drawn: &mut crate::port::Cells, count: i32, regions: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(drawn, 0);
+    crate::port::cells_push(drawn, count);
+    if count > 0 {
+        crate::port::cells_append(drawn, regions, 0, count * 4);
+    }
+    return 0;
+}
+pub(crate) fn rr_builtin(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, format: &mut crate::port::Cells, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells, mut drawn: &mut crate::port::Cells) -> i32 {
     // The built-in draws the unit; a frame of a sequence only where it
     // differs from `before` (VT-105). Answers `rdl-render`'s status,
     // and the regions redrawn in the frame's sentence's terms: -1 all.
+    // `drawn` gets them as [count, x0 y0 x1 y1 ...] (VT5's encoders).
     crate::port::cells_drop(after, 0);
+    crate::port::cells_drop(drawn, 0);
+    crate::port::cells_push(drawn, -1);
     if crate::port::cells_len(frame) < 4 {
         if rdl_render(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
             return -2;
@@ -300,6 +311,7 @@ pub(crate) fn rr_builtin(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &
     let shown: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rr_shown(frame, before, count, shown);
     rr_history_put(after, shown, 0, dpi, w, h, x, y, format, keys, pixels, 0);
+    rr_drawn(drawn, count, regions);
     return count;
 }
 pub(crate) fn rr_define(reg: &mut crate::port::Cells, arena: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells) -> i32 {
@@ -386,7 +398,7 @@ pub(crate) fn rr_answer(out: &mut crate::port::Cells, w: i32, h: i32, mut pixels
     }
     return 0;
 }
-pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells) -> i32 {
+pub fn rr_render_frame_drawn(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells, mut drawn: &mut crate::port::Cells) -> i32 {
     // `rdl-render`, through the installed raster backend when the tier,
     // its capabilities and the format let it draw the unit. `frame` is
     // [surface hi, lo, frame hi, lo] for a frame of a sequence (empty
@@ -396,14 +408,14 @@ pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mu
     let format: &mut crate::port::Cells = &mut crate::port::Cells::new();
     ff_display(format);
     if (caps < (0 as i64)) || (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rdl_max_side()) || (h > rdl_max_side()) || (((w as i64) * (h as i64)) > (rdl_max_pixels() as i64)) {
-        let quiet: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        let quiet: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
         if quiet == -2 {
             return -1;
         }
         return 0;
     }
     if rr_reference_tier() == 1 {
-        let tier: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        let tier: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
         if tier == -2 {
             return -1;
         }
@@ -415,7 +427,7 @@ pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mu
     let needs: i64 = (used as i64) | rt_format_needs(format);
     let missing: i64 = rr_route(caps, needs);
     if (used < 0) || (missing != (0 as i64)) {
-        let fell: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        let fell: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
         if fell == -2 {
             return -1;
         }
@@ -433,7 +445,7 @@ pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mu
     let shown: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut count: i32 = -1;
     if rt_encode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, needs, 0, stream, reg, arena) < 0 {
-        let raw: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        let raw: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
         if raw == -2 {
             return -1;
         }
@@ -441,7 +453,7 @@ pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mu
         return 0;
     }
     if rr_define(reg, arena, faces, data, rows) < 0 {
-        let undecoded: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after);
+        let undecoded: i32 = rr_builtin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn);
         if undecoded == -2 {
             return -1;
         }
@@ -474,8 +486,12 @@ pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mu
         rr_shown(frame, before, count, shown);
         rr_history_put(after, shown, 1, dpi, w, h, x, y, format, keys, out, 0);
     }
+    rr_drawn(drawn, count, regions);
     rr_note(unit, index, w, h, 1, 0 as i64, count);
     return 0;
+}
+pub fn rr_render_frame(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells) -> i32 {
+    return rr_render_frame_drawn(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, unit, index, frame, before, after, &mut crate::port::Cells::new());
 }
 pub fn rr_render(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32) -> i32 {
     // A unit that is no frame of a sequence: no history, no hint.

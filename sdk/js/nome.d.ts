@@ -104,6 +104,46 @@ export declare class Nome {
   time(text: string): Time;
   /** Frame `index`'s start time at the rate `fps` (`30`, `30000/1001`). */
   frameTime(index: number, fps: string | number): Time;
+  /** One of nome's kin encoders (VT5): `gif`, `apng` or `png` (a PNG a sequence frame). */
+  builtinEncoder(name: "gif" | "apng" | "png"): Encoder;
+}
+
+/** A frame sequence (VT5): `range` `A..B` (either end optional; empty is the whole scene), `fps` (empty: the timeline's, else 30). */
+export interface Sequence {
+  range?: string;
+  fps?: string | number;
+}
+
+/** A frame format record (VT-55): `rgba8` (premultiplied) or `rgba8-straight`. */
+export interface FrameFormat {
+  name: string; layout: string; sample: string; depth: number; alpha: string;
+  primaries: string; transfer: string; referenceWhite: number; peak: number;
+}
+
+/** What an encoder is opened with. `audio` is VT7's, always empty in VT5. */
+export interface StreamInfo {
+  width: number; height: number; fps: string; start: Time; duration: Time;
+  frames: number; pictures: number; dpi: number; format: FrameFormat; audio: unknown[];
+}
+
+/** One picture of a sequence: frames `index` .. `index + span - 1`; `damage` the regions changed since the previous picture ([x0, y0, x1, y1] each), or null when unknown. */
+export interface Picture {
+  index: number; span: number; time: Time; width: number; height: number;
+  pixels: Uint8Array; damage: [number, number, number, number][] | null;
+}
+
+/** One encoding stream. */
+export interface EncoderSession {
+  frame(p: Picture): void | Promise<void>;
+  finish(): number | Promise<number>;
+  notice?(sentence: string): void | Promise<void>;
+}
+
+/** The Encoder port (VT5): makes a file of a frame sequence. */
+export interface Encoder {
+  name: string;
+  capabilities: { formats: string[]; alpha: boolean };
+  open(info: StreamInfo, write: (bytes: Uint8Array) => void | Promise<void>): EncoderSession | Promise<EncoderSession>;
 }
 
 /** An exact scene time (VT-21), kept as its canonical text. */
@@ -161,6 +201,12 @@ export declare class Scene {
                options?: { signal?: AbortSignal }): Promise<void>;
   /** Frame `at`: page 1 of the state at `at` on the frame medium. */
   renderFrame(at: TimeLike, settings?: Record<string, string | number>): Promise<Uint8Array>;
+  /** The frame sequence `seq` as pictures, each drawn as the next frame of one chain (VT5). */
+  sequence(seq?: Sequence, settings?: Record<string, string | number>,
+           options?: { signal?: AbortSignal; formats?: string[] }): AsyncGenerator<Picture, void, undefined>;
+  /** Renders `seq` through `encoder` into `write`; resolves to the bytes written. */
+  encode(seq: Sequence, settings: Record<string, string | number> | undefined, encoder: Encoder,
+         write: (bytes: Uint8Array) => void | Promise<void>, options?: { signal?: AbortSignal }): Promise<number>;
   /** Releases the scene's handle; the scene cannot be used afterwards. */
   drop(): void;
 }
@@ -278,7 +324,8 @@ export declare class Config {
   /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,
    * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms,
    * entities, work (D1620: the layout work budget), generated-bytes (D1698:
-   * what generators answer). */
+   * what generators answer), frames and frame-window-bytes (VT5: a
+   * sequence's frame count and the bytes of frames in flight). */
   limit(name: string, value: number): this;
   /** An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
   sheet(css: string, origin: number): this;

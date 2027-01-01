@@ -8255,6 +8255,8 @@ struct SceneWalk {
     hd: port::Cells,
     cue: port::Cells,
     order: port::Cells,
+    /// The timeline's marks (VT5: a sequence's range may name them).
+    marks: port::Cells,
 }
 
 impl Config {
@@ -8409,7 +8411,7 @@ impl Engine {
         let sc = self.scene_of(c, &t.src, tl.as_deref(), prepended);
         if !sc.has || !sc.refusal.is_empty() { return base_run(&at.text); }
         let mut g = sc.lock();
-        let se = match sc.engine_for(&mut g, &HashMap::new(), false) {
+        let se = match sc.engine_for(&mut g, &HashMap::new(), FRAME_NONE) {
             Ok(se) => se,
             Err(_) => return base_run(&at.text),
         };
@@ -8418,6 +8420,12 @@ impl Engine {
         sc.run(&mut g, &se, count, &at, 0, false)
     }
 }
+
+/// What a frame engine emits: the config's output, a PNG (`render_frame`'s
+/// default), or a sequence's raw frames (VT5).
+const FRAME_NONE: i32 = 0;
+const FRAME_PNG: i32 = 1;
+const FRAME_RAW: i32 = 2;
 
 struct SceneEngine {
     e: Engine,
@@ -8462,6 +8470,8 @@ struct SceneInner {
     checkpoints: Vec<SceneState>,
     work: Option<SceneState>,
     engines: HashMap<String, Rc<SceneEngine>>,
+    /// `vt-alpha-dropped` has been said (VT5).
+    alpha_noted: bool,
 }
 
 /// A document and its timeline, read once. Batches run one at a time under
@@ -8515,13 +8525,12 @@ impl Engine {
                                     undo: port::Cells::new() };
         let (mut diag, mut refusal, mut facts) = (Vec::new(), Vec::new(), port::Cells::new());
         let mut inner = SceneInner { walk: SceneWalk { body: Vec::new(), t: port::Cells::new(), hd: port::Cells::new(),
-            cue: port::Cells::new(), order: port::Cells::new() }, diags: Vec::new(), overflowed: false,
-            checkpoints: Vec::new(), work: None, engines: HashMap::new() };
-        let mut marks = port::Cells::new();
+            cue: port::Cells::new(), order: port::Cells::new(), marks: port::Cells::new() }, diags: Vec::new(),
+            overflowed: false, checkpoints: Vec::new(), work: None, engines: HashMap::new(), alpha_noted: false };
         let w = &mut inner.walk;
         let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, doc, source,
             explicit, has, &mut pool, &mut loads, &mut diag, &mut refusal, &mut facts, &mut w.body, &mut w.t,
-            &mut w.hd, &mut marks, &mut w.cue, &mut w.order);
+            &mut w.hd, &mut w.marks, &mut w.cue, &mut w.order);
         let (mut width, mut height) = (0, 0);
         let mut checkpoints = Vec::new();
         let mut has_tl = false;
@@ -8626,9 +8635,10 @@ impl Scene {
     /// The frame engine for one batch's settings (VT-26): the scene's engine
     /// with those settings, the scene medium (`sk-scene`), the frame's page
     /// and the output scale.
-    fn engine_for(&self, g: &mut SceneInner, set: &HashMap<String, String>, format: bool)
+    fn engine_for(&self, g: &mut SceneInner, set: &HashMap<String, String>, format: i32)
         -> std::result::Result<Rc<SceneEngine>, Error> {
         use crate::nome::settings as sk;
+        let set = &self.preset_settings(set);
         let mut names: Vec<&String> = set.keys().collect();
         names.sort();
         let mut key = format!("{}", format);
@@ -8636,8 +8646,10 @@ impl Scene {
         if let Some(se) = g.engines.get(&key) { return Ok(se.clone()); }
         let mut c = self.cfg.clone();
         c.packs_answer = None;
-        if format { c.put_setting(sk::sk_output_format(), 1); }
+        if format == FRAME_PNG { c.put_setting(sk::sk_output_format(), 1); }
         for n in &names { c.setting_unchecked(n, &set[*n]); }
+        // A SEQUENCE'S FRAMES ARE RAW PIXELS (VT-164), whatever output-format says.
+        if format == FRAME_RAW { c.put_setting(sk::sk_output_format(), crate::nome::emitfile::ef_frame_format()); }
         // A FRAME'S TREE IS MORPHED BY THE SCENE, never again by `time`.
         c.vt_time = String::new();
         if !c.vt_scale.is_empty() {
@@ -8661,7 +8673,7 @@ impl Scene {
         self.refused()?;
         guarded(|| {
             let mut g = self.lock();
-            let se = self.engine_for(&mut g, &HashMap::new(), false)?;
+            let se = self.engine_for(&mut g, &HashMap::new(), FRAME_NONE)?;
             let count = self.due(&mut g, t);
             let _scope = se.e.scope();
             loop {
@@ -8724,7 +8736,7 @@ impl Scene {
             if times.is_empty() {
                 return Ok(FrameBatch { se: None, plan: Vec::new(), times: Vec::new(), next: 0, last: None });
             }
-            let se = self.engine_for(&mut g, settings, true)?;
+            let se = self.engine_for(&mut g, settings, FRAME_PNG)?;
             let mut by_count: HashMap<i32, Vec<usize>> = HashMap::new();
             let mut counts: Vec<i32> = Vec::new();
             for (i, t) in times.iter().enumerate() {
@@ -8952,5 +8964,409 @@ impl Config {
             &mut org) < 0 {
             panic!("{}", String::from_utf8_lossy(&refusal));
         }
+    }
+}
+
+// ------------------------------------------------------------ VT5: sequences and the Encoder port
+//
+// SPEC-VT 5, design §7 (VT-160..VT-166). A sequence is the frames at start +
+// i*D/N whose times are before the range's end, over exact rational time
+// (`nome.vtseq`). It is planned first -- each frame's event count and
+// animation fingerprint (VT-128) say which consecutive frames are one
+// picture -- so the encoder knows the picture count when it opens and each
+// picture is drawn once, as the next frame of one chain whose frames after
+// the first redraw only what changed (VT-105, VT-164). The Rust host draws
+// serially (its engine is thread bound) and hands each picture to the
+// encoder as it is made, so a sequence is never held whole.
+
+/// A frame sequence: `range` is `A..B` (times, `f` frames or marks; either
+/// end may be left out; empty is the whole scene, which needs a duration)
+/// and `fps` the rate (`30`, `24000/1001`, `29.97`; empty is the
+/// timeline's, else 30).
+#[derive(Clone, Debug, Default)]
+pub struct Sequence { pub range: String, pub fps: String }
+
+/// The pixel record a sequence's frames are in (VT-55, `nome.vtenc`):
+/// `rgba8` (premultiplied, the default) or `rgba8-straight`.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct FrameFormat {
+    pub name: String,
+    pub layout: String,
+    pub sample: String,
+    pub depth: i32,
+    pub alpha: String,
+    pub primaries: String,
+    pub transfer: String,
+    pub reference_white: i32,
+    pub peak: i32,
+}
+
+/// What an encoder takes: frame format names, best first, and whether it
+/// keeps alpha (false: a frame with transparency adds `vt-alpha-dropped`).
+#[derive(Clone, Debug)]
+pub struct EncoderCapabilities { pub formats: Vec<String>, pub alpha: bool }
+
+/// A stretch of a media element's sound (SPEC-VT 4); VT7 fills it, VT5
+/// always hands an empty list.
+#[derive(Clone, Debug)]
+pub struct AudioSegment { pub url: String, pub node: String, pub start: Time, pub end: Time, pub offset: Time,
+                          pub rate: String, pub gain: String }
+
+/// What an encoder is opened with.
+#[derive(Clone, Debug)]
+pub struct StreamInfo {
+    pub width: u32,
+    pub height: u32,
+    /// The rate as an exact `N/D`.
+    pub fps: String,
+    pub start: Time,
+    pub duration: Time,
+    /// Sequence frames, and the Frame calls that carry them.
+    pub frames: usize,
+    pub pictures: usize,
+    pub dpi: i32,
+    pub format: FrameFormat,
+    pub audio: Vec<AudioSegment>,
+}
+
+/// One picture: it shows sequence frames `index` to `index + span - 1`, the
+/// first at `time`. `damage`, when some, lists the regions outside which the
+/// pixels are the previous picture's (empty: the same picture); a hint that
+/// never changes what the pixels are.
+pub struct Picture<'a> {
+    pub index: usize,
+    pub span: usize,
+    pub time: Time,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: &'a [u8],
+    pub damage: Option<&'a [RasterRect]>,
+}
+
+/// Makes a file of a frame sequence. Errors fail the encode with
+/// `encoder-failed`; nome never retries.
+pub trait Encoder {
+    fn name(&self) -> String;
+    fn capabilities(&self) -> EncoderCapabilities;
+    fn open(&self, info: &StreamInfo, out: &mut dyn std::io::Write)
+        -> std::result::Result<Box<dyn EncoderSession>, String>;
+}
+
+/// One stream: `frame` once a picture, in order, then `finish` once,
+/// answering the bytes written. A call that blocks holds the sequence back.
+pub trait EncoderSession {
+    fn frame(&mut self, f: &Picture<'_>, out: &mut dyn std::io::Write) -> std::result::Result<(), String>;
+    fn finish(&mut self, out: &mut dyn std::io::Write) -> std::result::Result<u64, String>;
+    /// One sentence about the stream. Ignored by default.
+    fn notice(&mut self, _sentence: &str) {}
+}
+
+/// One of nome's kin encoders: `gif`, `apng` or `png` (one PNG datastream a
+/// sequence frame).
+pub struct BuiltinEncoder { name: String, kind: i32 }
+
+impl BuiltinEncoder {
+    pub fn new(name: &str) -> std::result::Result<BuiltinEncoder, Error> {
+        let kind = crate::nome::vtenc::ve_kind(name.as_bytes());
+        if kind < 0 {
+            return Err(Error::config(&format!("`{name}` is not a built-in encoder nome knows. Say one of: gif, apng, png.")));
+        }
+        Ok(BuiltinEncoder { name: name.to_string(), kind })
+    }
+}
+
+struct BuiltinSession { kind: i32, st: port::Cells, out: port::Cells, written: u64, buf: Vec<u8> }
+
+impl BuiltinSession {
+    fn flush(&mut self, w: &mut dyn std::io::Write) -> std::result::Result<(), String> {
+        self.buf.clear();
+        let n = port::cells_len(&self.out);
+        for i in 0..n { self.buf.push(port::cells_at(&self.out, i) as u8); }
+        w.write_all(&self.buf).map_err(|e| e.to_string())?;
+        self.written += self.buf.len() as u64;
+        Ok(())
+    }
+}
+
+fn rate_terms(fps: &str) -> (i32, i32) {
+    match fps.split_once('/') {
+        Some((n, d)) => (n.parse().unwrap_or(0), d.parse().unwrap_or(1)),
+        None => (fps.parse().unwrap_or(0), 1),
+    }
+}
+
+fn damage_cells(d: Option<&[RasterRect]>) -> port::Cells {
+    let mut c = port::Cells::new();
+    match d {
+        None => { port::cells_push(&mut c, -1); }
+        Some(d) => {
+            port::cells_push(&mut c, d.len() as i32);
+            for r in d { for v in [r.x0, r.y0, r.x1, r.y1] { port::cells_push(&mut c, v); } }
+        }
+    }
+    c
+}
+
+impl Encoder for BuiltinEncoder {
+    fn name(&self) -> String { self.name.clone() }
+    fn capabilities(&self) -> EncoderCapabilities {
+        EncoderCapabilities { formats: vec!["rgba8".into()], alpha: self.kind != crate::nome::vtenc::ve_gif() }
+    }
+    fn open(&self, info: &StreamInfo, out: &mut dyn std::io::Write)
+        -> std::result::Result<Box<dyn EncoderSession>, String> {
+        let mut s = BuiltinSession { kind: self.kind, st: port::Cells::new(), out: port::Cells::new(), written: 0, buf: Vec::new() };
+        let (n, d) = rate_terms(&info.fps);
+        let mut refusal = Vec::new();
+        if crate::nome::vtenc::ve_open(self.kind, &mut s.st, info.width as i32, info.height as i32, n, d,
+            info.pictures as i32, info.dpi, &mut s.out, &mut refusal) != 0 {
+            return Err(String::from_utf8_lossy(&refusal).into_owned());
+        }
+        s.flush(out)?;
+        Ok(Box::new(s))
+    }
+}
+
+impl EncoderSession for BuiltinSession {
+    fn frame(&mut self, f: &Picture<'_>, out: &mut dyn std::io::Write) -> std::result::Result<(), String> {
+        let mut damage = damage_cells(f.damage);
+        let mut refusal = Vec::new();
+        if crate::nome::vtenc::ve_frame(self.kind, &mut self.st, f.index as i32, f.span as i32, f.pixels,
+            &mut damage, &mut self.out, &mut refusal) != 0 {
+            return Err(String::from_utf8_lossy(&refusal).into_owned());
+        }
+        self.flush(out)
+    }
+    fn finish(&mut self, out: &mut dyn std::io::Write) -> std::result::Result<u64, String> {
+        let mut refusal = Vec::new();
+        if crate::nome::vtenc::ve_finish(self.kind, &mut self.st, &mut self.out, &mut refusal) != 0 {
+            return Err(String::from_utf8_lossy(&refusal).into_owned());
+        }
+        self.flush(out)?;
+        Ok(self.written)
+    }
+}
+
+fn frame_format(name: &str) -> Option<FrameFormat> {
+    let mut out = Vec::new();
+    if crate::nome::vtenc::ve_format(name.as_bytes(), &mut out) != 1 { return None; }
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let w: Vec<&str> = text.split_whitespace().collect();
+    Some(FrameFormat { name: name.into(), layout: w[0].into(), sample: w[1].into(), depth: w[2].parse().unwrap_or(8),
+        alpha: w[3].into(), primaries: w[4].into(), transfer: w[5].into(),
+        reference_white: w[6].parse().unwrap_or(203), peak: w[7].parse().unwrap_or(0) })
+}
+
+/// A sequence planned but not yet drawn (`Scene::sequence`): the stream
+/// information and, picture by picture, `next_picture`.
+pub struct SequencePlan {
+    se: Rc<SceneEngine>,
+    info: StreamInfo,
+    pictures: Vec<(usize, usize, i32, Time)>,
+    next: usize,
+    history: port::FrameHistory,
+}
+
+impl SequencePlan {
+    /// What the encoder is opened with.
+    pub fn info(&self) -> &StreamInfo { &self.info }
+
+    /// Steps back over the last picture, so `next_picture` draws it again
+    /// (the Wasm binding's deferring resolver, as `FrameBatch::again`), on a
+    /// fresh chain: the redrawn frame must not follow its own first draw.
+    pub(crate) fn again(&mut self) {
+        if self.next > 0 {
+            self.next -= 1;
+            let surface = self.history.surface + 1;
+            self.history = port::FrameHistory::new(surface);
+        }
+    }
+}
+
+/// A raw frame's parts: its regions (None: all) and where its pixels start.
+fn parse_raw_frame(raw: &[u8], w: u32, h: u32) -> (Option<Vec<RasterRect>>, usize) {
+    let le = |at: usize| i32::from_le_bytes([raw[at], raw[at + 1], raw[at + 2], raw[at + 3]]);
+    if raw.len() < 20 || le(0) != crate::nome::emitfile::ef_frame_magic() {
+        panic!("internal: a sequence frame is not a raw frame");
+    }
+    if le(4) as u32 != w || le(8) as u32 != h {
+        panic!("internal: a sequence frame is {}x{}, not the planned {w}x{h}", le(4), le(8));
+    }
+    let regions = le(16);
+    let mut at = 20;
+    if regions < 0 { return (None, at); }
+    let mut d = Vec::new();
+    for _ in 0..regions {
+        d.push(RasterRect { x0: le(at), y0: le(at + 4), x1: le(at + 8), y1: le(at + 12) });
+        at += 16;
+    }
+    (Some(d), at)
+}
+
+impl Scene {
+    /// Plans `seq` under `settings` for an encoder taking `formats`.
+    pub fn sequence(&self, seq: &Sequence, settings: &HashMap<String, String>, formats: &[String])
+        -> std::result::Result<SequencePlan, Error> {
+        self.refused()?;
+        guarded(|| {
+            let mut g = self.lock();
+            // THE ENGINE FIRST: its limits (`frames`) are in force only in
+            // its scope.
+            let se = match self.engine_for(&mut g, settings, FRAME_RAW) { Ok(se) => se, Err(e) => std::panic::panic_any(e) };
+            let _scope = se.e.scope();
+            let (mut plan, mut refusal) = (port::Cells::new(), Vec::new());
+            let count = {
+                let w = &mut g.walk;
+                crate::nome::vtseq::vs_plan(seq.range.as_bytes(), seq.fps.as_bytes(), &w.body, &mut w.t, &mut w.hd,
+                    &mut w.marks, &mut w.cue, &mut w.order, &mut plan, &mut refusal)
+            };
+            if count < 0 { panic!("{}", String::from_utf8_lossy(&refusal)); }
+            let format = formats.iter().find_map(|f| frame_format(f)).unwrap_or_else(|| panic!(
+                "encoder-format: the encoder takes none of the frame formats nome makes ({formats:?}); nome makes rgba8 and rgba8-straight"));
+            let dpi = match se.e.cfg.settings.iter().find(|(k, _)| *k == crate::nome::settings::sk_raster_dpi()) {
+                Some((_, v)) => *v,
+                None => 96,
+            };
+            let (w, h) = (crate::nome::vtseq::vs_raster_size(self.width, dpi), crate::nome::vtseq::vs_raster_size(self.height, dpi));
+            let mut pictures: Vec<(usize, usize, i32, Time)> = Vec::new();
+            let mut last = port::Cells::new();
+            for i in 0..count {
+                let mut text = Vec::new();
+                if crate::nome::vtseq::vs_time(&mut plan, i, &mut text) != 1 {
+                    panic!("vt-range: a frame of the range is past the times nome holds exactly");
+                }
+                let t = Time { text: String::from_utf8_lossy(&text).into_owned() };
+                let c = self.due(&mut g, &t);
+                if !se.ledgers.borrow().contains_key(&c) { self.ledgers_to(&mut g, &se, c); }
+                let mut print = port::Cells::new();
+                let (tn, td) = time_rational(&t.text);
+                {
+                    let mut l = se.ledgers.borrow_mut();
+                    let l = l.get_mut(&c).expect("a planned ledger");
+                    animate::am_print(&mut l.cells, tn, td, &mut print);
+                }
+                if let Some(p) = pictures.last_mut() {
+                    if p.2 == c && animate::am_same(&mut last, &mut print) == 1 { p.1 += 1; continue; }
+                }
+                pictures.push((i as usize, 1, c, t));
+                last = print;
+            }
+            let (mut rate, mut start, mut length) = (Vec::new(), Vec::new(), Vec::new());
+            crate::nome::vtseq::vs_rate_text(&mut plan, &mut rate);
+            crate::nome::vtseq::vs_start_text(&mut plan, &mut start);
+            crate::nome::vtseq::vs_duration_text(&mut plan, &mut length);
+            let text = |b: Vec<u8>| Time { text: String::from_utf8_lossy(&b).into_owned() };
+            let info = StreamInfo { width: w as u32, height: h as u32, fps: String::from_utf8_lossy(&rate).into_owned(),
+                start: text(start), duration: text(length), frames: count as usize, pictures: pictures.len(), dpi,
+                format, audio: Vec::new() };
+            drop(_scope);
+            SequencePlan { se, info, pictures, next: 0, history: port::FrameHistory::new(1) }
+        })
+    }
+
+    /// The plan's next picture, drawn, or None when it is done: the picture's
+    /// index, span and time, its pixels (premultiplied RGBA8) and damage.
+    pub fn next_picture(&self, p: &mut SequencePlan)
+        -> std::result::Result<Option<(usize, usize, Time, Vec<u8>, Option<Vec<RasterRect>>)>, Error> {
+        self.refused()?;
+        guarded(|| {
+            if p.next >= p.pictures.len() { return None; }
+            let (index, span, count, at) = p.pictures[p.next].clone();
+            let mut g = self.lock();
+            let se = p.se.clone();
+            let e = &se.e;
+            let _scope = e.scope();
+            p.history.frame += 1;
+            let _history = port::HistoryScope::enter(&mut p.history);
+            let mut tb = g.state_at(self, count);
+            let fixed = dom::node_count(&mut tb.nodes);
+            tb.anim = Some(self.run(&mut g, &se, count, &at, fixed, false));
+            let mut d = e.expand_built_with(tb, self.prepended, GenMemo::default());
+            if d.anim.as_ref().map_or(false, |r| r.missing) {
+                panic!("internal: a sequence frame's animation ledger was not planned");
+            }
+            d.render_owned = true;
+            d.resolve_unguarded(e);
+            let mut pr = e.project_unguarded(&mut d, se.m);
+            let mut out = e.emit_unguarded(&mut pr, &mut d);
+            drop(_history);
+            if out.len() >= 16 && i32::from_le_bytes([out[12], out[13], out[14], out[15]]) > 1 && !g.overflowed {
+                g.overflowed = true;
+                let mut line = Vec::new();
+                crate::nome::morph::vt_overflow(at.text.as_bytes(), &mut line);
+                g.diags.extend(parse_diagnostics(&line));
+            }
+            let (damage, from) = parse_raw_frame(&out, p.info.width, p.info.height);
+            let damage = if p.next == 0 { None } else { damage };
+            out.drain(..from);
+            out.truncate((p.info.width * p.info.height * 4) as usize);
+            p.next += 1;
+            Some((index, span, at, out, damage))
+        })
+    }
+
+    /// Renders `seq` and gives each picture to `each`, in order; an error
+    /// from `each` stops the sequence and is the answer.
+    pub fn frames<F>(&self, seq: &Sequence, settings: &HashMap<String, String>, mut each: F)
+        -> std::result::Result<(), Error>
+    where F: FnMut(&Picture<'_>) -> std::result::Result<(), Error> {
+        let mut plan = self.sequence(seq, settings, &["rgba8".to_string()])?;
+        let (w, h) = (plan.info.width, plan.info.height);
+        while let Some((index, span, time, pixels, damage)) = self.next_picture(&mut plan)? {
+            each(&Picture { index, span, time, width: w, height: h, pixels: &pixels, damage: damage.as_deref() })?;
+        }
+        Ok(())
+    }
+
+    /// Renders `seq` through `enc` into `out` and answers the bytes the
+    /// encoder says it wrote. An encoder error is `encoder-failed`.
+    pub fn encode(&self, seq: &Sequence, settings: &HashMap<String, String>, enc: &dyn Encoder,
+                  out: &mut dyn std::io::Write) -> std::result::Result<u64, Error> {
+        let name = enc.name();
+        let caps = enc.capabilities();
+        let failed = |e: String| Error::diagnosed(&format!("encoder-failed: the `{name}` encoder failed: {e}"));
+        let mut plan = self.sequence(seq, settings, &caps.formats)?;
+        let straight = crate::nome::vtenc::ve_straight(plan.info.format.name.as_bytes()) == 1;
+        let mut session = enc.open(&plan.info, out).map_err(&failed)?;
+        let i = &plan.info;
+        session.notice(&format!("{}x{} at {} fps, {} frames in {} pictures", i.width, i.height, i.fps, i.frames, i.pictures));
+        let (w, h) = (plan.info.width, plan.info.height);
+        while let Some((index, span, time, mut pixels, damage)) = self.next_picture(&mut plan)? {
+            if !caps.alpha { self.alpha_dropped(&pixels); }
+            if straight {
+                let mut s = Vec::with_capacity(pixels.len());
+                crate::nome::vtenc::ve_unpremultiply(&pixels, &mut s);
+                pixels = s;
+            }
+            session.frame(&Picture { index, span, time, width: w, height: h, pixels: &pixels, damage: damage.as_deref() }, out)
+                .map_err(&failed)?;
+        }
+        session.finish(out).map_err(&failed)
+    }
+
+    pub(crate) fn alpha_dropped(&self, px: &[u8]) {
+        let mut g = self.lock();
+        if g.alpha_noted { return; }
+        if px.chunks_exact(4).any(|p| p[3] != 255) {
+            g.alpha_noted = true;
+            g.diags.push(Diagnostic { name: "vt-alpha-dropped".into(), severity: "warning".into(),
+                message: "the encoder keeps no alpha, and a frame has transparency; it is composited as the encoder does".into(),
+                cue: String::new(), pointer: String::new(), line: 0, col: 0 });
+        }
+    }
+
+    /// A quality preset's output scale (VT-72) under the explicit settings:
+    /// `thumbnail` and `draft` pick a raster dpi unless `output-scale` or
+    /// `raster-dpi` is set.
+    fn preset_settings(&self, set: &HashMap<String, String>) -> HashMap<String, String> {
+        let mut out = set.clone();
+        if let Some(q) = set.get("quality") {
+            if !set.contains_key("output-scale") && !set.contains_key("raster-dpi") {
+                let code = crate::nome::settings::sk_quality_of(q.as_bytes());
+                if code >= 0 {
+                    out.insert("raster-dpi".into(), crate::nome::vtseq::vs_preset_dpi(code, self.width).to_string());
+                }
+            }
+        }
+        out
     }
 }

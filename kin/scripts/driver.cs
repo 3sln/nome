@@ -1711,7 +1711,7 @@ static class Driver {
 
     // VT1's `--stage=scene` (`bb vt`): see driver.go's sceneStage.
     static int SceneStage(string file, string baseUrl, string root, string timeline, string at,
-                          System.Collections.Generic.List<string[]> frame) {
+                          System.Collections.Generic.List<string[]> frame, string sequence) {
         var eng = Make(baseUrl, root);
         string tl = null;
         if (timeline != "") {
@@ -1755,9 +1755,29 @@ static class Driver {
                 Die("the batch's frame at " + times[i] + " is not render_frame's");
             Console.Out.Write("frame " + times[i] + " " + one.Length + " " + Fnv64(one) + "\n");
         }
+        if (sequence != "") SequenceStage(sc, set, sequence);
         // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
         Diags();
         return 0;
+    }
+
+    // VT5's part of `--stage=scene`: see driver.go's sequenceStage.
+    static void SequenceStage(Nome.Scene sc, System.Collections.Generic.Dictionary<string, string> set, string sequence) {
+        int at = sequence.IndexOf('@');
+        var seq = new Nome.Sequence(at < 0 ? sequence : sequence.Substring(0, at), at < 0 ? "" : sequence.Substring(at + 1));
+        var lines = new System.Collections.Generic.List<string>();
+        try { sc.Frames(seq, set, p => lines.Add("picture " + p.Index + " " + p.Span + " " + p.Time + " " + Fnv64(p.Pixels))); }
+        catch (Nome.NomeException ex) { Console.Out.Write("refused " + ex.Message + "\n"); return; }
+        foreach (var l in lines) Console.Out.Write(l + "\n");
+        foreach (var kind in new[] { "gif", "apng", "png" }) {
+            var ms = new System.IO.MemoryStream();
+            long n;
+            try { n = sc.Encode(seq, set, Nome.Encoders.Builtin(kind), ms); }
+            catch (Nome.NomeException ex) { Console.Out.Write("refused " + ex.Message + "\n"); return; }
+            var b = ms.ToArray();
+            if (n != b.Length) Die("the " + kind + " encoder says it wrote " + n + " bytes, the writer got " + b.Length);
+            Console.Out.Write("encode " + kind + " " + b.Length + " " + Fnv64(b) + "\n");
+        }
     }
 
     static int Main(string[] argv) {
@@ -1765,11 +1785,12 @@ static class Driver {
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
         System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        string stage = "", kind = "", baseUrl = "", root = "", file = "", timeline = "", atTimes = "";
+        string stage = "", kind = "", baseUrl = "", root = "", file = "", timeline = "", atTimes = "", sequence = "";
         var frameSet = new System.Collections.Generic.List<string[]>();
         foreach (var a in argv) {
             if (a.StartsWith("--timeline=")) timeline = a.Substring(11);
             else if (a.StartsWith("--at=")) atTimes = a.Substring(5);
+            else if (a.StartsWith("--sequence=")) sequence = a.Substring(11);
             else if (a.StartsWith("--frame-setting=")) {
                 string rest = a.Substring(16);
                 int i = rest.IndexOf('=');
@@ -1791,7 +1812,7 @@ static class Driver {
             return 0;
         }
         if (stage == "scene") {
-            return SceneStage(file, baseUrl, root, timeline, atTimes, frameSet);
+            return SceneStage(file, baseUrl, root, timeline, atTimes, frameSet, sequence);
         }
         if (stage == "render") {
             try { return Render(file, baseUrl, root); }

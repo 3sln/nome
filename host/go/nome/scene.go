@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"nome/animate"
+	"nome/emitfile"
 	"nome/morph"
 	"nome/port"
 	"nome/resources"
@@ -159,7 +160,17 @@ type Scene struct {
 	engines     map[string]*sceneEngine
 	// ends: each event group's count (`vt-group-ends`), ascending (VT3).
 	ends []int32
+	// alphaNoted: `vt-alpha-dropped` has been said (VT5).
+	alphaNoted bool
 }
+
+// What a frame engine emits: the config's output, a PNG (RenderFrame's
+// default), or a sequence's raw frames.
+const (
+	frameNone int32 = iota
+	framePNG
+	frameRaw
+)
 
 type sceneEngine struct {
 	e *Engine
@@ -307,7 +318,8 @@ func (s *Scene) due(t Time) int32 {
 // engineFor is the frame engine for one batch's settings (VT-26): the
 // scene's engine with those settings, the scene medium (`sk-scene`), the
 // frame's page and the output scale.
-func (s *Scene) engineFor(set map[string]string, format bool) *sceneEngine {
+func (s *Scene) engineFor(set map[string]string, format int32) *sceneEngine {
+	set = s.presetSettings(set)
 	names := make([]string, 0, len(set))
 	for n := range set {
 		names = append(names, n)
@@ -331,11 +343,15 @@ func (s *Scene) engineFor(set map[string]string, format bool) *sceneEngine {
 		port.CellsAppend(c.job, s.e.cfg.job, 0, port.CellsLen(s.e.cfg.job))
 	}
 	c.err = nil
-	if format {
+	if format == framePNG {
 		c.settings[settings.SkOutputFormat()] = 1
 	}
 	for _, n := range names {
 		c.setting(n, set[n])
+	}
+	// A SEQUENCE'S FRAMES ARE RAW PIXELS (VT-164), whatever output-format says.
+	if format == frameRaw {
+		c.settings[settings.SkOutputFormat()] = emitfile.EfFrameFormat()
 	}
 	// A FRAME'S TREE IS MORPHED BY THE SCENE, never again by `time`.
 	c.vtTime = ""
@@ -363,7 +379,7 @@ func (s *Scene) StateAt(t Time) (d *Document, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refused()
-	se := s.engineFor(nil, false)
+	se := s.engineFor(nil, frameNone)
 	count := s.due(t)
 	leave := se.e.cfg.execution.Enter()
 	defer leave()
@@ -408,7 +424,7 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 	if len(times) == 0 {
 		return nil
 	}
-	se := s.engineFor(settings, true)
+	se := s.engineFor(settings, framePNG)
 	byCount := map[int32][]int{}
 	var counts []int32
 	for i, t := range times {

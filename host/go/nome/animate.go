@@ -138,7 +138,7 @@ func (e *Engine) timeRun(t *TreeBuilder, prepended bool) *animRun {
 	if !s.has || s.refusal != "" {
 		return baseRun(at.text)
 	}
-	se := s.engineFor(nil, false)
+	se := s.engineFor(nil, frameNone)
 	count := s.due(at)
 	s.ledgersTo(se, s.prevCount(count))
 	return s.run(se, count, at, 0, false)

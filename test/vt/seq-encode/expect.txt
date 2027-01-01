@@ -1,0 +1,31 @@
+canonical 219 8e0daea54f8ad0a4
+frame 0s 4506 0ec456b7d15d5e30
+frame 0.5s 4664 7cd6d4324cbacfd4
+picture 0 1 0s 5094601096479325
+picture 1 1 1001/24000s c4278d587c5c8920
+picture 2 1 1001/12000s e2c39cf7b08bb7b8
+picture 3 1 0.125125s 845f4ad7dd3667c2
+picture 4 1 1001/6000s f22f619cc7e90fcd
+picture 5 1 1001/4800s 689cdc63cd79ac75
+picture 6 1 0.25025s 1141658137520c1f
+picture 7 1 7007/24000s 09b63c0c466b93a6
+picture 8 1 1001/3000s 9a3388e8e1ecf847
+picture 9 1 0.375375s cac72838bfa819f1
+picture 10 1 1001/2400s 880cac5267dd0131
+picture 11 1 11011/24000s 7f12f30f98aadd50
+picture 12 1 0.5005s bb9b601c16723ae5
+picture 13 1 13013/24000s f209510291e54a76
+picture 14 1 7007/12000s 4e5b2fbd407f965b
+picture 15 1 0.625625s b9b40fe99767b70c
+picture 16 1 1001/1500s 58043667fec7e167
+picture 17 1 17017/24000s 4f7b125434bd4259
+picture 18 1 0.75075s 6ebbb6b26a012de0
+picture 19 1 19019/24000s b8fdfceade2a26bd
+picture 20 1 1001/1200s 591107ac72680d70
+picture 21 1 0.875875s e52d9a65975fa9ed
+picture 22 1 11011/12000s 8c91d061d9664e4f
+picture 23 1 23023/24000s bbc6dda976d3b442
+encode gif 161846 d8cfd9eaab5e7c95
+encode apng 96853 0123ef7c94ffe99f
+encode png 117242 61a8e9b49958bad3
+diag warning vt-alpha-dropped   0 0 the encoder keeps no alpha, and a frame has transparency; it is composited as the encoder does

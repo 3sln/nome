@@ -664,6 +664,11 @@ export class Nome {
     try { return new Time(this.#saidScene(this.#x.nome_time_frames(index, p, n))); } finally { this._free(p, n); }
   }
 
+  // VT5: one of nome's kin encoders -- `gif`, `apng` or `png` (a PNG
+  // datastream a sequence frame) -- as an Encoder `scene.encode` takes; the
+  // bytes are every host's.
+  builtinEncoder(name) { return builtinEncoder(this, this.#x, String(name)); }
+
   #saidScene(n) {
     if (n === -2) throw sceneError(this, this.#x);
     return this.#said(n);
@@ -2150,6 +2155,87 @@ export class Scene {
     throw kinded("nome: the batch answered no frame", "internal");
   }
 
+  /**
+   * VT5: the frame sequence `seq` (`{ range: "A..B", fps: "24000/1001" }`,
+   * either may be empty) as an async iterator of pictures `{ index, span,
+   * time, width, height, pixels, damage }` (premultiplied RGBA8), each drawn
+   * as the next frame of one chain, so only what changed is redrawn. `info`
+   * (the stream information) is the iterator's first value when `withInfo`.
+   */
+  sequence(seq = {}, settings = {}, options = {}) { return this._sequence(seq, settings, options); }
+
+  async *_sequence(seq, settings, { signal, formats = ["rgba8"], withInfo = false } = {}) {
+    const h = this._handle();
+    if (this._busy) throw kinded("vt-busy: a scene renders one batch at a time; finish or leave the other loop first", "refused", "vt-busy");
+    const nome = this._nome, x = this._x;
+    const parts = [String(seq.range ?? ""), String(seq.fps ?? ""), settingLines(nome, settings), formats.join("\n")].map((v) => nome._send(v));
+    let plan;
+    try {
+      plan = sceneCall(nome, x, () => x.nome_scene_sequence(h, ...parts.flat()));
+    } finally {
+      for (const [p, n] of parts) nome._free(p, n);
+    }
+    this._busy = true;
+    try {
+      const info = JSON.parse(nome._said(x.nome_scene_sequence_info(plan)));
+      info.start = new Time(info.start);
+      info.duration = new Time(info.duration);
+      if (withInfo) yield info;
+      for (;;) {
+        signal?.throwIfAborted();
+        const n = nome._guardCall(() => x.nome_scene_sequence_next(plan));
+        if (n === -3) return;
+        if (n === -4) {
+          if (await supplyWanted(this._engine, { _h: this._load }) === 0)
+            throw kinded("nome: a frame wanted resources and named none", "internal");
+          continue;
+        }
+        if (n === -2) throw sceneError(nome, x);
+        if (n < 0) throw kinded("nome: the sequence has been dropped", "internal");
+        const pixels = new Uint8Array(x.memory.buffer, x.nome_result_ptr(), n).slice();
+        const meta = JSON.parse(nome._said(x.nome_scene_sequence_picture(plan)));
+        yield { index: meta.index, span: meta.span, time: new Time(meta.time), width: info.width, height: info.height,
+                pixels, damage: meta.damage };
+      }
+    } finally {
+      this._busy = false;
+      if (!nome.dead) x.nome_scene_sequence_drop(plan);
+    }
+  }
+
+  /**
+   * VT5: renders `seq` through `encoder` (`nome.builtinEncoder("gif")`, or
+   * your own) and hands its bytes to `write`; resolves to the bytes the
+   * encoder says it wrote. An encoder's error is `encoder-failed`.
+   */
+  async encode(seq, settings, encoder, write, options = {}) {
+    if (!encoder) throw kinded("vt-encoder-required: a sequence needs an encoder; a library never picks one (nome.builtinEncoder names nome's)", "refused", "vt-encoder-required");
+    const nome = this._nome, x = this._x;
+    const caps = encoder.capabilities ?? { formats: ["rgba8"], alpha: true };
+    const failed = (e) => kinded(`encoder-failed: the \`${encoder.name}\` encoder failed: ${e?.message ?? e}`, "refused", "encoder-failed");
+    let session = null, straight = false;
+    for await (const v of this.sequence(seq, settings, { ...options, formats: caps.formats, withInfo: true })) {
+      if (session === null) {
+        straight = v.format.name === "rgba8-straight";
+        try { session = await encoder.open(v, write); } catch (e) { throw failed(e); }
+        if (!session) throw failed("open answered no session");
+        try { await session.notice?.(`${v.width}x${v.height} at ${v.fps} fps, ${v.frames} frames in ${v.pictures} pictures`); } catch (e) { throw failed(e); }
+        continue;
+      }
+      if (!caps.alpha) {
+        const [p, n] = nome._send(v.pixels);
+        try { x.nome_scene_alpha_dropped(this._handle(), p, n); } finally { nome._free(p, n); }
+      }
+      if (straight) {
+        const [p, n] = nome._send(v.pixels);
+        try { v.pixels = new Uint8Array(x.memory.buffer, x.nome_result_ptr(), nome._guardCall(() => x.nome_unpremultiply(p, n))).slice(); }
+        finally { nome._free(p, n); }
+      }
+      try { await session.frame(v); } catch (e) { throw failed(e); }
+    }
+    try { return await session.finish(); } catch (e) { throw failed(e); }
+  }
+
   // A scene is dropped explicitly, as a document is.
   drop() {
     if (this._h >= 0 && !this._nome.dead) {
@@ -2158,6 +2244,58 @@ export class Scene {
     }
     this._h = -1;
   }
+}
+
+// --- SEQUENCES AND ENCODERS (VT5; SPEC-VT 5) ----------------------------------
+//
+// An Encoder is a JavaScript object: `{ name, capabilities: { formats, alpha },
+// open(info, write) -> { frame(picture), finish(), notice?(sentence) } }`, any
+// of whose methods may be async; `write(bytes)` is the caller's sink. A
+// sequence is stepped through the module (`nome_scene_sequence*`), so the
+// encoder is called from here, one picture at a time and awaited, which is
+// the backpressure: nothing is drawn ahead of what the encoder took.
+
+function builtinEncoder(nome, x, name) {
+  const [np, nn] = nome._send(name);
+  const kind = (() => { try { return x.nome_encoder_open(np, nn, 1, 1, 1, 1, 1, 0); } finally { nome._free(np, nn); } })();
+  if (kind === -2) throw sceneError(nome, x);
+  x.nome_encoder_drop(kind);
+  const bytesOf = (n) => {
+    if (n === -2) throw sceneError(nome, x);
+    if (n < 0) throw kinded("nome: the encoder has been dropped", "internal");
+    return new Uint8Array(x.memory.buffer, x.nome_result_ptr(), n).slice();
+  };
+  return {
+    name,
+    capabilities: { formats: ["rgba8"], alpha: name !== "gif" },
+    async open(info, write) {
+      const [fn, fd] = String(info.fps).split("/").map(Number);
+      const [p, n] = nome._send(name);
+      let h;
+      try { h = nome._guardCall(() => x.nome_encoder_open(p, n, info.width, info.height, fn, fd ?? 1, info.pictures, info.dpi)); }
+      finally { nome._free(p, n); }
+      if (h === -2) throw sceneError(nome, x);
+      let written = 0;
+      const put = async (b) => { written += b.length; if (b.length) await write(b); };
+      await put(bytesOf(x.nome_result_len()));
+      return {
+        async frame(pic) {
+          const d = pic.damage == null ? [-1] : [pic.damage.length, ...pic.damage.flat()];
+          const words = new Uint8Array(new Int32Array(d).buffer);
+          const [pp, pn] = nome._send(pic.pixels);
+          const [dp, dn] = nome._send(words);
+          let r;
+          try { r = nome._guardCall(() => x.nome_encoder_frame(h, pic.index, pic.span, pp, pn, dp, dn)); }
+          finally { nome._free(pp, pn); nome._free(dp, dn); }
+          await put(bytesOf(r));
+        },
+        async finish() {
+          await put(bytesOf(nome._guardCall(() => x.nome_encoder_finish(h))));
+          return written;
+        },
+      };
+    },
+  };
 }
 
 // --- PACK REQUESTS (B15, D1462) ------------------------------------------------

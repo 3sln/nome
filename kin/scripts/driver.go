@@ -99,6 +99,11 @@ type opts struct {
 	timeline string
 	at       string
 	frame    [][2]string
+	// VT5: `--sequence=<range>@<fps>` (either may be empty) encodes the
+	// scene's sequence with every built-in encoder; `--encode-out=<prefix>`
+	// also writes <prefix>.gif, .apng and .png for `vtdecode.py`.
+	sequence  string
+	encodeOut string
 }
 
 func die(msg string) {
@@ -144,6 +149,10 @@ func parseArgs(argv []string) opts {
 			o.timeline = a[11:]
 		case strings.HasPrefix(a, "--at="):
 			o.at = a[5:]
+		case strings.HasPrefix(a, "--sequence="):
+			o.sequence = a[11:]
+		case strings.HasPrefix(a, "--encode-out="):
+			o.encodeOut = a[13:]
 		case strings.HasPrefix(a, "--frame-setting="):
 			rest := a[16:]
 			i := strings.Index(rest, "=")
@@ -3429,6 +3438,69 @@ func sceneStage(eng *nomeapi.Engine, src string, o opts) {
 			die("the batch's frame at " + t.String() + " is not render_frame's")
 		}
 		fmt.Printf("frame %s %d %s\n", t.String(), len(one), fnv64(one))
+	}
+	if o.sequence != "" {
+		sequenceStage(sc, set, o)
+	}
+}
+
+// sequenceStage is VT5's part of `--stage=scene`: the sequence's pictures
+// (`picture INDEX SPAN TIME FNV` of the premultiplied pixels) and each
+// built-in encoder's file (`encode KIND LEN FNV`). And two checks that die:
+// every picture of the PNG sequence -- drawn as the next frame of a chain,
+// so only its changed regions redrawn -- is the PNG `render_frame` makes of
+// its time, byte for byte; and an encoder that fails is `encoder-failed`.
+func sequenceStage(sc *nomeapi.Scene, set map[string]string, o opts) {
+	rng, fps, _ := strings.Cut(o.sequence, "@")
+	seq := nomeapi.Sequence{Range: rng, Fps: fps}
+	var pics []nomeapi.Picture
+	if err := sc.Frames(seq, set, func(p nomeapi.Picture) error {
+		p.Pixels = bytes.Clone(p.Pixels)
+		pics = append(pics, p)
+		return nil
+	}); err != nil {
+		fmt.Printf("refused %s\n", err.Error())
+		return
+	}
+	for _, p := range pics {
+		fmt.Printf("picture %d %d %s %s\n", p.Index, p.Span, p.Time.String(), fnv64(p.Pixels))
+	}
+	for _, kind := range []string{"gif", "apng", "png"} {
+		enc := mustNome(nomeapi.BuiltinEncoder(kind))
+		var buf bytes.Buffer
+		n, err := sc.Encode(seq, set, enc, &buf)
+		if err != nil {
+			fmt.Printf("refused %s\n", err.Error())
+			return
+		}
+		if n != int64(buf.Len()) {
+			die(fmt.Sprintf("the %s encoder says it wrote %d bytes, the writer got %d", kind, n, buf.Len()))
+		}
+		fmt.Printf("encode %s %d %s\n", kind, buf.Len(), fnv64(buf.Bytes()))
+		if o.encodeOut != "" {
+			if err := os.WriteFile(o.encodeOut+"."+kind, buf.Bytes(), 0o644); err != nil {
+				die(err.Error())
+			}
+		}
+		if kind != "png" {
+			continue
+		}
+		// THE CHANGED-REGION REDRAW IS EXACT: datastream k is frame k.
+		rest := buf.Bytes()
+		k := 0
+		for _, p := range pics {
+			one := mustNome(sc.RenderFrame(p.Time, set))
+			for j := 0; j < p.Span; j++ {
+				if !bytes.HasPrefix(rest, one) {
+					die(fmt.Sprintf("sequence frame %d (%s) is not render_frame's PNG of its time", k, p.Time.String()))
+				}
+				rest = rest[len(one):]
+				k++
+			}
+		}
+		if len(rest) != 0 {
+			die("the PNG sequence has bytes after its last frame")
+		}
 	}
 }
 

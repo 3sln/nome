@@ -7,6 +7,7 @@ mod rows;
 mod exec;
 mod expander;
 mod json;
+mod sequence;
 use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
 
 /// An engine error as the CLI prints it: its sentence (D1484; `main` adds `nome: `).
@@ -14,7 +15,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome input.html --timeline T.json -o out.gif|out.apng|frames/%05d.png|out.mp4 [--fps RATE] [--range A..B] [--size WxH|--output-scale S] [--quality thumbnail|draft|preview|review|master] [--encoder exec:[\"PROGRAM\",\"ARG\",...]]\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -243,6 +244,36 @@ fn render_frame(cfg: &Config, source: &Input, timeline: Option<PathBuf>, at: Opt
     fs::write(output, frame).map_err(|e| format!("{}: {e}", output.display()))
 }
 
+/// A sequence's settings: `--size`/`--output-scale` and `--quality`.
+fn scene_settings(size: Option<String>, quality: Option<String>) -> std::collections::HashMap<String, String> {
+    let mut set = std::collections::HashMap::new();
+    if let Some(s) = size { set.insert("output-scale".to_string(), s); }
+    if let Some(q) = quality { set.insert("quality".to_string(), q); }
+    set
+}
+
+/// A scene's frame sequence (VT5): `sequence::run` over the scene the
+/// timeline (else the document's own script) makes.
+fn render_sequence(cfg: &Config, source: &Input, timeline: Option<PathBuf>, opts: sequence::Options,
+                   output: &std::path::Path) -> Result<(), String> {
+    let Input::Html(html) = source else { return Err("a sequence renders an HTML document's scene".into()) };
+    if sequence::is_video(output) && opts.encoder.is_none() {
+        return Err(format!("vt-encoder-required: nome ships no video encoder, so -o {} needs --encoder exec:[\"PROGRAM\",...] (ffmpeg reads the frames as -f rawvideo -pix_fmt rgba -s {{width}}x{{height}} -r {{fps}} -i -); or write .gif, .apng or frames/%05d.png",
+            output.display()));
+    }
+    let text = match &timeline {
+        Some(p) => Some(fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?),
+        None => None,
+    };
+    let engine = Engine::new(cfg);
+    let scene = engine.scene(html, text.as_deref()).map_err(said)?;
+    let result = sequence::run(&scene, opts, output);
+    for d in scene.diagnostics() {
+        if d.severity != "error" { eprintln!("nome: {}: {}: {}", d.severity, d.name, d.message); }
+    }
+    result
+}
+
 const TIMELINE_USAGE: &str = "nome timeline check TIMELINE.json [--html DOC.html] [--strict]   the timeline's diagnostics (FILE:LINE:COL: severity: name: message); exit 1 on an error
 nome timeline fmt TIMELINE.json [-w]                               the canonical form, to stdout or (-w) back into the file";
 
@@ -369,11 +400,18 @@ fn run() -> Result<(), String> {
     // VT1: `--timeline FILE --at TIME [--size WxH]` renders frame TIME of
     // the scene (the timeline given, else the document's own script).
     let (mut timeline, mut scene_at, mut scene_size): (Option<PathBuf>, Option<String>, Option<String>) = (None, None, None);
+    // VT5: a frame sequence (`-o out.gif|out.apng|frames/%05d.png`, or a
+    // video container through `--encoder exec:[...]`).
+    let (mut seq_fps, mut seq_range, mut seq_quality, mut seq_encoder): (Option<String>, Option<String>, Option<String>, Option<Vec<String>>) = (None, None, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--timeline" => timeline = Some(PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?)),
             "--at" => scene_at = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
-            "--size" => scene_size = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
+            "--size" | "--output-scale" => scene_size = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
+            "--fps" => seq_fps = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
+            "--range" => seq_range = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
+            "--quality" => seq_quality = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
+            "--encoder" => seq_encoder = Some(sequence::parse_encoder(&args.next().ok_or_else(|| format!("{arg} requires a value"))?)?),
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             // BG3b (D1706): a custom element's shadow root from rows (SPEC
             // 2.0.5); --rows-format, --row-template and --frame modify the
@@ -628,6 +666,12 @@ fn run() -> Result<(), String> {
     }
     rows::register(&mut cfg, &generators);
     expander::register(&mut cfg, &expanders);
+    let sequence_asked = seq_fps.is_some() || seq_range.is_some() || seq_encoder.is_some() || sequence::wants_sequence(&output);
+    if sequence_asked && scene_at.is_none() {
+        return render_sequence(&cfg, &source, timeline, sequence::Options { fps: seq_fps, range: seq_range,
+            encoder: seq_encoder, settings: scene_settings(scene_size, seq_quality) }, &output);
+    }
+    if let Some(q) = &seq_quality { cfg.setting("quality", q).map_err(said)?; }
     if timeline.is_some() || scene_at.is_some() || scene_size.is_some() {
         return render_frame(&cfg, &source, timeline, scene_at, scene_size, &output);
     }

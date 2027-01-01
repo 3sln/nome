@@ -45,6 +45,58 @@ public class Main {
         }
     }
 
+    // VT5: the Encoder port's contract (limits.go's encoderScenario).
+    static final String ENCODER_DOC = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":[\n"
+        + " {\"id\":\"a\",\"at\":\"0.5s\",\"op\":\"class\",\"target\":\"#b\",\"add\":\"on\"},\n"
+        + " {\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>\n"
+        + " <style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>";
+
+    static final class ProbeEncoder implements Encoder, Encoder.Session {
+        final boolean failOpen; final int failAt;
+        int next, frames, finished; boolean order;
+        ProbeEncoder(boolean failOpen, int failAt) { this.failOpen = failOpen; this.failAt = failAt; }
+        public String name() { return "probe"; }
+        public Encoder.Capabilities capabilities() { return new Encoder.Capabilities(java.util.List.of("rgba8"), true); }
+        public Encoder.Session open(Encoder.StreamInfo info, java.io.OutputStream out) throws Exception {
+            if (failOpen) throw new java.io.IOException("no codec");
+            frames = info.frames; order = true; return this;
+        }
+        public void frame(Encoder.Picture p) throws Exception {
+            if (p.index != next || p.span < 1 || p.pixels.length != p.width * p.height * 4) order = false;
+            next = p.index + p.span;
+            if (failAt >= 0 && p.index >= failAt) throw new java.io.IOException("disk full");
+        }
+        public long finish() { finished++; return 0; }
+    }
+
+    static byte[] encodeGif(Scene sc) {
+        var b = new java.io.ByteArrayOutputStream();
+        try { sc.encode(new Sequence("", ""), null, Encoder.builtin("gif"), b); }
+        catch (NomeException x) { return x.getMessage().getBytes(java.nio.charset.StandardCharsets.UTF_8); }
+        return b.toByteArray();
+    }
+
+    static String encoder() {
+        var out = new java.util.ArrayList<String>();
+        var seq = new Sequence("", "");
+        var sink = java.io.OutputStream.nullOutputStream();
+        Scene sc = new Engine(Engine.newConfig()).scene(ENCODER_DOC);
+        byte[] first = encodeGif(sc);
+        out.add(sinkWord(() -> sc.encode(seq, null, new ProbeEncoder(true, -1), sink)));
+        out.add(sinkWord(() -> sc.encode(seq, null, new ProbeEncoder(false, 7), sink)));
+        Scene limited = new Engine(Engine.newConfig().limit("frames", 5)).scene(ENCODER_DOC);
+        var p = new ProbeEncoder(false, -1);
+        String w = sinkWord(() -> limited.encode(seq, null, p, sink));
+        out.add(p.next == 0 ? w : "framed-past-the-limit(" + p.next + ")");
+        Scene wide = new Engine(Engine.newConfig().threads(4)).scene(ENCODER_DOC);
+        var q = new ProbeEncoder(false, -1);
+        String qw = sinkWord(() -> wide.encode(seq, null, q, sink));
+        if (qw.equals("no-error") && q.order && q.next == q.frames && q.frames == 20 && q.finished == 1) out.add("serial");
+        else out.add("not-serial(" + qw + " order=" + q.order + " next=" + q.next + " frames=" + q.frames + " finished=" + q.finished + ")");
+        out.add(java.util.Arrays.equals(encodeGif(sc), first) && java.util.Arrays.equals(encodeGif(wide), first) && first.length > 100 ? "reused" : "not-reused");
+        return String.join(" ", out);
+    }
+
     static String sinkWord(Body body) {
         try { body.run(); return "no-error"; } catch (NomeException x) { return x.kind() + ":" + x.name(); }
     }
@@ -534,6 +586,15 @@ public class Main {
                 break;
             case "sink":
                 msg = sink();
+                break;
+            case "encoder":
+                msg = encoder();
+                break;
+            case "frames":
+                try {
+                    new Engine(Engine.newConfig()).scene(ENCODER_DOC).frames(new Sequence("", ""), null, p -> {});
+                    msg = "no breach";
+                } catch (NomeException x) { msg = x.getMessage(); }
                 break;
             case "held-spill":
                 msg = heldSpill(args[1]);

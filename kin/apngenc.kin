@@ -1,0 +1,240 @@
+;; VT5: `nome.apngenc`, the built-in APNG and PNG-sequence encoders (design
+;; §7.2, VT-162).
+;;
+;; APNG is PNG (vendored: test/png/png-3.html, whose third edition includes
+;; APNG's `acTL`, `fcTL` and `fdAT`) around `nome.png`'s writer: the same
+;; signature, IHDR and colour chunks, the same filter heuristic and the same
+;; deflater, so a frame of an APNG decodes to exactly the pixels of that
+;; frame's PNG. Like the GIF encoder it is a stream of three calls, and kin's,
+;; so the bytes are the same on every host.
+;;
+;; WHAT IS DECIDED HERE:
+;;
+;;   * 8-bit RGBA, lossless: pixels are un-premultiplied by `pn-scanline`'s
+;;     rule (transparent and opaque pixels as they are).
+;;   * THE FIRST PICTURE IS THE DEFAULT IMAGE (its `fcTL` before `IDAT`), so
+;;     a reader without APNG shows frame 0.
+;;   * EVERY LATER PICTURE IS ITS CHANGED RECTANGLE: the bounding box of the
+;;     pixels that differ from the canvas (searched only inside the damage
+;;     the raster port proved, VT-105), at least 1x1. Dispose op NONE always,
+;;     so the canvas is the previous frame. Blend op OVER when every changed
+;;     pixel is opaque -- the unchanged ones are then written transparent,
+;;     which deflates better -- else SOURCE with the rectangle's pixels.
+;;   * DELAYS exactly k*D/N when both terms fit 16 bits, else the cumulative
+;;     rounding of `vs-apng-delay`; `acTL` counts the pictures the stream was
+;;     opened for, and `an-finish` refuses a stream that got another number.
+;;
+;; THE PNG SEQUENCE (`pq-...`) writes one PNG datastream a frame, exactly
+;; `pn-encode`'s bytes at the stream's dpi -- what `render_frame` answers for
+;; that time -- once for every frame a picture spans, one after another as a
+;; multi-page PNG output is.
+(ns nome.apngenc
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells i64 i32 bytes-push]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop
+                               cells-fill cells-append cells-swap]]
+            [nome.surface :refer [su-unpremul]]
+            [nome.png :refer [pn-be32 pn-chunk pn-signature pn-ihdr pn-srgb pn-gama pn-chrm pn-phys
+                              pn-row pn-encode]]
+            [nome.deflate :refer [dz-zlib]]
+            [nome.vtseq :refer [vs-apng-delay]]
+            [kin.lang :refer [defdata defn return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(defn ^I32 a-w [] (return 0))
+(defn ^I32 a-h [] (return 1))
+(defn ^I32 a-fps-n [] (return 2))
+(defn ^I32 a-fps-d [] (return 3))
+(defn ^I32 a-pictures [] (return 4))
+(defn ^I32 a-received [] (return 5))
+(defn ^I32 a-next [] (return 6))
+(defn ^I32 a-seq [] (return 7))
+(defn ^I32 a-dpi [] (return 8))
+(defn ^I32 a-head [] (return 12))
+
+(defdata an-phrases
+  :emitter nome.lang/phrases
+  :data ["encoder-failed: an APNG needs a width, a height and at least one frame."
+         "encoder-failed: a frame's pixels are not width x height x 4 bytes."
+         "encoder-failed: frames must arrive in order, each after the last one's span."
+         "encoder-failed: the APNG was opened for another number of frames than it was given."]
+  :accessors {^I32 an-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 say [^:mut ^Bytes refusal ^I32 k]
+  (let [^I32 start (an-phrase-at 0 (+ 1 (* k 2))) ^I32 n (an-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push refusal (an-phrase-at 0 (+ start i))) (set i (+ i 1)))))
+  (return -1))
+
+(defn ^I32 packed [^Blob px ^I32 i]
+  (comment "Premultiplied pixel `i` in one cell: r + 256 g + 65536 b + 2^24")
+  (comment "(a - 128), so all 32 bits fit a signed cell and two pixels are")
+  (comment "equal exactly when their cells are.")
+  (let [^I32 at (* i 4)]
+    (return (+ (+ (blob-u8 px at) (* 256 (blob-u8 px (+ at 1))))
+               (+ (* 65536 (blob-u8 px (+ at 2))) (* 16777216 (- (blob-u8 px (+ at 3)) 128)))))))
+
+(defn ^I32 straight [^Blob px ^I32 i ^I32 c]
+  (comment "Channel `c` of pixel `i` un-premultiplied, `pn-scanline`'s rule.")
+  (let [^I32 a (blob-u8 px (+ (* i 4) 3)) ^I32 v (blob-u8 px (+ (* i 4) c))]
+    (if (or (== c 3) (or (== a 0) (== a 255))) (return v))
+    (return (su-unpremul v a))))
+
+(defn ^I32 an-rows [^Blob px ^I32 w ^I32 x0 ^I32 y0 ^I32 rw ^I32 rh ^I32 over ^Cells canvas ^I32 base
+                    ^:mut ^Cells zout]
+  (comment "Rectangle [x0, x0+rw) x [y0, y0+rh) of `px` filtered and")
+  (comment "deflated into `zout`; with `over` 1 an unchanged pixel (equal to")
+  (comment "`canvas` at `base`) is written transparent black.")
+  (let [^Cells raw (new-cells) ^Cells cur (new-cells) ^Cells prev (new-cells) ^:mut ^I32 y y0]
+    (while (< y (+ y0 rh))
+      (do (cells-drop cur 0)
+          (let [^:mut ^I32 x x0]
+            (while (< x (+ x0 rw))
+              (let [^I32 i (+ (* y w) x)]
+                (if (and (== over 1) (== (packed px i) (cells-at canvas (+ base i))))
+                  (do (cells-push cur 0) (cells-push cur 0) (cells-push cur 0) (cells-push cur 0))
+                  (do (cells-push cur (straight px i 0)) (cells-push cur (straight px i 1))
+                      (cells-push cur (straight px i 2)) (cells-push cur (straight px i 3))))
+                (set x (+ x 1)))))
+          (pn-row cur prev raw)
+          (cells-swap cur prev)
+          (set y (+ y 1))))
+    (dz-zlib raw zout (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)))
+  (return 0))
+
+(defn ^:pub ^I32 an-open [^:mut ^Cells st ^I32 w ^I32 h ^I32 fps-n ^I32 fps-d ^I32 pictures ^I32 dpi
+                          ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (comment "An APNG of `pictures` frames, `w` by `h`, at fps-n/fps-d: state")
+  (comment "into `st`, the chunks before the first frame into `out`.")
+  (cells-drop out 0)
+  (if (or (<= w 0) (or (<= h 0) (< pictures 1))) (return (say refusal 0)))
+  (cells-drop st 0)
+  (cells-fill st (a-head) 0)
+  (cells-set st (a-w) w) (cells-set st (a-h) h)
+  (cells-set st (a-fps-n) fps-n) (cells-set st (a-fps-d) fps-d)
+  (cells-set st (a-pictures) pictures) (cells-set st (a-dpi) dpi)
+  (cells-fill st (* w h) 0)
+  (let [^Cells body (new-cells)]
+    (pn-signature out)
+    (pn-ihdr body w h) (pn-chunk out 73 72 68 82 body)
+    (pn-srgb body) (pn-chunk out 115 82 71 66 body)
+    (pn-gama body) (pn-chunk out 103 65 77 65 body)
+    (pn-chrm body) (pn-chunk out 99 72 82 77 body)
+    (if (> dpi 0) (do (pn-phys body dpi) (pn-chunk out 112 72 89 115 body)))
+    (comment "acTL: the frame count and 0 plays, forever.")
+    (cells-drop body 0)
+    (pn-be32 body (i64 pictures)) (pn-be32 body (i64 0))
+    (pn-chunk out 97 99 84 76 body))
+  (return 0))
+
+(defn ^I32 an-fctl [^:mut ^Cells out ^:mut ^Cells st ^I32 rw ^I32 rh ^I32 x0 ^I32 y0 ^Cells delay ^I32 blend]
+  (let [^Cells body (new-cells)]
+    (pn-be32 body (i64 (cells-at st (a-seq))))
+    (pn-be32 body (i64 rw)) (pn-be32 body (i64 rh))
+    (pn-be32 body (i64 x0)) (pn-be32 body (i64 y0))
+    (cells-push body (quot (cells-at delay 0) 256)) (cells-push body (rem (cells-at delay 0) 256))
+    (cells-push body (quot (cells-at delay 1) 256)) (cells-push body (rem (cells-at delay 1) 256))
+    (cells-push body 0)
+    (cells-push body blend)
+    (pn-chunk out 102 99 84 76 body)
+    (cells-set st (a-seq) (+ (cells-at st (a-seq)) 1)))
+  (return 0))
+
+(defn ^:pub ^I32 an-frame [^:mut ^Cells st ^I32 index ^I32 span ^Blob px ^Cells damage
+                           ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (comment "Picture `index` shown for `span` frames (premultiplied RGBA8")
+  (comment "`px`; `damage` [count, x0 y0 x1 y1 ...], count -1 unknown):")
+  (comment "its `fcTL` and its data into `out`. 0, or -1.")
+  (cells-drop out 0)
+  (let [^I32 w (cells-at st (a-w)) ^I32 h (cells-at st (a-h)) ^I32 n (* w h) ^I32 base (a-head)
+        ^Cells delay (new-cells) ^Cells zout (new-cells)]
+    (if (!= (blob-len px) (* n 4)) (return (say refusal 1)))
+    (if (or (!= index (cells-at st (a-next))) (< span 1)) (return (say refusal 2)))
+    (if (>= (cells-at st (a-received)) (cells-at st (a-pictures))) (return (say refusal 3)))
+    (cells-set st (a-next) (+ index span))
+    (vs-apng-delay (cells-at st (a-fps-n)) (cells-at st (a-fps-d)) index span delay)
+    (if (== (cells-at st (a-received)) 0)
+      (do (an-fctl out st w h 0 0 delay 0)
+          (an-rows px w 0 0 w h 0 st base zout)
+          (pn-chunk out 73 68 65 84 zout)
+          (let [^:mut ^I32 i 0]
+            (while (< i n) (do (cells-set st (+ base i) (packed px i)) (set i (+ i 1))))))
+      (let [^:mut ^I32 x0 w ^:mut ^I32 y0 h ^:mut ^I32 x1 0 ^:mut ^I32 y1 0
+            ^:mut ^I32 bx0 0 ^:mut ^I32 by0 0 ^:mut ^I32 bx1 w ^:mut ^I32 by1 h ^:mut ^I32 opaque 1]
+        (comment "THE SEARCH WINDOW: the damage's bounding box, or the canvas.")
+        (if (and (>= (cells-len damage) 1) (and (>= (cells-at damage 0) 0)
+                 (>= (cells-len damage) (+ 1 (* 4 (cells-at damage 0))))))
+          (do (set bx0 w) (set by0 h) (set bx1 0) (set by1 0)
+              (let [^:mut ^I32 k 0]
+                (while (< k (cells-at damage 0))
+                  (let [^I32 at (+ 1 (* k 4))]
+                    (if (< (cells-at damage at) bx0) (set bx0 (cells-at damage at)))
+                    (if (< (cells-at damage (+ at 1)) by0) (set by0 (cells-at damage (+ at 1))))
+                    (if (> (cells-at damage (+ at 2)) bx1) (set bx1 (cells-at damage (+ at 2))))
+                    (if (> (cells-at damage (+ at 3)) by1) (set by1 (cells-at damage (+ at 3))))
+                    (set k (+ k 1)))))
+              (if (< bx0 0) (set bx0 0)) (if (< by0 0) (set by0 0))
+              (if (> bx1 w) (set bx1 w)) (if (> by1 h) (set by1 h))))
+        (let [^:mut ^I32 yf by0]
+          (while (< yf by1)
+            (let [^:mut ^I32 xf bx0]
+              (while (< xf bx1)
+                (let [^I32 i2 (+ (* yf w) xf)]
+                  (if (!= (packed px i2) (cells-at st (+ base i2)))
+                    (do (if (< xf x0) (set x0 xf)) (if (>= xf x1) (set x1 (+ xf 1)))
+                        (if (< yf y0) (set y0 yf)) (if (>= yf y1) (set y1 (+ yf 1)))
+                        (if (!= (blob-u8 px (+ (* i2 4) 3)) 255) (set opaque 0))))
+                  (set xf (+ xf 1))))
+              (set yf (+ yf 1)))))
+        (if (>= x0 x1)
+          (do (set x0 0) (set y0 0) (set x1 1) (set y1 1) (set opaque 0)))
+        (an-fctl out st (- x1 x0) (- y1 y0) x0 y0 delay opaque)
+        (an-rows px w x0 y0 (- x1 x0) (- y1 y0) opaque st base zout)
+        (let [^Cells body (new-cells)]
+          (pn-be32 body (i64 (cells-at st (a-seq))))
+          (cells-append body zout 0 (cells-len zout))
+          (pn-chunk out 102 100 65 84 body)
+          (cells-set st (a-seq) (+ (cells-at st (a-seq)) 1)))
+        (let [^:mut ^I32 ys y0]
+          (while (< ys y1)
+            (let [^:mut ^I32 xs x0]
+              (while (< xs x1)
+                (do (cells-set st (+ base (+ (* ys w) xs)) (packed px (+ (* ys w) xs)))
+                    (set xs (+ xs 1))))
+              (set ys (+ ys 1)))))))
+    (cells-set st (a-received) (+ (cells-at st (a-received)) 1)))
+  (return 0))
+
+(defn ^:pub ^I32 an-finish [^:mut ^Cells st ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (comment "IEND into `out`; -1 when the stream got another number of")
+  (comment "pictures than `acTL` says.")
+  (cells-drop out 0)
+  (if (!= (cells-at st (a-received)) (cells-at st (a-pictures))) (return (say refusal 3)))
+  (let [^Cells body (new-cells)]
+    (pn-chunk out 73 69 78 68 body))
+  (return 0))
+
+;; ------------------------------------------------------------ the PNG sequence
+
+(defn ^:pub ^I32 pq-open [^:mut ^Cells st ^I32 w ^I32 h ^I32 dpi ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (cells-drop out 0)
+  (if (or (<= w 0) (<= h 0)) (return (say refusal 0)))
+  (cells-drop st 0)
+  (cells-fill st (a-head) 0)
+  (cells-set st (a-w) w) (cells-set st (a-h) h) (cells-set st (a-dpi) dpi)
+  (return 0))
+
+(defn ^:pub ^I32 pq-frame [^:mut ^Cells st ^I32 index ^I32 span ^Blob px
+                           ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (comment "`span` copies of the picture's PNG datastream into `out`.")
+  (cells-drop out 0)
+  (let [^I32 w (cells-at st (a-w)) ^I32 h (cells-at st (a-h))]
+    (if (!= (blob-len px) (* (* w h) 4)) (return (say refusal 1)))
+    (if (or (!= index (cells-at st (a-next))) (< span 1)) (return (say refusal 2)))
+    (cells-set st (a-next) (+ index span))
+    (let [^Cells buf (new-cells) ^Cells one (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 k 0]
+      (cells-push buf w) (cells-push buf h)
+      (while (< i (* (* w h) 4)) (do (cells-push buf (blob-u8 px i)) (set i (+ i 1))))
+      (pn-encode buf (cells-at st (a-dpi)) one (new-cells) (new-cells) (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+      (while (< k span)
+        (do (cells-append out one 0 (cells-len one)) (set k (+ k 1))))))
+  (return 0))

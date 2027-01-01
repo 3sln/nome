@@ -82,7 +82,7 @@ func PnCrc(buf *port.Cells, from int32, to int32) int64 {
 	return c ^ PnCrcMask()
 }
 
-func pnBe32(out *port.Cells, v int64) int32 {
+func PnBe32(out *port.Cells, v int64) int32 {
 	// §7.1: a four-byte unsigned integer, `stored with the most
 	// significant byte first`.
 	port.CellsPush(out, int32((v/int64(16777216))%int64(256)))
@@ -92,7 +92,7 @@ func pnBe32(out *port.Cells, v int64) int32 {
 	return 0
 }
 
-func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port.Cells) int32 {
+func PnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port.Cells) int32 {
 	// §5.3: a length that `counts only the data field, not itself,
 	// the chunk type, or the CRC`; four type bytes; the data; and a
 	// CRC `calculated on the preceding bytes in the chunk, including
@@ -103,7 +103,7 @@ func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port
 	// `encoders and decoders shall treat the chunk types as fixed
 	// binary values, not character strings`.
 	var n int32 = port.CellsLen(body)
-	pnBe32(out, int64(n))
+	PnBe32(out, int64(n))
 	var at int32 = port.CellsLen(out)
 	port.CellsPush(out, t0)
 	port.CellsPush(out, t1)
@@ -111,7 +111,7 @@ func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port
 	port.CellsPush(out, t3)
 	port.CellsAppend(out, body, 0, n)
 	var c int64 = PnCrc(out, at, port.CellsLen(out))
-	pnBe32(out, c)
+	PnBe32(out, c)
 	return 0
 }
 
@@ -352,7 +352,7 @@ func PnRaw(buf *port.Cells, raw *port.Cells, cur *port.Cells, prev *port.Cells) 
 	return 0
 }
 
-func pnSignature(out *port.Cells) int32 {
+func PnSignature(out *port.Cells) int32 {
 	// §5.2: `the first eight bytes of a PNG datastream always contain
 	// the following hexadecimal values: 89 50 4E 47 0D 0A 1A 0A`.
 	port.CellsPush(out, 137)
@@ -366,12 +366,12 @@ func pnSignature(out *port.Cells) int32 {
 	return 0
 }
 
-func pnIhdr(body *port.Cells, w int32, h int32) int32 {
+func PnIhdr(body *port.Cells, w int32, h int32) int32 {
 	// §11.2.1's thirteen bytes: width, height, bit depth, colour
 	// type, compression method, filter method, interlace method.
 	port.CellsDrop(body, 0)
-	pnBe32(body, int64(w))
-	pnBe32(body, int64(h))
+	PnBe32(body, int64(w))
+	PnBe32(body, int64(h))
 	port.CellsPush(body, 8)
 	// Colour type 6, `truecolor with alpha`.
 	port.CellsPush(body, 6)
@@ -388,34 +388,34 @@ func pnIhdr(body *port.Cells, w int32, h int32) int32 {
 	return 0
 }
 
-func pnSrgb(body *port.Cells) int32 {
+func PnSrgb(body *port.Cells) int32 {
 	// §11.3.2.5's one byte, and Table 16's value 1.
 	port.CellsDrop(body, 0)
 	port.CellsPush(body, 1)
 	return 0
 }
 
-func pnGama(body *port.Cells) int32 {
+func PnGama(body *port.Cells) int32 {
 	// §11.3.2.4: `a four-byte unsigned integer, representing gamma
 	// times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --
 	// the number, not the division.
 	port.CellsDrop(body, 0)
-	pnBe32(body, int64(45455))
+	PnBe32(body, int64(45455))
 	return 0
 }
 
-func pnChrm(body *port.Cells) int32 {
+func PnChrm(body *port.Cells) int32 {
 	// §11.3.2.3's eight values, all of Table 17's: the white point
 	// and the three primaries, each `times 100000`.
 	port.CellsDrop(body, 0)
-	pnBe32(body, int64(31270))
-	pnBe32(body, int64(32900))
-	pnBe32(body, int64(64000))
-	pnBe32(body, int64(33000))
-	pnBe32(body, int64(30000))
-	pnBe32(body, int64(60000))
-	pnBe32(body, int64(15000))
-	pnBe32(body, int64(6000))
+	PnBe32(body, int64(31270))
+	PnBe32(body, int64(32900))
+	PnBe32(body, int64(64000))
+	PnBe32(body, int64(33000))
+	PnBe32(body, int64(30000))
+	PnBe32(body, int64(60000))
+	PnBe32(body, int64(15000))
+	PnBe32(body, int64(6000))
 	return 0
 }
 
@@ -438,15 +438,15 @@ func PnPpm(dpi int32) int32 {
 	return int32(n / int64(127))
 }
 
-func pnPhys(body *port.Cells, dpi int32) int32 {
+func PnPhys(body *port.Cells, dpi int32) int32 {
 	// §11.3.4.3: pixels per unit on each axis and a unit specifier,
 	// where `1: unit is the metre`. SQUARE PIXELS, because the
 	// surface has no idea they could be anything else -- a raster of
 	// a page is one scale in both directions and §13.6's non-square
 	// pixels are a thing a decoder may ignore anyway.
 	port.CellsDrop(body, 0)
-	pnBe32(body, int64(PnPpm(dpi)))
-	pnBe32(body, int64(PnPpm(dpi)))
+	PnBe32(body, int64(PnPpm(dpi)))
+	PnBe32(body, int64(PnPpm(dpi)))
 	port.CellsPush(body, 1)
 	return 0
 }
@@ -468,20 +468,20 @@ func PnEncode(buf *port.Cells, dpi int32, out *port.Cells, raw *port.Cells, cur 
 	if surface.SuHeight(buf) <= 0 {
 		return 1
 	}
-	pnSignature(out)
-	pnIhdr(body, surface.SuWidth(buf), surface.SuHeight(buf))
-	pnChunk(out, 73, 72, 68, 82, body)
+	PnSignature(out)
+	PnIhdr(body, surface.SuWidth(buf), surface.SuHeight(buf))
+	PnChunk(out, 73, 72, 68, 82, body)
 	// WHAT THE NUMBERS MEAN, BEFORE THE NUMBERS. §5.6's table puts
 	// all three `before PLTE and IDAT` and puts no order on them
 	// relative to each other -- which is a freedom SPEC §7 cannot
 	// have, so this file fixes one: the colour space, then the two
 	// chunks that exist for decoders which do not read it.
-	pnSrgb(body)
-	pnChunk(out, 115, 82, 71, 66, body)
-	pnGama(body)
-	pnChunk(out, 103, 65, 77, 65, body)
-	pnChrm(body)
-	pnChunk(out, 99, 72, 82, 77, body)
+	PnSrgb(body)
+	PnChunk(out, 115, 82, 71, 66, body)
+	PnGama(body)
+	PnChunk(out, 103, 65, 77, 65, body)
+	PnChrm(body)
+	PnChunk(out, 99, 72, 82, 77, body)
 	// AND THE PAGE'S REAL SIZE, WHEN THE CALLER KNOWS IT. SPEC §2.2
 	// gives the medium `page geometry, resolution, colour space and
 	// the available font set`, and this is where the resolution is
@@ -491,16 +491,16 @@ func PnEncode(buf *port.Cells, dpi int32, out *port.Cells, raw *port.Cells, cur 
 	// that would be a claim about the ASPECT RATIO, and §13.6 says
 	// a decoder may act on it.
 	if dpi > 0 {
-		pnPhys(body, dpi)
-		pnChunk(out, 112, 72, 89, 115, body)
+		PnPhys(body, dpi)
+		PnChunk(out, 112, 72, 89, 115, body)
 	}
 	PnRaw(buf, raw, cur, prev)
 	deflate.DzZlib(raw, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	// ONE IDAT, whatever the image weighs.
-	pnChunk(out, 73, 68, 65, 84, zout)
+	PnChunk(out, 73, 68, 65, 84, zout)
 	// And IEND, whose `data field is empty`.
 	port.CellsDrop(body, 0)
-	pnChunk(out, 73, 69, 78, 68, body)
+	PnChunk(out, 73, 69, 78, 68, body)
 	return 0
 }
 
@@ -523,9 +523,9 @@ func PnEncodeRgba(rgba *port.Cells, w int32, h int32, out *port.Cells) int32 {
 	var prev *port.Cells = port.NewCells()
 	var zout *port.Cells = port.NewCells()
 	var y int32 = 0
-	pnSignature(out)
-	pnIhdr(body, w, h)
-	pnChunk(out, 73, 72, 68, 82, body)
+	PnSignature(out)
+	PnIhdr(body, w, h)
+	PnChunk(out, 73, 72, 68, 82, body)
 	for y < h {
 		port.CellsDrop(cur, 0)
 		port.CellsAppend(cur, rgba, (y*w)*4, w*4)
@@ -534,9 +534,9 @@ func PnEncodeRgba(rgba *port.Cells, w int32, h int32, out *port.Cells) int32 {
 		y += 1
 	}
 	deflate.DzZlib(raw, zout, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
-	pnChunk(out, 73, 68, 65, 84, zout)
+	PnChunk(out, 73, 68, 65, 84, zout)
 	port.CellsDrop(body, 0)
-	pnChunk(out, 73, 69, 78, 68, body)
+	PnChunk(out, 73, 69, 78, 68, body)
 	return 0
 }
 

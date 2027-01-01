@@ -1108,6 +1108,8 @@ internal static class Port {
             case 13: return "ENTITIES";
             case 14: return "WORK";
             case 15: return "GENERATED_BYTES";
+            case 16: return "FRAMES";
+            case 17: return "FRAME_WINDOW_BYTES";
             default: return "UNKNOWN";
         }
     }
@@ -1130,6 +1132,8 @@ internal static class Port {
             case 13: return 1048576;
             case 14: return 8;
             case 15: return 1073741824;
+            case 16: return 1000000;
+            case 17: return 1073741824;
             default: return 0;
         }
     }
@@ -1529,5 +1533,56 @@ internal static class Port {
         var e = emission;
         if (e == null || e.Held == null) return 0;
         return e.Held.Get(k, dst);
+    }
+
+    // ------------------------------------------- a scene's frame chain (VT5)
+    //
+    // VT-164 (VT-105): one chain of a scene's frames -- the surface and frame ids the
+    // next frame is drawn as, and the history the frame before it left, which the next
+    // frame redraws from only where the two differ. Installed on the thread for one
+    // frame's emission.
+
+    /// One chain of a scene's frames; `Frame` is the id of the next one.
+    internal sealed class FrameHistory {
+        internal ulong Surface;
+        internal ulong Frame;
+        internal Cells Cells = new Cells();
+        internal FrameHistory(ulong surface) { Surface = surface; }
+    }
+
+    [System.ThreadStatic] private static FrameHistory history;
+
+    /// Installs `h` on this thread and answers the one it replaced.
+    internal static FrameHistory InstallFrameHistory(FrameHistory h) {
+        var was = history;
+        history = h;
+        return was;
+    }
+
+    // @kin:link:form:frame-history-take: {:template "Port.FrameHistoryTake({0}, {1})" :arity 2}
+    /// The chain's [surface hi, lo, frame hi, lo] into ids, the previous history moved into before.
+    public static int FrameHistoryTake(Cells ids, Cells before) {
+        ids.N = 0;
+        var h = history;
+        if (h == null) return 0;
+        CellsPush(ids, (int) (uint) (h.Surface >> 32));
+        CellsPush(ids, (int) (uint) h.Surface);
+        CellsPush(ids, (int) (uint) (h.Frame >> 32));
+        CellsPush(ids, (int) (uint) h.Frame);
+        var v = before.V;
+        before.V = h.Cells.V; before.N = h.Cells.N;
+        h.Cells.V = v; h.Cells.N = 0;
+        return 1;
+    }
+
+    // @kin:link:form:frame-history-keep: {:template "Port.FrameHistoryKeep({0})" :arity 1}
+    /// The history a frame left moved into the installed chain.
+    public static int FrameHistoryKeep(Cells after) {
+        var h = history;
+        if (h == null) return 0;
+        var v = h.Cells.V;
+        h.Cells.V = after.V; h.Cells.N = after.N;
+        after.V = v; after.N = 0;
+        return 1;
     }
 }

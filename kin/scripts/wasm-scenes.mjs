@@ -63,6 +63,28 @@ for (const name of readdirSync(dir).sort()) {
       if (fnv64(one) !== fnv64(frames[i])) throw new Error(`the batch's frame at ${times[i]} is not renderFrame's`);
       out += `frame ${times[i]} ${one.length} ${fnv64(one)}\n`;
     }
+    // VT5: the sequence's pictures and each built-in encoder's file, as the
+    // drivers' sequence stage prints them.
+    if (opt.sequence) {
+      const at = opt.sequence.indexOf("@");
+      const seq = at < 0 ? { range: opt.sequence, fps: "" } : { range: opt.sequence.slice(0, at), fps: opt.sequence.slice(at + 1) };
+      seqrun: {
+        const pics = [];
+        try { for await (const p of sc.sequence(seq, opt.frame)) pics.push(`picture ${p.index} ${p.span} ${p.time} ${fnv64(p.pixels)}\n`); }
+        catch (e) { if (e.fatal) throw e; out += `refused ${e.message}\n`; break seqrun; }
+        out += pics.join("");
+        for (const kind of ["gif", "apng", "png"]) {
+          const chunks = [];
+          let n;
+          try { n = await sc.encode(seq, opt.frame, nome.builtinEncoder(kind), (b) => { chunks.push(b); }); }
+          catch (e) { if (e.fatal) throw e; out += `refused ${e.message}\n`; break seqrun; }
+          const all = new Uint8Array(chunks.reduce((k, c) => k + c.length, 0));
+          let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+          if (n !== all.length) throw new Error(`the ${kind} encoder says it wrote ${n} bytes, the writer got ${all.length}`);
+          out += `encode ${kind} ${all.length} ${fnv64(all)}\n`;
+        }
+      }
+    }
     diags();
   }
   sc.drop();

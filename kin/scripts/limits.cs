@@ -69,6 +69,37 @@ static string SinkDoc(bool title) {
     return b.Append("</html>").ToString();
 }
 
+// VT5: the Encoder port's contract (limits.go's encoderScenario).
+static string EncoderScenario() {
+    const string doc = VtDocs.Encoder;
+    var output = new System.Collections.Generic.List<string>();
+    string word(System.Action a) {
+        try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+    }
+    var seq = new Nome.Sequence();
+    byte[] gif(Nome.Scene sc) {
+        var b = new System.IO.MemoryStream();
+        try { sc.Encode(seq, null, Nome.Encoders.Builtin("gif"), b); }
+        catch (Nome.NomeException x) { return System.Text.Encoding.UTF8.GetBytes(x.Message); }
+        return b.ToArray();
+    }
+    var sc = new Nome.Engine(Nome.Engine.NewConfig()).Scene(doc);
+    var first = gif(sc);
+    output.Add(word(() => sc.Encode(seq, null, new ProbeEncoder(true, -1), System.IO.Stream.Null)));
+    output.Add(word(() => sc.Encode(seq, null, new ProbeEncoder(false, 7), System.IO.Stream.Null)));
+    var limited = new Nome.Engine(Nome.Engine.NewConfig().Limit("frames", 5)).Scene(doc);
+    var p = new ProbeEncoder(false, -1);
+    var w = word(() => limited.Encode(seq, null, p, System.IO.Stream.Null));
+    output.Add(p.Next == 0 ? w : $"framed-past-the-limit({p.Next})");
+    var wide = new Nome.Engine(Nome.Engine.NewConfig().Threads(4)).Scene(doc);
+    var q = new ProbeEncoder(false, -1);
+    var qw = word(() => wide.Encode(seq, null, q, System.IO.Stream.Null));
+    if (qw == "no-error" && q.Order && q.Next == q.Frames && q.Frames == 20 && q.Finished == 1) output.Add("serial");
+    else output.Add($"not-serial({qw} order={q.Order} next={q.Next} frames={q.Frames} finished={q.Finished})");
+    output.Add(System.Linq.Enumerable.SequenceEqual(gif(sc), first) && System.Linq.Enumerable.SequenceEqual(gif(wide), first) && first.Length > 100 ? "reused" : "not-reused");
+    return string.Join(" ", output);
+}
+
 static string Sink() {
     var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
     var output = new System.Collections.Generic.List<string>();
@@ -408,6 +439,15 @@ switch (which) {
     case "sink":
         msg = Sink();
         break;
+    case "encoder":
+        msg = EncoderScenario();
+        break;
+    case "frames":
+        try {
+            new Nome.Engine(Nome.Engine.NewConfig()).Scene(VtDocs.Encoder).Frames(new Nome.Sequence(), null, p => { });
+            msg = "no breach";
+        } catch (Nome.NomeException x) { msg = x.Message; }
+        break;
     case "held-spill":
         msg = HeldSpill(System.Environment.GetCommandLineArgs()[2]);
         break;
@@ -582,6 +622,31 @@ static string Generators(string root) {
 }
 
 // BG1a (D1623): a memory stream that counts the writes it took.
+static class VtDocs {
+    public const string Encoder = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":[\n"
+        + " {\"id\":\"a\",\"at\":\"0.5s\",\"op\":\"class\",\"target\":\"#b\",\"add\":\"on\"},\n"
+        + " {\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>\n"
+        + " <style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>";
+}
+
+sealed class ProbeEncoder : Nome.IEncoder, Nome.IEncoderSession {
+    readonly bool failOpen; readonly int failAt;
+    public int Next, Frames, Finished; public bool Order;
+    public ProbeEncoder(bool failOpen, int failAt) { this.failOpen = failOpen; this.failAt = failAt; }
+    public string Name => "probe";
+    public Nome.EncoderCapabilities Capabilities => new(new[] { "rgba8" }, true);
+    public Nome.IEncoderSession Open(Nome.StreamInfo info, System.IO.Stream output) {
+        if (failOpen) throw new System.IO.IOException("no codec");
+        Frames = info.Frames; Order = true; return this;
+    }
+    public void Frame(Nome.Picture p) {
+        if (p.Index != Next || p.Span < 1 || p.Pixels.Length != p.Width * p.Height * 4) Order = false;
+        Next = p.Index + p.Span;
+        if (failAt >= 0 && p.Index >= failAt) throw new System.IO.IOException("disk full");
+    }
+    public long Finish() { Finished++; return 0; }
+}
+
 sealed class CountingStream : System.IO.MemoryStream {
     public int Writes;
     public override void Write(byte[] buffer, int offset, int count) { Writes++; base.Write(buffer, offset, count); }

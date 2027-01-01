@@ -76,12 +76,13 @@ public class Render {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
-        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "";
+        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "", sequence = "";
         java.util.Map<String, String> frameSet = new java.util.LinkedHashMap<>();
         for (String a : argv) {
             if (a.startsWith("--stage=")) stage = a.substring(8);
             else if (a.startsWith("--timeline=")) timelinePath = a.substring(11);
             else if (a.startsWith("--at=")) at = a.substring(5);
+            else if (a.startsWith("--sequence=")) sequence = a.substring(11);
             else if (a.startsWith("--frame-setting=")) {
                 String rest = a.substring(16);
                 int eq = rest.indexOf('=');
@@ -187,7 +188,7 @@ public class Render {
         });
         Engine eng = new Engine(cfg);
         if (stage.equals("scene")) {
-            sceneStage(eng, source(file), timelinePath, at, frameSet);
+            sceneStage(eng, source(file), timelinePath, at, frameSet, sequence);
             return;
         }
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
@@ -279,7 +280,7 @@ public class Render {
      * `frame <time> <length> <fnv64>` -- rendered as ONE batch and then one by
      * one, and the driver dies if any frame differs between the two.
      */
-    static void sceneStage(Engine eng, String src, String timelinePath, String at, java.util.Map<String, String> set) throws Exception {
+    static void sceneStage(Engine eng, String src, String timelinePath, String at, java.util.Map<String, String> set, String sequence) throws Exception {
         String tl = timelinePath.isEmpty() ? null : new String(Files.readAllBytes(Path.of(timelinePath)), java.nio.charset.StandardCharsets.UTF_8);
         Scene sc = eng.scene(src, tl);
         int[] said = {0};
@@ -313,8 +314,32 @@ public class Render {
                 throw new IllegalStateException("the batch's frame at " + times.get(i) + " is not render_frame's");
             System.out.println("frame " + times.get(i) + " " + one.length + " " + fnv64(one));
         }
+        if (!sequence.isEmpty()) sequenceStage(sc, set, sequence);
         // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
         diags.run();
+    }
+
+    /** VT5's part of `--stage=scene`: see driver.go's sequenceStage. */
+    static void sequenceStage(Scene sc, java.util.Map<String, String> set, String sequence) {
+        int at = sequence.indexOf('@');
+        Sequence seq = new Sequence(at < 0 ? sequence : sequence.substring(0, at), at < 0 ? "" : sequence.substring(at + 1));
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        try {
+            sc.frames(seq, set, p -> lines.add("picture " + p.index + " " + p.span + " " + p.time + " " + fnv64(p.pixels)));
+        } catch (NomeException e) {
+            System.out.println("refused " + e.getMessage());
+            return;
+        }
+        for (String l : lines) System.out.println(l);
+        for (String kind : new String[] {"gif", "apng", "png"}) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            long n;
+            try { n = sc.encode(seq, set, Encoder.builtin(kind), bo); }
+            catch (NomeException e) { System.out.println("refused " + e.getMessage()); return; }
+            byte[] b = bo.toByteArray();
+            if (n != b.length) throw new IllegalStateException("the " + kind + " encoder says it wrote " + n + " bytes, the writer got " + b.length);
+            System.out.println("encode " + kind + " " + b.length + " " + fnv64(b));
+        }
     }
 
     /** D1462's knobs (see the Go driver), or null. */

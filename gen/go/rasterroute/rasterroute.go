@@ -296,11 +296,23 @@ func rrFrameKeys(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.
 	return rastertape.RtItemKeys(tape, items, faces, data, rows, bgbase, keys)
 }
 
-func rrBuiltin(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, format *port.Cells, frame *port.Cells, before *port.Cells, after *port.Cells) int32 {
+func rrDrawn(drawn *port.Cells, count int32, regions *port.Cells) int32 {
+	port.CellsDrop(drawn, 0)
+	port.CellsPush(drawn, count)
+	if count > 0 {
+		port.CellsAppend(drawn, regions, 0, count*4)
+	}
+	return 0
+}
+
+func rrBuiltin(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, format *port.Cells, frame *port.Cells, before *port.Cells, after *port.Cells, drawn *port.Cells) int32 {
 	// The built-in draws the unit; a frame of a sequence only where it
 	// differs from `before` (VT-105). Answers `rdl-render`'s status,
 	// and the regions redrawn in the frame's sentence's terms: -1 all.
+	// `drawn` gets them as [count, x0 y0 x1 y1 ...] (VT5's encoders).
 	port.CellsDrop(after, 0)
+	port.CellsDrop(drawn, 0)
+	port.CellsPush(drawn, -1)
 	if port.CellsLen(frame) < 4 {
 		if rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget) < 0 {
 			return -2
@@ -336,6 +348,7 @@ func rrBuiltin(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Ce
 	var shown *port.Cells = port.NewCells()
 	rrShown(frame, before, count, shown)
 	rrHistoryPut(after, shown, 0, dpi, w, h, x, y, format, keys, pixels, 0)
+	rrDrawn(drawn, count, regions)
 	return count
 }
 
@@ -431,7 +444,7 @@ func rrAnswer(out *port.Cells, w int32, h int32, pixels *port.Cells, budget *por
 	return 0
 }
 
-func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32, frame *port.Cells, before *port.Cells, after *port.Cells) int32 {
+func RrRenderFrameDrawn(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32, frame *port.Cells, before *port.Cells, after *port.Cells, drawn *port.Cells) int32 {
 	// `rdl-render`, through the installed raster backend when the tier,
 	// its capabilities and the format let it draw the unit. `frame` is
 	// [surface hi, lo, frame hi, lo] for a frame of a sequence (empty
@@ -441,14 +454,14 @@ func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *por
 	var format *port.Cells = port.NewCells()
 	frameformat.FfDisplay(format)
 	if (caps < int64(0)) || (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rasterdl.RdlMaxSide()) || (h > rasterdl.RdlMaxSide()) || ((int64(w) * int64(h)) > int64(rasterdl.RdlMaxPixels())) {
-		var quiet int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		var quiet int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn)
 		if quiet == -2 {
 			return -1
 		}
 		return 0
 	}
 	if RrReferenceTier() == 1 {
-		var tier int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		var tier int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn)
 		if tier == -2 {
 			return -1
 		}
@@ -460,7 +473,7 @@ func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *por
 	var needs int64 = int64(used) | rastertape.RtFormatNeeds(format)
 	var missing int64 = RrRoute(caps, needs)
 	if (used < 0) || (missing != int64(0)) {
-		var fell int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		var fell int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn)
 		if fell == -2 {
 			return -1
 		}
@@ -478,7 +491,7 @@ func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *por
 	var shown *port.Cells = port.NewCells()
 	var count int32 = -1
 	if rastertape.RtEncode(tape, faces, data, rows, bgbase, dpi, w, h, x, y, outline, needs, 0, stream, reg, arena) < 0 {
-		var raw int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		var raw int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn)
 		if raw == -2 {
 			return -1
 		}
@@ -486,7 +499,7 @@ func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *por
 		return 0
 	}
 	if rrDefine(reg, arena, faces, data, rows) < 0 {
-		var undecoded int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after)
+		var undecoded int32 = rrBuiltin(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, format, frame, before, after, drawn)
 		if undecoded == -2 {
 			return -1
 		}
@@ -519,8 +532,13 @@ func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *por
 		rrShown(frame, before, count, shown)
 		rrHistoryPut(after, shown, 1, dpi, w, h, x, y, format, keys, out, 0)
 	}
+	rrDrawn(drawn, count, regions)
 	rrNote(unit, index, w, h, 1, int64(0), count)
 	return 0
+}
+
+func RrRenderFrame(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32, frame *port.Cells, before *port.Cells, after *port.Cells) int32 {
+	return RrRenderFrameDrawn(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, unit, index, frame, before, after, port.NewCells())
 }
 
 func RrRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32) int32 {

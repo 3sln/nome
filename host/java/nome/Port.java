@@ -1201,6 +1201,8 @@ final class Port {
             case 13: return "ENTITIES";
             case 14: return "WORK";
             case 15: return "GENERATED_BYTES";
+            case 16: return "FRAMES";
+            case 17: return "FRAME_WINDOW_BYTES";
             default: return "UNKNOWN";
         }
     }
@@ -1223,6 +1225,8 @@ final class Port {
             case 13: return 1048576;
             case 14: return 8;
             case 15: return 1073741824;
+            case 16: return 1000000;
+            case 17: return 1073741824;
             default: return 0;
         }
     }
@@ -1483,5 +1487,56 @@ final class Port {
         Emission e = emission.get();
         if (e == null || e.held == null) return 0;
         return e.held.get(k, dst);
+    }
+
+    // ------------------------------------------- a scene's frame chain (VT5)
+    //
+    // VT-164 (VT-105): one chain of a scene's frames -- the surface and frame ids the
+    // next frame is drawn as, and the history the frame before it left, which the next
+    // frame redraws from only where the two differ. Installed on the thread for one
+    // frame's emission.
+
+    /** One chain of a scene's frames; {@code frame} is the id of the next one. */
+    static final class FrameHistory {
+        long surface;
+        long frame;
+        Cells cells = new Cells();
+        FrameHistory(long surface) { this.surface = surface; }
+    }
+
+    private static final ThreadLocal<FrameHistory> history = new ThreadLocal<>();
+
+    /** Installs {@code h} on this thread and answers the one it replaced. */
+    static FrameHistory installFrameHistory(FrameHistory h) {
+        FrameHistory was = history.get();
+        history.set(h);
+        return was;
+    }
+
+    // @kin:link:form:frame-history-take: {:template "Port.frameHistoryTake({0}, {1})" :arity 2}
+    /** The chain's [surface hi, lo, frame hi, lo] into ids, the previous history moved into before. */
+    public static int frameHistoryTake(Cells ids, Cells before) {
+        ids.n = 0;
+        FrameHistory h = history.get();
+        if (h == null) return 0;
+        cellsPush(ids, (int) (h.surface >>> 32));
+        cellsPush(ids, (int) h.surface);
+        cellsPush(ids, (int) (h.frame >>> 32));
+        cellsPush(ids, (int) h.frame);
+        int[] v = before.v; int n = before.n;
+        before.v = h.cells.v; before.n = h.cells.n;
+        h.cells.v = v; h.cells.n = 0;
+        return 1;
+    }
+
+    // @kin:link:form:frame-history-keep: {:template "Port.frameHistoryKeep({0})" :arity 1}
+    /** The history a frame left moved into the installed chain. */
+    public static int frameHistoryKeep(Cells after) {
+        FrameHistory h = history.get();
+        if (h == null) return 0;
+        int[] v = h.cells.v;
+        h.cells.v = after.v; h.cells.n = after.n;
+        after.v = v; after.n = 0;
+        return 1;
     }
 }

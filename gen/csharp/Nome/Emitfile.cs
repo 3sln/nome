@@ -1686,6 +1686,109 @@ internal static class Emitfile {
         }
         return Port.CellsLen(@out);
     }
+    public static int EfFrameFormat() {
+        return 3;
+    }
+    public static int EfFrameMagic() {
+        return 826692174;
+    }
+    internal static int EfPut32(Port.Cells @out, int v) {
+        // Little-endian, two's complement.
+        int u = v;
+        int k = 0;
+        if (v < 0) {
+            long w = ((long) v) + ((long) 4294967296);
+            Port.CellsPush(@out, (int) (w % ((long) 256)));
+            Port.CellsPush(@out, (int) ((w / ((long) 256)) % ((long) 256)));
+            Port.CellsPush(@out, (int) ((w / ((long) 65536)) % ((long) 256)));
+            Port.CellsPush(@out, (int) (w / ((long) 16777216)));
+            return 0;
+        }
+        while (k < 4) {
+            Port.CellsPush(@out, u % 256);
+            u = u / 256;
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int EfFramePage(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells profiles) {
+        // VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
+        // as `ef-raster-pages` lowers it and drawn through the raster port
+        // as the NEXT FRAME OF THE CHAIN the host installed
+        // (`frame-history-take`: the surface and frame ids and the previous
+        // frame's history; VT-105), so only what changed is redrawn, and the
+        // history it leaves goes back (`frame-history-keep`). `out` is the
+        // raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
+        // page count, the regions redrawn (-1 all, else that many x0 y0 x1
+        // y1), each a little-endian word, then premultiplied RGBA8 rows.
+        Port.CellsDrop(@out, 0);
+        Port.Cells data = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells keys = Port.NewCells();
+        Port.Cells plain = Port.NewCells();
+        Port.Cells vidx = Port.NewCells();
+        Port.Cells pidx = Port.NewCells();
+        Port.Cells zout = Port.NewCells();
+        Port.Cells ztmp = Port.NewCells();
+        Port.Cells zst = Port.NewCells();
+        Port.Cells zhead = Port.NewCells();
+        Port.Cells zprev = Port.NewCells();
+        Port.Cells zbest = Port.NewCells();
+        Port.Cells ztoks = Port.NewCells();
+        int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
+        int svg = 0;
+        if (pages < 1) {
+            return 0;
+        }
+        Svgalternative.SlApply(svgprepared, paintimages, tags);
+        EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
+        Rastertape.RtProfileData(profiles, data);
+        EfImageRows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        svg = Svgimage.SiNeeded(rows);
+        int pidbase = (Port.CellsLen(rows) / Pdfdl.PdImageStride()) - bgbase - pagePictures;
+        Port.Cells tape = Port.NewCells();
+        Port.Cells shifted = Port.NewCells();
+        Port.Cells matrix = Port.NewCells();
+        Port.Cells pageBudget = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        Port.Cells ids = Port.NewCells();
+        Port.Cells before = Port.NewCells();
+        Port.Cells after = Port.NewCells();
+        Port.Cells drawn = Port.NewCells();
+        int left = Emitloop.EpPageGeo(geo, prog, 0, Pagectx.PcxGeoAreaLeft());
+        int top = Emitloop.EpPageGeo(geo, prog, 0, Pagectx.PcxGeoAreaTop());
+        int w = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, 0, Pagectx.PcxGeoBoxWidth()), dpi);
+        int h = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, 0, Pagectx.PcxGeoBoxHeight()), dpi);
+        Limits.LkBudgetCopy(limitBudget, pageBudget);
+        Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, 0, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
+        svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, 0, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        Port.CellsPush(matrix, 65536);
+        Port.CellsPush(matrix, 0);
+        Port.CellsPush(matrix, 0);
+        Port.CellsPush(matrix, 65536);
+        Port.CellsPush(matrix, left * 16);
+        Port.CellsPush(matrix, top * 16);
+        Displaylist.DlPutTransform(shifted, matrix);
+        Emitloop.EpCopy(tape, shifted);
+        Displaylist.DlPutUntransform(shifted);
+        Port.FrameHistoryTake(ids, before);
+        if (Rasterroute.RrRenderFrameDrawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, pageBudget, Rasterroute.RrPngPage(), 1, ids, before, after, drawn) < 0) {
+            throw new System.ArgumentException("kin rasterisation failed for this frame");
+        }
+        Port.FrameHistoryKeep(after);
+        EfPut32(@out, EfFrameMagic());
+        EfPut32(@out, w);
+        EfPut32(@out, h);
+        EfPut32(@out, pages);
+        EfPut32(@out, Port.CellsAt(drawn, 0));
+        int k = 0;
+        while (k < (4 * Port.CellsAt(drawn, 0))) {
+            EfPut32(@out, Port.CellsAt(drawn, k + 1));
+            k += 1;
+        }
+        Port.CellsAppend(@out, pixels, 2, (w * h) * 4);
+        return Port.CellsLen(@out);
+    }
     internal static int EfSvgPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, int textSetting, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] baseurl, Port.Cells links, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells profiles) {
         Port.CellsDrop(@out, 0);
         Port.Cells data = Port.NewCells();
@@ -2027,6 +2130,9 @@ internal static class Emitfile {
         Pdfjob.JbProfileTable(job, profiles);
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 1) {
             return EfRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), boxes, t, rows, tags, @out, limitBudget, profiles);
+        }
+        if (EfJobSetting(job, Settings.SkOutputFormat()) == EfFrameFormat()) {
+            return EfFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), boxes, t, rows, tags, @out, limitBudget, profiles);
         }
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 2) {
             return EfSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, EfJobSetting(job, Settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, @out, limitBudget, profiles);

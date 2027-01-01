@@ -274,3 +274,66 @@ func HeldGet(k int32, dst *Cells) int32 {
 	}
 	return e.Held.get(k, dst)
 }
+
+// FrameHistory is one chain of a scene's frames (VT5, VT-164; VT-105): the
+// surface and frame ids the next frame is drawn as, and the history the
+// frame before it left (its item keys and pixels), which the next frame's
+// raster redraws from only where the two differ.
+type FrameHistory struct {
+	Surface, Frame uint64
+	cells          *Cells
+}
+
+// InstallFrameHistory puts h on the running execution's frame until the
+// returned restoration runs: the frame drawn meanwhile is h's next one.
+func InstallFrameHistory(h *FrameHistory) func() {
+	frame := currentFrame()
+	if frame == nil {
+		return func() {}
+	}
+	was := frame.history
+	frame.history = h
+	return func() { frame.history = was }
+}
+
+func currentHistory() *FrameHistory {
+	if frame := currentFrame(); frame != nil {
+		return frame.history
+	}
+	return nil
+}
+
+// @kin:link:form:frame-history-take: {:template "port.FrameHistoryTake({0}, {1})" :import "nome/port" :arity 2}
+//
+// FrameHistoryTake fills ids with the installed chain's [surface hi, lo,
+// frame hi, lo] and moves the previous frame's history into before (no
+// copy). Answers 1, or 0 with no chain (ids and before left empty).
+func FrameHistoryTake(ids, before *Cells) int32 {
+	ids.V = ids.V[:0]
+	h := currentHistory()
+	if h == nil {
+		return 0
+	}
+	ids.V = append(ids.V, int32(uint32(h.Surface>>32)), int32(uint32(h.Surface)),
+		int32(uint32(h.Frame>>32)), int32(uint32(h.Frame)))
+	if h.cells != nil {
+		before.V, h.cells.V = h.cells.V, before.V[:0]
+	}
+	return 1
+}
+
+// @kin:link:form:frame-history-keep: {:template "port.FrameHistoryKeep({0})" :import "nome/port" :arity 1}
+//
+// FrameHistoryKeep moves the history a frame left into the installed chain
+// (no copy), for the next frame. Answers 1, or 0 with no chain.
+func FrameHistoryKeep(after *Cells) int32 {
+	h := currentHistory()
+	if h == nil {
+		return 0
+	}
+	if h.cells == nil {
+		h.cells = NewCells()
+	}
+	h.cells.V, after.V = after.V, h.cells.V[:0]
+	return 1
+}

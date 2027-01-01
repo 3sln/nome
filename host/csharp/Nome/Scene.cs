@@ -53,6 +53,8 @@ public sealed class Diagnostic {
 public sealed class Scene {
     // How many event groups apart a scene keeps checkpoints (design §6.1).
     const int Every = 16;
+    // What a frame engine emits: the config's output, a PNG, or a sequence's raw frames (VT5).
+    const int FrameNone = 0, FramePng = 1, FrameRaw = 2;
 
     internal static System.Exception Refuse(string message) => new System.ArgumentException(message);
 
@@ -225,16 +227,29 @@ public sealed class Scene {
     // The frame engine for one batch's settings (VT-26): the scene's engine
     // with those settings, the scene medium (`sk-scene`), the frame's page and
     // the output scale.
-    FrameEngine EngineFor(System.Collections.Generic.IReadOnlyDictionary<string, string> set, bool format) {
+    FrameEngine EngineFor(System.Collections.Generic.IReadOnlyDictionary<string, string> set, int format) {
+        // A QUALITY PRESET'S OUTPUT SCALE (VT-72) under the explicit settings:
+        // thumbnail and draft pick a raster dpi unless output-scale or raster-dpi is set.
+        if (set != null && set.TryGetValue("quality", out var q) && !set.ContainsKey("output-scale") && !set.ContainsKey("raster-dpi")) {
+            int code = Nome.Settings.SkQualityOf(U(q));
+            if (code >= 0) {
+                var s2 = new System.Collections.Generic.Dictionary<string, string>();
+                foreach (var kv in set) s2[kv.Key] = kv.Value;
+                s2["raster-dpi"] = Nome.Vtseq.VsPresetDpi(code, width).ToString();
+                set = s2;
+            }
+        }
         var names = new System.Collections.Generic.List<string>();
         if (set != null) foreach (var kv in set) names.Add(kv.Key);
         names.Sort(System.StringComparer.Ordinal);
-        string key = format ? "True" : "False";
+        string key = format.ToString();
         foreach (var n in names) key += "\0" + n + "\0" + set[n];
         if (engines.TryGetValue(key, out var have)) return have;
         var c = e.Cfg.Copy();
-        if (format) c.Settings[Nome.Settings.SkOutputFormat()] = 1;
+        if (format == FramePng) c.Settings[Nome.Settings.SkOutputFormat()] = 1;
         foreach (var n in names) c.SettingUnguarded(n, set[n]);
+        // A SEQUENCE'S FRAMES ARE RAW PIXELS (VT-164), whatever output-format says.
+        if (format == FrameRaw) c.Settings[Nome.Settings.SkOutputFormat()] = Nome.Emitfile.EfFrameFormat();
         // A FRAME'S TREE IS MORPHED BY THE SCENE, never again by `time`.
         c.VtTime = "";
         if (c.VtScale != "") {
@@ -256,7 +271,7 @@ public sealed class Scene {
     public Document StateAt(Time at) => NomeException.Guard(() => {
         lock (mu) {
             Refused();
-            var se = EngineFor(null, false);
+            var se = EngineFor(null, FrameNone);
             int count = Due(at);
             using var scope = se.e.Scope();
             while (true) {
@@ -297,7 +312,7 @@ public sealed class Scene {
         lock (mu) {
             Refused();
             if (times.Count == 0) return 0;
-            var se = EngineFor(settings, true);
+            var se = EngineFor(settings, FramePng);
             var byCount = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<int>>();
             var counts = new System.Collections.Generic.List<int>();
             for (int i = 0; i < times.Count; i++) {
@@ -389,7 +404,7 @@ public sealed class Scene {
     internal AnimRun TimeRun(Time at) {
         if (!has || refusal != "") return null;
         lock (mu) {
-            var se = EngineFor(null, false);
+            var se = EngineFor(null, FrameNone);
             int count = Due(at);
             LedgersTo(se, PrevCount(count));
             return Run(se, count, at, 0, false);
@@ -425,7 +440,150 @@ public sealed class Scene {
         }
         return one;
     }
+
+    // ------------------------------------------------------------ VT5: sequences
+
+    bool alphaNoted;
+
+    /// <summary>Renders <paramref name="seq"/> and gives each picture to <paramref name="each"/>,
+    /// in order: premultiplied RGBA8, with its span and damage.</summary>
+    public void Frames(Sequence seq, System.Collections.Generic.IReadOnlyDictionary<string, string> settings,
+            System.Action<Picture> each) => NomeException.Guard<int>(() => {
+        Sequenced(seq, settings, new[] { "rgba8" }, _ => { }, each);
+        return 0;
+    });
+
+    /// <summary>Renders <paramref name="seq"/> through <paramref name="enc"/> into
+    /// <paramref name="output"/>; answers what the encoder wrote.</summary>
+    public long Encode(Sequence seq, System.Collections.Generic.IReadOnlyDictionary<string, string> settings,
+            IEncoder enc, System.IO.Stream output) => NomeException.Guard(() => {
+        if (enc == null) throw Refuse("vt-encoder-required: a sequence needs an encoder; a library never picks one (Encoders.Builtin names nome's)");
+        var name = enc.Name;
+        var caps = enc.Capabilities;
+        IEncoderSession session = null;
+        bool straight = false;
+        System.Exception Failed(System.Exception x) => new System.InvalidOperationException(
+            "encoder-failed: the `" + name + "` encoder failed: " + x.Message);
+        Sequenced(seq, settings, caps.Formats, info => {
+            straight = Nome.Vtenc.VeStraight(U(info.Format.Name)) == 1;
+            try { session = enc.Open(info, output); } catch (System.Exception x) { throw Failed(x); }
+            if (session == null) throw Failed(new System.InvalidOperationException("Open answered no session"));
+            session.Notice(info.Width + "x" + info.Height + " at " + info.Fps + " fps, " + info.Frames + " frames in " + info.Pictures + " pictures");
+        }, p => {
+            if (!caps.Alpha) AlphaDropped(p.Pixels);
+            var q = p;
+            if (straight) {
+                var s = Nome.Port.NewBytes();
+                Nome.Vtenc.VeUnpremultiply(p.Pixels, s);
+                q = p with { Pixels = Nome.Port.BytesBlob(s) };
+            }
+            try { session.Frame(q); } catch (System.Exception x) { throw Failed(x); }
+        });
+        try { return session.Finish(); } catch (System.Exception x) { throw Failed(x); }
+    });
+
+    void AlphaDropped(byte[] px) {
+        if (alphaNoted) return;
+        for (int i = 3; i < px.Length; i += 4) {
+            if (px[i] != 255) {
+                alphaNoted = true;
+                diags.Add(new Diagnostic { Name = "vt-alpha-dropped", Severity = "warning",
+                    Message = "the encoder keeps no alpha, and a frame has transparency; it is composited as the encoder does" });
+                return;
+            }
+        }
+    }
+
+    void Sequenced(Sequence seq, System.Collections.Generic.IReadOnlyDictionary<string, string> set,
+            System.Collections.Generic.IReadOnlyList<string> formats, System.Action<StreamInfo> open, System.Action<Picture> each) {
+        lock (mu) {
+            Refused();
+            // THE ENGINE FIRST: its limits (`frames`) are in force only in its scope.
+            var se = EngineFor(set, FrameRaw);
+            var plan = Nome.Port.NewCells();
+            var rf = Nome.Port.NewBytes();
+            int count;
+            using (se.e.Scope()) {
+                count = Nome.Vtseq.VsPlan(U(seq.Range ?? ""), U(seq.Fps ?? ""), Nome.Port.BytesBlob(body), t, hd, marks, cue, order, plan, rf);
+            }
+            if (count < 0) throw Refuse(S(rf));
+            FrameFormat format = null;
+            foreach (var f in formats) if ((format = FrameFormat.Of(f)) != null) break;
+            if (format == null) throw Refuse("encoder-format: the encoder takes none of the frame formats nome makes (" + string.Join(", ", formats) + "); nome makes rgba8 and rgba8-straight");
+            int dpi = se.e.Cfg.Settings.TryGetValue(Nome.Settings.SkRasterDpi(), out var dv) ? dv : 96;
+            int w = Nome.Vtseq.VsRasterSize(width, dpi), h = Nome.Vtseq.VsRasterSize(height, dpi);
+            var pics = new System.Collections.Generic.List<(int index, int span, int count, Time time)>();
+            Nome.Port.Cells last = null;
+            for (int i = 0; i < count; i++) {
+                var text = Nome.Port.NewBytes();
+                if (Nome.Vtseq.VsTime(plan, i, text) != 1) throw Refuse("vt-range: a frame of the range is past the times nome holds exactly");
+                var at = new Time(S(text));
+                int c = Due(at);
+                if (!se.ledgers.ContainsKey(c)) LedgersTo(se, c);
+                var print = AnimRun.Print(se.ledgers[c], at);
+                if (pics.Count > 0 && pics[^1].count == c && Nome.Animate.AmSame(last, print) == 1) {
+                    var p = pics[^1];
+                    pics[^1] = (p.index, p.span + 1, p.count, p.time);
+                    continue;
+                }
+                pics.Add((i, 1, c, at));
+                last = print;
+            }
+            var rate = Nome.Port.NewBytes(); var start = Nome.Port.NewBytes(); var length = Nome.Port.NewBytes();
+            Nome.Vtseq.VsRateText(plan, rate);
+            Nome.Vtseq.VsStartText(plan, start);
+            Nome.Vtseq.VsDurationText(plan, length);
+            open(new StreamInfo(w, h, S(rate), new Time(S(start)), new Time(S(length)), count, pics.Count, dpi, format));
+            var history = new Nome.Port.FrameHistory(1);
+            for (int k = 0; k < pics.Count; k++) {
+                var p = pics[k];
+                var raw = SeqFrame(se, p.count, p.time, history);
+                int I(int at) => System.BitConverter.ToInt32(raw, at);
+                if (raw.Length < 20 || I(0) != Nome.Emitfile.EfFrameMagic()) throw new System.InvalidOperationException("internal: a sequence frame is not a raw frame");
+                if (I(4) != w || I(8) != h) throw new System.InvalidOperationException("internal: a sequence frame is not the planned size");
+                int regions = I(16), pos = 20;
+                RasterRect[] damage = null;
+                if (regions >= 0) {
+                    damage = new RasterRect[regions];
+                    for (int r = 0; r < regions; r++, pos += 16) damage[r] = new RasterRect(I(pos), I(pos + 4), I(pos + 8), I(pos + 12));
+                }
+                if (k == 0) damage = null;
+                var px = new byte[w * h * 4];
+                System.Array.Copy(raw, pos, px, 0, px.Length);
+                each(new Picture(p.index, p.span, p.time, w, h, px, damage));
+            }
+        }
+    }
+
+    // One picture drawn as the next frame of chain `history`: the raw frame.
+    byte[] SeqFrame(FrameEngine se, int count, Time at, Nome.Port.FrameHistory history) {
+        var fe = se.e;
+        using var scope = fe.Scope();
+        history.Frame++;
+        var was = Nome.Port.InstallFrameHistory(history);
+        try {
+            var tb = StateAtCount(count);
+            var r = Run(se, count, at, Nome.Dom.NodeCount(tb.nodes), false);
+            tb.anim = r;
+            var d = fe.ExpandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+            if (r.missing) throw new System.InvalidOperationException("internal: a sequence frame's animation ledger was not planned");
+            d.RenderOwned = true;
+            d.Resolve(fe);
+            var p = fe.Project(d, se.m);
+            var o = fe.Emit(p, d);
+            if (o.Length >= 16 && System.BitConverter.ToInt32(o, 12) > 1 && !overflowed) {
+                overflowed = true;
+                var line = Nome.Port.NewBytes();
+                Nome.Morph.VtOverflow(U(at.text), line);
+                diags.AddRange(ParseDiagnostics(S(line)));
+            }
+            return o;
+        } finally {
+            Nome.Port.InstallFrameHistory(was);
+        }
+    }
 }
+
 
 public sealed partial class Engine {
     internal Config Cfg => cfg;

@@ -1,0 +1,102 @@
+;; VT5: `nome.vtenc`, the built-in encoders behind the `Encoder` port (SPEC-VT
+;; 5, VT-160..VT-162) and the frame formats an encoder may ask for.
+;;
+;; A host wraps the three calls below as ONE built-in encoder type whose
+;; `name` picks the kin encoder (`gif`, `apng`, `png`): its session keeps the
+;; state cells and writes each call's bytes to the caller's writer. So the
+;; hosts share one wrapper and every byte of a built-in's output is kin's.
+;;
+;; FRAME FORMATS (VT-55's record, design §3.2) are named: `rgba8` is `rgba u8
+;; 8 premultiplied srgb srgb`, the raster port's pixels and the default;
+;; `rgba8-straight` the same un-premultiplied (the exec pipe's). An encoder
+;; lists the names it takes, best first, and a sequence is made in the first
+;; one nome can produce (`ve-produces`); none is `encoder-format`.
+(ns nome.vtenc
+  (:require [nome.lang :refer [I32 Blob Bytes Cells bytes-push]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-drop]]
+            [nome.gifenc :refer [gn-open gn-frame gn-finish]]
+            [nome.apngenc :refer [an-open an-frame an-finish pq-open pq-frame]]
+            [nome.surface :refer [su-unpremul]]
+            [kin.lang :refer [defdata defn return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(defdata ve-phrases
+  :emitter nome.lang/phrases
+  :data ["gif" "apng" "png" "rgba8" "rgba8-straight"
+         "rgba u8 8 premultiplied srgb srgb 203 0"
+         "rgba u8 8 straight srgb srgb 203 0"]
+  :accessors {^I32 ve-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 ve-is [^Blob b ^I32 k]
+  (let [^I32 start (ve-phrase-at 0 (+ 1 (* k 2))) ^I32 n (ve-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (if (!= n (blob-len b)) (return 0))
+    (while (< i n)
+      (do (if (!= (blob-u8 b i) (ve-phrase-at 0 (+ start i))) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 ve-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (ve-phrase-at 0 (+ 1 (* k 2))) ^I32 n (ve-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (ve-phrase-at 0 (+ start i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ve-gif [] (return 0))
+(defn ^:pub ^I32 ve-apng [] (return 1))
+(defn ^:pub ^I32 ve-png [] (return 2))
+
+(defn ^:pub ^I32 ve-kind [^Blob name]
+  (comment "The built-in encoder `name` names (`ve-gif`, `ve-apng`, `ve-png`),")
+  (comment "or -1.")
+  (let [^:mut ^I32 k 0]
+    (while (< k 3) (do (if (== (ve-is name k) 1) (return k)) (set k (+ k 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 ve-format [^Blob name ^:mut ^Bytes out]
+  (comment "The record a frame format name stands for, as its words: layout,")
+  (comment "sample, depth, alpha, primaries, transfer, reference white, peak.")
+  (comment "1 when nome produces it, else 0 and nothing written.")
+  (if (== (ve-is name 3) 1) (do (ve-say out 5) (return 1)))
+  (if (== (ve-is name 4) 1) (do (ve-say out 6) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ve-straight [^Blob name]
+  (comment "1 when format `name` is un-premultiplied.")
+  (return (ve-is name 4)))
+
+(defn ^:pub ^I32 ve-unpremultiply [^Blob px ^:mut ^Bytes out]
+  (comment "Premultiplied RGBA8 `px` as straight RGBA8 onto `out`, by")
+  (comment "`pn-scanline`'s rule (the PNG a frame would be).")
+  (let [^:mut ^I32 i 0 ^I32 n (blob-len px)]
+    (while (< (+ i 3) n)
+      (let [^I32 a (blob-u8 px (+ i 3))]
+        (if (or (== a 0) (== a 255))
+          (do (bytes-push out (blob-u8 px i)) (bytes-push out (blob-u8 px (+ i 1)))
+              (bytes-push out (blob-u8 px (+ i 2))))
+          (do (bytes-push out (su-unpremul (blob-u8 px i) a)) (bytes-push out (su-unpremul (blob-u8 px (+ i 1)) a))
+              (bytes-push out (su-unpremul (blob-u8 px (+ i 2)) a))))
+        (bytes-push out a)
+        (set i (+ i 4)))))
+  (return 0))
+
+(defn ^:pub ^I32 ve-open [^I32 kind ^:mut ^Cells st ^I32 w ^I32 h ^I32 fps-n ^I32 fps-d
+                          ^I32 pictures ^I32 dpi ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (comment "Built-in `kind`'s stream opened: its state into `st`, its first")
+  (comment "bytes into `out`. 0, or -1 with `refusal` (`encoder-failed: ...`).")
+  (if (== kind (ve-gif)) (return (gn-open st w h fps-n fps-d out refusal)))
+  (if (== kind (ve-apng)) (return (an-open st w h fps-n fps-d pictures dpi out refusal)))
+  (return (pq-open st w h dpi out refusal)))
+
+(defn ^:pub ^I32 ve-frame [^I32 kind ^:mut ^Cells st ^I32 index ^I32 span ^Blob px ^Cells damage
+                           ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (comment "One picture, premultiplied RGBA8, shown for `span` frames from")
+  (comment "sequence frame `index`; `damage` is [count, x0 y0 x1 y1 ...] (-1:")
+  (comment "unknown), the regions outside which it is the previous picture.")
+  (if (== kind (ve-gif)) (return (gn-frame st index span px damage out refusal)))
+  (if (== kind (ve-apng)) (return (an-frame st index span px damage out refusal)))
+  (return (pq-frame st index span px out refusal)))
+
+(defn ^:pub ^I32 ve-finish [^I32 kind ^:mut ^Cells st ^:mut ^Cells out ^:mut ^Bytes refusal]
+  (if (== kind (ve-gif)) (return (gn-finish st out refusal)))
+  (if (== kind (ve-apng)) (return (an-finish st out refusal)))
+  (cells-drop out 0)
+  (return 0))

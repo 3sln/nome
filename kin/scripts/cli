@@ -556,6 +556,70 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-vt-') as tmp:
     check(r.returncode == 0 and (app / 'c.json').read_text() == r1.stdout, 'fmt -w writes the canonical form back')
     r = nome('timeline', 'fmt', broken)
     check(r.returncode != 0 and 'vt-time' in r.stderr, 'fmt refuses a timeline with errors', r.stderr)
+    # VT5: sequences. The built-in raster makes the bytes every host's
+    # driver makes (test/vt/seq-hold's expect.txt), so the CLI's GIF and
+    # APNG are those files; the PNG sequence is a file a frame; a video
+    # extension needs --encoder; and the exec contract hands the program
+    # straight RGBA8 frames, width x height x 4 bytes each, one a frame.
+    sh = ROOT / 'test/vt/seq-hold'
+    def fnv(b):
+        h = 14695981039346656037
+        for c in b: h = ((h ^ c) * 1099511628211) & 0xffffffffffffffff
+        return f'{h:016x}'
+    want = {l.split()[1]: (int(l.split()[2]), l.split()[3]) for l in (sh / 'expect.txt').read_text().splitlines() if l.startswith('encode ')}
+    seqargs = [sh / 'base.html', '--timeline', sh / 'timeline.json', '--range', '0s..2.5s', '--fps', '10', '--raster-backend', 'builtin']
+    for kind in ('gif', 'apng'):
+        out = app / f'seq.{kind}'
+        r = nome(*seqargs, '-o', out)
+        got = out.read_bytes() if out.exists() else b''
+        check(r.returncode == 0 and (len(got), fnv(got)) == want[kind] and not (app / f'seq.{kind}.part').exists(),
+              f'-o .{kind} writes the built-in {kind} encoder\'s bytes, the hosts\' (seq-hold)', r.stderr + f' {len(got)} {fnv(got)} want {want[kind]}')
+    (app / 'frames').mkdir(exist_ok=True)
+    r = nome(*seqargs, '-o', app / 'frames' / '%05d.png')
+    names = sorted(p.name for p in (app / 'frames').iterdir())
+    one = nome(sh / 'base.html', '--timeline', sh / 'timeline.json', '--at', '0.7s', '--raster-backend', 'builtin', '-o', app / 'at.png')
+    check(r.returncode == 0 and one.returncode == 0 and names == [f'{i:05d}.png' for i in range(1, 26)]
+          and (app / 'frames' / '00008.png').read_bytes() == (app / 'at.png').read_bytes(),
+          '-o frames/%05d.png writes 25 frames from 00001, frame 8 the frame --at 0.7s writes', r.stderr + ' ' + ' '.join(names[:3]))
+    r = nome(*seqargs, '-o', app / 'seq.mp4')
+    check(r.returncode != 0 and 'vt-encoder-required' in r.stderr and not (app / 'seq.mp4').exists(),
+          '-o .mp4 without --encoder is refused by name, no file', r.stderr)
+    enc = app / 'enc.py'
+    enc.write_text('import sys\nw, h, fps, n = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], int(sys.argv[4])\n'
+                   'd = sys.stdin.buffer.read()\nf = [d[i:i + w * h * 4] for i in range(0, len(d), w * h * 4)]\n'
+                   'msg = f"{w}x{h} {fps} {n} {len(d) == w * h * 4 * n} {len(set(f))} {min(f[0][3::4])}\\n"\n'
+                   'open(sys.argv[5], "w").write(msg) if len(sys.argv) > 5 else sys.stdout.write(msg)\n')
+    import json as _json
+    argv = ['python3', str(enc), '{width}', '{height}', '{fps}', '{frames}']
+    r = nome(*seqargs, '-o', app / 'seq.webm', '--encoder', 'exec:' + _json.dumps(argv + ['{output}']))
+    said = (app / 'seq.webm').read_text() if (app / 'seq.webm').exists() else ''
+    check(r.returncode == 0 and said == '160x90 10/1 25 True 3 255\n',
+          '--encoder exec: with {output}: the program gets 25 straight RGBA8 frames, 3 distinct, and writes the file', r.stderr + ' ' + said)
+    r = nome(*seqargs, '-o', app / 'seq.mkv', '--quality', 'draft', '--fps', '24000/1001', '--encoder', 'exec:' + _json.dumps(argv))
+    said = (app / 'seq.mkv').read_text() if (app / 'seq.mkv').exists() else ''
+    check(r.returncode == 0 and said.startswith('80x45 24000/1001 60 True ') and not (app / 'seq.mkv.part').exists(),
+          '--encoder exec: without {output}: its standard output is the file; --quality draft halves the raster; 2.5 s at 24000/1001 is 60 frames', r.stderr + ' ' + said)
+    r = nome(*seqargs, '-o', app / 'bad.mp4', '--encoder', 'exec:["false"]')
+    check(r.returncode != 0 and 'encoder-failed' in r.stderr and not (app / 'bad.mp4').exists() and not (app / 'bad.mp4.part').exists(),
+          'an encoder that fails is encoder-failed, and leaves no file', r.stderr)
+    # A SEQUENCE IS NEVER BUFFERED: 600 distinct 1080p frames (4.98 GB of
+    # RGBA) through a pipe, and the process's peak stays under 1.5 GB -- the
+    # window (frame-window-bytes, at most 16 frames) and the scene, not the
+    # sequence. The peak is measured in a wrapper so no other child counts.
+    long = app / 'long.html'
+    long.write_text('<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"1920x1080","fps":30,"duration":"20s","cues":[]}</script>'
+                    '<style>body{margin:0;background:#123}div{position:absolute;top:400px;width:200px;height:200px;background:#fa3;animation:m 20s linear both}'
+                    '@keyframes m{from{transform:translateX(0)}to{transform:translateX(1700px)}}</style></head><body><div></div></body></html>')
+    peak = subprocess.run([sys.executable, '-c', 'import resource, subprocess, sys\n'
+                           'r = subprocess.run(sys.argv[1:], capture_output=True)\n'
+                           'm = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss\n'
+                           'print(r.returncode, m * (1 if sys.platform == "darwin" else 1024), r.stderr.decode()[-300:])',
+                           str(binary), str(long), '--raster-backend', 'builtin', '-o', str(app / 'long.mkv'),
+                           '--encoder', 'exec:["sh","-c","wc -c"]'],
+                          capture_output=True, text=True).stdout.split(' ', 2)
+    said = (app / 'long.mkv').read_text().strip() if (app / 'long.mkv').exists() else ''
+    check(peak[0] == '0' and said == str(600 * 1920 * 1080 * 4) and int(peak[1]) < 1536 * 1024 * 1024,
+          f'600 frames at 1080p stream through the encoder in {int(peak[1]) >> 20 if len(peak) > 1 else "?"} MiB, never buffered', ' '.join(peak) + ' ' + said)
 
 # --- B26 (D1418): nome migrate --from prince, and --prince-compat -------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:

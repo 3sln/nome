@@ -30,6 +30,16 @@
 # host must print, so a span end that undid less, or the wrong order at a
 # tie, fails here even when the goldens are rewritten.
 #
+# VT5: A SEQUENCE FIXTURE (`--sequence=<range>@<fps>` in `args`) prints its
+# pictures and each built-in encoder's file (`encode gif|apng|png LEN FNV`),
+# the same bytes on every host and in the JavaScript SDK. Go also writes the
+# files and `vtdecode.py` -- an independent decoder, the standard library
+# only -- decodes them back against the PNG sequence (itself checked, in the
+# driver, to be `render_frame`'s PNG of every frame): the APNG exactly, the
+# GIF within the dither's bound. And Go renders the fixture again at
+# NOME_THREADS=4, whose stdout must be expect.txt: chains split over workers
+# change no byte.
+#
 # Fixtures that load (`src`, `template-url`, ...) pass `--base` and `--root`
 # in `args`: the scene fetches through the driver's resolver like any
 # resource.
@@ -119,6 +129,33 @@ PY
         echo "  FAIL $name: the frames at $ta and $tb differ (${fa:-none} / ${fb:-none})"; bad=1
       fi
     done < "$f/same"
+  fi
+  if grep -q -- '--sequence=' "$f/args"; then
+    NOME_THREADS=4 scene "$out/driver-go" "$f" > "$work/threads.txt"
+    if ! cmp -s "$work/threads.txt" "$f/expect.txt"; then
+      echo "  FAIL $name: at NOME_THREADS=4 the sequence differs from expect.txt"
+      diff "$f/expect.txt" "$work/threads.txt" | head -6 | sed 's/^/    /'; bad=1
+    fi
+    # shellcheck disable=SC2046
+    "$nome_cap" 900 "$out/driver-go" --stage=scene $( [ -f "$f/timeline.json" ] && echo "--timeline=$f/timeline.json") \
+      $(cat "$f/args") "--encode-out=$work/enc" "$f/base.html" > /dev/null 2> "$work/enc.err" || { echo "  FAIL $name: the encode run failed"; bad=1; }
+    fps=$(python3 -I - "$f" <<'PY'
+import json, os, sys
+f = sys.argv[1]
+args = open(os.path.join(f, "args")).read().split()
+seq = [a.split("=", 1)[1] for a in args if a.startswith("--sequence=")][0]
+fps = seq.split("@", 1)[1] if "@" in seq else ""
+if not fps and os.path.exists(os.path.join(f, "timeline.json")):
+    fps = str(json.load(open(os.path.join(f, "timeline.json"))).get("fps", ""))
+fps = fps or "30"
+print(fps if "/" in fps else fps + "/1")
+PY
+)
+    for kind in apng gif; do
+      bound=0; mean=0; [ "$kind" = gif ] && { bound=96; mean=12; }
+      said=$(python3 -I kin/scripts/vtdecode.py compare "$kind" "$work/enc.$kind" "$work/enc.png" "$bound" "$fps" "$mean" 2>&1) \
+        || { echo "  FAIL $name: $said"; bad=1; }
+    done
   fi
   if ! grep -q '^frame\|^refused' "$f/expect.txt"; then
     echo "  FAIL $name: expect.txt answers nothing"; bad=1

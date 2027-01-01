@@ -2101,7 +2101,8 @@ def named(cur, n):
 # `// Internal: for nome's` doc line, Rust's `#[doc(hidden)]`, Java's
 # package-private and C#'s `internal` (the last two fall out of the patterns).
 go = set()
-for f in ('host/go/nome/document.go', 'host/go/nome/nome.go', 'host/go/nome/scene.go'):
+for f in ('host/go/nome/document.go', 'host/go/nome/nome.go', 'host/go/nome/scene.go',
+          'host/go/nome/sequence.go'):
     text = open(f).read()
     for m in re.finditer(r'^func (?:\(\w+ \*?(\w+)\) )?([A-Z]\w*)\(',
                          text, re.M):

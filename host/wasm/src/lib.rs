@@ -2063,3 +2063,203 @@ pub extern "C" fn nome_scene_batch_indices(batch: i32) -> i32 {
 pub extern "C" fn nome_scene_batch_drop(batch: i32) {
     BATCHES.with(|bs| if let Some(b) = bs.borrow_mut().get_mut(batch as usize) { *b = None; });
 }
+
+// --- sequences and the built-in encoders (VT5) -------------------------------
+//
+// A SEQUENCE IS A HANDLE, stepped as a batch is: `nome_scene_sequence` plans it
+// (its stream information is `nome_scene_sequence_info`, JSON), then
+// `nome_scene_sequence_next` draws one picture into the result buffer and
+// `nome_scene_sequence_picture` says which it was. The Encoder itself lives in
+// the SDK (a JavaScript object), so nothing here calls back; the built-in
+// encoders are handles too (`nome_encoder_*`), each call's bytes in the result
+// buffer for the SDK to write.
+
+thread_local! {
+    static SEQUENCES: RefCell<Vec<Option<(i32, nome_api::SequencePlan, String)>>> = RefCell::new(Vec::new());
+    static ENCODERS: RefCell<Vec<Option<Box<dyn nome_api::EncoderSession>>>> = RefCell::new(Vec::new());
+}
+
+/// Plans a sequence: `range` and `fps` as text, settings `name=value` lines,
+/// the encoder's frame formats one a line. A handle, -1 or -2.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_sequence(h: i32, rp: *const u8, rn: i32, fp: *const u8, fln: i32,
+                                             sp: *const u8, sn: i32, xp: *const u8, xn: i32) -> i32 {
+    let seq = nome_api::Sequence { range: text(rp, rn), fps: text(fp, fln) };
+    let mut settings = std::collections::HashMap::new();
+    for l in text(sp, sn).lines() {
+        if let Some((k, v)) = l.split_once('=') { settings.insert(k.to_string(), v.to_string()); }
+    }
+    let formats: Vec<String> = text(xp, xn).lines().filter(|l| !l.is_empty()).map(String::from).collect();
+    let load = scene_load(h);
+    let was = RESOLVING.with(|c| c.replace(load));
+    let made = with_scene(h, |s| s.sequence(&seq, &settings, &formats));
+    RESOLVING.with(|c| c.set(was));
+    match made {
+        None => -1,
+        Some(Err(e)) => scene_refused(e),
+        Some(Ok(p)) => SEQUENCES.with(|ss| slot(&mut ss.borrow_mut(), (h, p, String::new()))),
+    }
+}
+
+/// The plan's stream information as JSON.
+#[no_mangle]
+pub extern "C" fn nome_scene_sequence_info(seq: i32) -> i32 {
+    SEQUENCES.with(|ss| ss.borrow().get(seq as usize).and_then(|s| s.as_ref()).map(|(_, p, _)| {
+        let i = p.info();
+        let f = &i.format;
+        let mut out = format!("{{\"width\":{},\"height\":{},\"fps\":", i.width, i.height);
+        json_str(&i.fps, &mut out);
+        out.push_str(",\"start\":"); json_str(&i.start.to_string(), &mut out);
+        out.push_str(",\"duration\":"); json_str(&i.duration.to_string(), &mut out);
+        out.push_str(&format!(",\"frames\":{},\"pictures\":{},\"dpi\":{},\"format\":{{\"name\":", i.frames, i.pictures, i.dpi));
+        json_str(&f.name, &mut out);
+        for (k, v) in [("layout", &f.layout), ("sample", &f.sample), ("alpha", &f.alpha), ("primaries", &f.primaries), ("transfer", &f.transfer)] {
+            out.push_str(&format!(",\"{k}\":")); json_str(v, &mut out);
+        }
+        out.push_str(&format!(",\"depth\":{},\"referenceWhite\":{},\"peak\":{}}},\"audio\":[]}}", f.depth, f.reference_white, f.peak));
+        said(out)
+    })).unwrap_or(-1)
+}
+
+/// Draws the plan's next picture into the result buffer (premultiplied
+/// RGBA8) and answers its length; -3 done, -4 resources wanted (supply and
+/// ask again), -2 an error, -1 no such plan.
+#[no_mangle]
+pub extern "C" fn nome_scene_sequence_next(seq: i32) -> i32 {
+    let entry = SEQUENCES.with(|ss| ss.borrow_mut().get_mut(seq as usize).and_then(|s| s.take()));
+    let Some((h, mut p, _)) = entry else { return -1 };
+    let load = scene_load(h);
+    let was = RESOLVING.with(|c| c.replace(load));
+    let step = with_scene(h, |s| s.next_picture(&mut p));
+    RESOLVING.with(|c| c.set(was));
+    let wanted = WANTED.with(|w| w.borrow().get(&load).map_or(false, |v| !v.is_empty()));
+    let put = |p: nome_api::SequencePlan, meta: String| SEQUENCES.with(|ss| ss.borrow_mut()[seq as usize] = Some((h, p, meta)));
+    if wanted && matches!(step, Some(Ok(Some(_)))) {
+        p.again();
+        put(p, String::new());
+        return -4;
+    }
+    match step {
+        None => -1,
+        Some(Err(e)) => { put(p, String::new()); scene_refused(e) }
+        Some(Ok(None)) => { put(p, String::new()); -3 }
+        Some(Ok(Some((index, span, time, pixels, damage)))) => {
+            let mut meta = format!("{{\"index\":{index},\"span\":{span},\"time\":");
+            json_str(&time.to_string(), &mut meta);
+            meta.push_str(",\"damage\":");
+            match damage {
+                None => meta.push_str("null"),
+                Some(d) => {
+                    meta.push('[');
+                    for (k, r) in d.iter().enumerate() {
+                        if k > 0 { meta.push(','); }
+                        meta.push_str(&format!("[{},{},{},{}]", r.x0, r.y0, r.x1, r.y1));
+                    }
+                    meta.push(']');
+                }
+            }
+            meta.push('}');
+            let n = pixels.len() as i32;
+            RESULT.with(|r| *r.borrow_mut() = pixels);
+            put(p, meta);
+            n
+        }
+    }
+}
+
+/// The last picture's `{index, span, time, damage}` as JSON.
+#[no_mangle]
+pub extern "C" fn nome_scene_sequence_picture(seq: i32) -> i32 {
+    SEQUENCES.with(|ss| ss.borrow().get(seq as usize).and_then(|s| s.as_ref()).map(|(_, _, m)| said(m.clone()))).unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "C" fn nome_scene_sequence_drop(seq: i32) {
+    SEQUENCES.with(|ss| if let Some(s) = ss.borrow_mut().get_mut(seq as usize) { *s = None; });
+}
+
+/// The scene's `vt-alpha-dropped` note (once a scene) when `p` has
+/// transparency: the SDK's `encode` calls it for an encoder without alpha.
+#[no_mangle]
+pub unsafe extern "C" fn nome_scene_alpha_dropped(h: i32, p: *const u8, n: i32) {
+    let px = bytes(p, n);
+    with_scene(h, |s| s.alpha_dropped(&px));
+}
+
+/// Premultiplied RGBA8 as straight (the `rgba8-straight` frame format), into
+/// the result buffer.
+#[no_mangle]
+pub unsafe extern "C" fn nome_unpremultiply(p: *const u8, n: i32) -> i32 {
+    let mut out = Vec::with_capacity(n.max(0) as usize);
+    nome::vtenc::ve_unpremultiply(&bytes(p, n), &mut out);
+    let len = out.len() as i32;
+    RESULT.with(|r| *r.borrow_mut() = out);
+    len
+}
+
+/// A built-in encoder's stream: `name` (gif, apng, png), the stream's size,
+/// rate, picture count and dpi. A handle whose first bytes are in the result
+/// buffer (`nome_encoder_bytes`), or -2 (`nome_scene_error`).
+#[no_mangle]
+pub unsafe extern "C" fn nome_encoder_open(np: *const u8, nn: i32, w: i32, h: i32, fps_n: i32, fps_d: i32,
+                                           pictures: i32, dpi: i32) -> i32 {
+    let enc = match nome_api::BuiltinEncoder::new(&text(np, nn)) { Ok(e) => e, Err(e) => return scene_refused(e) };
+    let info = nome_api::StreamInfo { width: w as u32, height: h as u32, fps: format!("{fps_n}/{fps_d}"),
+        start: nome_api::Time::parse("0s").expect("a time"), duration: nome_api::Time::parse("0s").expect("a time"),
+        frames: pictures as usize, pictures: pictures as usize, dpi, format: nome_api::FrameFormat::default(), audio: Vec::new() };
+    let mut out = Vec::new();
+    use nome_api::Encoder;
+    match enc.open(&info, &mut out) {
+        Err(m) => scene_refused(nome_api::Error::diagnosed(&m)),
+        Ok(s) => {
+            RESULT.with(|r| *r.borrow_mut() = out);
+            ENCODERS.with(|es| slot(&mut es.borrow_mut(), s))
+        }
+    }
+}
+
+/// One picture: its bytes in the result buffer, answering their length, or
+/// -2. `dp`/`dn` are the damage as i32s [count, x0 y0 x1 y1 ...] (count -1:
+/// unknown).
+#[no_mangle]
+pub unsafe extern "C" fn nome_encoder_frame(e: i32, index: i32, span: i32, pp: *const u8, pn: i32,
+                                            dp: *const u8, dn: i32) -> i32 {
+    let px = bytes(pp, pn);
+    let d = bytes(dp, dn);
+    let words: Vec<i32> = d.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let rects: Option<Vec<nome_api::RasterRect>> = if words.first().map_or(true, |&c| c < 0) { None } else {
+        Some(words[1..].chunks_exact(4).map(|r| nome_api::RasterRect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }).collect())
+    };
+    let s = ENCODERS.with(|es| es.borrow_mut().get_mut(e as usize).and_then(|s| s.take()));
+    let Some(mut s) = s else { return -1 };
+    let mut out = Vec::new();
+    let pic = nome_api::Picture { index: index as usize, span: span as usize, time: nome_api::Time::parse("0s").expect("a time"),
+        width: 0, height: 0, pixels: &px, damage: rects.as_deref() };
+    let r = s.frame(&pic, &mut out);
+    ENCODERS.with(|es| es.borrow_mut()[e as usize] = Some(s));
+    match r {
+        Err(m) => scene_refused(nome_api::Error::diagnosed(&m)),
+        Ok(()) => { let n = out.len() as i32; RESULT.with(|r| *r.borrow_mut() = out); n }
+    }
+}
+
+/// The stream's last bytes in the result buffer; the handle is dropped.
+#[no_mangle]
+pub extern "C" fn nome_encoder_finish(e: i32) -> i32 {
+    let s = ENCODERS.with(|es| es.borrow_mut().get_mut(e as usize).and_then(|s| s.take()));
+    let Some(mut s) = s else { return -1 };
+    let mut out = Vec::new();
+    match s.finish(&mut out) {
+        Err(m) => scene_refused(nome_api::Error::diagnosed(&m)),
+        Ok(_) => { let n = out.len() as i32; RESULT.with(|r| *r.borrow_mut() = out); n }
+    }
+}
+
+/// The result buffer's length after `nome_encoder_open`.
+#[no_mangle]
+pub extern "C" fn nome_result_len() -> i32 { RESULT.with(|r| r.borrow().len() as i32) }
+
+#[no_mangle]
+pub extern "C" fn nome_encoder_drop(e: i32) {
+    ENCODERS.with(|es| if let Some(s) = es.borrow_mut().get_mut(e as usize) { *s = None; });
+}

@@ -23,6 +23,8 @@ bytes for a document that stays within it. A breach is a named error.
 | `entities` | `NOME_LIMIT_ENTITIES` | 1,048,576 | code points | Entity replacement text read per XHTML document, at every depth |
 | `work` | `NOME_LIMIT_WORK` | 8 | fragments per box | Layout fragments one pagination pass pushes, per box (plus a base and a page allowance) |
 | `generated-bytes` | `NOME_LIMIT_GENERATED_BYTES` | 1,073,741,824 | bytes | Markup a document's generators answer: frames and chunks (BG3a) |
+| `frames` | `NOME_LIMIT_FRAMES` | 1,000,000 | frames | Frames one sequence (`Scene.frames`, `encode`) may have (VT5) |
+| `frame-window-bytes` | `NOME_LIMIT_FRAME_WINDOW_BYTES` | 1,073,741,824 | bytes | Finished frames a sequence holds in flight: its window is this over a frame's bytes, 1 to 16 frames (VT-75) |
 
 Bitmap dimensions are checked from PNG, WebP, GIF, JPEG and JP2 headers before
 pixel allocation. SVG stays vector where supported; allocated SVG/filter/mask

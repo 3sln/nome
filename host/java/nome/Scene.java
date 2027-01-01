@@ -18,6 +18,9 @@ public final class Scene {
     /** How many event groups apart a scene keeps checkpoints (design 6.1). */
     private static final int EVERY = 16;
     private static final java.nio.charset.Charset U = StandardCharsets.UTF_8;
+    /** What a frame engine emits: the config's output, a PNG, or a sequence's raw frames (VT5). */
+    private static final int FRAME_NONE = 0, FRAME_PNG = 1, FRAME_RAW = 2;
+    private boolean alphaNoted;
 
     /** The walk's tree: the arenas, the origin table (VT-6) and the undo log the spans' ends read (VT-8). */
     private static final class State {
@@ -188,7 +191,16 @@ public final class Scene {
      * those settings, the scene medium ({@code sk-scene}), the frame's page and
      * the output scale.
      */
-    private FrameEngine engineFor(Map<String, String> set, boolean format) {
+    private FrameEngine engineFor(Map<String, String> set, int format) {
+        // A QUALITY PRESET'S OUTPUT SCALE (VT-72) under the explicit settings:
+        // thumbnail and draft pick a raster dpi unless output-scale or raster-dpi is set.
+        if (set != null && set.containsKey("quality") && !set.containsKey("output-scale") && !set.containsKey("raster-dpi")) {
+            int code = Settings.skQualityOf(set.get("quality").getBytes(U));
+            if (code >= 0) {
+                set = new java.util.HashMap<>(set);
+                set.put("raster-dpi", String.valueOf(Vtseq.vsPresetDpi(code, width)));
+            }
+        }
         List<String> names = new ArrayList<>(set == null ? List.<String>of() : set.keySet());
         java.util.Collections.sort(names);
         StringBuilder key = new StringBuilder(String.valueOf(format));
@@ -196,8 +208,10 @@ public final class Scene {
         FrameEngine se = engines.get(key.toString());
         if (se != null) return se;
         Engine.Config c = e.cfg.copy();
-        if (format) c.settings.put(Settings.skOutputFormat(), 1);
+        if (format == FRAME_PNG) c.settings.put(Settings.skOutputFormat(), 1);
         for (String n : names) c.setting(n, set.get(n));
+        // A SEQUENCE'S FRAMES ARE RAW PIXELS (VT-164), whatever output-format says.
+        if (format == FRAME_RAW) c.settings.put(Settings.skOutputFormat(), Emitfile.efFrameFormat());
         // A FRAME'S TREE IS MORPHED BY THE SCENE, never again by `time`.
         c.vtTime = "";
         if (!c.vtScale.isEmpty()) {
@@ -221,7 +235,7 @@ public final class Scene {
         return NomeException.guard(() -> {
             synchronized (lock) {
                 refused();
-                FrameEngine se = engineFor(null, false);
+                FrameEngine se = engineFor(null, FRAME_NONE);
                 int count = due(at);
                 try (var scope = se.e.scope()) {
                     while (true) {
@@ -268,7 +282,7 @@ public final class Scene {
             synchronized (lock) {
                 refused();
                 if (times.isEmpty()) return null;
-                FrameEngine se = engineFor(settings, true);
+                FrameEngine se = engineFor(settings, FRAME_PNG);
                 java.util.Map<Integer, List<Integer>> byCount = new java.util.HashMap<>();
                 List<Integer> counts = new ArrayList<>();
                 for (int i = 0; i < times.size(); i++) {
@@ -366,7 +380,7 @@ public final class Scene {
     AnimRun timeRun(Time at) {
         if (!has || !refusal.isEmpty()) return null;
         synchronized (lock) {
-            FrameEngine se = engineFor(null, false);
+            FrameEngine se = engineFor(null, FRAME_NONE);
             int count = due(at);
             ledgersTo(se, prevCount(count));
             return run(se, count, at, 0, false);
@@ -400,6 +414,154 @@ public final class Scene {
                 parseDiagnostics(line);
             }
             return Arrays.copyOf(out, one);
+        }
+    }
+
+    // ------------------------------------------------------------ VT5: sequences
+
+    /** A picture of a planned sequence: its first frame, span, event count and time. */
+    private record Pic(int index, int span, int count, Time time) {}
+
+    /**
+     * Renders {@code seq} and gives each picture to {@code each}, in order:
+     * premultiplied RGBA8, with its span and damage.
+     */
+    public void frames(Sequence seq, Map<String, String> settings, java.util.function.Consumer<Encoder.Picture> each) {
+        NomeException.guard(() -> {
+            sequence(seq, settings, List.of("rgba8"), info -> {}, each);
+            return null;
+        });
+    }
+
+    /** Renders {@code seq} through {@code enc} into {@code out}; answers what the encoder wrote. */
+    public long encode(Sequence seq, Map<String, String> settings, Encoder enc, java.io.OutputStream out) {
+        return NomeException.guard(() -> {
+            if (enc == null) throw new IllegalArgumentException("vt-encoder-required: a sequence needs an encoder; a library never picks one (Encoder.builtin names nome's)");
+            String name = enc.name();
+            Encoder.Capabilities caps = enc.capabilities();
+            Encoder.Session[] session = new Encoder.Session[1];
+            boolean[] straight = {false};
+            java.util.function.Function<Exception, RuntimeException> failed = x -> new IllegalStateException(
+                "encoder-failed: the `" + name + "` encoder failed: " + x.getMessage());
+            sequence(seq, settings, caps.formats, info -> {
+                straight[0] = Vtenc.veStraight(info.format.name.getBytes(U)) == 1;
+                try { session[0] = enc.open(info, out); } catch (Exception x) { throw failed.apply(x); }
+                if (session[0] == null) throw failed.apply(new IllegalStateException("open answered no session"));
+                session[0].notice(info.width + "x" + info.height + " at " + info.fps + " fps, " + info.frames + " frames in " + info.pictures + " pictures");
+            }, p -> {
+                if (!caps.alpha) alphaDropped(p.pixels);
+                Encoder.Picture q = p;
+                if (straight[0]) {
+                    Port.Bytes s = Port.newBytes();
+                    Vtenc.veUnpremultiply(p.pixels, s);
+                    q = new Encoder.Picture(p.index, p.span, p.time, p.width, p.height, Port.bytesBlob(s), p.damage);
+                }
+                try { session[0].frame(q); } catch (Exception x) { throw failed.apply(x); }
+            });
+            try { return session[0].finish(); } catch (Exception x) { throw failed.apply(x); }
+        });
+    }
+
+    private void alphaDropped(byte[] px) {
+        if (alphaNoted) return;
+        for (int i = 3; i < px.length; i += 4) {
+            if ((px[i] & 255) != 255) {
+                alphaNoted = true;
+                diags.add(new Diagnostic("vt-alpha-dropped", "warning",
+                    "the encoder keeps no alpha, and a frame has transparency; it is composited as the encoder does", "", "", 0, 0));
+                return;
+            }
+        }
+    }
+
+    private void sequence(Sequence seq, Map<String, String> set, List<String> formats,
+                          java.util.function.Consumer<Encoder.StreamInfo> open, java.util.function.Consumer<Encoder.Picture> each) {
+        synchronized (lock) {
+            refused();
+            // THE ENGINE FIRST: its limits (`frames`) are in force only in its scope.
+            FrameEngine se = engineFor(set, FRAME_RAW);
+            Port.Cells plan = Port.newCells();
+            Port.Bytes ref = Port.newBytes();
+            int count;
+            try (var scope = se.e.scope()) {
+                count = Vtseq.vsPlan(seq.range.getBytes(U), seq.fps.getBytes(U), Port.bytesBlob(body), t, hd, marks, cue, order, plan, ref);
+            }
+            if (count < 0) throw new IllegalArgumentException(new String(Port.bytesBlob(ref), U));
+            Encoder.FrameFormat format = null;
+            for (String f : formats) if ((format = Encoder.FrameFormat.of(f)) != null) break;
+            if (format == null) throw new IllegalArgumentException("encoder-format: the encoder takes none of the frame formats nome makes (" + formats + "); nome makes rgba8 and rgba8-straight");
+            Integer d = se.e.cfg.settings.get(Settings.skRasterDpi());
+            int dpi = d == null ? 96 : d;
+            int w = Vtseq.vsRasterSize(width, dpi), h = Vtseq.vsRasterSize(height, dpi);
+            List<Pic> pics = new ArrayList<>();
+            Port.Cells last = null;
+            for (int i = 0; i < count; i++) {
+                Port.Bytes text = Port.newBytes();
+                if (Vtseq.vsTime(plan, i, text) != 1) throw new IllegalArgumentException("vt-range: a frame of the range is past the times nome holds exactly");
+                Time at = new Time(new String(Port.bytesBlob(text), U));
+                int c = due(at);
+                if (!se.ledgers.containsKey(c)) ledgersTo(se, c);
+                Port.Cells print = AnimRun.print(se.ledgers.get(c), at);
+                if (!pics.isEmpty() && pics.get(pics.size() - 1).count() == c && Animate.amSame(last, print) == 1) {
+                    Pic p = pics.remove(pics.size() - 1);
+                    pics.add(new Pic(p.index(), p.span() + 1, p.count(), p.time()));
+                    continue;
+                }
+                pics.add(new Pic(i, 1, c, at));
+                last = print;
+            }
+            Port.Bytes rate = Port.newBytes(), start = Port.newBytes(), length = Port.newBytes();
+            Vtseq.vsRateText(plan, rate);
+            Vtseq.vsStartText(plan, start);
+            Vtseq.vsDurationText(plan, length);
+            open.accept(new Encoder.StreamInfo(w, h, new String(Port.bytesBlob(rate), U), new Time(new String(Port.bytesBlob(start), U)),
+                new Time(new String(Port.bytesBlob(length), U)), count, pics.size(), dpi, format));
+            Port.FrameHistory history = new Port.FrameHistory(1);
+            for (int k = 0; k < pics.size(); k++) {
+                Pic p = pics.get(k);
+                byte[] raw = seqFrame(se, p, history);
+                java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                if (raw.length < 20 || b.getInt(0) != Emitfile.efFrameMagic()) throw new IllegalStateException("internal: a sequence frame is not a raw frame");
+                if (b.getInt(4) != w || b.getInt(8) != h) throw new IllegalStateException("internal: a sequence frame is not the planned size");
+                int regions = b.getInt(16), at = 20;
+                RasterRect[] damage = null;
+                if (regions >= 0) {
+                    damage = new RasterRect[regions];
+                    for (int r = 0; r < regions; r++, at += 16) damage[r] = new RasterRect(b.getInt(at), b.getInt(at + 4), b.getInt(at + 8), b.getInt(at + 12));
+                }
+                if (k == 0) damage = null;
+                byte[] px = Arrays.copyOfRange(raw, at, at + w * h * 4);
+                each.accept(new Encoder.Picture(p.index(), p.span(), p.time(), w, h, px, damage));
+            }
+        }
+    }
+
+    /** One picture drawn as the next frame of chain {@code history}: the raw frame. */
+    private byte[] seqFrame(FrameEngine se, Pic p, Port.FrameHistory history) {
+        Engine fe = se.e;
+        try (var scope = fe.scope()) {
+            history.frame++;
+            Port.FrameHistory was = Port.installFrameHistory(history);
+            try {
+                TreeBuilder tb = stateAt(p.count());
+                AnimRun r = run(se, p.count(), p.time(), Dom.nodeCount(tb.nodes), false);
+                tb.anim = r;
+                Document d = fe.expandBuilt(tb, prepended, false, false, new Engine.GenMemo());
+                if (r.missing) throw new IllegalStateException("internal: a sequence frame's animation ledger was not planned");
+                d.renderOwned = true;
+                d.resolve(fe);
+                Projection pr = fe.project(d, se.m);
+                byte[] out = fe.emit(pr, d);
+                if (out.length >= 16 && java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(12) > 1 && !overflowed) {
+                    overflowed = true;
+                    Port.Bytes line = Port.newBytes();
+                    Morph.vtOverflow(p.time().text.getBytes(U), line);
+                    parseDiagnostics(line);
+                }
+                return out;
+            } finally {
+                Port.installFrameHistory(was);
+            }
         }
     }
 }
