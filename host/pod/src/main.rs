@@ -287,9 +287,9 @@ fn json_text(j: &Json) -> String {
     s
 }
 
-/// Parses a JSON value. A SUBSET AND IT SAYS SO: objects are read and discarded,
-/// because no var below takes one -- a pod whose parser accepted more than its vars
-/// do would be a parser with untested branches.
+/// Parses a JSON value. A SUBSET AND IT SAYS SO: what a Clojure client's
+/// arguments become. Objects were read and discarded until VT5's scene vars took
+/// one (a sequence, settings, an encoder's description); `bb pod` reads them.
 fn parse_json(s: &str) -> Json {
     let b: Vec<char> = s.chars().collect();
     let mut i = 0usize;
@@ -362,21 +362,27 @@ fn pj(b: &[char], i: &mut usize) -> Json {
             Json::Arr(v)
         }
         '{' => {
-            // READ AND DISCARDED -- see `parse_json`.
-            let mut depth = 0;
-            while *i < b.len() {
-                if b[*i] == '{' {
-                    depth += 1;
-                } else if b[*i] == '}' {
-                    depth -= 1;
-                    if depth == 0 {
-                        *i += 1;
-                        break;
-                    }
+            // VT5's sequence, settings and encoder arguments are objects.
+            *i += 1;
+            let mut kv = Vec::new();
+            loop {
+                skip_ws(b, i);
+                if *i >= b.len() || b[*i] == '}' {
+                    *i += 1;
+                    break;
                 }
-                *i += 1;
+                let k = pj(b, i).text();
+                skip_ws(b, i);
+                if *i < b.len() && b[*i] == ':' {
+                    *i += 1;
+                }
+                kv.push((k, pj(b, i)));
+                skip_ws(b, i);
+                if *i < b.len() && b[*i] == ',' {
+                    *i += 1;
+                }
             }
-            Json::Null
+            Json::Obj(kv)
         }
         _ => {
             let start = *i;
@@ -601,6 +607,117 @@ fn raster_answer(args: &[Json]) -> RasterAnswer {
     }
 }
 
+// --- scenes and the Encoder port (VT5, VT-160) ----------------------------------
+//
+// A SCENE IS A HANDLE, as a document is. `scene-encode` runs a built-in encoder
+// and answers the file's bytes as hex, as `render` does. A CLIENT'S OWN encoder
+// (`encode-start`) and a client's picture callback (`frames-start`) use the
+// raster requests' machinery: the engine thread pauses the sequence, the
+// transport hands the request (`encoder-open`, `encoder-frame`,
+// `encoder-finish`, or `picture`) back as the invoke's reply, and the client's
+// `encoder-answer` resumes it. Bytes an answer carries are the encoder's
+// output; the `done` reply carries the whole file as hex, so both encodes
+// answer alike. Every encoder failure is `encoder-failed` (the host names it).
+
+thread_local! {
+    static SCENES: RefCell<Vec<Option<nome_api::Scene>>> = RefCell::new(Vec::new());
+}
+
+fn field<'a>(j: &'a Json, key: &str) -> &'a Json {
+    match j {
+        Json::Obj(kv) => kv.iter().find(|(k, _)| k == key).map(|(_, v)| v).unwrap_or(&Json::Null),
+        _ => &Json::Null,
+    }
+}
+
+fn sequence_of(j: &Json) -> nome_api::Sequence {
+    nome_api::Sequence { range: field(j, "range").text(), fps: field(j, "fps").text() }
+}
+
+fn settings_of(j: &Json) -> HashMap<String, String> {
+    match j {
+        Json::Obj(kv) => kv.iter().map(|(k, v)| (k.clone(), match v {
+            Json::Str(s) => s.clone(),
+            other => json_text(other),
+        })).collect(),
+        _ => HashMap::new(),
+    }
+}
+
+fn with_scene<T>(h: i32, f: impl FnOnce(&nome_api::Scene) -> T) -> T {
+    SCENES.with(|ss| {
+        let ss = ss.borrow();
+        match ss.get(h as usize) {
+            Some(Some(s)) => f(s),
+            _ => ok(Err(nome_api::Error::config("no such pod scene"))),
+        }
+    })
+}
+
+fn picture_json(p: &nome_api::Picture<'_>) -> Json {
+    Json::Obj(vec![
+        ("index".into(), num(p.index as f64)),
+        ("span".into(), num(p.span as f64)),
+        ("time".into(), text_json(p.time.as_str())),
+        ("width".into(), num(p.width)),
+        ("height".into(), num(p.height)),
+        ("pixels".into(), Json::Str(hex(p.pixels))),
+        ("damage".into(), match p.damage {
+            None => Json::Null,
+            Some(d) => Json::Arr(d.iter().map(|r| Json::Arr(vec![num(r.x0), num(r.y0), num(r.x1), num(r.y1)])).collect()),
+        }),
+    ])
+}
+
+struct PodEncoder { name: String, formats: Vec<String>, alpha: bool }
+struct PodEncoderSession { written: u64 }
+
+fn encoder_request(kind: &str, value: Json, out: &mut dyn std::io::Write) -> Result<u64, String> {
+    let bytes = raster_request(kind, value)?;
+    out.write_all(&bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.len() as u64)
+}
+
+impl nome_api::Encoder for PodEncoder {
+    fn name(&self) -> String { self.name.clone() }
+    fn capabilities(&self) -> nome_api::EncoderCapabilities {
+        nome_api::EncoderCapabilities { formats: self.formats.clone(), alpha: self.alpha }
+    }
+    fn open(&self, info: &nome_api::StreamInfo, out: &mut dyn std::io::Write)
+        -> Result<Box<dyn nome_api::EncoderSession>, String> {
+        let value = Json::Obj(vec![
+            ("name".into(), text_json(&self.name)),
+            ("width".into(), num(info.width)),
+            ("height".into(), num(info.height)),
+            ("fps".into(), text_json(&info.fps)),
+            ("start".into(), text_json(info.start.as_str())),
+            ("duration".into(), text_json(info.duration.as_str())),
+            ("frames".into(), num(info.frames as f64)),
+            ("pictures".into(), num(info.pictures as f64)),
+            ("dpi".into(), num(info.dpi)),
+            ("format".into(), text_json(&info.format.name)),
+        ]);
+        let written = encoder_request("encoder-open", value, out)?;
+        Ok(Box::new(PodEncoderSession { written }))
+    }
+}
+
+impl nome_api::EncoderSession for PodEncoderSession {
+    fn frame(&mut self, f: &nome_api::Picture<'_>, out: &mut dyn std::io::Write) -> Result<(), String> {
+        self.written += encoder_request("encoder-frame", picture_json(f), out)?;
+        Ok(())
+    }
+    fn finish(&mut self, out: &mut dyn std::io::Write) -> Result<u64, String> {
+        self.written += encoder_request("encoder-finish", Json::Obj(Vec::new()), out)?;
+        Ok(self.written)
+    }
+    fn notice(&mut self, sentence: &str) {
+        RASTER_SESSION.with(|slot| {
+            if let Some(session) = slot.borrow_mut().as_mut() { session.notices.push(Json::Str(sentence.into())); }
+        });
+    }
+}
+
 struct PodProvider;
 
 impl nome_api::Provider for PodProvider {
@@ -662,6 +779,8 @@ const VARS: &[&str] = &[
     "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "config-raster-backend", "raster-start", "raster-answer",
+    "scene", "scene-diagnostics", "scene-size", "scene-drop", "scene-encode",
+    "encode-start", "frames-start", "encoder-answer",
     "generator-window-open", "generator-window-feed", "generator-window-take",
     "config-generator", "generator-open", "generator-chunk", "generator-apply", "generator-failed",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
@@ -749,6 +868,79 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             }
         }
         "raster-answer" => ok(Err(nome_api::Error::config("no raster request is pending"))),
+        // VT5: a scene (engine source timeline-or-nil), a handle.
+        "scene" => {
+            let (eng, src) = (arg(0).i32(), arg(1).text());
+            let tl = match arg(2) { Json::Str(t) => Some(t.clone()), _ => None };
+            let made = ENGINES.with(|e| e.borrow().get(eng as usize).map(|e| e.scene(&src, tl.as_deref())));
+            match made {
+                None => ok(Err(nome_api::Error::config("no such pod engine"))),
+                Some(r) => {
+                    let sc = ok(r);
+                    SCENES.with(|ss| {
+                        let mut ss = ss.borrow_mut();
+                        ss.push(Some(sc));
+                        Json::Num((ss.len() - 1) as f64)
+                    })
+                }
+            }
+        }
+        "scene-diagnostics" => with_scene(arg(0).i32(), |sc| Json::Arr(sc.diagnostics().into_iter().map(|d| Json::Obj(vec![
+            ("name".into(), Json::Str(d.name)), ("severity".into(), Json::Str(d.severity)),
+            ("message".into(), Json::Str(d.message)), ("cue".into(), Json::Str(d.cue)),
+            ("pointer".into(), Json::Str(d.pointer)), ("line".into(), num(d.line)), ("col".into(), num(d.col)),
+        ])).collect())),
+        "scene-size" => with_scene(arg(0).i32(), |sc| { let (w, h) = sc.size(); Json::Arr(vec![num(w), num(h)]) }),
+        "scene-drop" => {
+            SCENES.with(|ss| { if let Some(slot) = ss.borrow_mut().get_mut(arg(0).i32() as usize) { *slot = None; } });
+            Json::Null
+        }
+        // (scene-encode scene seq settings name): a built-in encoder's file, hex.
+        "scene-encode" => {
+            let (seq, set) = (sequence_of(arg(1)), settings_of(arg(2)));
+            let enc = ok(nome_api::BuiltinEncoder::new(&arg(3).text()));
+            with_scene(arg(0).i32(), |sc| {
+                let mut b = Vec::new();
+                ok(sc.encode(&seq, &set, &enc, &mut b));
+                Json::Str(hex(&b))
+            })
+        }
+        // (encode-start scene seq settings {name formats alpha}): the client's
+        // encoder, through `encoder-open`/`-frame`/`-finish` requests.
+        "encode-start" => {
+            let (seq, set, e) = (sequence_of(arg(1)), settings_of(arg(2)), arg(3));
+            let formats = match field(e, "formats") {
+                Json::Arr(v) if !v.is_empty() => v.iter().map(Json::text).collect(),
+                _ => vec!["rgba8".to_string()],
+            };
+            let alpha = !matches!(field(e, "alpha"), Json::Bool(false));
+            let name = match field(e, "name") { Json::Str(n) => n.clone(), _ => "client".to_string() };
+            let enc = PodEncoder { name, formats, alpha };
+            with_scene(arg(0).i32(), |sc| {
+                let mut b = Vec::new();
+                ok(sc.encode(&seq, &set, &enc, &mut b));
+                Json::Str(hex(&b))
+            })
+        }
+        // (frames-start scene seq settings): a `picture` request a picture,
+        // answered nil to go on; an error answer stops the sequence.
+        "frames-start" => {
+            let (seq, set) = (sequence_of(arg(1)), settings_of(arg(2)));
+            with_scene(arg(0).i32(), |sc| {
+                ok(sc.frames(&seq, &set, |p| match raster_request("picture", picture_json(p)) {
+                    Ok(_) => Ok(()),
+                    // The client's sentence is the error: a nome sentence keeps
+                    // its name and kind; any other is kind config (the caller's),
+                    // never internal, which means a bug in nome.
+                    Err(why) => {
+                        let e = nome_api::Error::diagnosed(&why);
+                        Err(if e.kind() == nome_api::ErrorKind::Internal { nome_api::Error::config(&why) } else { e })
+                    }
+                }));
+                Json::Null
+            })
+        }
+        "encoder-answer" => ok(Err(nome_api::Error::config("no encoder or picture request is pending"))),
         "config-fixed-entropy" => {
             let seed = arg(1).text();
             let seed: i64 = match seed.trim().parse() {
@@ -1436,7 +1628,7 @@ fn caught_invoke(name: &str, args: &[Json]) -> PodResult {
 
 fn dispatch(calls: mpsc::Receiver<Invocation>, replies: mpsc::Sender<Reply>) {
     while let Ok((name, args)) = calls.recv() {
-        let raster = name == "raster-start";
+        let raster = name == "raster-start" || name == "encode-start" || name == "frames-start";
         if raster {
             RASTER_SESSION.with(|slot| *slot.borrow_mut() = Some(RasterSession {
                 replies: replies.clone(), notices: Vec::new(),
@@ -1491,7 +1683,7 @@ fn main() {
                     Json::Arr(v) => v,
                     other => vec![other],
                 };
-                let result = if name == "raster-answer" && pending.is_some() {
+                let result = if (name == "raster-answer" || name == "encoder-answer") && pending.is_some() {
                     if let Some(tx) = pending.take() {
                         let _ = tx.send(raster_answer(&args));
                     }

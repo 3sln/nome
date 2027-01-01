@@ -7,7 +7,8 @@
 #
 # The client drives expansion and raster requests with ordinary invokes.
 # The engine thread can pause emission while the transport returns a raster
-# request to the client and accepts its answer.
+# request to the client and accepts its answer; VT5's client encoders and
+# picture callbacks (`encode-start`, `frames-start`) pause a sequence the same way.
 # Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
@@ -897,6 +898,147 @@ if ! guarded 300 "$work/gen.txt" "$work/gen.err" bb "$work/gen.clj"; then
   sed 's/^/    /' < "$work/gen.err" | head -20; bad=1
 fi
 cat "$work/gen.txt"
+
+# --- scenes, sequences and the Encoder port (VT5, VT-160) -----------------------
+#
+# `scene-encode` runs a built-in encoder and answers the file as hex: test/vt/
+# seq-hold's gif, apng and png must be the bytes every host's driver prints
+# (the fixture's `encode` lines, length and FNV-1a). `frames-start` hands the
+# client a `picture` request a picture, answered by `encoder-answer`, in index
+# order with the fixture's spans, times and pixels; a client encoder
+# (`encode-start`) gets `encoder-open`/`-frame`/`-finish` requests and the
+# bytes its answers carry are the file. Then the `encoder` scenario of `bb
+# limits`, word for word (the words read from kin/scripts/limits): an open or a
+# frame answered with an error is `encoder-failed`, a sequence past `frames`
+# is that limit's breach before any picture is asked for, pictures arrive in
+# order at four threads and finish is asked once, and the scene encodes the
+# same GIF after. A picture request answered with an error stops the sequence
+# with that sentence (kind config) and the pod answers the next call;
+# test/vt/missing's diagnostics are its `diag` lines; test/vt/refused's
+# sequence is refused, vt-not-yet.
+enc_want=$(sed -n 's/^ *"\(refused:encoder-failed[^"]*\)"$/\1/p' "$repo/kin/scripts/limits")
+cat > "$work/vt.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+(def vt "$repo/test/vt")
+(def enc-want "$enc_want")
+CLJ
+cat >> "$work/vt.clj" <<'CLJ'
+(require '[clojure.string :as str])
+(defn fnv [hex]
+  (loop [i 0 h (unchecked-long -3750763034362895579)]
+    (if (>= i (count hex)) (format "%016x" h)
+        (let [b (Integer/parseInt (subs hex i (+ i 2)) 16)]
+          (recur (+ i 2) (unchecked-multiply (bit-xor h b) 1099511628211))))))
+(defn lines [dir pre] (->> (str/split-lines (slurp (str vt "/" dir "/expect.txt"))) (filter #(str/starts-with? % pre))))
+(defn word [e] (str (:kind (ex-data e)) ":" (:name (ex-data e))))
+(def fails (atom 0))
+(defn check [ok what detail]
+  (if ok (println "  ok  " what) (do (swap! fails inc) (println "  FAIL" what) (println "   " (pr-str detail)))))
+(defn engine-of [& {:keys [frames threads]}]
+  (let [c (nome/config)]
+    (when frames (nome/config-limit c "frames" frames))
+    (when threads (nome/config-threads c threads))
+    (nome/engine c)))
+(def e (engine-of))
+(defn scene-of [eng dir]
+  (nome/scene eng (slurp (str vt "/" dir "/base.html")) (slurp (str vt "/" dir "/timeline.json"))))
+(def hold (scene-of e "seq-hold"))
+(def seq-range {:range "0s..2.5s"})
+;; (1) the built-in encoders' files are the hosts' bytes
+(doseq [l (lines "seq-hold" "encode ")]
+  (let [[_ kind len h] (str/split l #" ")
+        got (nome/scene-encode hold seq-range nil kind)]
+    (check (and (= (Long/parseLong len) (quot (count got) 2)) (= h (fnv got)))
+           (str "scene-encode " kind ": seq-hold's " len " bytes, the hosts'") [(quot (count got) 2) (fnv got)])))
+;; (2) frames-start: picture requests in index order, with spans, times and pixels
+(let [want (map #(str/join " " (take 5 (str/split % #" "))) (lines "seq-hold" "picture "))
+      got (loop [r (nome/frames-start hold seq-range nil) seen []]
+            (case (:kind r)
+              "picture" (let [p (:picture r)]
+                          (recur (nome/encoder-answer nil)
+                                 (conj seen (str "picture " (:index p) " " (:span p) " " (:time p) " " (fnv (:pixels p))))))
+              "done" seen
+              (conj seen (str "unexpected " (pr-str (:kind r))))))]
+  (check (= want got) "frames-start: seq-hold's pictures, in index order with spans, times and pixels" got))
+;; a client encoder drives the encode: the open, frame and finish requests and their bytes are the file
+(let [got (loop [r (nome/encode-start hold seq-range nil {:name "echo" :formats ["rgba8"] :alpha true}) seen []]
+            (case (:kind r)
+              "encoder-open" (recur (nome/encoder-answer "6f70") (conj seen [:open (:pictures (:encoder-open r)) (:fps (:encoder-open r))]))
+              "encoder-frame" (recur (nome/encoder-answer "66") (conj seen [:frame (:index (:encoder-frame r))]))
+              "encoder-finish" (recur (nome/encoder-answer "21") (conj seen [:finish]))
+              "done" (conj seen [:done (:done r)])))]
+  (check (= got [[:open 3 "10/1"] [:frame 0] [:frame 7] [:frame 20] [:finish] [:done "6f7066666621"]])
+         "encode-start: the client encoder's requests in order, and its bytes are the file" got))
+;; (3) a client encoder's failures are encoder-failed, and the pod lives
+(defn run-encoder [sc {:keys [fail-open fail-at st]}]
+  (try
+    (loop [r (nome/encode-start sc {} nil {:name "probe"})]
+      (case (:kind r)
+        "encoder-open" (if fail-open (recur (nome/encoder-answer nil "no codec"))
+                           (do (swap! st assoc :frames (:frames (:encoder-open r)) :order true)
+                               (recur (nome/encoder-answer nil))))
+        "encoder-frame" (let [f (:encoder-frame r)]
+                          (when (or (not= (:index f) (:next @st 0)) (< (:span f) 1)
+                                    (not= (count (:pixels f)) (* 8 (:width f) (:height f))))
+                            (swap! st assoc :order false))
+                          (swap! st assoc :next (+ (:index f) (:span f)))
+                          (if (and fail-at (>= (:index f) fail-at))
+                            (recur (nome/encoder-answer nil "disk full"))
+                            (recur (nome/encoder-answer nil))))
+        "encoder-finish" (do (swap! st update :finished (fnil inc 0)) (recur (nome/encoder-answer nil)))
+        "done" "no-error"))
+    (catch Exception x (word x))))
+(def edoc (str "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":["
+               "{\"id\":\"a\",\"at\":\"0.5s\",\"op\":\"class\",\"target\":\"#b\",\"add\":\"on\"},"
+               "{\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>"
+               "<style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>"))
+(defn gif [sc] (try (nome/scene-encode sc {} nil "gif") (catch Exception x (ex-message x))))
+(let [sc (nome/scene e edoc nil)
+      first-gif (gif sc)
+      a (run-encoder sc {:fail-open true :st (atom {})})
+      b (run-encoder sc {:fail-at 7 :st (atom {})})
+      lst (atom {})
+      l (run-encoder (nome/scene (engine-of :frames 5) edoc nil) {:st lst})
+      wst (atom {})
+      wide (nome/scene (engine-of :threads 4) edoc nil)
+      w (run-encoder wide {:st wst})
+      q @wst
+      words [a b
+             (if (zero? (:next @lst 0)) l (str "framed-past-the-limit(" (:next @lst) ")"))
+             (if (and (= w "no-error") (:order q) (= (:next q) (:frames q) 20) (= 1 (:finished q))) "serial" (str "not-serial" (pr-str [w q])))
+             (if (and (> (count first-gif) 200) (= first-gif (gif sc) (gif wide))) "reused" "not-reused")]
+      got (str/join " " words)]
+  (check (= got enc-want) (str "the encoder scenario -- " got) enc-want))
+;; a stop answered to a picture request is the frames-start's error, and the pod lives
+(let [r (try (loop [r (nome/frames-start hold {} nil)]
+               (if (= "picture" (:kind r)) (nome/encoder-answer nil "enough") :done))
+             (catch Exception x [(ex-message x) (:kind (ex-data x))]))]
+  (check (and (= ["enough" "config"] r) (= "done" (:kind (nome/raster-start "render" [e "<p>x</p>" (nome/medium 19200 12800 16000 0 0)]))))
+         "frames-start: a client's error answer stops the sequence and is the error, kind config; the pod answers after" r))
+;; (5) diagnostics, size, and a refused timeline's sequence refused by name
+(let [m (scene-of e "missing")
+      got (map (fn [d] (str "diag " (:severity d) " " (:name d) " " (:cue d) " " (:pointer d) " " (:line d) " " (:col d) " " (:message d)))
+               (nome/scene-diagnostics m))]
+  (check (= (lines "missing" "diag ") got) "scene-diagnostics: test/vt/missing's diag lines" got)
+  (check (= [160 90] (nome/scene-size hold)) "scene-size: seq-hold is 160x90" (nome/scene-size hold)))
+(let [r (try (nome/scene-encode (scene-of e "refused") {} nil "gif") (catch Exception x (word x)))]
+  (check (= r "refused:vt-not-yet") "scene-encode of test/vt/refused is refused, vt-not-yet" r))
+(let [r (try (nome/scene-encode hold {} nil "mp4") (catch Exception x (:kind (ex-data x))))]
+  (check (= r "config") "scene-encode with an unknown built-in is kind config" r))
+(nome/scene-drop hold)
+(System/exit (if (zero? @fails) 0 1))
+CLJ
+if [ -z "$enc_want" ]; then
+  echo "  FAIL kin/scripts/limits has no encoder agree line to compare with"; bad=1
+elif guarded 300 "$work/vt.txt" "$work/vt.err" bb "$work/vt.clj"; then
+  sed 's/^  ok   /  ok   pod: /' < "$work/vt.txt"
+else
+  sed 's/^  ok   /  ok   pod: /; s/^  FAIL /  FAIL pod: /' < "$work/vt.txt"
+  echo "  FAIL pod: the VT5 client did not finish green"
+  sed 's/^/    /' < "$work/vt.err" | head -20; bad=1
+fi
 
 if ! "$repo/kin/scripts/binding-render" pod "$work"; then bad=1; fi
 
