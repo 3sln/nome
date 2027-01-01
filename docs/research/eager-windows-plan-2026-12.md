@@ -11250,3 +11250,144 @@ api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
 - Fixed table layout needs an authored `width`: a `min-width` alone gives
   an `auto` table its bound but not fixed layout (CSS 2.1 17.5.2.1 asks for
   a `width` that is not `auto`).
+
+## 75. D2077's leftovers and the 132000 hunt (D2080-D2082)
+
+§74.7 left three sizing items; a fresh `--fuzz` hunt over seeds
+132000-133229 followed. Every new row compares a form against an
+equivalent explicit one.
+
+### 75.1 A flex or grid container's own keyword clamp (D2080)
+
+`lo-block-kw-clamps` left a flex or grid container's `min-height` and
+`max-height` keywords at nought and `none`: its `auto` height is its
+lines' or tracks', so the D2069 rewrite (the keyword as the `auto` form's
+length) holds for it as for a block. It now applies in flow, floated, as
+an item (also flagged, `bm-block-kw`, so a stretch or a flexed size takes
+the content's bound) and absolutely positioned beside an `auto`
+block-start or block-end inset. The rows found one more bug on the way:
+`bl-block-size` applied a maximum keyword after `min-height`, so a flex
+item's `height: 100px; min-height: 50px; max-height: min-content` over
+30px content was 30px; the maximum now applies first (CSS 2.1 10.7), the
+minimum keyword last.
+
+### 75.2 An orthogonal multicol root (D2080)
+
+css-writing-modes-4 7.3.2 sizes an orthogonal multicol root from its
+CONTENT's min-content and max-content sizes. `in-mc-min`/`in-mc-max` gave
+its own-frame row a multicol's (N columns and N - 1 gaps), so a
+`writing-mode: vertical-rl; column-count: 2` root of two words was 74px
+tall on main, one column of words at its top; now 32px, as without
+columns. Both return the content's row for a box with `bm-ortho-mode`.
+
+### 75.3 Fixed table layout (D2080)
+
+css-tables-3 3.5.1: a table is laid out in fixed mode when
+`table-layout` is `fixed` and its specified width is not `auto` or
+`max-content`. nome keyed fixed mode on any used width (`td-want`), so a
+fixed `auto` table that a flex line or a grid area gave a width, and a
+`width: max-content` one, were laid out fixed (equal columns), while a
+`fit-content` one was laid out automatically. `tl-fixed-mode` reads the
+specified width: a length, a percentage, `min-content`, `fit-content`
+(fixed at its `auto` width) or `fit-content()` is fixed; a `min-width`
+alone is not. CSS 2.1 17.5.2.1 lets a UA lay an `auto` table out fixed;
+css-tables-3 does not, and SPEC now says so. `tl-squeezed` keeps
+`td-fixed`: its only caller (`pl-known` 2) is never reached for an `auto`
+fixed table (`pl-fixed` declines it).
+
+### 75.4 The hunt (D2081, D2082)
+
+Run 53141565589 on main 2c1e8de8b: `--seeds 1000 --from 132000` (241
+windowed, 759 declined, 87 byte-row, 2,585 s) and `--seeds 230 --from
+133000 --with tc-page` (49 qualified, 22 windowed). Three classes:
+
+- 26 whole renders at the rounds limit (132038 132091 132154 132167
+  132226 132276 132309 132379 132415 132439 132475 132534 132561 132620
+  132636 132664 132719 132731 132746 132805 132840 132879 132901 132906
+  132972 133075): the known class (the budget; their flows differ at the
+  limit, not a (b') row).
+- (ap) 132970, wrong bytes in both loops, flows equal. Minimized to
+  `132970 --units 15 --only page-first,hyphens`: body text with
+  `hyphens: auto` and a margin box holding `-`. The break's inserted
+  hyphen had no ToUnicode pair (the shaped text holds no glyph for it), so
+  the whole render drew it plain because the margin box's pair named its
+  glyph as `-`, and a write window whose pages' margin boxes are held
+  (D1902: laid out in the last window) drew it under ActualText; the
+  notes (`ef-plain-note`) cover only glyphs a window's pairs name. Fix
+  (`tp-hyphen-pair`): a paragraph whose lines break at an inserted hyphen
+  names its glyph in its own table (`pa-hyphen-source`'s `-` or U+2010)
+  unless the table already does, so every render reads it as the body's.
+- (aq) 132295, reason 9 (a resumed window did not reach its token) in
+  both loops, flows equal. Minimized to `132295 --units 156 --only
+  named,floats,slot`, and by hand to four units: a block, a right-floated
+  paragraph, a `page: app` paragraph, a paragraph. The first window cut at
+  the `app` page's forced break; the next window, laid out from its
+  carried predecessor (the float), had no in-flow sibling before the
+  break, so no break, and laid the unit on the float's page. Fix
+  (`pl-unit-pages`): a page whose unit follows a floated unit is no edge.
+
+Both are `fixed` rows in `kin/scripts/fuzz-known.txt`. Neither is a flow
+fixpoint case, so no (b') row.
+
+### 75.5 Rows, mutants
+
+84 engine rows (`D2080`): 72 container forms (18 for each of
+`min-content`, `max-content`, `fit-content`, `fit-content(20px)`: flex
+and grid containers in flow, a column flex, floated, inline-flex, as a
+flex item, stretched, flexed in a column, as a grid item, absolute by
+height and at the bottom, the max-before-min order on a container, a
+flex item, an absolute box and a grid item), 4 orthogonal multicol roots
+against the same root without columns, 8 fixed tables against the form
+whose mode is not in doubt. Main's tree with these rows (local): 77 of 84
+fail (the 7 that pass are the 4 "over 150px is 100px" rows and 3
+controls).
+
+| Mutant | Run | Verdict |
+|---|---|---|
+| M1 no container rewrite | 53146203448 | RED, 56 of 84 |
+| M2 no absolute branch | 53146425675 | RED, 8 |
+| M3 no item flag | 53146829087 | RED, 8 |
+| M4 the maximum keyword applied after the minimum again | 53147039011 | RED, 12 |
+| M5 `in-mc-max`'s orthogonal guard off | 53147266926 | RED, 3 |
+| M6 `in-mc-min`'s orthogonal guard off | 53147533443 | RED, 1 |
+| M7 a keyword width never fixed | 53147838596 | RED, 2 |
+| M8 `max-content` counts as fixed | 53148241057 | RED, 1 |
+| M9 the old rule (`td-fixed` and a used width) | 53148501080 | RED, 5 |
+| M10 a fixed `fit-content` table's width not applied | 53148790355 | RED, 1 |
+
+D2081's checks are its two `fixed` rows, which the fixed run requires to
+pass; each fix reverted in the generated Go arm (`tp-hyphen-pair`
+answering at once; the floated-predecessor test off) makes its row fail
+again (132970 unequal; 132295 reason 9), the other passing.
+
+### 75.6 Gates, inventory
+
+Run 53150884693 on 0501bd638 (main 2c1e8de8b): engine, unit, identity,
+limits, gridplace, gridtrack, gridline, gridgap, subgrid, flexline,
+flexcross, flexmain, tables, automin, multicol, positioned, absolute,
+floats, driver, harnesses, the eight `eagerwin --loop` groups, `--fuzz`
+(with the two new `fixed` rows), `--flows`, `bb ci reach`'s bg-stream,
+bglazy, cascade, computed and shape, and fragassert, driverboxtree,
+driverrows, linebox, logical, check: PASS. Inventory: 1,916 inputs, 4
+changed, the four hosts agree. All four are D2081's inserted hyphen:
+test/hyphen/bundled.html, test/hyphen/registered.html,
+test/packs/requests.html and test/chromediff/doc-justify-hyphens.html.
+Rasterized at 72 dpi, every page of both trees is pixel-identical; the
+ToUnicode map gains the hyphen glyph's `<002D>` entry. In the two
+featureless documents an inserted hyphen had no mapping, so text
+extraction dropped it (`Silben` / `tren` / `nungsver`); it now reads
+`Silben-` and so on, as the ActualText path already read it. In the other
+two, the hyphens drawn under ActualText `-` are drawn plain (9 spans to 8,
+17 to 14), and the extracted text is the same. Local: `bb unit` (1,965
+laws a language), `bb limits`, `bb api-diff`, `bb eagerwin`, `bb docs
+--lint`, `bb driverdocs cascade` and `computed`: exit 0, no `FAIL`.
+
+### 75.7 Left
+
+- An absolutely positioned flex or grid container beside two block insets
+  with a keyword clamp: `auto` is 10.6.4's stretch there, and the clamp
+  stays nought or `none` (`top: 0; bottom: 0; max-height: min-content` is
+  the stretch).
+- A minimum keyword beside a percentage height and a length maximum on a
+  flex or grid container is not flagged (the item case is, D2077).
+- The hunt's 26 rounds-limit renders stay the known class.

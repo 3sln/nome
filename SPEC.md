@@ -855,7 +855,12 @@ tree made must be numbered after everything that outlives it.
   that a unit starts whole with a float live is no edge: a cut there is a
   cut inside, replayed from an edge where none is, so a window never starts
   with a float it did not lay out, and the next window must reach the
-  carried float state with the rest of the token. PAGE SELECTION ACROSS A
+  carried float state with the rest of the token. Nor is a page whose unit
+  follows a floated unit (D2081): the next window lays its units out from
+  its carried predecessor, and a float is no in-flow sibling before the
+  unit, so a forced break there (a `page` change) would not break and the
+  unit would land on the float's page, short of the token (fuzz seed
+  132295). PAGE SELECTION ACROSS A
   CUT (EW7 (b), D1918, D1919): a unit's `page` and its spread breaks
   (`left`, `right`, `recto`, `verso`) and the document's `:left`, `:right`,
   `:blank` and `:nth()` page rules are no reason. A resumed block window
@@ -939,7 +944,14 @@ tree made must be numbered after everything that outlives it.
   one glyph, or a note the whole document's map (the writer's merge at the
   last window) does not give (`ef-plain-check`), or the D1898 glyph's
   collision (`ef-plain-collision`), refuse the held pages before a byte
-  (below) or decline a counted render. The PDF is the whole
+  (below) or decline a counted render. A HYPHEN THE LINE BREAK INSERTS has
+  a pair of its own in its paragraph's table (D2081, `tp-hyphen-pair`): the
+  shaped text holds no glyph for it, so it had none, and a whole render drew
+  it plain where only a margin box's `-` named its glyph while a window
+  whose margin boxes are held drew it under ActualText, a glyph no note
+  names (fuzz seed 132970). So the map names an inserted hyphen's glyph
+  as `-` (or U+2010, `pa-hyphen-source`) and it is drawn plain unless
+  another pair names that glyph otherwise. The PDF is the whole
   render's byte for byte (`bb eagerwin --loop`). A document the census
   refuses is projected from the document the route prepared (no second
   expansion); a decline inside the loop renders it whole from its source;
@@ -2181,7 +2193,9 @@ This stage owns:
   lines not broken again. A CAPTION is a root in its table's wrapper. A
   MULTICOL ROOT takes 7.3.2's multi-column case: its used column width is
   `or-column-width` over the constraint and, where its content does not wrap
-  at it, its inline size is its max-content one, one column. A REPLACED
+  at it, its inline size is its max-content one, one column -- both of its
+  CONTENT's min-content and max-content sizes (D2080: its own-frame row is
+  not a multicol's N columns, `in-mc-min`/`in-mc-max`). A REPLACED
   ELEMENT, an inline SVG root or a `<math>` root in a perpendicular parent is
   no root: its row is read in its parent's mode (its `width`/`height` are
   physical and it has no flow of its own). NOT YET: a multicol root whose
@@ -2816,6 +2830,14 @@ This stage owns:
   width is the grid's border-box width and its margins surround both.
   Production column sizing calls the fixed and automatic algorithms of
   §17.5.2 (D322/D323), from intrinsic cell widths, spans and column widths.
+  FIXED MODE (D2080, css-tables-3 §3.5.1) is `table-layout: fixed` with a
+  specified width that is not `auto` or `max-content` -- a length, a
+  percentage, `min-content`, `fit-content` (the table as wide as its
+  `auto` width, its columns laid out fixed in it) or `fit-content()`; any
+  other table is laid out automatically, an `auto` one whose width a flex
+  line or a grid area gives it and one with only a `min-width` among them
+  (CSS 2.1 §17.5.2.1 lets a UA lay an `auto` block-level table out fixed;
+  css-tables-3 does not; `tl-fixed-mode`).
   Percentage columns use the assignable inner width after border spacing;
   integer remainders follow those modules. Row minima, rowspans and cell
   top/middle/bottom/baseline alignment follow §17.5.3. Separate borders retain
@@ -6850,9 +6872,16 @@ an absolutely positioned box's height, and the height 10.6.4 places it by
 (`bottom: 0; height: 100px; max-height: min-content` sits on its content).
 A TABLE'S OR A CELL'S height is a minimum (CSS 2.1 17.5.3), so its used
 size is max(C, clamp(H)): a maximum keyword is `auto` with no maximum, a
-minimum one nought. Not a replaced element's (its natural size) nor an
-orthogonal root's; a flex or grid container's own keyword clamp stays
-nought or `none`. A STRETCHED FLEX ITEM is its line's cross size clamped by
+minimum one nought. A FLEX OR GRID CONTAINER'S own keyword clamp (D2080)
+is a block's: its `auto` height is its lines' or tracks', so it is
+rewritten as the `auto` form in flow, floated, as an item (flagged as well,
+so a stretch or a flexed size takes the content's bound) and absolutely
+positioned beside an `auto` block inset; beside two insets, where `auto`
+is 10.6.4's stretch, and for a minimum keyword beside a percentage height
+and a length maximum it stays nought or `none`. A maximum keyword is
+applied before the minimum (CSS 2.1 10.7; D2080: `bl-block-size` had
+applied it past `min-height`). Not a replaced element's (its natural size)
+nor an orthogonal root's. A STRETCHED FLEX ITEM is its line's cross size clamped by
 its `min-height` and `max-height` (css-flexbox-1 9.4 step 11; D2077: they
 were not applied). A TABLE'S `min-width` AND `max-width` (CSS 2.1 17.5.2,
 css-tables-3 3.9.3) hold its columns' width, not only its box's: the
@@ -6876,7 +6905,8 @@ its content's, or under only `column-count: N` N times its content's and N
 pseudo-algorithm read backwards: the width at which its columns take their
 content unwrapped) is N columns -- the count, or one where it is `auto` --
 each the larger of its `column-width` and its content's max-content size,
-and N - 1 gaps, at least its min-content size (`in-mc-max`); a container
+and N - 1 gaps, at least its min-content size (`in-mc-max`); not an
+orthogonal flow root's, whose row is its content's (7.3.2, D2080); a container
 with spanners folds its column sets' and its spanners' rows (D1259), so a
 spanner is not capped. A KEYWORD BOX'S SUBTREE is measured at the size
 written for it (D2079): `rd-shrink-inline-blocks` walks it again from its
