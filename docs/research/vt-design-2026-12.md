@@ -1035,8 +1035,9 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   16 bits, else milliseconds, centiseconds or seconds on the same
   cumulative rule. `kin/vtseqtest.kin` states the laws against `j*D/N`.
 - **VT-164 A sequence frame is a raw frame through the raster port's
-  history.** `output-format` 3 (`ef-frame-format`) makes page 1's pixels
-  with no PNG: magic `NRF1`, width, height, pages, the drawn regions (-1:
+  history.** A raster render inside a chain the host installed
+  (`frame-history-take` answers 1) makes page 1's pixels with no PNG, and
+  no setting value reaches that mode: magic `NRF1`, width, height, pages, the drawn regions (-1:
   all), then premultiplied RGBA8 rows. Each frame is the next frame of a
   chain: the host installs a `FrameHistory` (surface id, frame id, the
   previous display list's cells) and the two new port externs
