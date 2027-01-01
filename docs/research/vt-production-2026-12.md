@@ -782,7 +782,7 @@ shipped:
 | slice | amendment | size change |
 | --- | --- | --- |
 | VT1 | none. The decimal fps aliases (§2.1) fit `nome.vtime`'s reader if the VT1 worker has not closed the format; otherwise VT-P0 | — |
-| VT5 | `Encoder.begin` header carries the frame format record (only `rgba u8` built so far); `finish(stats)`; the window by `frame-window-bytes` (§8.3); raw frames skip PNG (§8.1); `quality` setting with `thumbnail`/`draft`/`preview` (display-pipeline presets only); `output-scale` (§7.2) | M-L, unchanged |
+| VT5 (**done**) | `Encoder.begin` header carries the frame format record (only `rgba u8` built so far); `finish(stats)`; the window by `frame-window-bytes` (§8.3); raw frames skip PNG (§8.1); `quality` setting with `thumbnail`/`draft`/`preview` (display-pipeline presets only); `output-scale` (§7.2). As built (design VT-160..VT-171): `Open(StreamInfo)` carries the record (`rgba8`, `rgba8-straight`) and the encoder's `Capabilities` choose it; `Finish` answers the bytes written (the repeat count is the pictures' spans); the window is `frame-window-bytes`; output-format 3 is the raw frame; `quality` scales the raster by `vs-preset-dpi` | M-L, unchanged |
 | VT6 | `MediaDecoder.frame` takes `want` and answers a format record (`rgba u8` only); rational media times; bounded `media-bytes` memo; `media-scale`; JPEG/JP2 stills through the decoder (§5.1) | M, unchanged |
 | VT7 | audio header `rate/channels/layout`; sample mapping rule and sample-unit recipe (§11) | M, unchanged |
 | VT8 | `thumbnails` = `render_frames` with the `thumbnail` preset (§8.4); latency target T5 | M, unchanged |

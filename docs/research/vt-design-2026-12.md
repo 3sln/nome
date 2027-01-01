@@ -559,12 +559,26 @@ is what overlay/lower-third output wants.
 
 ### 7.2 The `Encoder` port
 
+As built in VT5 (VT-160; Go spelling, the other hosts alike):
+
 | part | meaning |
 | --- | --- |
-| `name` | for diagnostics |
-| `begin(header, writer)` | `{ width, height, fps: "N/D", frames, alpha, audio: [segments + Blobs] }` |
-| `frame(index, time, rgba, repeat_of)` | frames in index order; premultiplied RGBA8 (the raster port's pixel contract); `repeat_of` names an earlier identical frame (§8.2) so GIF/APNG extend a delay instead of storing it |
-| `finish()` | flushes; an error fails with `encoder-failed` |
+| `Name()` | for diagnostics (`encoder-failed: the \`NAME\` encoder failed: ...`) |
+| `Capabilities()` | `{Formats, Alpha}`: the frame formats it takes, preferred first (`rgba8` premultiplied, `rgba8-straight`; VT-55's record names), and whether it keeps alpha (an encoder without it gets `vt-alpha-dropped` once a scene when a frame has transparency) |
+| `Open(StreamInfo, w)` | `{Width, Height, Fps "N/D", Start, Duration, Frames, Pictures, DPI, Format, Audio}` (Audio empty until VT7) and the caller's writer; answers a session |
+| `session.Frame(Picture)` | `{Index, Span, Time, Width, Height, Pixels, Damage}` in index order, one call at a time: a **picture** is a run of `Span` identical consecutive frames (the event group and animation fingerprint say so before any raster, §8.2), which is what `repeat_of` was; `Damage` the regions changed since the previous picture, nil when unknown |
+| `session.Finish()` | flushes; answers the bytes written; any error fails with `encoder-failed` |
+| `session.Notice(s)` | optional: one sentence about the stream |
+
+`Scene.Frames(seq, settings, each)` is the same walk with a callback;
+`Scene.Encode(seq, settings, enc, w)` requires an encoder (a library never
+picks one: `vt-encoder-required`). A sequence is `{Range "A..B", Fps}` with
+either end of the range optional (the whole scene by default) and the rate
+the timeline's, else 30. Frames are at `start + i*D/N` exactly, every one
+before the end (VT-160). Pictures are drawn in windows of
+`clamp(frame-window-bytes / frame bytes, 1, 16)` (VT-75) and handed over as
+each window completes; a slow encoder holds the render back, and nothing
+is buffered past a window.
 
 Built-ins in kin: **`gif`** (median-cut palette per frame in integer
 arithmetic, Bayer 8x8 ordered dithering -- stable across frames, so deltas
@@ -574,7 +588,23 @@ so 30 fps does not drift) and **`apng`** (`acTL`/`fcTL`/`fdAT` around the
 existing PNG writer and deflater; exact `N/D` delays; full alpha;
 changed-rectangle frames). Both are byte-identical on every host and in
 Wasm. The library default with no encoder is none: `encode` needs one; the
-CLI picks the built-in from the extension (owner question 2).
+CLI picks the built-in from the extension (owner question 2). A third
+built-in, **`png`**, writes one PNG datastream a frame (a picture of `Span`
+frames is written `Span` times), which the CLI cuts into a file a frame.
+
+As built (VT-161, VT-162): the GIF's palette is median cut in integer
+arithmetic over a 5-bit histogram, at most 255 colours plus the
+transparent index (256 with none), one local table a picture; the 8x8 Bayer
+dither's amplitude is the palette's mean box side, so a picture of few
+colours is not dithered at all; a picture is the bounding box of what
+changed, unchanged pixels the transparent index, and a pixel that turns
+transparent disposes the previous picture's rectangle to the background.
+The APNG's canvas is the previous frame (dispose none); a picture is the
+changed rectangle, blend OVER (unchanged pixels written transparent, which
+deflates better) when every changed pixel is opaque, else SOURCE. Sizes on
+the fixtures: `seq-encode` (240x160, 24 frames of gradients and a fading
+translucent circle) GIF 161,846 B, APNG 96,853 B, PNG sequence 117,242 B;
+`seq-hold` (160x90, 25 frames in 3 pictures) GIF 1,797 B, APNG 2,389 B.
 
 ### 7.3 CLI
 
@@ -585,6 +615,7 @@ The existing render command gains the flags; no new top-level verb (VT-18):
     nome in.html --timeline t.json -o out.gif            whole scene, built-in GIF
     nome in.html --timeline t.json -o out.apng --fps 25 --size 600x400
     nome in.html --timeline t.json -o frames.png         a PNG a frame: frames-1.png ... (the existing page naming)
+    nome in.html --timeline t.json -o frames/%05d.png    a PNG a frame: frames/00001.png ... (printf-style, from 1)
     nome in.html --timeline t.json -o out.mp4 --fps 30 --size 1920x1080 --encoder exec:ffmpeg
     nome in.html --timeline t.json -o out.webm --encoder 'exec:["ffmpeg","-f","rawvideo","-pix_fmt","rgba","-s","{width}x{height}","-r","{fps}","-i","-","{audio}","{output}"]'
     nome in.html --timeline t.json --range 2s..4s -o part.gif --threads 8
@@ -597,7 +628,17 @@ The existing render command gains the flags; no new top-level verb (VT-18):
   otherwise); `--format` still wins.
 - `--encoder exec:[...]` follows `--generator`'s argv-only rule, plus
   placeholders `{width} {height} {fps} {frames} {output} {audio}`; the
-  program reads straight-alpha RGBA frames on standard input. `exec:ffmpeg`
+  program reads straight-alpha RGBA frames on standard input. As built in
+  VT5 (VT-167): standard input is `frames` frames of exactly `width *
+  height * 4` bytes, back to back, no header (a picture of `Span` frames is
+  written `Span` times), which is ffmpeg's `-f rawvideo -pix_fmt rgba -s
+  {width}x{height} -r {fps} -i -`; with `{output}` in its argv the program
+  writes the file itself, else its standard output is the file. The file
+  is written as `OUTPUT.part` and renamed when the program exits 0; a
+  program that fails is `encoder-failed` and leaves no file. `{audio}` and
+  `exec:ffmpeg` are VT7's.
+- `--quality thumbnail|draft|preview|review|master` picks the preset;
+  `--output-scale S` is `--size`'s rational spelling (VT-165). `exec:ffmpeg`
   (one bare program, no arguments) means the CLI's stock ffmpeg recipe:
   container from the extension, audio segments as inputs with the filter
   graph built from §4.5, each `Blob` passed as a temporary file.
@@ -674,7 +715,7 @@ Wasm surface `bb wasm`.
 | VT2 (**done**, branch `vt2`) | **Spans and loads** | `dur`, end events and undo rules (`marks`, `lanes` landed in VT1, VT-32), `vt-span-op`/`vt-span-dur`/`vt-span-overlap`, in-document `src` and external `template: url#id` via `Resource`, `vt-frame-overflow`, the JavaScript SDK's `Scene` | goldens at span edges (`at`, `at+dur-1f`, `at+dur`) with frame-equality pairs (`same`), overlap and tie fixtures, a span ending across a checkpoint and across batches, `src`/URL-template fixtures and their failures; event-order laws; every fixture through the Wasm SDK equal to expect.txt (`bb wasm`) | S |
 | VT3 (**done**, branch `vt3`) | **CSS animations at t** | `@keyframes` parse/cascade (keyframe cascade, `!important` ignored), timing model, easing (`linear()`, `cubic-bezier()`, `steps()`, keywords), interpolation for the first property set (opacity, transform lists, colours, lengths/percentages/`calc()`, numbers, registered custom properties), `animation-composition`, start times from §3.7 (base at 0, cue times), play-state holds | goldens at fixed times; a WPT `css/css-animations` subset evaluated at fixed times (scope: owner question 4 default); `bb ua` for the property table's animation types | L |
 | VT4 | **Transitions + `@starting-style`** | group cascades before/after, css-transitions-1/2 start/cancel/reverse, `transition-behavior`, `@starting-style` | goldens of class-triggered and entry transitions, reversal mid-flight; WPT `css-transitions` subset | M |
-| VT5 | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
+| VT5 (**done**, branch `vt5`) | **Sequences, GIF, APNG** | `frames(range, fps)`, checkpoints, executor windows, frame fingerprints/`repeat_of`, the `Encoder` port on 4 hosts + Wasm, kin `gif` and `apng` writers, `frames` limit, CLI `.gif`/`.apng`/PNG sequence, `--fps --range --threads` | GIF/APNG bytes identical on 4 hosts and Wasm; serial = `--threads 8` bytes; decode-back check (frames of the GIF equal quantised goldens); bench numbers recorded | M-L |
 | VT6 | **Media pictures** | `MediaDecoder` port on 4 hosts + Wasm, media clock (§4.2), standard attributes, `play/pause/seek/rate/volume`, `#t=` fragments, poster flag, CLI `--decoder exec:...` and stock ffmpeg recipe; a test decoder that synthesises numbered frames from the media time (deterministic, no codec) | goldens using the test decoder; media-time table checked exactly (rationals) for loops, ends, rate changes | M |
 | VT7 | **Audio list + exec encoder** | §4.5 segments, `scene.audio`, `begin` audio header, CLI `--encoder exec:[...]` placeholders and `exec:ffmpeg` recipe with the audio filter graph | segment lists identical on 4 hosts; a CLI smoke test (skipped without ffmpeg) that the MP4 has the expected frame count and audio duration | M |
 | VT8 | **Editor surface** | `summary()` (lanes, cues, media, animations with keyframe ticks, transitions, marks), `thumbnails`, `node_origin`, `scene_edit` checkpoint reuse, `nome timeline summary [--format otio]` (the editor itself is out of scope, VT-36: the surface is the API only, no deck scrubber card) | summary JSON identical on 4 hosts over every fixture; random-access frame == sequential frame at the same `t` (every fixture, several `t`) | M |
@@ -960,6 +1001,84 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
 - **VT-132 The playground's first-load budget is 17 MiB** (`tools/demo.py`):
   the animation modules put CI's stable-toolchain module at 16.22 MiB,
   over the 16 MiB VT2 left; the site's 25 MiB is unchanged.
+
+### VT5's decisions (VT-160 .. VT-179; VT-133 .. VT-159 are VT4's)
+
+- **VT-160 A sequence is exact frame times, pictures and one Encoder port.**
+  `nome.vtseq` plans a sequence once for every host and the JavaScript SDK:
+  frame `i` is at `start + i*D/N`, every frame before the range's end, the
+  count found by halving under the `frames` limit with every comparison
+  exact. Consecutive frames with the same event count and the same
+  animation fingerprint (`AmSame` over the precomputed ledgers) are one
+  **picture** with a `Span`; an encoder is given pictures, so a static hold
+  costs one raster and one encoder call. The port is `Name`,
+  `Capabilities {Formats, Alpha}`, `Open(StreamInfo, writer) -> session`,
+  `Frame(Picture)`, `Finish() -> bytes`, optional `Notice`; every failure
+  is `encoder-failed`, returned and never a panic (D1484).
+- **VT-161 The GIF writer** (`nome.gifenc`): median cut in integer
+  arithmetic, a local table a picture, an 8x8 Bayer dither scaled by the
+  palette's mean box side (a flat picture is not dithered), 1-bit alpha at
+  128, the changed bounding box with unchanged pixels transparent, a
+  transparent-turning pixel disposing to the background, LZW as giflib
+  writes it (a clear first, a clear when the table reaches 4095). A wait
+  past 65535 cs is split over 1x1 keep images; above 100 fps a picture's
+  rounded wait may be 0 cs, which players treat as their own minimum.
+- **VT-162 The APNG and PNG-sequence writers** (`nome.apngenc`) reuse
+  `nome.png`'s writer and deflater: dispose none, the changed rectangle
+  (at least 1x1), blend OVER when every changed pixel is opaque (unchanged
+  pixels written transparent) else SOURCE. The `png` built-in writes a PNG
+  datastream a frame, the same bytes `render_frame` writes for that time.
+- **VT-163 Delays are rounded on the exact clock, never frame by frame.**
+  A picture of frames `[i, i+k)` waits `round(100 t(i+k)) - round(100 t(i))`
+  centiseconds in a GIF, so 23.976 fps is 4, 4, 5, 4, ... and 24,000 frames
+  are 100,100 cs exactly; an APNG delay is `k*D/N` reduced when both fit in
+  16 bits, else milliseconds, centiseconds or seconds on the same
+  cumulative rule. `kin/vtseqtest.kin` states the laws against `j*D/N`.
+- **VT-164 A sequence frame is a raw frame through the raster port's
+  history.** `output-format` 3 (`ef-frame-format`) makes page 1's pixels
+  with no PNG: magic `NRF1`, width, height, pages, the drawn regions (-1:
+  all), then premultiplied RGBA8 rows. Each frame is the next frame of a
+  chain: the host installs a `FrameHistory` (surface id, frame id, the
+  previous display list's cells) and the two new port externs
+  `frame-history-take`/`frame-history-keep` move it in and out of the
+  raster route, so the built-in redraws only the changed regions (VT-105)
+  and reports them as the picture's `Damage`. A window is split into
+  `min(window, workers)` contiguous chains, each with its own history kept
+  across windows; a chain's first picture after the first has no damage.
+  The bytes are the same at every chain count (`bb vt` at NOME_THREADS=4).
+- **VT-165 Presets scale the raster only.** With `quality` set and neither
+  `output-scale` nor `raster-dpi`, a host sets `raster-dpi` to
+  `vs-preset-dpi`: `draft` 48 (half), `thumbnail` the whole dpi that fits
+  320 px (never enlarging), `preview`/`review`/`master` 96. Layout, cascade
+  and timeline see the authored size (VT-70).
+- **VT-166 Two limits:** `frames` (default 1,000,000 a sequence, refused
+  before a frame is made) and `frame-window-bytes` (default 1 GiB, the
+  window's bytes; clamped to 1..16 frames).
+- **VT-167 The CLI's exec encoder contract** is raw straight RGBA8 frames
+  on standard input, a picture written `Span` times, no header; argv
+  placeholders `{width} {height} {fps} {frames} {output}`; the file is
+  `OUTPUT.part` until the encoder succeeds, and removed if it fails. A
+  video extension (`.mp4 .webm .mov .mkv`) without `--encoder` is
+  `vt-encoder-required`. `-o frames/%05d.png` numbers from 1, as pages are.
+- **VT-168 `Picture`, not `Frame`.** Go's and Rust's `Frame` already name
+  a generator's frame (D1467); what an encoder gets is a `Picture`, and a
+  sequence is a `Sequence`.
+- **VT-169 Rust, Java and C# draw a sequence as one chain, serially.**
+  Only Go splits windows into parallel chains in VT5 (its executor runs
+  units inside the scene's execution frame). The bytes are the same; the
+  parallel walk for the other hosts is VT-P5's (the CLI, on Rust, renders
+  1080p at ~14-18 frames a second single-threaded on a loaded machine).
+- **VT-170 The JavaScript SDK steps the sequence through the module.**
+  `scene.sequence(seq, settings)` is an async iterator of pictures over
+  `nome_scene_sequence`/`_next` (which answers -4 when a frame wants
+  resources: the SDK fetches them and the module redraws the picture on a
+  fresh chain); `scene.encode(seq, settings, encoder, write)` awaits each
+  encoder call, which is the backpressure; `nome.builtinEncoder(name)` is
+  the kin encoders over `nome_encoder_*`. `frames` stays the batch
+  iterator's name (VT2), so the JavaScript spelling is `sequence`.
+- **VT-171 The C ABI, C++, Dart and pod encoder ports are deferred.** They
+  wrap the Rust host; VT5 gives them no surface, so `bb capi`, `bb dart`
+  and `bb pod` see no change (api-differences records the gap).
 
 ### Production defaults accepted (owner, 2026-12-31)
 

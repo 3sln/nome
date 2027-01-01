@@ -140,11 +140,37 @@ runs past page 1 adds one `vt-frame-overflow` warning to the scene's
 diagnostics, naming its time (PNG and SVG frames; a PDF frame is the whole
 file).
 
-**`Encoder` port**: `name`, `begin(header, writer)` with `{width, height,
-fps, frames, alpha, audio}`, `frame(index, time, rgba, repeat_of)` in index
-order (premultiplied RGBA8), `finish()`; a failure refuses with
-`encoder-failed`. Built-ins in kin: `gif`, `apng`, byte-identical on every
-host.
+**Sequences** (VT5, VT-160): a `Sequence` is a range `A..B` (either end
+optional; empty is the whole scene, `0` to the timeline's duration) and a
+rate `N/D` (empty: the timeline's `fps`, else 30). Frame `i` is at
+`start + i*D/N` exactly, for every `i` whose time is before the end; a
+count past the `frames` limit is that limit's breach before any frame is
+made. Consecutive frames in the same event group with the same animation
+fingerprint are one **picture** of `span` frames. Each picture after the
+first is drawn as the next frame of a chain through the raster port's
+history, so the built-in redraws only the changed regions (VT-105) and the
+picture carries them as `damage`; the bytes equal a full render's, at
+every thread count. Pictures are drawn in windows of
+`clamp(frame-window-bytes / (w*h*4), 1, 16)` and given to the encoder in
+order, one call at a time, as each window completes: the encoder's pace is
+the render's, and a sequence is never held whole.
+
+**`Encoder` port**: `name`; `capabilities` `{formats, alpha}` (frame
+format names, §9, preferred first: `rgba8` premultiplied, `rgba8-straight`;
+an encoder without alpha adds one `vt-alpha-dropped` warning a scene when
+a frame has transparency); `open(info, writer)` with `{width, height, fps
+"N/D", start, duration, frames, pictures, dpi, format, audio}` (audio empty
+until VT7) answering a session; `frame(picture)` with `{index, span, time,
+width, height, pixels, damage}` in index order; `finish()` answering the
+bytes written; optional `notice(sentence)`. Any failure is
+`encoder-failed`, returned, and the scene stays usable. A library never
+picks an encoder (`vt-encoder-required`). Built-ins in kin, byte-identical
+on every host and in Wasm: `gif` (median cut, ordered dither, 1-bit alpha
+at 128, changed-rectangle pictures, LZW), `apng` (lossless, changed
+rectangles, exact `N/D` delays when they fit 16 bits) and `png` (a PNG
+datastream a frame). GIF and APNG delays are rounded on the exact clock
+(`round(t(i+k)) - round(t(i))` in the format's unit), so they never drift
+(VT-163).
 
 ## 6. API and CLI
 
@@ -156,21 +182,33 @@ or same-aspect `WxH`, scaling the raster only; VT-26).
 calls `each(index, bytes)` once per requested index, first requested time
 first, then in time order; `each` answering true cancels (VT-27).
 `Scene.diagnostics`,
-`canonical`, `summary`, `state_at`, `render_frame`, `frames`, `encode`,
+`canonical`, `summary`, `state_at`, `render_frame`, `frames(seq, settings,
+each)`, `encode(seq, settings, encoder, writer)`,
 `audio`, `thumbnails`, `node_origin`; same shape on every host (`bb
 embedders`). The JavaScript SDK: `await engine.scene(source, timeline?)`
 (loads fetched through the engine's resolvers, in rounds), `nome.time(text)`
 and `nome.frameTime(index, fps)` for times, `scene.frames(times, settings,
 {signal})` an async iterator of `{frame, indices}` (leaving the loop or
 aborting cancels), `renderFrames(times, settings, each)`, `renderFrame`,
-`drop()`; a scene's errors throw with `kind` and `code` and leave the
-module usable. Settings: `time`, `fps`, `frame-size`, `strict-timeline`.
-Limit: `frames`.
+`drop()`, `scene.sequence(seq, settings)` (an async iterator of pictures),
+`scene.encode(seq, settings, encoder, write)` and
+`nome.builtinEncoder(name)`; a scene's errors throw with `kind` and `code`
+and leave the module usable. Settings: `time`, `fps`, `frame-size`,
+`strict-timeline`, `quality`, `output-scale`. Limits: `frames`,
+`frame-window-bytes`.
 
 CLI: `--timeline FILE`, `--at TIME`, `--fps N[/D]`, `--size WxH`, `--range
 A..B`, `--encoder NAME|exec:[...]`, `--decoder NAME|exec:[...]`; `-o`
-extensions `.gif`, `.apng` (built-ins) and `.mp4`, `.webm`, `.mov`, `.mkv`
-(need `--encoder`) join D2007's inference. `nome timeline
+extensions `.gif`, `.apng` (built-ins), a `.png` with `%0Nd` (a file a
+frame, numbered from 1) and `.mp4`, `.webm`, `.mov`, `.mkv` (need
+`--encoder`, else `vt-encoder-required`) join D2007's inference; a
+sequence is rendered when `--fps`, `--range` or `--encoder` is given or
+the output names one, and `--at` is absent. `--quality NAME` and
+`--output-scale S`. `--encoder exec:[...]` (VT-167): argv placeholders
+`{width} {height} {fps} {frames} {output}`; standard input is `frames`
+straight RGBA8 frames of `width*height*4` bytes, no header; with
+`{output}` the program writes the file, else its standard output is the
+file; the file appears only when the program exits 0. `nome timeline
 check|fmt|summary`.
 
 ## 7. Diagnostics
