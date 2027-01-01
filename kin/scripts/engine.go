@@ -32794,9 +32794,10 @@ func main() {
 	// float, G a second float, B 40x30 atomic "words", 30px lines) in the
 	// yellow root's own frame: inline from its line-left side, block from its
 	// block-start side; the two must agree. A horizontal root on a vertical
-	// page was right already (a control). Main: every vertical form differs
-	// but the vertical-lr left float's, where the transposition happens to
-	// land on the same rows.
+	// page was right already (a control). Main: 17 of the first 26 differ -- every
+	// vertical-rl form, the shape row and 121720 (`pins 1`); vertical-lr's
+	// left float, margins and own float happen to land on the same rows
+	// transposed (its block axis starts at x, its inline at y).
 	if filter == "" || strings.Contains("D2068 a float bands its paragraph's lines in the paragraph's own writing mode", filter) {
 		be := mustNome(nomeapi.New(nomeapi.NewConfig()))
 		type fill struct {
@@ -32890,6 +32891,8 @@ func main() {
 				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div><div style="float:right;height:30px;width:75px;background:#008000"></div>` + words},
 			{"a cleared block after the float", `<div style="float:left;width:50px;height:45px;background:#ff0000"></div><i></i><div style="clear:left">` + words + `</div>`,
 				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div><i></i><div style="clear:left">` + words + `</div>`},
+			{"the root's own right float (the root is the paragraph)", `<span style="float:right;width:50px;height:45px;background:#ff0000"></span>` + words,
+				`<span style="float:right;height:50px;width:45px;background:#ff0000"></span>` + words},
 			{"a paragraph's own float", `<p><span style="float:left;width:50px;height:45px;background:#ff0000"></span>` + words + `</p>`,
 				`<p><span style="float:left;height:50px;width:45px;background:#ff0000"></span>` + words + `</p>`},
 		} {
