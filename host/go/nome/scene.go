@@ -487,35 +487,21 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 			// two times of one group share a frame only when each video
 			// shows the same picture.
 			rows := s.mediaRows(times[i], dpi)
+			print = rows
 			if l := se.ledgers[c]; l != nil {
 				print = port.NewCells()
 				tn, td := timeRational(times[i].text)
 				transit.TrPrint(l.cells, l.tx, tn, td, print)
 				port.CellsAppend(print, rows, 0, port.CellsLen(rows))
-				for _, f := range done {
-					if animate.AmSame(f.print, print) == 1 {
-						frame = f.frame
-						break
-					}
-				}
-			} else {
-				for _, f := range done {
-					if f.print != nil && animate.AmSame(f.print, rows) == 1 {
-						frame = f.frame
-						break
-					}
+			}
+			for _, f := range done {
+				if animate.AmSame(f.print, print) == 1 {
+					frame = f.frame
+					break
 				}
 			}
 			if frame == nil {
 				frame = s.frame(se, c, times[i], rows)
-				if l := se.ledgers[c]; l != nil {
-					print = port.NewCells()
-					tn, td := timeRational(times[i].text)
-					transit.TrPrint(l.cells, l.tx, tn, td, print)
-					port.CellsAppend(print, rows, 0, port.CellsLen(rows))
-				} else {
-					print = rows
-				}
 				done = append(done, shared{print, frame})
 			}
 			var stop bool

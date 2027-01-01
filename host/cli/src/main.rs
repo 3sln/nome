@@ -8,6 +8,7 @@ mod exec;
 mod expander;
 mod json;
 mod sequence;
+mod decoder;
 use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
 
 /// An engine error as the CLI prints it: its sentence (D1484; `main` adds `nome: `).
@@ -15,7 +16,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome input.html --timeline T.json -o out.gif|out.apng|frames/%05d.png|out.mp4 [--fps RATE] [--range A..B] [--size WxH|--output-scale S] [--quality thumbnail|draft|preview|review|master] [--encoder exec:[\"PROGRAM\",\"ARG\",...]]\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend auto|vello-cpu|vello-gpu|builtin|builtin-tape] [--raster-threads N] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]... [--expander TAG=exec:[\"PROGRAM\",\"ARG\",...]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome input.html --timeline T.json --at TIME [--size WxH] -o frame.png|frame.svg|frame.pdf\n       nome input.html --timeline T.json -o out.gif|out.apng|frames/%05d.png|out.mp4 [--fps RATE] [--range A..B] [--size WxH|--output-scale S] [--quality thumbnail|draft|preview|review|master] [--encoder exec:[\"PROGRAM\",\"ARG\",...]] [--decoder ffmpeg|exec:[\"PROGRAM\",\"{input}\",...]]\n       nome timeline check|fmt T.json\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -240,7 +241,12 @@ fn render_frame(cfg: &Config, source: &Input, timeline: Option<PathBuf>, at: Opt
     let mut set = std::collections::HashMap::new();
     set.insert("output-format".to_string(), format.to_string());
     if let Some(s) = size { set.insert("output-scale".to_string(), s); }
-    let frame = scene.render_frame(&t, &set).map_err(said)?;
+    let frame = scene.render_frame(&t, &set).map_err(said);
+    // THE DECODER'S PROCESSES END WITH THE SCENE, and how they ended is
+    // the render's too (a non-zero exit is `media-decoder-failed`).
+    let closed = scene.close().map_err(said);
+    let frame = frame?;
+    closed?;
     fs::write(output, frame).map_err(|e| format!("{}: {e}", output.display()))
 }
 
@@ -267,7 +273,10 @@ fn render_sequence(cfg: &Config, source: &Input, timeline: Option<PathBuf>, opts
     };
     let engine = Engine::new(cfg);
     let scene = engine.scene(html, text.as_deref()).map_err(said)?;
-    let result = sequence::run(&scene, opts, output);
+    let mut result = sequence::run(&scene, opts, output);
+    if let Err(e) = scene.close() {
+        if result.is_ok() { let _ = fs::remove_file(output); result = Err(said(e)); }
+    }
     for d in scene.diagnostics() {
         if d.severity != "error" { eprintln!("nome: {}: {}: {}", d.severity, d.name, d.message); }
     }
@@ -418,6 +427,9 @@ fn run() -> Result<(), String> {
             "--range" => seq_range = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             "--quality" => seq_quality = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             "--encoder" => seq_encoder = Some(sequence::parse_encoder(&args.next().ok_or_else(|| format!("{arg} requires a value"))?)?),
+            // VT6: where a scene's `<video>` pictures come from (decoder.rs
+            // has the exec contract and the stock ffmpeg recipe).
+            "--decoder" => { let d = decoder::parse(&args.next().ok_or_else(|| format!("{arg} requires a value"))?)?; cfg.media_decoder(Some(decoder::make(&d))); }
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             // BG3b (D1706): a custom element's shadow root from rows (SPEC
             // 2.0.5); --rows-format, --row-template and --frame modify the

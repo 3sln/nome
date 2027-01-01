@@ -599,6 +599,10 @@ public sealed class Document {
         images = new System.Collections.Generic.Dictionary<int, Nome.Image>();
     private readonly System.Collections.Generic.Dictionary<int, int>
         imgDensity = new System.Collections.Generic.Dictionary<int, int>();
+    // VT6: a `<video>`'s picture (`Scene.AttachMedia`): the element's image, and
+    // the one it is set to.
+    internal Nome.Image MediaImageOf(int el) => images.TryGetValue(el, out var im) ? im : null;
+    internal void SetImage(int el, Nome.Image im, int density) { images[el] = im; imgDensity[el] = density; }
     // The same answers for an image a VALUE names, keyed by the element, the
     // property row, WHICH image -- because `background-image` takes a list -- and
     // WHICH PSEUDO-ELEMENT, 0 being the element's own value (D778).

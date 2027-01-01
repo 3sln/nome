@@ -235,6 +235,7 @@ fn main() {
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         "sink" => sink_scenario(),
         "encoder" => encoder_scenario(),
+        "decoder" => decoder_scenario(),
         "frames" => {
             let sc = nome_api::Engine::new(&nome_api::Config::new()).scene(ENCODER_DOC, None).unwrap();
             let none = std::collections::HashMap::new();
@@ -777,6 +778,78 @@ fn encoder_scenario() -> String {
     });
     if r.is_ok() && inner == said && calls > 1 && !want.is_empty() { out.push("reentrant".into()); }
     else { out.push(format!("not-reentrant({:?} {:?} {})", r.err().map(|e| e.to_string()), inner, calls)); }
+    out.join(" ")
+}
+
+// VT6: the MediaDecoder port's contract (limits.go's decoderScenario). A
+// decoder whose open fails, whose frame fails, or whose answer is not its
+// size's pixels is `media-decoder-failed`, a returned error, and the scene
+// renders the same bytes after; a `media-bytes` limit of one byte evicts
+// every picture and changes none.
+const DECODER_DOC: &str = r##"<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"64x48","fps":10,"cues":[
+ {"id":"gone","at":"1s","op":"remove","target":"#v"}]}</script>
+ <style>body{margin:0}video{width:32px;height:24px}</style></head><body><video id="v" src="data:,media" autoplay></video></body></html>"##;
+
+#[derive(Clone, Default)]
+struct ProbeDecoder { fail_open: bool, bad_size: bool, fail_at: String }
+struct ProbeMedia { p: ProbeDecoder }
+impl nome_api::MediaDecoder for ProbeDecoder {
+    fn name(&self) -> String { "probe".into() }
+    fn capabilities(&self) -> Vec<String> { vec!["video".into()] }
+    fn open(&self, _blob: &[u8], _url: &str) -> Result<Box<dyn nome_api::MediaSession>, String> {
+        if self.fail_open { return Err("no codec".into()); }
+        Ok(Box::new(ProbeMedia { p: self.clone() }))
+    }
+}
+impl nome_api::MediaSession for ProbeMedia {
+    fn info(&self) -> nome_api::MediaInfo {
+        nome_api::MediaInfo { duration: Some(nome_api::Time::parse("4s").unwrap()), width: 16, height: 12, ..Default::default() }
+    }
+    fn frame(&mut self, req: &nome_api::MediaRequest) -> Result<nome_api::MediaFrame, String> {
+        if !self.p.fail_at.is_empty() && req.time.as_str() == self.p.fail_at { return Err("corrupt frame".into()); }
+        let mut n = (req.width * req.height * 4) as usize;
+        if self.p.bad_size { n += 1; }
+        let mut px: Vec<u8> = (0..n).map(|i| (i * 7) as u8).collect();
+        for i in (3..px.len()).step_by(4) { px[i] = 255; }
+        Ok(nome_api::MediaFrame { time: req.time.clone(), width: req.width, height: req.height, format: "rgba8".into(), pixels: Some(px) })
+    }
+}
+
+fn decoder_scenario() -> String {
+    use nome_api::{Config, Engine, Time};
+    use std::collections::HashMap;
+    let mut out: Vec<String> = Vec::new();
+    fn word<T>(r: Result<T, nome_api::Error>) -> String {
+        match r { Ok(_) => "no-error".to_string(), Err(e) => format!("{}:{}", e.kind().as_str(), e.name()) }
+    }
+    let none = HashMap::new();
+    let scene = |mut cfg: Config, d: ProbeDecoder| {
+        cfg.media_decoder(Some(std::sync::Arc::new(d)));
+        Engine::new(&cfg).scene(DECODER_DOC, None).unwrap()
+    };
+    let (t0, t7) = (Time::parse("0s").unwrap(), Time::parse("0.7s").unwrap());
+    out.push(word(scene(Config::new(), ProbeDecoder { fail_open: true, ..Default::default() }).render_frame(&t0, &none)));
+    let sc = scene(Config::new(), ProbeDecoder { fail_at: "0.7s".into(), ..Default::default() });
+    let first = sc.render_frame(&t0, &none);
+    out.push(match &first { Ok(_) => "ok".to_string(), Err(_) => word(first.clone()) });
+    out.push(word(sc.render_frame(&t7, &none)));
+    match (sc.render_frame(&t0, &none), &first) {
+        (Ok(again), Ok(f)) if again == *f => out.push("reused".into()),
+        (r, _) => out.push(format!("not-reused({:?})", r.err().map(|e| e.to_string()))),
+    }
+    out.push(word(scene(Config::new(), ProbeDecoder { bad_size: true, ..Default::default() }).render_frame(&t0, &none)));
+    let full = scene(Config::new(), ProbeDecoder::default());
+    let mut lc = Config::new();
+    lc.limit("media-bytes", 1).unwrap();
+    let tight = scene(lc, ProbeDecoder::default());
+    let mut same = true;
+    for t in [&t0, &t7, &t0, &Time::parse("0.3s").unwrap(), &t7] {
+        match (full.render_frame(t, &none), tight.render_frame(t, &none)) {
+            (Ok(a), Ok(b)) if a == b => {}
+            _ => same = false,
+        }
+    }
+    out.push(if same { "bounded" } else { "not-bounded" }.into());
     out.join(" ")
 }
 

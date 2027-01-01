@@ -12,7 +12,8 @@ use crate::nome::textpass::*;
 
 #[test]
 fn test_limits_catalog_is_complete_and_stable() {
-    crate::port::assert_eq(lk_count(), 18, "catalog includes six production bounds, D1478's entities, D1620's work, D1698's generated-bytes and VT5's frames and frame-window-bytes");
+    crate::port::assert_eq(lk_count(), 19, "catalog includes six production bounds, D1478's entities, D1620's work, D1698's generated-bytes, VT5's frames and frame-window-bytes and VT6's media-bytes");
+    crate::port::assert_eq(lk_find(&crate::port::text_blob("media-bytes")[..]), lk_media_bytes(), "VT6's decoded-picture store, by its name");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("frames")[..]), lk_frames(), "VT5's sequence length, by its name");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("frame-window-bytes")[..]), lk_frame_window_bytes(), "VT5's window, by its name");
     crate::port::assert_eq(lk_default(lk_frames()), 1000000, "a million frames: over nine hours at 30 fps");

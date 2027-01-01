@@ -575,6 +575,8 @@ pub struct Config {
     /// The raster backend and its capability bits (D1728, `raster_backend`);
     /// `None` is the built-in.
     raster: Option<port::RasterInstall>,
+    /// The MediaDecoder port (VT6, `media_decoder`); `None`, posters only.
+    decoder: Option<std::sync::Arc<dyn MediaDecoder>>,
     /// Opens each emission's spill (BG1a, `spill`); `None` is memory.
     spill: Option<Rc<dyn Fn() -> std::io::Result<Box<dyn Spill>>>>,
     /// THE SCENE SETTINGS (VT1): `time` (canonical text; also `sk-scene`),
@@ -1237,6 +1239,7 @@ impl Default for Config {
             packs_answer: None,
             executor: None,
             raster: None,
+            decoder: None,
             spill: None,
             vt_time: String::new(),
             vt_scale: String::new(),
@@ -8248,6 +8251,16 @@ impl SceneState {
             &mut g.t, &mut g.hd, &mut g.cue, &mut g.order, self.count, to, &mut self.org, &mut self.undo,
             diag, strict, refusal) >= 0
     }
+
+    /// `apply` for the scene's creation walk, which also writes the media
+    /// log (VT6, `vt-apply-media`).
+    #[allow(clippy::too_many_arguments)]
+    fn record(&mut self, doc: i32, g: &mut SceneWalk, m: &mut SceneMedia, to: i32, strict: i32, diag: &mut Vec<u8>,
+              refusal: &mut Vec<u8>) -> bool {
+        crate::nome::morph::vt_apply_media(&mut self.nodes, &mut self.attrs, &mut self.text, doc, &mut g.body,
+            &mut g.t, &mut g.hd, &mut g.cue, &mut g.order, self.count, to, &mut self.org, &mut self.undo,
+            diag, strict, refusal, &mut m.ml, &mut m.mk, &mut m.mn) >= 0
+    }
 }
 
 /// The timeline's tables, which every walk reads.
@@ -8619,6 +8632,8 @@ struct SceneInner {
     engines: HashMap<String, Rc<SceneEngine>>,
     /// `vt-alpha-dropped` has been said (VT5).
     alpha_noted: bool,
+    /// The media log, sources, sessions and pictures (VT6).
+    media: SceneMedia,
 }
 
 /// A document and its timeline, read once. Batches run one at a time under
@@ -8674,11 +8689,14 @@ impl Engine {
         let mut inner = SceneInner { walk: SceneWalk { body: Vec::new(), t: port::Cells::new(), hd: port::Cells::new(),
             cue: port::Cells::new(), order: port::Cells::new(), marks: port::Cells::new() }, diags: Vec::new(),
             overflowed: false, cut_said: Vec::new(), checkpoints: Vec::new(), work: None, engines: HashMap::new(),
-            alpha_noted: false };
+            alpha_noted: false, media: SceneMedia::default() };
         let w = &mut inner.walk;
         let mut r = mf::vt_prepare(&mut base.nodes, &mut base.attrs, &mut base.text, doc, source,
             explicit, has, &mut pool, &mut loads, &mut diag, &mut refusal, &mut facts, &mut w.body, &mut w.t,
             &mut w.hd, &mut w.marks, &mut w.cue, &mut w.order);
+        if r == 0 || r == 1 {
+            inner.media.begin(&self.cfg, &mut base.nodes, &mut base.attrs, &mut base.text, doc);
+        }
         let (mut width, mut height) = (0, 0);
         let mut checkpoints = Vec::new();
         let mut has_tl = false;
@@ -8695,7 +8713,7 @@ impl Engine {
             for g in 0..port::cells_len(&groups) {
                 let to = port::cells_at(&groups, g);
                 ends.push(to);
-                if !w.apply(doc, &mut inner.walk, to, strict, &mut diag, &mut refusal) {
+                if !w.record(doc, &mut inner.walk, &mut inner.media, to, strict, &mut diag, &mut refusal) {
                     r = -1;
                     break;
                 }
@@ -8837,6 +8855,10 @@ impl Scene {
                 self.keep(&se, count, &d);
                 self.note_cuts(&mut g, count, &d);
                 d.resolve_unguarded(&se.e);
+                let g = &mut *g;
+                g.media.setup(&self.cfg, &mut g.diags);
+                let rows = g.media.rows(t, se.frame_dpi());
+                g.media.attach(&self.cfg, &mut d, &rows);
                 return Ok(d);
             }
         })?
@@ -8886,6 +8908,11 @@ impl Scene {
                 return Ok(FrameBatch { se: None, plan: Vec::new(), times: Vec::new(), next: 0, last: None });
             }
             let se = self.engine_for(&mut g, settings, FRAME_PNG)?;
+            {
+                let _scope = se.e.scope();
+                let g = &mut *g;
+                g.media.setup(&self.cfg, &mut g.diags);
+            }
             let mut by_count: HashMap<i32, Vec<usize>> = HashMap::new();
             let mut counts: Vec<i32> = Vec::new();
             for (i, t) in times.iter().enumerate() {
@@ -8914,32 +8941,37 @@ impl Scene {
             let (count, mut indices) = (b.plan[b.next].0, b.plan[b.next].1.clone());
             b.last = Some((b.next, indices.clone()));
             let at = b.times[indices[0]].clone();
-            let frame = self.frame(&mut g, &se, count, &at);
+            let dpi = se.frame_dpi();
+            let rows = g.media.rows(&at, dpi);
+            let frame = self.frame(&mut g, &se, count, &at, &rows);
             // TWO TIMES SHARE A FRAME when their states are the same and so
             // is every animation's phase, iteration and progress (VT3,
-            // VT-128); the rest of the count's times stay planned.
-            let ledger = se.ledgers.borrow().get(&count).cloned();
-            if let Some(l) = ledger {
-                let mut cells = l.cells;
-                let mut tx = l.tx;
-                let mut print = |cells: &mut port::Cells, t: &Time| {
+            // VT-128), AND EVERY PICTURE'S: the media rows (VT6) end the
+            // print, so two times of one group share a frame only when each
+            // video shows the same picture. The rest of the count's times
+            // stay planned.
+            let mut ledger = se.ledgers.borrow().get(&count).cloned();
+            let mut print = |g: &mut SceneInner, t: &Time| {
+                let mut out = port::Cells::new();
+                if let Some(l) = ledger.as_mut() {
                     let (tn, td) = time_rational(&t.text);
-                    let mut out = port::Cells::new();
-                    transit::tr_print(cells, &mut tx, tn, td, &mut out);
-                    out
-                };
-                let mut first = print(&mut cells, &at);
-                let (mut same, mut rest) = (Vec::new(), Vec::new());
-                for i in indices {
-                    let mut p = print(&mut cells, &b.times[i]);
-                    if animate::am_same(&mut first, &mut p) == 1 { same.push(i); } else { rest.push(i); }
+                    transit::tr_print(&mut l.cells, &mut l.tx, tn, td, &mut out);
                 }
-                if !rest.is_empty() {
-                    b.plan[b.next].1 = rest;
-                    return Some((same, frame));
-                }
-                indices = same;
+                let r = g.media.rows(t, dpi);
+                port::cells_append(&mut out, &r, 0, port::cells_len(&r));
+                out
+            };
+            let mut first = print(&mut g, &at);
+            let (mut same, mut rest) = (Vec::new(), Vec::new());
+            for i in indices {
+                let mut p = print(&mut g, &b.times[i]);
+                if animate::am_same(&mut first, &mut p) == 1 { same.push(i); } else { rest.push(i); }
             }
+            if !rest.is_empty() {
+                b.plan[b.next].1 = rest;
+                return Some((same, frame));
+            }
+            indices = same;
             b.next += 1;
             Some((indices, frame))
         })
@@ -9057,7 +9089,7 @@ impl Scene {
         }
     }
 
-    fn frame(&self, g: &mut SceneInner, se: &SceneEngine, count: i32, at: &Time) -> Vec<u8> {
+    fn frame(&self, g: &mut SceneInner, se: &SceneEngine, count: i32, at: &Time, rows: &port::Cells) -> Vec<u8> {
         let e = &se.e;
         let _scope = e.scope();
         let mut d = loop {
@@ -9075,6 +9107,7 @@ impl Scene {
         };
         d.render_owned = true;
         d.resolve_unguarded(e);
+        g.media.attach(&self.cfg, &mut d, rows);
         let mut p = e.project_unguarded(&mut d, se.m);
         let out = e.emit_unguarded(&mut p, &mut d);
         let n = crate::nome::morph::vt_page_one(&out) as usize;
@@ -9384,7 +9417,7 @@ type Drawn = (usize, usize, Time, Vec<u8>, Option<Vec<RasterRect>>);
 pub struct SequencePlan {
     se: Rc<SceneEngine>,
     info: StreamInfo,
-    pictures: Vec<(usize, usize, i32, Time)>,
+    pictures: Vec<(usize, usize, i32, Time, port::Cells)>,
     next: usize,
     chains: Vec<port::FrameHistory>,
     ready: std::collections::VecDeque<Drawn>,
@@ -9433,6 +9466,10 @@ impl Scene {
             // its scope.
             let se = match self.engine_for(&mut g, settings, FRAME_RAW) { Ok(se) => se, Err(e) => std::panic::panic_any(e) };
             let _scope = se.e.scope();
+            {
+                let g = &mut *g;
+                g.media.setup(&self.cfg, &mut g.diags);
+            }
             let (mut plan, mut refusal) = (port::Cells::new(), Vec::new());
             let count = {
                 let w = &mut g.walk;
@@ -9447,7 +9484,9 @@ impl Scene {
                 None => 96,
             };
             let (w, h) = (crate::nome::vtseq::vs_raster_size(self.width, dpi), crate::nome::vtseq::vs_raster_size(self.height, dpi));
-            let mut pictures: Vec<(usize, usize, i32, Time)> = Vec::new();
+            // THE PLAN: every frame's count and fingerprint (its media rows
+            // too, VT6), pictures by runs.
+            let mut pictures: Vec<(usize, usize, i32, Time, port::Cells)> = Vec::new();
             let mut last = port::Cells::new();
             for i in 0..count {
                 let mut text = Vec::new();
@@ -9464,10 +9503,12 @@ impl Scene {
                     let l = l.get_mut(&c).expect("a planned ledger");
                     transit::tr_print(&mut l.cells, &mut l.tx, tn, td, &mut print);
                 }
+                let rows = g.media.rows(&t, dpi);
+                port::cells_append(&mut print, &rows, 0, port::cells_len(&rows));
                 if let Some(p) = pictures.last_mut() {
                     if p.2 == c && animate::am_same(&mut last, &mut print) == 1 { p.1 += 1; continue; }
                 }
-                pictures.push((i as usize, 1, c, t));
+                pictures.push((i as usize, 1, c, t, rows));
                 last = print;
             }
             let (mut rate, mut start, mut length) = (Vec::new(), Vec::new(), Vec::new());
@@ -9518,7 +9559,7 @@ impl Scene {
         {
             let mut g = self.lock();
             for k in 0..units {
-                let (_, _, count, at) = p.pictures[p.next + k].clone();
+                let (_, _, count, at, rows) = p.pictures[p.next + k].clone();
                 let h = &mut p.chains[k];
                 h.frame += 1;
                 let _history = port::HistoryScope::enter(h);
@@ -9531,6 +9572,7 @@ impl Scene {
                 }
                 d.render_owned = true;
                 d.resolve_unguarded(e);
+                g.media.attach(&self.cfg, &mut d, &rows);
                 let mut pr = e.project_unguarded(&mut d, se.m);
                 e.emit_unguarded(&mut pr, &mut d);
                 drop(_history);
@@ -9580,7 +9622,7 @@ impl Scene {
         let serial = p.chains.len() == 1;
         for (k, slot) in slots.into_iter().enumerate() {
             let (bytes, damage) = slot.into_inner().unwrap_or_else(|p| p.into_inner()).expect("a drawn picture");
-            let (index, span, _, at) = p.pictures[p.next + k].clone();
+            let (index, span, _, at, _) = p.pictures[p.next + k].clone();
             // A CHAIN'S DAMAGE is against its own previous frame, which is
             // the picture before only when there is one chain.
             let damage = if serial && p.next + k > 0 { damage } else { None };
@@ -9653,5 +9695,312 @@ impl Scene {
             }
         }
         out
+    }
+}
+
+// ------------------------------------------------------------ VT6: the MediaDecoder port
+//
+// SPEC-VT 4, design §4.4 (VT-180..). nome decodes no media (owner decision):
+// a `<video>`'s picture at media time m is the decoder's. The port has the
+// raster and encoder ports' shape -- a name, capabilities, and an `open` that
+// starts a SESSION, one a source -- and it is given the bytes the Resource
+// port loaded for the element's `src`, never a URL to fetch. Everything the
+// clock means is kin's (`nome.vtmedia`); the Go half's `decoder.go` is the
+// reference this mirrors.
+
+/// What a decoder knows of a source once it is open. `duration` is exact
+/// (`None` when unknown: the medium never ends or wraps); `width` and
+/// `height` its natural picture size (0 when it has no video); `fps` its
+/// frame rate as `N/D`, "" when unknown; `primaries` and `transfer` its
+/// colour tags ("" for sRGB, the only ones nome reads until VT-P1b).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediaInfo {
+    pub duration: Option<Time>,
+    pub width: u32,
+    pub height: u32,
+    pub fps: String,
+    pub has_audio: bool,
+    pub primaries: String,
+    pub transfer: String,
+}
+
+/// Asks for the picture at media time `time`: the decoder's frame with the
+/// greatest presentation time <= `time`. `width` and `height` are the size
+/// nome would draw it at (the preset's raster scale, never above the
+/// natural size), and `format` the pixel record nome would like; both are
+/// hints -- nome scales and converts whatever arrives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaRequest {
+    pub time: Time,
+    pub width: u32,
+    pub height: u32,
+    pub format: FrameFormat,
+}
+
+/// A decoder's answer: `width` x `height` pixels in `format` (`rgba8`,
+/// premultiplied, the default when "", or `rgba8-straight`), rows top to
+/// bottom, and the frame's actual presentation time. `pixels` `None` is an
+/// absent frame: the element shows its poster, or nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaFrame {
+    pub time: Time,
+    pub width: u32,
+    pub height: u32,
+    pub format: String,
+    pub pixels: Option<Vec<u8>>,
+}
+
+/// Opens media sources. An error from any call fails the render that needed
+/// it with `media-decoder-failed`, returned; the scene stays usable and asks
+/// again next time. Object safe, and `Send + Sync` as the raster backend is.
+pub trait MediaDecoder: Send + Sync {
+    fn name(&self) -> String;
+    /// Words (`video`, `audio-probe`); unknown ones are ignored.
+    fn capabilities(&self) -> Vec<String>;
+    fn open(&self, blob: &[u8], url: &str) -> std::result::Result<Box<dyn MediaSession>, String>;
+}
+
+/// One open source. nome serialises a session's calls.
+pub trait MediaSession: Send {
+    fn info(&self) -> MediaInfo;
+    fn frame(&mut self, req: &MediaRequest) -> std::result::Result<MediaFrame, String>;
+    /// Releases the source; nothing is called on the session after.
+    fn close(&mut self) -> std::result::Result<(), String> { Ok(()) }
+    /// One sentence about the source (what it is, what it cost). Ignored by
+    /// default.
+    fn notice(&mut self, _sentence: &str) {}
+}
+
+impl Config {
+    /// The decoder a scene's `<video>` and `<audio>` elements are opened
+    /// with. `None`, the default, is none: posters only, and media with no
+    /// duration.
+    pub fn media_decoder(&mut self, d: Option<std::sync::Arc<dyn MediaDecoder>>) {
+        self.decoder = d;
+    }
+}
+
+/// One kept picture of the `media-bytes` memo.
+struct MediaPicture { im: Image, size: i64, used: i64 }
+
+/// A scene's media: the log the creation walk wrote, the source table, the
+/// open sessions and the `media-bytes` memo of pictures.
+#[derive(Default)]
+struct SceneMedia {
+    ml: port::Cells,
+    mk: port::Cells,
+    msrc: port::Cells,
+    mn: Vec<u8>,
+    base: String,
+    ready: bool,
+    sessions: HashMap<i32, Box<dyn MediaSession>>,
+    /// The memo, by (source, presentation time, size); `asked`, the request
+    /// memo, by (source, media time, size), naming a picture's key.
+    pictures: std::collections::BTreeMap<String, MediaPicture>,
+    asked: HashMap<String, String>,
+    bytes: i64,
+    clock: i64,
+}
+
+impl SceneMedia {
+    /// Starts the media log on the base tree: what a `src` resolves against,
+    /// and every media element of the base at time 0.
+    fn begin(&mut self, cfg: &Config, nodes: &mut port::Cells, attrs: &mut port::Cells, text: &mut port::Cells, doc: i32) {
+        let mut base = Vec::new();
+        crate::nome::morph::vt_base_url(nodes, attrs, text, doc, cfg.base_url.as_bytes(), &mut base);
+        self.base = String::from_utf8_lossy(&base).into_owned();
+        crate::nome::vtmedia::vm_begin(nodes, attrs, text, doc, &base, &mut self.ml, &mut self.mk, &mut self.mn);
+    }
+
+    /// Opens every source the log names, once a scene (VT-181): the Resource
+    /// port loads its bytes and the decoder opens them. With no decoder
+    /// nothing is loaded. A decoder that fails is `media-decoder-failed`
+    /// (a panic, inside `guarded`) and the setup runs again at the next render.
+    fn setup(&mut self, cfg: &Config, diags: &mut Vec<Diagnostic>) {
+        use crate::nome::vtmedia as vm;
+        if self.ready { return; }
+        let mut srcs = port::Cells::new();
+        vm::vm_sources(&mut self.ml, &mut srcs);
+        if let Some(dec) = cfg.decoder.as_ref() {
+            if port::cells_len(&srcs) > 0 {
+                let mut res = resources::Resources::new(&self.base);
+                for (scheme, f) in cfg.resolvers.iter() {
+                    let f = f.clone();
+                    res.resolver(scheme, Box::new(move |u: &str| f(u)));
+                }
+                for i in 0..port::cells_len(&srcs) {
+                    let line = port::cells_at(&srcs, i);
+                    if self.sessions.contains_key(&line) { continue; }
+                    let mut url = Vec::new();
+                    vm::vm_line(&mut self.mn, line, &mut url);
+                    let url = String::from_utf8_lossy(&url).into_owned();
+                    let o = res.get(&url);
+                    let blob = match &o {
+                        resources::Outcome::Found(b) => b,
+                        _ => {
+                            vm::vm_source_put(&mut self.msrc, line, vm::vs_failed(), o.kind(), &[], 0, 0, 0);
+                            continue;
+                        }
+                    };
+                    let sess = match dec.open(blob, &url) {
+                        Ok(s) => s,
+                        Err(e) => panic!("media-decoder-failed: the `{}` decoder could not open {}: {}", dec.name(), url, e),
+                    };
+                    let info = sess.info();
+                    self.sessions.insert(line, sess);
+                    let dur = info.duration.as_ref().map_or("", |t| t.as_str());
+                    if vm::vm_source_put(&mut self.msrc, line, vm::vs_open(), 0, dur.as_bytes(),
+                        info.width as i32, info.height as i32, info.has_audio as i32) != 1 {
+                        panic!("media-decoder-failed: the `{}` decoder gave {} the duration `{}`, which is not a time", dec.name(), url, dur);
+                    }
+                }
+            }
+        }
+        let mut notes = Vec::new();
+        vm::vm_notes(&mut self.ml, &mut self.msrc, &mut self.mn, &mut notes);
+        diags.extend(parse_diagnostics(&notes));
+        self.ready = true;
+    }
+
+    /// The pictures of time `t` at raster `dpi` (`vm-frames`): a row a
+    /// connected `<video>` with a source. The rows are the frame's media
+    /// fingerprint.
+    fn rows(&mut self, t: &Time, dpi: i32) -> port::Cells {
+        let mut rows = port::Cells::new();
+        let (tn, td) = time_rational(&t.text);
+        crate::nome::vtmedia::vm_frames(&mut self.ml, &mut self.msrc, tn, td, dpi, &mut rows);
+        rows
+    }
+
+    /// Gives each `<video>` of `rows` its picture in `d` (SPEC-VT 4.3): the
+    /// poster while the show-poster flag is set and it has one, else the
+    /// decoder's frame at its position, else the poster, else nothing.
+    fn attach(&mut self, cfg: &Config, d: &mut Document, rows: &port::Cells) {
+        let stride = crate::nome::vtmedia::vf_stride();
+        let mut r = 0;
+        while r + stride <= port::cells_len(rows) {
+            let el = port::cells_at(rows, r);
+            let at = r;
+            r += stride;
+            if port::cells_at(rows, at + 3) != 1 { continue; }
+            if port::cells_at(rows, at + 1) == 1
+                && d.images.get(&el).map_or(false, |&ix| !d.imgs[ix].kind.is_empty()) { continue; }
+            let Some(im) = self.picture(cfg, rows, at) else { continue };
+            d.imgs.push(im);
+            d.images.insert(el, d.imgs.len() - 1);
+            d.img_density.insert(el, crate::nome::srcset::ss_one());
+        }
+    }
+
+    /// Row `r`'s picture: from the memo, or asked of the source's session
+    /// and kept under `media-bytes`, least recently used let go first.
+    fn picture(&mut self, cfg: &Config, rows: &port::Cells, r: i32) -> Option<Image> {
+        use crate::nome::vtmedia as vm;
+        let mut rows_c = rows.clone();
+        let src = port::cells_at(rows, r + 2);
+        let (nw, nh) = (port::cells_at(rows, r + 4), port::cells_at(rows, r + 5));
+        let (rw, rh) = (port::cells_at(rows, r + 6), port::cells_at(rows, r + 7));
+        let mut at = Vec::new();
+        vm::vm_time_text(&mut rows_c, r + 8, &mut at);
+        let at = String::from_utf8_lossy(&at).into_owned();
+        let ask = format!("{}\0{}\0{}x{}", src, at, rw, rh);
+        self.clock += 1;
+        if let Some(key) = self.asked.get(&ask) {
+            if let Some(p) = self.pictures.get_mut(key) {
+                p.used = self.clock;
+                return Some(p.im.clone());
+            }
+        }
+        let name = cfg.decoder.as_ref().map_or(String::new(), |d| d.name());
+        let mut url = Vec::new();
+        vm::vm_line(&mut self.mn, src, &mut url);
+        let url = String::from_utf8_lossy(&url).into_owned();
+        let sess = self.sessions.get_mut(&src)?;
+        let req = MediaRequest { time: Time { text: at.clone() }, width: rw.max(0) as u32, height: rh.max(0) as u32,
+                                 format: frame_format("rgba8").unwrap_or_default() };
+        let f = match sess.frame(&req) {
+            Ok(f) => f,
+            Err(e) => panic!("media-decoder-failed: the `{}` decoder failed on {} at {}: {}", name, url, at, e),
+        };
+        let pixels = f.pixels.as_ref()?;
+        let straight = match f.format.as_str() {
+            "" | "rgba8" => 0,
+            "rgba8-straight" => 1,
+            other => panic!("media-decoder-failed: the `{}` decoder answered {} at {} in `{}`; nome takes rgba8 and rgba8-straight", name, url, at, other),
+        };
+        let mut pts = port::Cells::new();
+        if f.time.text.is_empty() || vm::vm_parse_time(f.time.text.as_bytes(), &mut pts, 0) != 1 {
+            panic!("media-decoder-failed: the `{}` decoder answered {} at {} with the presentation time `{}`, which is not a time", name, url, at, f.time.text);
+        }
+        let mut pts_text = Vec::new();
+        vm::vm_time_text(&mut pts, 0, &mut pts_text);
+        let key = format!("{}\0{}\0{}x{}", src, String::from_utf8_lossy(&pts_text), f.width, f.height);
+        self.asked.insert(ask, key.clone());
+        if let Some(p) = self.pictures.get_mut(&key) {
+            p.used = self.clock;
+            return Some(p.im.clone());
+        }
+        let (mut png, mut info, mut kind) = (Vec::new(), port::Cells::new(), Vec::new());
+        if vm::vm_frame_image(pixels, straight, f.width as i32, f.height as i32, nw, nh, &mut png, &mut info, &mut kind) != 1 {
+            panic!("media-decoder-failed: the `{}` decoder answered {} at {} with {} bytes for {}x{} pixels", name, url, at, pixels.len(), f.width, f.height);
+        }
+        let im = Image { width: nw, height: nh, kind: String::from_utf8_lossy(&kind).into_owned(), bytes: png, info };
+        let size = im.bytes.len() as i64;
+        self.pictures.insert(key.clone(), MediaPicture { im: im.clone(), size, used: self.clock });
+        self.bytes += size;
+        let budget = crate::nome::limits::lk_bound(crate::nome::limits::lk_media_bytes()) as i64;
+        while self.bytes > budget && self.pictures.len() > 1 {
+            // THE LEAST RECENTLY USED, ties by key order (the map is sorted).
+            let mut oldest: Option<(&String, i64)> = None;
+            for (k, q) in self.pictures.iter() {
+                if *k != key && oldest.map_or(true, |(_, least)| q.used < least) { oldest = Some((k, q.used)); }
+            }
+            let Some((k, _)) = oldest else { break };
+            let k = k.clone();
+            if let Some(p) = self.pictures.remove(&k) { self.bytes -= p.size; }
+        }
+        Some(im)
+    }
+
+    /// Closes every session and forgets the sources and pictures; the scene
+    /// reopens them at its next render.
+    fn close(&mut self) -> Vec<String> {
+        let mut errs = Vec::new();
+        let mut lines: Vec<i32> = self.sessions.keys().copied().collect();
+        lines.sort();
+        for line in lines {
+            if let Some(mut s) = self.sessions.remove(&line) {
+                if let Err(e) = s.close() { errs.push(e); }
+            }
+        }
+        self.ready = false;
+        self.msrc = port::Cells::new();
+        self.pictures.clear();
+        self.asked.clear();
+        self.bytes = 0;
+        errs
+    }
+}
+
+impl Scene {
+    /// Closes the scene's media sessions (a scene made with a MediaDecoder
+    /// holds one a source); the scene renders again after it, reopening
+    /// them. Dropping a scene closes them too, its errors unheard.
+    pub fn close(&self) -> std::result::Result<(), Error> {
+        let errs = self.lock().media.close();
+        if errs.is_empty() { Ok(()) } else { Err(Error::diagnosed(&format!("media-decoder-failed: closing: {}", errs.join("; ")))) }
+    }
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        let _ = self.lock().media.close();
+    }
+}
+
+impl SceneEngine {
+    /// The frame engine's raster dpi.
+    fn frame_dpi(&self) -> i32 {
+        self.e.cfg.settings.iter().find(|(k, _)| *k == crate::nome::settings::sk_raster_dpi()).map_or(96, |(_, v)| *v)
     }
 }

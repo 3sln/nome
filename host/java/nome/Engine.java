@@ -542,6 +542,16 @@ public final class Engine {
             return this;
         }
 
+        /// VT6: the MediaDecoder port; null, the default, is none (posters
+        /// only, and media with no duration).
+        MediaDecoder decoder;
+
+        /// Sets the decoder a scene's `<video>` and `<audio>` elements are opened with.
+        public Config mediaDecoder(MediaDecoder d) {
+            this.decoder = d;
+            return this;
+        }
+
         /// The hyphenation dictionaries registered by `hyphenation` (B15),
         /// `nome.hyphenreg`'s registry; the engine packs it.
         final Port.Cells hyph = Port.newCells();
@@ -766,6 +776,7 @@ public final class Engine {
             n.executor = executor;
             n.raster = raster;
             n.spill = spill;
+            n.decoder = decoder;
             n.viewportWidth = viewportWidth;
             n.viewportHeight = viewportHeight;
             n.rootFontSize = rootFontSize;

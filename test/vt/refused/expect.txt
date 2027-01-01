@@ -1,2 +1,2 @@
-diag error vt-not-yet  /cues/0/op 7 13 `play` is a media command, which arrives with slice VT6
-refused vt-not-yet: `play` is a media command, which arrives with slice VT6
+diag error vt-rate  /cues/0/rate 9 15 `rate` must be a number above 0 and at most 16, with at most three decimals (0.5, 1, 2.25)
+refused vt-rate: `rate` must be a number above 0 and at most 16, with at most three decimals (0.5, 1, 2.25)

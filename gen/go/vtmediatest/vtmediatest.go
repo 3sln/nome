@@ -162,6 +162,8 @@ func TestFragmentsStartAndPauseOnce(t *testing.T) {
 	port.AssertEq(t, posIs(ml, msrc, 4, int64(5), int64(1), int64(3), int64(1)), 1, "held at 3 s")
 	cmd(ml, vtmedia.VkPlay(), 4, int64(6), int64(1), int64(0), int64(1))
 	port.AssertEq(t, posIs(ml, msrc, 4, int64(8), int64(1), int64(5), int64(1)), 1, "played again, it goes past the end: 5 s at 8 s")
+	cmd(ml, vtmedia.VkSeek(), 4, int64(9), int64(1), int64(2), int64(1))
+	port.AssertEq(t, posIs(ml, msrc, 4, int64(11), int64(1), int64(4), int64(1)), 1, "sought back before it, the end is gone: 4 s at 11 s")
 }
 
 func TestNptForms(t *testing.T) {
@@ -214,6 +216,7 @@ func TestSeekClampsAndShowsAFrame(t *testing.T) {
 	srcWith(msrc, 1, int64(4), int64(1))
 	base(ml, 1, 0)
 	cmd(ml, vtmedia.VkSeek(), 1, int64(1), int64(1), int64(9), int64(1))
+	port.AssertEq(t, posIs(ml, msrc, 1, int64(1), int64(1), int64(4), int64(1)), 1, "a seek at t is in the frame at t")
 	port.AssertEq(t, posIs(ml, msrc, 1, int64(2), int64(1), int64(4), int64(1)), 1, "a seek past the end lands on it")
 	port.AssertEq(t, stateAt(ml, msrc, 1, int64(2), int64(1), vtmedia.VcPoster()), 0, "a seek clears the poster flag")
 	port.AssertEq(t, stateAt(ml, msrc, 1, int64(2), int64(1), vtmedia.VcPlaying()), 0, "and does not play")

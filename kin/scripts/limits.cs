@@ -114,6 +114,38 @@ static string EncoderScenario() {
     return string.Join(" ", output);
 }
 
+// VT6: the MediaDecoder port's contract (limits.go's decoderScenario).
+static string DecoderScenario() {
+    var output = new System.Collections.Generic.List<string>();
+    string word(System.Action a) {
+        try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+    }
+    Nome.Scene scene(Nome.Engine.Config cfg, ProbeDecoder d) => new Nome.Engine(cfg.MediaDecoder(d)).Scene(VtDocs.Decoder);
+    var t0 = Nome.Time.Parse("0s"); var t7 = Nome.Time.Parse("0.7s");
+    output.Add(word(() => scene(Nome.Engine.NewConfig(), new ProbeDecoder { failOpen = true }).RenderFrame(t0, null)));
+    var sc = scene(Nome.Engine.NewConfig(), new ProbeDecoder { failAt = "0.7s" });
+    byte[] first = null;
+    var w1 = word(() => first = sc.RenderFrame(t0, null));
+    output.Add(w1 == "no-error" ? "ok" : w1);
+    output.Add(word(() => sc.RenderFrame(t7, null)));
+    try {
+        var again = sc.RenderFrame(t0, null);
+        output.Add(first != null && System.Linq.Enumerable.SequenceEqual(again, first) ? "reused" : "not-reused");
+    } catch (Nome.NomeException x) { output.Add("not-reused(" + x.Message + ")"); }
+    output.Add(word(() => scene(Nome.Engine.NewConfig(), new ProbeDecoder { badSize = true }).RenderFrame(t0, null)));
+    var full = scene(Nome.Engine.NewConfig(), new ProbeDecoder());
+    var tight = scene(Nome.Engine.NewConfig().Limit("media-bytes", 1), new ProbeDecoder());
+    var times = new[] { t0, t7, t0, Nome.Time.Parse("0.3s"), t7 };
+    bool same = true;
+    foreach (var t in times) {
+        try {
+            if (!System.Linq.Enumerable.SequenceEqual(full.RenderFrame(t, null), tight.RenderFrame(t, null))) same = false;
+        } catch (Nome.NomeException) { same = false; }
+    }
+    output.Add(same ? "bounded" : "not-bounded");
+    return string.Join(" ", output);
+}
+
 static string Sink() {
     var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
     var output = new System.Collections.Generic.List<string>();
@@ -456,6 +488,9 @@ switch (which) {
     case "encoder":
         msg = EncoderScenario();
         break;
+    case "decoder":
+        msg = DecoderScenario();
+        break;
     case "frames":
         try {
             new Nome.Engine(Nome.Engine.NewConfig()).Scene(VtDocs.Encoder).Frames(new Nome.Sequence(), null, p => { });
@@ -637,10 +672,35 @@ static string Generators(string root) {
 
 // BG1a (D1623): a memory stream that counts the writes it took.
 static class VtDocs {
+    public const string Decoder = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"cues\":[\n"
+        + " {\"id\":\"gone\",\"at\":\"1s\",\"op\":\"remove\",\"target\":\"#v\"}]}</script>\n"
+        + " <style>body{margin:0}video{width:32px;height:24px}</style></head><body><video id=\"v\" src=\"data:,media\" autoplay></video></body></html>";
     public const string Encoder = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"duration\":\"2s\",\"cues\":[\n"
         + " {\"id\":\"a\",\"at\":\"0.5s\",\"op\":\"class\",\"target\":\"#b\",\"add\":\"on\"},\n"
         + " {\"id\":\"t\",\"at\":\"1.2s\",\"op\":\"text\",\"target\":\"#b\",\"text\":\"two\"}]}</script>\n"
         + " <style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id=\"b\">one</p></body></html>";
+}
+
+sealed class ProbeDecoder : Nome.IMediaDecoder, Nome.IMediaSession {
+    public bool failOpen, badSize;
+    public string failAt = "";
+    public string Name => "probe";
+    public System.Collections.Generic.IReadOnlyList<string> Capabilities => new[] { "video" };
+    public Nome.IMediaSession Open(byte[] blob, string url) {
+        if (failOpen) throw new System.IO.IOException("no codec");
+        return this;
+    }
+    public Nome.MediaInfo Info() => new(Nome.Time.Parse("4s"), 16, 12);
+    public Nome.MediaFrame Frame(Nome.MediaRequest req) {
+        if (failAt != "" && req.Time.ToString() == failAt) throw new System.IO.IOException("corrupt frame");
+        int n = req.Width * req.Height * 4;
+        if (badSize) n++;
+        var px = new byte[n];
+        for (int i = 0; i < px.Length; i++) px[i] = (byte)(i * 7);
+        for (int i = 3; i < px.Length; i += 4) px[i] = 255;
+        return new Nome.MediaFrame(req.Time, req.Width, req.Height, "rgba8", px);
+    }
+    public void Close() { }
 }
 
 sealed class ProbeEncoder : Nome.IEncoder, Nome.IEncoderSession {

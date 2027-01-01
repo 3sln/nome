@@ -588,6 +588,18 @@ public sealed partial class Engine {
         // Opens each emission's spill (BG1a, D1623); null is memory.
         internal System.Func<Nome.ISpill> SpillOpen;
 
+        // The MediaDecoder port (VT6); null, posters only.
+        internal Nome.IMediaDecoder Decoder;
+
+        /// The decoder a scene's `<video>` and `<audio>` elements are opened with
+        /// (SPEC-VT 4). Null, the default, is none: posters only, and media with no
+        /// duration. A decoder's exception fails the render that needed it with
+        /// `media-decoder-failed`; the scene stays usable.
+        public Config MediaDecoder(Nome.IMediaDecoder d) {
+            Decoder = d;
+            return this;
+        }
+
         /// Where each emission parks its deflated page streams (BG1a, D1623):
         /// `open` is called once an emission and answers a fresh `ISpill`,
         /// disposed when the emission ends; an exception fails the render with
@@ -651,6 +663,7 @@ public sealed partial class Engine {
             n.ExecutorRun = ExecutorRun;
             n.Raster = Raster;
             n.SpillOpen = SpillOpen;
+            n.Decoder = Decoder;
             n.ViewportWidth = ViewportWidth;
             n.ViewportHeight = ViewportHeight;
             n.RootFontSize = RootFontSize;

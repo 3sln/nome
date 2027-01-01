@@ -152,6 +152,8 @@ fn test_fragments_start_and_pause_once() {
     crate::port::assert_eq(pos_is(ml, msrc, 4, 5 as i64, 1 as i64, 3 as i64, 1 as i64), 1, "held at 3 s");
     cmd(ml, vk_play(), 4, 6 as i64, 1 as i64, 0 as i64, 1 as i64);
     crate::port::assert_eq(pos_is(ml, msrc, 4, 8 as i64, 1 as i64, 5 as i64, 1 as i64), 1, "played again, it goes past the end: 5 s at 8 s");
+    cmd(ml, vk_seek(), 4, 9 as i64, 1 as i64, 2 as i64, 1 as i64);
+    crate::port::assert_eq(pos_is(ml, msrc, 4, 11 as i64, 1 as i64, 4 as i64, 1 as i64), 1, "sought back before it, the end is gone: 4 s at 11 s");
 }
 #[test]
 fn test_npt_forms() {
@@ -204,6 +206,7 @@ fn test_seek_clamps_and_shows_a_frame() {
     src_with(msrc, 1, 4 as i64, 1 as i64);
     base(ml, 1, 0);
     cmd(ml, vk_seek(), 1, 1 as i64, 1 as i64, 9 as i64, 1 as i64);
+    crate::port::assert_eq(pos_is(ml, msrc, 1, 1 as i64, 1 as i64, 4 as i64, 1 as i64), 1, "a seek at t is in the frame at t");
     crate::port::assert_eq(pos_is(ml, msrc, 1, 2 as i64, 1 as i64, 4 as i64, 1 as i64), 1, "a seek past the end lands on it");
     crate::port::assert_eq(state_at(ml, msrc, 1, 2 as i64, 1 as i64, vc_poster()), 0, "a seek clears the poster flag");
     crate::port::assert_eq(state_at(ml, msrc, 1, 2 as i64, 1 as i64, vc_playing()), 0, "and does not play");

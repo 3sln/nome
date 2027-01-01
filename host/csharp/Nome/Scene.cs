@@ -50,7 +50,7 @@ public sealed class Diagnostic {
 
 /// <summary>A document and its timeline, read once. It is safe for concurrent
 /// use; batches run one at a time.</summary>
-public sealed class Scene {
+public sealed partial class Scene {
     // How many event groups apart a scene keeps checkpoints (design §6.1).
     const int Every = 16;
     // What a frame engine emits: the config's output, a PNG, or a sequence's raw frames (VT5).
@@ -145,6 +145,7 @@ public sealed class Scene {
             pool, loads, diag, refuse, facts, body, t, hd, marks, cue, order);
         var bs = new State { nodes = tb.nodes, attrs = tb.attrs, text = tb.text, org = Nome.Port.NewCells(),
             undo = Nome.Port.NewCells() };
+        if (r == 0 || r == 1) MediaBegin(tb, cfg);
         checkpoints.Add(bs);
         if (r == 0) {
             has = true;
@@ -158,7 +159,7 @@ public sealed class Scene {
             for (int g = 0; g < Nome.Port.CellsLen(groups); g++) {
                 int to = Nome.Port.CellsAt(groups, g);
                 ends.Add(to);
-                if (!Apply(w, to, diag, refuse)) {
+                if (!Record(w, to, diag, refuse)) {
                     r = -1;
                     break;
                 }
@@ -292,6 +293,8 @@ public sealed class Scene {
                 Keep(se, count, r);
                 NoteCuts(count, r);
                 d.Resolve(se.e);
+                MediaSetup(se);
+                AttachMedia(d, MediaRows(at, FrameDpi(se)));
                 return d;
             }
         }
@@ -329,6 +332,8 @@ public sealed class Scene {
                 if (!byCount.TryGetValue(c, out var l)) { byCount[c] = l = new(); counts.Add(c); }
                 l.Add(i);
             }
+            MediaSetup(se);
+            int dpi = FrameDpi(se);
             int first = counts[0];
             var rest = counts.GetRange(1, counts.Count - 1);
             rest.Sort();
@@ -336,23 +341,33 @@ public sealed class Scene {
             foreach (int c in rest) {
                 // TWO TIMES SHARE A FRAME when their states are the same and
                 // so is every animation's phase, iteration and progress (VT3,
-                // VT-128); the rest of the count's times render again.
-                var left = byCount[c];
-                while (left.Count > 0) {
-                    var at = times[left[0]];
-                    var frame = Frame(se, c, at);
-                    var same = left;
-                    var others = new System.Collections.Generic.List<int>();
+                // VT-128): the fingerprint, read off the count's ledger once a
+                // frame has folded it. AND EVERY PICTURE'S: the media rows
+                // (VT6) end the print, so two times of one group share a frame
+                // only when each video shows the same picture.
+                var done = new System.Collections.Generic.List<(Nome.Port.Cells print, byte[] frame)>();
+                foreach (int i in byCount[c]) {
+                    byte[] frame = null;
+                    var rows = MediaRows(times[i], dpi);
+                    Nome.Port.Cells print = null;
                     if (se.ledgers.TryGetValue(c, out var l)) {
-                        same = new();
-                        var head = AnimRun.Print(l, at);
-                        foreach (int i in left) {
-                            if (Nome.Animate.AmSame(head, AnimRun.Print(l, times[i])) == 1) same.Add(i);
-                            else others.Add(i);
-                        }
+                        print = AnimRun.Print(l, times[i]);
+                        Nome.Port.CellsAppend(print, rows, 0, Nome.Port.CellsLen(rows));
+                        foreach (var f in done)
+                            if (Nome.Animate.AmSame(f.print, print) == 1) { frame = f.frame; break; }
+                    } else {
+                        foreach (var f in done)
+                            if (f.print != null && Nome.Animate.AmSame(f.print, rows) == 1) { frame = f.frame; break; }
                     }
-                    foreach (int i in same) if (each(i, frame)) return 0;
-                    left = others;
+                    if (frame == null) {
+                        frame = Frame(se, c, times[i], rows);
+                        if (se.ledgers.TryGetValue(c, out l)) {
+                            print = AnimRun.Print(l, times[i]);
+                            Nome.Port.CellsAppend(print, rows, 0, Nome.Port.CellsLen(rows));
+                        } else print = rows;
+                        done.Add((print, frame));
+                    }
+                    if (each(i, frame)) return 0;
                 }
             }
             return 0;
@@ -467,7 +482,7 @@ public sealed class Scene {
         }
     }
 
-    byte[] Frame(FrameEngine se, int count, Time at) {
+    byte[] Frame(FrameEngine se, int count, Time at, Nome.Port.Cells rows) {
         var fe = se.e;
         using var scope = fe.Scope();
         Document d;
@@ -485,6 +500,7 @@ public sealed class Scene {
         }
         d.RenderOwned = true;
         d.Resolve(fe);
+        AttachMedia(d, rows);
         var p = fe.Project(d, se.m);
         var o = fe.Emit(p, d);
         var one = new byte[Nome.Morph.VtPageOne(o)];
@@ -569,7 +585,8 @@ public sealed class Scene {
             if (format == null) throw Refuse("encoder-format: the encoder takes none of the frame formats nome makes (" + string.Join(", ", formats) + "); nome makes rgba8 and rgba8-straight");
             int dpi = se.e.Cfg.Settings.TryGetValue(Nome.Settings.SkRasterDpi(), out var dv) ? dv : 96;
             int w = Nome.Vtseq.VsRasterSize(width, dpi), h = Nome.Vtseq.VsRasterSize(height, dpi);
-            var pics = new System.Collections.Generic.List<(int index, int span, int count, Time time)>();
+            MediaSetup(se);
+            var pics = new System.Collections.Generic.List<(int index, int span, int count, Time time, Nome.Port.Cells media)>();
             Nome.Port.Cells last = null;
             for (int i = 0; i < count; i++) {
                 var text = Nome.Port.NewBytes();
@@ -578,12 +595,14 @@ public sealed class Scene {
                 int c = Due(at);
                 if (!se.ledgers.ContainsKey(c)) LedgersTo(se, c);
                 var print = AnimRun.Print(se.ledgers[c], at);
+                var rows = MediaRows(at, dpi);
+                Nome.Port.CellsAppend(print, rows, 0, Nome.Port.CellsLen(rows));
                 if (pics.Count > 0 && pics[^1].count == c && Nome.Animate.AmSame(last, print) == 1) {
                     var p = pics[^1];
-                    pics[^1] = (p.index, p.span + 1, p.count, p.time);
+                    pics[^1] = (p.index, p.span + 1, p.count, p.time, p.media);
                     continue;
                 }
-                pics.Add((i, 1, c, at));
+                pics.Add((i, 1, c, at, rows));
                 last = print;
             }
             var rate = Nome.Port.NewBytes(); var start = Nome.Port.NewBytes(); var length = Nome.Port.NewBytes();
@@ -594,7 +613,7 @@ public sealed class Scene {
             var history = new Nome.Port.FrameHistory(1);
             for (int k = 0; k < pics.Count; k++) {
                 var p = pics[k];
-                var raw = SeqFrame(se, p.count, p.time, history);
+                var raw = SeqFrame(se, p.count, p.time, p.media, history);
                 int I(int at) => System.BitConverter.ToInt32(raw, at);
                 if (raw.Length < 20 || I(0) != Nome.Emitfile.EfFrameMagic()) throw new System.InvalidOperationException("internal: a sequence frame is not a raw frame");
                 if (I(4) != w || I(8) != h) throw new System.InvalidOperationException("internal: a sequence frame is not the planned size");
@@ -613,7 +632,7 @@ public sealed class Scene {
     }
 
     // One picture drawn as the next frame of chain `history`: the raw frame.
-    byte[] SeqFrame(FrameEngine se, int count, Time at, Nome.Port.FrameHistory history) {
+    byte[] SeqFrame(FrameEngine se, int count, Time at, Nome.Port.Cells rows, Nome.Port.FrameHistory history) {
         var fe = se.e;
         using var scope = fe.Scope();
         history.Frame++;
@@ -626,6 +645,7 @@ public sealed class Scene {
             if (r.missing) throw new System.InvalidOperationException("internal: a sequence frame's animation ledger was not planned");
             d.RenderOwned = true;
             d.Resolve(fe);
+            AttachMedia(d, rows);
             var p = fe.Project(d, se.m);
             var o = fe.Emit(p, d);
             if (o.Length >= 16 && System.BitConverter.ToInt32(o, 12) > 1 && !overflowed) {

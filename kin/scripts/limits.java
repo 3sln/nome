@@ -112,6 +112,59 @@ public class Main {
         return String.join(" ", out);
     }
 
+    // VT6: the MediaDecoder port's contract (limits.go's decoderScenario).
+    static final String DECODER_DOC = "<html><head><script type=\"application/nome-timeline+json\">{\"nome-timeline\":1,\"size\":\"64x48\",\"fps\":10,\"cues\":[\n"
+        + " {\"id\":\"gone\",\"at\":\"1s\",\"op\":\"remove\",\"target\":\"#v\"}]}</script>\n"
+        + " <style>body{margin:0}video{width:32px;height:24px}</style></head><body><video id=\"v\" src=\"data:,media\" autoplay></video></body></html>";
+
+    static final class ProbeDecoder implements MediaDecoder {
+        final boolean failOpen, badSize; final String failAt;
+        ProbeDecoder(boolean failOpen, boolean badSize, String failAt) { this.failOpen = failOpen; this.badSize = badSize; this.failAt = failAt; }
+        public String name() { return "probe"; }
+        public java.util.List<String> capabilities() { return java.util.List.of("video"); }
+        public Session open(byte[] blob, String url) throws Exception {
+            if (failOpen) throw new java.io.IOException("no codec");
+            return new Session() {
+                public Info info() { return new Info(Time.parse("4s"), 16, 12, "", false); }
+                public Frame frame(Request req) throws Exception {
+                    if (failAt != null && req.time.toString().equals(failAt)) throw new java.io.IOException("corrupt frame");
+                    int n = req.width * req.height * 4 + (badSize ? 1 : 0);
+                    byte[] px = new byte[n];
+                    for (int i = 0; i < n; i++) px[i] = (byte) (i * 7);
+                    for (int i = 3; i < n; i += 4) px[i] = (byte) 255;
+                    return new Frame(req.time, req.width, req.height, "rgba8", px);
+                }
+                public void close() {}
+            };
+        }
+    }
+
+    static String decoder() {
+        var out = new java.util.ArrayList<String>();
+        Time t0 = Time.parse("0s"), t7 = Time.parse("0.7s");
+        java.util.function.Function<ProbeDecoder, Scene> scene = d -> new Engine(Engine.newConfig().mediaDecoder(d)).scene(DECODER_DOC);
+        out.add(sinkWord(() -> scene.apply(new ProbeDecoder(true, false, null)).renderFrame(t0, null)));
+        Scene sc = scene.apply(new ProbeDecoder(false, false, "0.7s"));
+        byte[][] first = new byte[1][];
+        String w1 = sinkWord(() -> first[0] = sc.renderFrame(t0, null));
+        out.add(w1.equals("no-error") ? "ok" : w1);
+        out.add(sinkWord(() -> sc.renderFrame(t7, null)));
+        byte[][] again = new byte[1][];
+        String w2 = sinkWord(() -> again[0] = sc.renderFrame(t0, null));
+        out.add(w2.equals("no-error") && java.util.Arrays.equals(again[0], first[0]) ? "reused" : "not-reused(" + w2 + ")");
+        out.add(sinkWord(() -> scene.apply(new ProbeDecoder(false, true, null)).renderFrame(t0, null)));
+        Scene full = scene.apply(new ProbeDecoder(false, false, null));
+        Scene tight = new Engine(Engine.newConfig().limit("media-bytes", 1).mediaDecoder(new ProbeDecoder(false, false, null))).scene(DECODER_DOC);
+        boolean same = true;
+        for (Time t : new Time[] {t0, t7, t0, Time.parse("0.3s"), t7}) {
+            try {
+                if (!java.util.Arrays.equals(full.renderFrame(t, null), tight.renderFrame(t, null))) same = false;
+            } catch (NomeException x) { same = false; }
+        }
+        out.add(same ? "bounded" : "not-bounded");
+        return String.join(" ", out);
+    }
+
     static String sinkWord(Body body) {
         try { body.run(); return "no-error"; } catch (NomeException x) { return x.kind() + ":" + x.name(); }
     }
@@ -604,6 +657,9 @@ public class Main {
                 break;
             case "encoder":
                 msg = encoder();
+                break;
+            case "decoder":
+                msg = decoder();
                 break;
             case "frames":
                 try {

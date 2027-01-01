@@ -14,13 +14,15 @@ import java.util.Map;
  * this class keeps arenas, copies them and hands them to the ordinary
  * pipeline. Safe for concurrent use; batches run one at a time.
  */
-public final class Scene {
+public final class Scene implements AutoCloseable {
     /** How many event groups apart a scene keeps checkpoints (design 6.1). */
     private static final int EVERY = 16;
     private static final java.nio.charset.Charset U = StandardCharsets.UTF_8;
     /** What a frame engine emits: the config's output, a PNG, or a sequence's raw frames (VT5). */
     private static final int FRAME_NONE = 0, FRAME_PNG = 1, FRAME_RAW = 2;
     private boolean alphaNoted;
+    /** The media log, sources, sessions and pictures (VT6). */
+    private final SceneMedia media = new SceneMedia();
 
     /** The walk's tree: the arenas, the origin table (VT-6) and the undo log the spans' ends read (VT-8). */
     private static final class State {
@@ -43,6 +45,12 @@ public final class Scene {
     private boolean apply(State w, int to, Port.Bytes diag, Port.Bytes ref) {
         return Morph.vtApply(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
             w.count, to, w.org, w.undo, diag, strict, ref) >= 0;
+    }
+
+    /** {@link #apply} for the creation walk, which also writes the media log (VT6, {@code vt-apply-media}). */
+    private boolean record(State w, int to, Port.Bytes diag, Port.Bytes ref) {
+        return Morph.vtApplyMedia(w.nodes, w.attrs, w.text, doc, body, t, hd, cue, order,
+            w.count, to, w.org, w.undo, diag, strict, ref, media.ml, media.mk, media.mn) >= 0;
     }
 
     private static final class FrameEngine {
@@ -102,6 +110,7 @@ public final class Scene {
         State base = new State();
         base.nodes = tb.nodes; base.attrs = tb.attrs; base.text = tb.text;
         checkpoints.add(base);
+        if (r == 0 || r == 1) media.begin(e.cfg, tb);
         if (r == 0) {
             has = true;
             width = Port.cellsAt(facts, Morph.mfWidth());
@@ -114,7 +123,7 @@ public final class Scene {
             for (int g = 0; g < Port.cellsLen(groups); g++) {
                 int to = Port.cellsAt(groups, g);
                 ends.add(to);
-                if (!apply(w, to, diag, ref)) {
+                if (!record(w, to, diag, ref)) {
                     r = -1;
                     break;
                 }
@@ -254,6 +263,8 @@ public final class Scene {
                         keep(se, count, r);
                         noteCuts(count, r);
                         d.resolve(se.e);
+                        mediaSetup();
+                        attachMedia(se, d, mediaRows(at, frameDpi(se)));
                         return d;
                     }
                 }
@@ -288,6 +299,8 @@ public final class Scene {
                 refused();
                 if (times.isEmpty()) return null;
                 FrameEngine se = engineFor(settings, FRAME_PNG);
+                try (var scope = se.e.scope()) { mediaSetup(); }
+                int dpi = frameDpi(se);
                 java.util.Map<Integer, List<Integer>> byCount = new java.util.HashMap<>();
                 List<Integer> counts = new ArrayList<>();
                 for (int i = 0; i < times.size(); i++) {
@@ -311,21 +324,133 @@ public final class Scene {
                     List<Integer> left = byCount.get(c);
                     while (!left.isEmpty()) {
                         Time at = times.get(left.get(0));
-                        byte[] frame = frame(se, c, at);
-                        List<Integer> same = left, others = new ArrayList<>();
+                        // AND EVERY PICTURE'S: the media rows (VT6) end the
+                        // print, so two times of one group share a frame only
+                        // when each video shows the same picture.
+                        Port.Cells firstRows = mediaRows(at, dpi);
+                        byte[] frame = frame(se, c, at, firstRows);
+                        List<Integer> same = new ArrayList<>(), others = new ArrayList<>();
                         AnimRun.Ledger l = se.ledgers.get(c);
-                        if (l != null) {
-                            same = new ArrayList<>();
-                            Port.Cells first = AnimRun.print(l, at);
-                            for (int i : left) {
-                                if (Animate.amSame(first, AnimRun.print(l, times.get(i))) == 1) same.add(i);
-                                else others.add(i);
-                            }
+                        Port.Cells first = fingerprint(l, at, firstRows);
+                        for (int i : left) {
+                            Time ti = times.get(i);
+                            Port.Cells print = i == left.get(0) ? first : fingerprint(l, ti, mediaRows(ti, dpi));
+                            if (Animate.amSame(first, print) == 1) same.add(i);
+                            else others.add(i);
                         }
                         for (int i : same) if (each.test(i, frame)) return null;
                         left = others;
                     }
                 }
+                return null;
+            }
+        });
+    }
+
+    /** A frame's fingerprint: its animations' (none without a ledger) and then its media rows (VT6). */
+    private static Port.Cells fingerprint(AnimRun.Ledger l, Time at, Port.Cells rows) {
+        Port.Cells print = l == null ? Port.newCells() : AnimRun.print(l, at);
+        Port.cellsAppend(print, rows, 0, Port.cellsLen(rows));
+        return print;
+    }
+
+    /** A frame engine's raster dpi. */
+    private static int frameDpi(FrameEngine se) {
+        Integer d = se.e.cfg.settings.get(Settings.skRasterDpi());
+        return d == null ? 96 : d;
+    }
+
+    // ------------------------------------------------------------ VT6: media
+
+    /**
+     * Opens every source the log names, once a scene (VT-181): the Resource
+     * port loads its bytes and the decoder opens them. With no decoder nothing
+     * is loaded. A decoder that fails is {@code media-decoder-failed} and the
+     * setup runs again at the next render. Call under the scene's lock and an
+     * engine scope.
+     */
+    private void mediaSetup() {
+        SceneMedia m = media;
+        if (m.ready) return;
+        MediaDecoder dec = e.cfg.decoder;
+        Port.Cells srcs = Port.newCells();
+        Vtmedia.vmSources(m.ml, srcs);
+        if (dec != null && Port.cellsLen(srcs) > 0) {
+            Resources res = new Resources(m.base);
+            for (int i = 0; i < e.cfg.resolverScheme.size(); i++) res.resolver(e.cfg.resolverScheme.get(i), e.cfg.resolverFn.get(i));
+            for (int i = 0; i < Port.cellsLen(srcs); i++) {
+                int line = Port.cellsAt(srcs, i);
+                if (m.sessions.containsKey(line)) continue;
+                Port.Bytes ub = Port.newBytes();
+                Vtmedia.vmLine(m.mn, line, ub);
+                String url = new String(Port.bytesBlob(ub), U);
+                Resources.Outcome o = res.get(url);
+                if (o.kind != Resources.FOUND) {
+                    Vtmedia.vmSourcePut(m.msrc, line, Vtmedia.vsFailed(), o.kind, new byte[0], 0, 0, 0);
+                    continue;
+                }
+                MediaDecoder.Session sess;
+                try { sess = dec.open(o.bytes, url); }
+                catch (Exception x) {
+                    throw new IllegalStateException("media-decoder-failed: the `" + dec.name() + "` decoder could not open " + url + ": " + SceneMedia.why(x));
+                }
+                if (sess == null)
+                    throw new IllegalStateException("media-decoder-failed: the `" + dec.name() + "` decoder opened " + url + " as nothing");
+                m.sessions.put(line, sess);
+                MediaDecoder.Info info;
+                try { info = sess.info(); }
+                catch (Exception x) {
+                    throw new IllegalStateException("media-decoder-failed: the `" + dec.name() + "` decoder could not open " + url + ": " + SceneMedia.why(x));
+                }
+                String dur = info.duration == null ? "" : info.duration.text;
+                if (Vtmedia.vmSourcePut(m.msrc, line, Vtmedia.vsOpen(), 0, dur.getBytes(U), info.width, info.height, info.hasAudio ? 1 : 0) != 1)
+                    throw new IllegalStateException("media-decoder-failed: the `" + dec.name() + "` decoder gave " + url + " the duration `" + dur + "`, which is not a time");
+            }
+        }
+        Port.Bytes notes = Port.newBytes();
+        Vtmedia.vmNotes(m.ml, m.msrc, m.mn, notes);
+        parseDiagnostics(notes);
+        m.ready = true;
+    }
+
+    /** The pictures of time {@code at} at raster dpi ({@code vm-frames}): a row a connected {@code <video>} with a source; the frame's media fingerprint. */
+    private Port.Cells mediaRows(Time at, int dpi) {
+        Port.Cells rows = Port.newCells();
+        long[] r = AnimRun.rational(at.text);
+        Vtmedia.vmFrames(media.ml, media.msrc, r[0], r[1], dpi, rows);
+        return rows;
+    }
+
+    /**
+     * Gives each {@code <video>} of {@code rows} its picture in {@code d}
+     * (SPEC-VT 4.3): the poster while the show-poster flag is set and it has
+     * one, else the decoder's frame at its position, else the poster, else
+     * nothing. Call in the engine's scope.
+     */
+    private void attachMedia(FrameEngine se, Document d, Port.Cells rows) {
+        int stride = Vtmedia.vfStride();
+        for (int r = 0; r + stride <= Port.cellsLen(rows); r += stride) {
+            int el = Port.cellsAt(rows, r);
+            if (Port.cellsAt(rows, r + 3) != 1) continue;
+            if (Port.cellsAt(rows, r + 1) == 1 && d.images.get(el) != null && !d.images.get(el).kind.isEmpty()) continue;
+            Image im = media.picture(se.e.cfg.decoder, rows, r);
+            if (im == null) continue;
+            d.images.put(el, im);
+            d.imgDensity.put(el, Srcset.ssOne());
+        }
+    }
+
+    /**
+     * Closes the scene's media sessions (a scene made with a MediaDecoder
+     * holds one a source); the scene renders again after it, reopening them.
+     * Throws {@code media-decoder-failed} when a session failed to close (the
+     * rest are closed).
+     */
+    @Override public void close() {
+        NomeException.guard(() -> {
+            synchronized (lock) {
+                String errs = media.close();
+                if (!errs.isEmpty()) throw new IllegalStateException("media-decoder-failed: closing: " + errs);
                 return null;
             }
         });
@@ -439,7 +564,7 @@ public final class Scene {
         }
     }
 
-    private byte[] frame(FrameEngine se, int count, Time at) {
+    private byte[] frame(FrameEngine se, int count, Time at, Port.Cells rows) {
         Engine fe = se.e;
         try (var scope = fe.scope()) {
             Document d;
@@ -457,6 +582,7 @@ public final class Scene {
             }
             d.renderOwned = true;
             d.resolve(fe);
+            attachMedia(se, d, rows);
             Projection p = fe.project(d, se.m);
             byte[] out = fe.emit(p, d);
             int one = Morph.vtPageOne(out);
@@ -473,7 +599,7 @@ public final class Scene {
     // ------------------------------------------------------------ VT5: sequences
 
     /** A picture of a planned sequence: its first frame, span, event count and time. */
-    private record Pic(int index, int span, int count, Time time) {}
+    private record Pic(int index, int span, int count, Time time, Port.Cells media) {}
 
     /**
      * Renders {@code seq} and gives each picture to {@code each}, in order:
@@ -548,19 +674,21 @@ public final class Scene {
             int w = Vtseq.vsRasterSize(width, dpi), h = Vtseq.vsRasterSize(height, dpi);
             List<Pic> pics = new ArrayList<>();
             Port.Cells last = null;
+            try (var scope = se.e.scope()) { mediaSetup(); }
             for (int i = 0; i < count; i++) {
                 Port.Bytes text = Port.newBytes();
                 if (Vtseq.vsTime(plan, i, text) != 1) throw new IllegalArgumentException("vt-range: a frame of the range is past the times nome holds exactly");
                 Time at = new Time(new String(Port.bytesBlob(text), U));
                 int c = due(at);
                 if (!se.ledgers.containsKey(c)) ledgersTo(se, c);
-                Port.Cells print = AnimRun.print(se.ledgers.get(c), at);
+                Port.Cells rows = mediaRows(at, dpi);
+                Port.Cells print = fingerprint(se.ledgers.get(c), at, rows);
                 if (!pics.isEmpty() && pics.get(pics.size() - 1).count() == c && Animate.amSame(last, print) == 1) {
                     Pic p = pics.remove(pics.size() - 1);
-                    pics.add(new Pic(p.index(), p.span() + 1, p.count(), p.time()));
+                    pics.add(new Pic(p.index(), p.span() + 1, p.count(), p.time(), p.media()));
                     continue;
                 }
-                pics.add(new Pic(i, 1, c, at));
+                pics.add(new Pic(i, 1, c, at, rows));
                 last = print;
             }
             Port.Bytes rate = Port.newBytes(), start = Port.newBytes(), length = Port.newBytes();
@@ -603,6 +731,7 @@ public final class Scene {
                 if (r.missing) throw new IllegalStateException("internal: a sequence frame's animation ledger was not planned");
                 d.renderOwned = true;
                 d.resolve(fe);
+                attachMedia(se, d, p.media());
                 Projection pr = fe.project(d, se.m);
                 byte[] out = fe.emit(pr, d);
                 if (out.length >= 16 && java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(12) > 1 && !overflowed) {

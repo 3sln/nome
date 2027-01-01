@@ -38,6 +38,9 @@ struct Opts {
     frame: Vec<(String, String)>,
     /// VT5: `--sequence=<range>@<fps>` (see driver.go's sequenceStage).
     sequence: String,
+    /// VT6: `--decoder=test` installs the test-pattern MediaDecoder
+    /// (TestDecoder), the same in every driver and the JavaScript SDK's.
+    decoder: String,
 }
 
 fn die(msg: &str) -> ! {
@@ -49,6 +52,7 @@ fn parse_args() -> Opts {
     let mut o = Opts {
         stage: "bundle".to_string(),
         sequence: String::new(),
+        decoder: String::new(),
         pseudo: String::new(),
         base: String::new(),
         root: String::new(),
@@ -94,6 +98,8 @@ fn parse_args() -> Opts {
             o.timeline = v.to_string();
         } else if let Some(v) = a.strip_prefix("--at=") {
             o.at = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--decoder=") {
+            o.decoder = v.to_string();
         } else if let Some(v) = a.strip_prefix("--sequence=") {
             o.sequence = v.to_string();
         } else if let Some(v) = a.strip_prefix("--frame-setting=") {
@@ -636,6 +642,11 @@ fn main() {
         });
     }
 
+    if o.decoder == "test" {
+        cfg.media_decoder(Some(std::sync::Arc::new(TestDecoder)));
+    } else if !o.decoder.is_empty() {
+        die("--decoder takes test");
+    }
     let eng = nome_api::Engine::new(&cfg);
     if o.stage == "scene" {
         scene_stage(&eng, &src, &o);
@@ -3021,5 +3032,97 @@ fn with_expanders(cfg: &mut nome_api::Config, path: &str) {
             }
             a
         }, None);
+    }
+}
+
+// VT6: THE TEST-PATTERN DECODER, driver.go's testDecoder byte for byte (its
+// comment has the format): a MediaDecoder with no codec, so `bb vt` checks
+// media pictures byte for byte on every host. Every number is an integer.
+struct TestDecoder;
+
+struct TestMedia { w: i64, h: i64, fps_n: i64, fps_d: i64, frames: i64, audio: bool, fail_frame: i64 }
+
+impl nome_api::MediaDecoder for TestDecoder {
+    fn name(&self) -> String { "test".into() }
+    fn capabilities(&self) -> Vec<String> { vec!["video".into()] }
+    fn open(&self, blob: &[u8], url: &str) -> Result<Box<dyn nome_api::MediaSession>, String> {
+        let text = String::from_utf8_lossy(blob);
+        let lines: Vec<&str> = text.split('\n').collect();
+        if lines.is_empty() || lines[0].trim() != "nome-test-media 1" {
+            return Err(format!("{} is not test media", url));
+        }
+        let mut m = TestMedia { w: 0, h: 0, fps_n: 10, fps_d: 1, frames: 0, audio: false, fail_frame: -1 };
+        let int = |s: &str| s.parse::<i64>().unwrap_or(0);
+        for l in &lines[1..] {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() < 2 { continue; }
+            match f[0] {
+                "size" => {
+                    let (w, h) = f[1].split_once('x').unwrap_or((f[1], ""));
+                    m.w = int(w);
+                    m.h = int(h);
+                }
+                "fps" => {
+                    let (n, d) = match f[1].split_once('/') { Some((n, d)) => (n, Some(d)), None => (f[1], None) };
+                    m.fps_n = int(n);
+                    m.fps_d = d.map_or(1, int);
+                }
+                "frames" => m.frames = int(f[1]),
+                "audio" => m.audio = f[1] == "1",
+                "fail" => {
+                    if f[1] == "open" { return Err("the test media says it cannot be opened".into()); }
+                    if f[1] == "frame" && f.len() > 2 { m.fail_frame = int(f[2]); }
+                }
+                _ => {}
+            }
+        }
+        if m.w <= 0 || m.h <= 0 || m.fps_n <= 0 || m.fps_d <= 0 || m.frames <= 0 {
+            return Err(format!("{} lacks a size, fps or frames", url));
+        }
+        Ok(Box::new(m))
+    }
+}
+
+/// An exact `N/Ds` or decimal `2.5s` time as num/den.
+fn test_ratio(t: &str) -> (i64, i64) {
+    let t = t.strip_suffix('s').unwrap_or(t);
+    if let Some((n, d)) = t.split_once('/') {
+        return (n.parse().unwrap_or(0), d.parse().unwrap_or(0));
+    }
+    let (whole, frac) = t.split_once('.').unwrap_or((t, ""));
+    let mut den = 1i64;
+    for _ in frac.chars() { den *= 10; }
+    (format!("{}{}", whole, frac).parse().unwrap_or(0), den)
+}
+
+impl nome_api::MediaSession for TestMedia {
+    fn info(&self) -> nome_api::MediaInfo {
+        let d = nome_api::Time::parse(&format!("{}/{}s", self.frames * self.fps_d, self.fps_n)).unwrap_or_else(|e| die(&e.to_string()));
+        nome_api::MediaInfo { duration: Some(d), width: self.w as u32, height: self.h as u32,
+            fps: format!("{}/{}", self.fps_n, self.fps_d), has_audio: self.audio, ..Default::default() }
+    }
+    fn frame(&mut self, req: &nome_api::MediaRequest) -> Result<nome_api::MediaFrame, String> {
+        let (tn, td) = test_ratio(req.time.as_str());
+        let mut n = tn * self.fps_n / (td * self.fps_d);
+        if n < 0 { n = 0; }
+        if n >= self.frames { n = self.frames - 1; }
+        if self.fail_frame >= 0 && n >= self.fail_frame {
+            return Err(format!("the test media says frame {} cannot be decoded", n));
+        }
+        let (mut w, mut h) = (req.width as i64, req.height as i64);
+        if w <= 0 || h <= 0 { w = self.w; h = self.h; }
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let bar = n * self.w / self.frames;
+        for y in 0..h {
+            for x in 0..w {
+                let (xx, yy) = (x * self.w / w, y * self.h / h);
+                let i = ((y * w + x) * 4) as usize;
+                let (mut r, mut g, mut b) = ((n * 37 % 256) as u8, (xx * 255 / (self.w - 1).max(1)) as u8, (yy * 255 / (self.h - 1).max(1)) as u8);
+                if xx >= bar && xx < bar + (self.w / 16).max(1) { r = 255; g = 255; b = 255; }
+                px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255;
+            }
+        }
+        let pts = nome_api::Time::parse(&format!("{}/{}s", n * self.fps_d, self.fps_n)).unwrap_or_else(|e| die(&e.to_string()));
+        Ok(nome_api::MediaFrame { time: pts, width: w as u32, height: h as u32, format: "rgba8".into(), pixels: Some(px) })
     }
 }

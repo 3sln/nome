@@ -17,7 +17,8 @@ import (
 )
 
 func TestLimitsCatalogIsCompleteAndStable(t *testing.T) {
-	port.AssertEq(t, limits.LkCount(), 18, "catalog includes six production bounds, D1478's entities, D1620's work, D1698's generated-bytes and VT5's frames and frame-window-bytes")
+	port.AssertEq(t, limits.LkCount(), 19, "catalog includes six production bounds, D1478's entities, D1620's work, D1698's generated-bytes, VT5's frames and frame-window-bytes and VT6's media-bytes")
+	port.AssertEq(t, limits.LkFind(port.TextBlob("media-bytes")), limits.LkMediaBytes(), "VT6's decoded-picture store, by its name")
 	port.AssertEq(t, limits.LkFind(port.TextBlob("frames")), limits.LkFrames(), "VT5's sequence length, by its name")
 	port.AssertEq(t, limits.LkFind(port.TextBlob("frame-window-bytes")), limits.LkFrameWindowBytes(), "VT5's window, by its name")
 	port.AssertEq(t, limits.LkDefault(limits.LkFrames()), 1000000, "a million frames: over nine hours at 30 fps")

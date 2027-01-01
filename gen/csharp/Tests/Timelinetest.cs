@@ -159,7 +159,11 @@ public static class Timelinetest {
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1f\", \"op\": \"remove\", \"target\": \"p\"}]}")), 1, "a frame time with no fps");
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"id\": \"x\", \"at\": \"1s\", \"op\": \"remove\", \"target\": \"p\"}, {\"id\": \"x\", \"at\": \"2s\", \"op\": \"remove\", \"target\": \"p\"}]}")), 1, "a duplicate id");
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"class\", \"target\": {\"cue\": \"later\"}, \"add\": \"a\"}, {\"id\": \"later\", \"at\": \"2s\", \"op\": \"insert\", \"target\": \"body\", \"html\": \"<p></p>\"}]}")), 1, "a cue reference to a later cue");
-        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")), 1, "a media command is not yet");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"play\", \"target\": \"video\"}]}")), 0, "a media command is a cue (VT6)");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"seek\", \"target\": \"video\"}]}")), 1, "a seek with no `to`");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"rate\", \"target\": \"video\", \"rate\": 0}]}")), 1, "a rate of 0");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"volume\", \"target\": \"video\", \"volume\": 0.1234}]}")), 1, "a volume with four decimals");
+        Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"dur\": \"1s\", \"op\": \"pause\", \"target\": \"video\"}]}")), 1, "a pause span");
         Port.AssertEq(ErrorsOf(Port.TextBlob("{\"nome-timeline\": 1, \"cues\": [{\"at\": \"1s\", \"op\": \"remove\", \"target\": \"p[\"}]}")), 1, "a selector that does not parse");
     }
     [Xunit.Fact]

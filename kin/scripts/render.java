@@ -76,13 +76,14 @@ public class Render {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
-        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "", sequence = "";
+        String base = "", root = "", file = "", stage = "", timelinePath = "", at = "", sequence = "", decoder = "";
         java.util.Map<String, String> frameSet = new java.util.LinkedHashMap<>();
         for (String a : argv) {
             if (a.startsWith("--stage=")) stage = a.substring(8);
             else if (a.startsWith("--timeline=")) timelinePath = a.substring(11);
             else if (a.startsWith("--at=")) at = a.substring(5);
             else if (a.startsWith("--sequence=")) sequence = a.substring(11);
+            else if (a.startsWith("--decoder=")) decoder = a.substring(10);
             else if (a.startsWith("--frame-setting=")) {
                 String rest = a.substring(16);
                 int eq = rest.indexOf('=');
@@ -186,6 +187,8 @@ public class Render {
                 return Resources.Outcome.absent();
             }
         });
+        if (decoder.equals("test")) cfg.mediaDecoder(new TestDecoder());
+        else if (!decoder.isEmpty()) { System.err.println("render: --decoder takes test"); System.exit(2); }
         Engine eng = new Engine(cfg);
         if (stage.equals("scene")) {
             sceneStage(eng, source(file), timelinePath, at, frameSet, sequence);
@@ -317,6 +320,90 @@ public class Render {
         if (!sequence.isEmpty()) sequenceStage(sc, set, sequence);
         // AND THE ONES A FRAME ADDS (`vt-frame-overflow`), after the frames.
         diags.run();
+    }
+
+    /**
+     * VT6: THE TEST-PATTERN DECODER, a MediaDecoder with no codec, so `bb vt`
+     * checks media pictures byte for byte on every host (see driver.go's
+     * testDecoder for the spec). Every number is an integer.
+     */
+    static final class TestDecoder implements MediaDecoder {
+        public String name() { return "test"; }
+        public java.util.List<String> capabilities() { return java.util.List.of("video"); }
+        public Session open(byte[] blob, String url) throws Exception {
+            String[] lines = new String(blob, java.nio.charset.StandardCharsets.UTF_8).split("\n", -1);
+            if (!lines[0].trim().equals("nome-test-media 1")) throw new IllegalArgumentException(url + " is not test media");
+            TestMedia m = new TestMedia();
+            for (int i = 1; i < lines.length; i++) {
+                String[] f = lines[i].trim().split("\\s+");
+                if (f.length < 2) continue;
+                switch (f[0]) {
+                    case "size": {
+                        int x = f[1].indexOf('x');
+                        m.w = x < 0 ? num(f[1]) : num(f[1].substring(0, x));
+                        m.h = x < 0 ? 0 : num(f[1].substring(x + 1));
+                        break;
+                    }
+                    case "fps": {
+                        int x = f[1].indexOf('/');
+                        m.fpsN = num(x < 0 ? f[1] : f[1].substring(0, x));
+                        m.fpsD = x < 0 ? 1 : num(f[1].substring(x + 1));
+                        break;
+                    }
+                    case "frames": m.frames = num(f[1]); break;
+                    case "audio": m.audio = f[1].equals("1"); break;
+                    case "fail":
+                        if (f[1].equals("open")) throw new IllegalStateException("the test media says it cannot be opened");
+                        if (f[1].equals("frame") && f.length > 2) m.failFrame = num(f[2]);
+                        break;
+                    default: break;
+                }
+            }
+            if (m.w <= 0 || m.h <= 0 || m.fpsN <= 0 || m.fpsD <= 0 || m.frames <= 0) throw new IllegalArgumentException(url + " lacks a size, fps or frames");
+            return m;
+        }
+        static long num(String s) { try { return Long.parseLong(s); } catch (NumberFormatException x) { return 0; } }
+    }
+
+    static final class TestMedia implements MediaDecoder.Session {
+        long w, h, fpsN = 10, fpsD = 1, frames, failFrame = -1;
+        boolean audio;
+        public MediaDecoder.Info info() {
+            return new MediaDecoder.Info(Time.parse(frames * fpsD + "/" + fpsN + "s"), (int) w, (int) h, fpsN + "/" + fpsD, audio);
+        }
+        /** An exact `N/Ds` or decimal `2.5s` time as num/den. */
+        static long[] ratio(String t) {
+            if (t.endsWith("s")) t = t.substring(0, t.length() - 1);
+            int slash = t.indexOf('/');
+            if (slash >= 0) return new long[] {TestDecoder.num(t.substring(0, slash)), TestDecoder.num(t.substring(slash + 1))};
+            int dot = t.indexOf('.');
+            String whole = dot < 0 ? t : t.substring(0, dot), frac = dot < 0 ? "" : t.substring(dot + 1);
+            long den = 1;
+            for (int i = 0; i < frac.length(); i++) den *= 10;
+            return new long[] {TestDecoder.num(whole + frac), den};
+        }
+        public MediaDecoder.Frame frame(MediaDecoder.Request req) {
+            long[] r = ratio(req.time.toString());
+            long n = r[0] * fpsN / (r[1] * fpsD);
+            if (n < 0) n = 0;
+            if (n >= frames) n = frames - 1;
+            if (failFrame >= 0 && n >= failFrame) throw new IllegalStateException("the test media says frame " + n + " cannot be decoded");
+            long fw = req.width, fh = req.height;
+            if (fw <= 0 || fh <= 0) { fw = w; fh = h; }
+            byte[] px = new byte[(int) (fw * fh * 4)];
+            long bar = n * w / frames;
+            for (long y = 0; y < fh; y++) {
+                for (long x = 0; x < fw; x++) {
+                    long X = x * w / fw, Y = y * h / fh;
+                    int i = (int) ((y * fw + x) * 4);
+                    long rr = n * 37 % 256, g = X * 255 / Math.max(w - 1, 1), b = Y * 255 / Math.max(h - 1, 1);
+                    if (X >= bar && X < bar + Math.max(w / 16, 1)) { rr = 255; g = 255; b = 255; }
+                    px[i] = (byte) rr; px[i + 1] = (byte) g; px[i + 2] = (byte) b; px[i + 3] = (byte) 255;
+                }
+            }
+            return new MediaDecoder.Frame(Time.parse(n * fpsD + "/" + fpsN + "s"), (int) fw, (int) fh, "rgba8", px);
+        }
+        public void close() {}
     }
 
     /** VT5's part of `--stage=scene`: see driver.go's sequenceStage. */

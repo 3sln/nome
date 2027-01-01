@@ -635,6 +635,104 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-vt-') as tmp:
         check(peak[0] == '0' and said == str(600 * 1920 * 1080 * 4) and int(peak[1]) < 1536 * 1024 * 1024,
               f'600 frames at 1080p{" at 8 threads" if more else ""} stream through the encoder in {int(peak[1]) >> 20 if len(peak) > 1 else "?"} MiB, never buffered', ' '.join(peak) + ' ' + said)
 
+# --- VT6: --decoder, the MediaDecoder port through a program ----------------
+# (a) THE EXEC CONTRACT WITH NO CODEC: kin/scripts/tpm-decoder.py speaks for
+# the drivers' test decoder, so a frame of test/vt/media-play rendered
+# through it (built-in raster) is the hosts' bytes, expect.txt's. (b) THE
+# STOCK FFMPEG RECIPE, when ffmpeg is here: the picture at frame i's exact
+# time is frame i as ffmpeg itself selects it by index -- at 10 fps and at
+# 24000/1001, where a float seek lands a frame early.
+def png_pixels(b):
+    """A PNG's size and RGBA8 rows (8-bit RGB or RGBA, no interlace): enough for nome's frames."""
+    import struct, zlib
+    if not b.startswith(b'\x89PNG\r\n\x1a\n'): return None
+    at, idat, w = 8, b'', 0
+    while at + 8 <= len(b):
+        n, kind = struct.unpack('>I4s', b[at:at + 8]); body = b[at + 8:at + 8 + n]; at += 12 + n
+        if kind == b'IHDR': w, h, depth, ctype, _, _, lace = struct.unpack('>IIBBBBB', body)
+        elif kind == b'IDAT': idat += body
+    if not w or depth != 8 or ctype not in (2, 6) or lace: return None
+    bpp = 4 if ctype == 6 else 3
+    raw, stride, out, prev = zlib.decompress(idat), w * bpp, bytearray(), bytearray(w * bpp)
+    for y in range(h):
+        f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - bpp] if x >= bpp else 0; c = prev[x - bpp] if x >= bpp else 0; up = prev[x]
+            if f == 1: line[x] = (line[x] + a) & 255
+            elif f == 2: line[x] = (line[x] + up) & 255
+            elif f == 3: line[x] = (line[x] + (a + up) // 2) & 255
+            elif f == 4:
+                p = a + up - c; pa, pb, pc = abs(p - a), abs(p - up), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else up if pb <= pc else c)) & 255
+        prev = line
+        for x in range(w): out += line[x * bpp:x * bpp + 3] + (line[x * bpp + 3:x * bpp + 4] if bpp == 4 else b'\xff')
+    return w, h, bytes(out)
+
+with tempfile.TemporaryDirectory(prefix='nome-cli-media-') as tmp:
+    app = Path(tmp); spare = app / 'tmp'; spare.mkdir()
+    import json as _json
+    def nome(*a): return subprocess.run([str(binary), *map(str, a)], capture_output=True, text=True, env=dict(os.environ, TMPDIR=str(spare)))
+    def fnv(b):
+        h = 14695981039346656037
+        for c in b: h = ((h ^ c) * 1099511628211) & 0xffffffffffffffff
+        return f'{h:016x}'
+    mp = ROOT / 'test/vt/media-play'
+    want = {l.split()[1]: (int(l.split()[2]), l.split()[3]) for l in (mp / 'expect.txt').read_text().splitlines() if l.startswith('frame ')}
+    tpm = ['python3', str(ROOT / 'kin/scripts/tpm-decoder.py'), '{input}']
+    play = [mp / 'base.html', '--timeline', mp / 'timeline.json', '--root', mp, '--raster-backend', 'builtin']
+    for at in ('1.5s', '4.5s'):
+        out = app / f'play-{at}.png'
+        r = nome(*play, '--at', at, '--decoder', 'exec:' + _json.dumps(tpm), '-o', out)
+        got = out.read_bytes() if out.exists() else b''
+        check(r.returncode == 0 and (len(got), fnv(got)) == want[at] and want[at] != want['0s'],
+              f'--decoder exec: (tpm-decoder.py) renders media-play at {at} as the hosts\' test decoder does, byte for byte',
+              r.stderr + f' {len(got)} {fnv(got)} want {want[at]}')
+    r = nome(*play, '--at', '1.5s', '-o', app / 'nodec.png')
+    check(r.returncode == 0 and (app / 'nodec.png').read_bytes() != (app / 'play-1.5s.png').read_bytes(),
+          'without --decoder the video has no picture (the frame differs)', r.stderr)
+    r = nome(*play, '--at', '1.5s', '--decoder', 'exec:' + _json.dumps(tpm + ['error']), '-o', app / 'err.png')
+    check(r.returncode != 0 and 'media-decoder-failed' in r.stderr and 'told to fail' in r.stderr and not (app / 'err.png').exists(),
+          'a decoder that answers `error` is media-decoder-failed with its words, and writes no file', r.stderr)
+    r = nome(*play, '--at', '1.5s', '--decoder', 'exec:' + _json.dumps(tpm + ['exit3']), '-o', app / 'exit.png')
+    check(r.returncode != 0 and 'media-decoder-failed' in r.stderr and 'status 3' in r.stderr and not (app / 'exit.png').exists(),
+          'a decoder that exits non-zero at close is media-decoder-failed', r.stderr)
+    r = nome(*play, '--at', '1.5s', '--decoder', 'exec:["python3","-c","print(\'hello\')"]', '-o', app / 'bad.png')
+    check(r.returncode != 0 and 'media-decoder-failed' in r.stderr and 'nome-media 1' in r.stderr,
+          'a decoder whose first line is not the contract\'s is media-decoder-failed', r.stderr)
+    r = nome(*play, '--at', '1.5s', '--decoder', 'gstreamer', '-o', app / 'bad.png')
+    check(r.returncode != 0 and '--decoder gstreamer' in r.stderr, '--decoder takes ffmpeg or exec:[...]', r.stderr)
+    check(not any(spare.iterdir()), 'every source\'s temporary {input} file is removed', ' '.join(p.name for p in spare.iterdir()))
+
+    ff = shutil.which('ffmpeg')
+    if not ff or not shutil.which('ffprobe'):
+        print('  SKIP --decoder ffmpeg: no ffmpeg/ffprobe on PATH')
+    else:
+        def frame_by_index(clip, i):
+            return subprocess.run([ff, '-v', 'error', '-i', str(clip), '-map', '0:v:0', '-vf', f'select=eq(n\\,{i})', '-frames:v', '1',
+                                   '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], capture_output=True).stdout
+        def near(a, b): return len(a) == len(b) and max((abs(x - y) for x, y in zip(a, b)), default=0) <= 2
+        # A 1/24000 time base (mov), where frame i's PTS is i*1001/24000
+        # exactly, and a millisecond one (mkv) starting at 3 s, where it is
+        # rounded and the file does not start at 0.
+        for name, rate, num, den, picks, extra in (('ten.mov', '10', 1, 10, (0, 7, 13), []),
+                                                   ('ntsc.mov', '24000/1001', 1001, 24000, (1, 23, 37), []),
+                                                   ('ntsc-ms.mkv', '24000/1001', 1001, 24000, (1, 23, 37), ['-output_ts_offset', '3'])):
+            clip = app / name
+            subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc=size=64x48:rate={rate}', '-t', '2', '-c:v', 'png', *extra, str(clip)], check=True)
+            (app / f'{name}.html').write_text(f'<!DOCTYPE html><html><head><script type="application/nome-timeline+json">{{"nome-timeline":1,"size":"64x48"}}</script>'
+                                              f'<style>body{{margin:0}}video{{display:block;width:64px;height:48px}}</style></head>'
+                                              f'<body><video src="{name}" autoplay></video></body></html>')
+            for i in picks:
+                at = f'{i * num}/{den}s'
+                out = app / f'{name}-{i}.png'
+                r = nome(app / f'{name}.html', '--root', app, '--raster-backend', 'builtin', '--decoder', 'exec:' + ff, '--at', at, '-o', out)
+                px = png_pixels(out.read_bytes()) if out.exists() else None
+                want_i, before = frame_by_index(clip, i), frame_by_index(clip, i - 1) if i else b''
+                check(r.returncode == 0 and px is not None and px[:2] == (64, 48) and near(px[2], want_i) and not near(px[2], before),
+                      f'--decoder exec:ffmpeg at {at} ({name}, {rate} fps) is frame {i}, as ffmpeg selects it by index, not frame {i - 1}',
+                      r.stderr + f' got {px[:2] if px else None}')
+        check(not any(spare.iterdir()), 'the ffmpeg recipe removes its temporary files', ' '.join(p.name for p in spare.iterdir()))
+
 # --- B26 (D1418): nome migrate --from prince, and --prince-compat -------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:
     app = Path(tmp)

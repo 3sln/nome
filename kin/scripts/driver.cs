@@ -1539,8 +1539,13 @@ static class Driver {
         return 0;
     }
 
+    // VT6: `--decoder=test` installs the test-pattern MediaDecoder.
+    static string decoderName = "";
+
     static Nome.Engine Make(string baseUrl, string root, int stressThreads = -1, string stressUp = null) {
         var cfg = Nome.Engine.NewConfig();
+        if (decoderName == "test") cfg.MediaDecoder(new TestDecoder());
+        else if (decoderName != "") Die("--decoder takes test");
         cfg.BaseURL = baseUrl;
         if (stressUp != null) cfg.Setting("imposition", "cut").Setting("n-up", stressUp);
         // NOME_THREADS=N (PP0, D1472): see the Go driver.
@@ -1791,6 +1796,7 @@ static class Driver {
             if (a.StartsWith("--timeline=")) timeline = a.Substring(11);
             else if (a.StartsWith("--at=")) atTimes = a.Substring(5);
             else if (a.StartsWith("--sequence=")) sequence = a.Substring(11);
+            else if (a.StartsWith("--decoder=")) decoderName = a.Substring(10);
             else if (a.StartsWith("--frame-setting=")) {
                 string rest = a.Substring(16);
                 int i = rest.IndexOf('=');
@@ -1941,4 +1947,96 @@ static class Driver {
             }
         }
     }
+}
+
+// VT6: THE TEST-PATTERN DECODER, a MediaDecoder with no codec, so `bb vt`
+// checks media pictures byte for byte on every host. The format and the
+// pattern are specified above driver.go's `testDecoder`; every number is an
+// integer, so every host draws the same bytes.
+sealed class TestDecoder : Nome.IMediaDecoder {
+    public string Name => "test";
+    public IReadOnlyList<string> Capabilities => new[] { "video" };
+
+    public Nome.IMediaSession Open(byte[] blob, string url) {
+        var lines = Encoding.UTF8.GetString(blob).Split('\n');
+        if (lines.Length == 0 || lines[0].Trim() != "nome-test-media 1")
+            throw new System.IO.IOException(url + " is not test media");
+        var m = new TestMedia { fpsN = 10, fpsD = 1, failFrame = -1 };
+        for (int i = 1; i < lines.Length; i++) {
+            var f = lines[i].Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            if (f.Length < 2) continue;
+            switch (f[0]) {
+            case "size": {
+                int x = f[1].IndexOf('x');
+                string w = x < 0 ? f[1] : f[1].Substring(0, x), h = x < 0 ? "" : f[1].Substring(x + 1);
+                m.w = TestMedia.Int(w); m.h = TestMedia.Int(h);
+                break;
+            }
+            case "fps": {
+                int x = f[1].IndexOf('/');
+                m.fpsN = TestMedia.Int(x < 0 ? f[1] : f[1].Substring(0, x));
+                m.fpsD = x < 0 ? 1 : TestMedia.Int(f[1].Substring(x + 1));
+                break;
+            }
+            case "frames": m.frames = TestMedia.Int(f[1]); break;
+            case "audio": m.audio = f[1] == "1"; break;
+            case "fail":
+                if (f[1] == "open") throw new System.IO.IOException("the test media says it cannot be opened");
+                if (f[1] == "frame" && f.Length > 2) m.failFrame = TestMedia.Int(f[2]);
+                break;
+            }
+        }
+        if (m.w <= 0 || m.h <= 0 || m.fpsN <= 0 || m.fpsD <= 0 || m.frames <= 0)
+            throw new System.IO.IOException(url + " lacks a size, fps or frames");
+        return m;
+    }
+}
+
+sealed class TestMedia : Nome.IMediaSession {
+    internal long w, h, fpsN, fpsD, frames, failFrame;
+    internal bool audio;
+
+    internal static long Int(string s) =>
+        long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+
+    public Nome.MediaInfo Info() =>
+        new(Nome.Time.Parse((frames * fpsD) + "/" + fpsN + "s"), (int)w, (int)h, fpsN + "/" + fpsD, audio);
+
+    // An exact `N/Ds` or decimal `2.5s` time as num/den.
+    static (long, long) Ratio(string t) {
+        if (t.EndsWith("s")) t = t.Substring(0, t.Length - 1);
+        int sl = t.IndexOf('/');
+        if (sl >= 0) return (Int(t.Substring(0, sl)), Int(t.Substring(sl + 1)));
+        int dot = t.IndexOf('.');
+        string whole = dot < 0 ? t : t.Substring(0, dot), frac = dot < 0 ? "" : t.Substring(dot + 1);
+        long den = 1;
+        foreach (var _ in frac) den *= 10;
+        return (Int(whole + frac), den);
+    }
+
+    public Nome.MediaFrame Frame(Nome.MediaRequest req) {
+        var (tn, td) = Ratio(req.Time.ToString());
+        long n = tn * fpsN / (td * fpsD);
+        if (n < 0) n = 0;
+        if (n >= frames) n = frames - 1;
+        if (failFrame >= 0 && n >= failFrame)
+            throw new System.IO.IOException("the test media says frame " + n + " cannot be decoded");
+        long fw = req.Width, fh = req.Height;
+        if (fw <= 0 || fh <= 0) { fw = w; fh = h; }
+        var px = new byte[fw * fh * 4];
+        long bar = n * w / frames;
+        for (long y = 0; y < fh; y++) {
+            for (long x = 0; x < fw; x++) {
+                long X = x * w / fw, Y = y * h / fh;
+                long i = (y * fw + x) * 4;
+                byte r = (byte)(n * 37 % 256), g = (byte)(X * 255 / System.Math.Max(w - 1, 1)), b = (byte)(Y * 255 / System.Math.Max(h - 1, 1));
+                if (X >= bar && X < bar + System.Math.Max(w / 16, 1)) { r = 255; g = 255; b = 255; }
+                px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255;
+            }
+        }
+        var pts = Nome.Time.Parse((n * fpsD) + "/" + fpsN + "s");
+        return new Nome.MediaFrame(pts, (int)fw, (int)fh, "rgba8", px);
+    }
+
+    public void Close() { }
 }

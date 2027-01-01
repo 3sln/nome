@@ -125,7 +125,9 @@
     (assert-eq (state-at ml msrc 4 (i64 2) (i64 1) (vc-playing)) 0 "pauses at the fragment's end at 2 s")
     (assert-eq (pos-is ml msrc 4 (i64 5) (i64 1) (i64 3) (i64 1)) 1 "held at 3 s")
     (cmd ml (vk-play) 4 (i64 6) (i64 1) (i64 0) (i64 1))
-    (assert-eq (pos-is ml msrc 4 (i64 8) (i64 1) (i64 5) (i64 1)) 1 "played again, it goes past the end: 5 s at 8 s")))
+    (assert-eq (pos-is ml msrc 4 (i64 8) (i64 1) (i64 5) (i64 1)) 1 "played again, it goes past the end: 5 s at 8 s")
+    (cmd ml (vk-seek) 4 (i64 9) (i64 1) (i64 2) (i64 1))
+    (assert-eq (pos-is ml msrc 4 (i64 11) (i64 1) (i64 4) (i64 1)) 1 "sought back before it, the end is gone: 4 s at 11 s")))
 
 (deftest test-npt-forms
   (let [^Cells f (new-cells) ^Bytes u (new-bytes) ^Bytes v (new-bytes) ^Bytes w (new-bytes)]
@@ -153,6 +155,7 @@
     (src-with msrc 1 (i64 4) (i64 1))
     (base ml 1 0)
     (cmd ml (vk-seek) 1 (i64 1) (i64 1) (i64 9) (i64 1))
+    (assert-eq (pos-is ml msrc 1 (i64 1) (i64 1) (i64 4) (i64 1)) 1 "a seek at t is in the frame at t")
     (assert-eq (pos-is ml msrc 1 (i64 2) (i64 1) (i64 4) (i64 1)) 1 "a seek past the end lands on it")
     (assert-eq (state-at ml msrc 1 (i64 2) (i64 1) (vc-poster)) 0 "a seek clears the poster flag")
     (assert-eq (state-at ml msrc 1 (i64 2) (i64 1) (vc-playing)) 0 "and does not play")))

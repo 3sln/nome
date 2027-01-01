@@ -153,6 +153,8 @@ public static class Vtmediatest {
         Port.AssertEq(PosIs(ml, msrc, 4, (long) 5, (long) 1, (long) 3, (long) 1), 1, "held at 3 s");
         Cmd(ml, Vtmedia.VkPlay(), 4, (long) 6, (long) 1, (long) 0, (long) 1);
         Port.AssertEq(PosIs(ml, msrc, 4, (long) 8, (long) 1, (long) 5, (long) 1), 1, "played again, it goes past the end: 5 s at 8 s");
+        Cmd(ml, Vtmedia.VkSeek(), 4, (long) 9, (long) 1, (long) 2, (long) 1);
+        Port.AssertEq(PosIs(ml, msrc, 4, (long) 11, (long) 1, (long) 4, (long) 1), 1, "sought back before it, the end is gone: 4 s at 11 s");
     }
     [Xunit.Fact]
     public static void TestNptForms() {
@@ -205,6 +207,7 @@ public static class Vtmediatest {
         SrcWith(msrc, 1, (long) 4, (long) 1);
         Base(ml, 1, 0);
         Cmd(ml, Vtmedia.VkSeek(), 1, (long) 1, (long) 1, (long) 9, (long) 1);
+        Port.AssertEq(PosIs(ml, msrc, 1, (long) 1, (long) 1, (long) 4, (long) 1), 1, "a seek at t is in the frame at t");
         Port.AssertEq(PosIs(ml, msrc, 1, (long) 2, (long) 1, (long) 4, (long) 1), 1, "a seek past the end lands on it");
         Port.AssertEq(StateAt(ml, msrc, 1, (long) 2, (long) 1, Vtmedia.VcPoster()), 0, "a seek clears the poster flag");
         Port.AssertEq(StateAt(ml, msrc, 1, (long) 2, (long) 1, Vtmedia.VcPlaying()), 0, "and does not play");

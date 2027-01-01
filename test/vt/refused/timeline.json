@@ -4,8 +4,9 @@
   "cues": [
     {
       "at": "1s",
-      "op": "play",
-      "target": "video"
+      "op": "rate",
+      "target": "video",
+      "rate": 20
     }
   ]
 }
