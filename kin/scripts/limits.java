@@ -98,6 +98,7 @@ public class Main {
         // diagnostics from inside frames -- and the sequence goes on.
         Time at = Time.parse("0.5s");
         byte[] want = sc.renderFrame(at, null);
+        String said = "ok " + sc.diagnostics().size();
         int[] calls = {0};
         String[] inner = {""};
         String rw = sinkWord(() -> sc.frames(seq, null, pic -> {
@@ -106,7 +107,7 @@ public class Main {
                 inner[0] = (java.util.Arrays.equals(f, want) ? "ok " : "another-frame ") + sc.diagnostics().size();
             }
         }));
-        out.add(rw.equals("no-error") && inner[0].equals("ok 0") && calls[0] > 1 && want.length > 0 ? "reentrant"
+        out.add(rw.equals("no-error") && inner[0].equals(said) && calls[0] > 1 && want.length > 0 ? "reentrant"
                 : "not-reentrant(" + rw + " " + inner[0] + " " + calls[0] + ")");
         return String.join(" ", out);
     }

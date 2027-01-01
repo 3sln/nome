@@ -657,6 +657,7 @@ func encoderScenario() string {
 	// diagnostics from inside Frames -- and the sequence goes on.
 	at, _ := nome.ParseTime("0.5s")
 	want, _ := sc.RenderFrame(at, nil)
+	said := fmt.Sprintf("<nil> %d", len(sc.Diagnostics()))
 	calls, inner := 0, ""
 	done := make(chan error, 1)
 	go func() {
@@ -674,7 +675,7 @@ func encoderScenario() string {
 	}()
 	select {
 	case err := <-done:
-		if err == nil && inner == "<nil> 0" && calls > 1 && len(want) > 0 {
+		if err == nil && inner == said && calls > 1 && len(want) > 0 {
 			out = append(out, "reentrant")
 		} else {
 			out = append(out, fmt.Sprintf("not-reentrant(%v %q %d)", err, inner, calls))

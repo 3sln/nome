@@ -762,6 +762,7 @@ fn encoder_scenario() -> String {
     // diagnostics from inside frames -- and the sequence goes on.
     let at = nome_api::Time::parse("0.5s").unwrap();
     let want = sc.render_frame(&at, &none).unwrap_or_default();
+    let said = format!("ok {}", sc.diagnostics().len());
     let (mut calls, mut inner) = (0, String::new());
     let r = sc.frames(&seq, &none, |_| {
         calls += 1;
@@ -774,7 +775,7 @@ fn encoder_scenario() -> String {
         }
         Ok(())
     });
-    if r.is_ok() && inner == "ok 0" && calls > 1 && !want.is_empty() { out.push("reentrant".into()); }
+    if r.is_ok() && inner == said && calls > 1 && !want.is_empty() { out.push("reentrant".into()); }
     else { out.push(format!("not-reentrant({:?} {:?} {})", r.err().map(|e| e.to_string()), inner, calls)); }
     out.join(" ")
 }

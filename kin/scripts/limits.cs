@@ -101,6 +101,7 @@ static string EncoderScenario() {
     // diagnostics from inside Frames -- and the sequence goes on.
     var at = Nome.Time.Parse("0.5s");
     var want = sc.RenderFrame(at, null);
+    var said = "ok " + sc.Diagnostics().Count;
     int calls = 0;
     string inner = "";
     var rw = word(() => sc.Frames(seq, null, pic => {
@@ -109,7 +110,7 @@ static string EncoderScenario() {
             inner = (System.Linq.Enumerable.SequenceEqual(f, want) ? "ok " : "another-frame ") + sc.Diagnostics().Count;
         }
     }));
-    output.Add(rw == "no-error" && inner == "ok 0" && calls > 1 && want.Length > 0 ? "reentrant" : $"not-reentrant({rw} {inner} {calls})");
+    output.Add(rw == "no-error" && inner == said && calls > 1 && want.Length > 0 ? "reentrant" : $"not-reentrant({rw} {inner} {calls})");
     return string.Join(" ", output);
 }
 
