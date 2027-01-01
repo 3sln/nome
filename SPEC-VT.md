@@ -142,7 +142,7 @@ template from another document resolve against the scene document, as
 
 ## 4. Media
 
-As implemented in VT6 (`nome.vtmedia`; decisions VT-180..VT-19x).
+As implemented in VT6 (`nome.vtmedia`; decisions VT-180..VT-193).
 
 **The clock.** A connected `<video>` or `<audio>` has a playback record
 `(playing, T0, M0, rate, volume, muted, loop, poster flag)` changed only at
@@ -213,7 +213,22 @@ every host and the JavaScript SDK given the same decoder.
 
 **CLI.** `--decoder exec:["prog", "arg", ...]` (argv only, the
 `--encoder` rule) and `--decoder exec:ffmpeg` (the stock ffprobe/ffmpeg
-recipe). CLI_CONTRACT_PLACEHOLDER
+recipe). An exec decoder is one persistent process a
+source, started with `{input}` (a temporary file of the source's bytes,
+removed at close) and `{url}` substituted. It first writes
+`nome-media 1 duration=<time|-> width=W height=H fps=<N/D|-> audio=<0|1>`
+(keys in any order, unknown ones ignored). For each picture nome writes
+`frame <time> <w> <h>` and reads `ok <pts> <w'> <h'>` and exactly
+`w'*h'*4` bytes of straight RGBA8, or `none`, or `error <message>`. At
+close nome closes its stdin and waits. A non-zero exit, a malformed line,
+short pixels or `error` is `media-decoder-failed`. The stock recipe reads
+ffprobe's streams (duration exact as `duration_ts * time_base`) and every
+packet's PTS, picks the greatest PTS `<=` the position in integer
+arithmetic (rounded to half a tick of the time base), and extracts that
+frame alone with `-copyts` and a `select` at the midpoint between it and
+the frame before, scaled to the requested size. It runs one ffmpeg a
+picture, about 50 ms at 64x48. Stills nome cannot decode (JPEG) do not
+go through the decoder yet.
 
 **Audio** is a list of segments `{element, source, start, end, in, rate,
 gain}`: maximal intervals in which the element is connected, playing and
@@ -291,9 +306,13 @@ aborting cancels), `renderFrames(times, settings, each)`, `renderFrame`,
 `drop()`, `scene.sequence(seq, settings)` (an async iterator of pictures),
 `scene.encode(seq, settings, encoder, write)` and
 `nome.builtinEncoder(name)`; a scene's errors throw with `kind` and `code`
-and leave the module usable. Settings: `time`, `fps`, `frame-size`,
-`strict-timeline`, `quality`, `output-scale`. Limits: `frames`,
-`frame-window-bytes`.
+and leave the module usable. VT6: `Config.media_decoder(d)` and
+`Scene.close()` on every host (§4; the C ABI's `nome_config_media_decoder`
+and `nome_scene_close`, the pod's `config-media-decoder`, `scene-frames`
+and `scene-close` with `decoder-answer`, the JavaScript SDK's async
+`config.mediaDecoder` and `await scene.close()`). Settings: `time`, `fps`,
+`frame-size`, `strict-timeline`, `quality`, `output-scale`. Limits:
+`frames`, `frame-window-bytes`, `media-bytes`.
 
 CLI: `--timeline FILE`, `--at TIME`, `--fps N[/D]`, `--size WxH`, `--range
 A..B`, `--encoder NAME|exec:[...]`, `--decoder NAME|exec:[...]`; `-o`

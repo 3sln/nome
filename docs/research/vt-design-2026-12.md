@@ -337,6 +337,8 @@ wherever HTML gives one, by side commands otherwise (VT-14):
 
 ### 4.2 The media clock
 
+*As built in VT6: SPEC-VT §4 and VT-180..VT-193 (the port is `open` a session, `frame` at a media time and size, `close`; `probe` became the session's `info`).*
+
 Each media element carries a playback record updated only at events:
 `(playing, anchor T0, position M0, rate, volume, muted, loop)`. At time `t`
 its media position is
@@ -356,6 +358,8 @@ access computes it in O(events of that element).
 
 ### 4.3 Pictures
 
+*As built in VT6: SPEC-VT §4 and VT-180..VT-193 (the port is `open` a session, `frame` at a media time and size, `close`; `probe` became the session's `info`).*
+
 A `<video>` at frame time `t` shows (HTML's rules, determinism added):
 
 1. the poster, while the show-poster flag is set (load until the first
@@ -371,6 +375,8 @@ device pixels, a hint the decoder may ignore; nome scales what it receives.
 Requests are memoised by `(url, m)` per render.
 
 ### 4.4 The `MediaDecoder` port
+
+*As built in VT6: SPEC-VT §4 and VT-180..VT-193 (the port is `open` a session, `frame` at a media time and size, `close`; `probe` became the session's `info`).*
 
 Shaped like the raster backend (docs/raster-backend.md):
 
@@ -1289,7 +1295,7 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   through the stream sink, the bulk answer and the kept session; the
   GIF encoder is serial and is now the largest cost at 8 threads.
 
-### VT6's decisions (VT-180 ..; VT-172 .. VT-176 are VT5b's)
+### VT6's decisions (VT-180 .. VT-193; VT-172 .. VT-176 are VT5b's)
 
 - **VT-180 The media clock is kin's, over an event log.** `nome.vtmedia`
   records, in the scene's creation walk only (`vt-apply-media`), one row a
@@ -1355,6 +1361,37 @@ presets, `output-scale`), and decisions VT-50..VT-81: see
   green/blue gradient over the natural size sampled at the requested size,
   a white bar at n/frames. It makes golden frames decoder-independent and
   exact.
+
+- **VT-190 The CLI's exec decoder is a persistent line protocol.** One
+  process a source, `{input}` (a temporary file of the blob) and `{url}`
+  substituted; a `nome-media 1 duration= width= height= fps= audio=` header;
+  then `frame <time> <w> <h>` answered by `ok <pts> <w'> <h'>` and straight
+  RGBA8, `none`, or `error <message>`; stdin closed at the end. Any failure
+  is `media-decoder-failed` with the program's words. There is no timeout
+  (a hung decoder hangs the render, as a hung encoder does).
+- **VT-191 The stock `exec:ffmpeg` picks frames by exact PTS.** ffprobe's
+  packet PTS list is the frame table; the greatest PTS `<=` the position
+  (integer arithmetic, rounded to half a time-base tick so a millisecond
+  time base cannot move 24000/1001 frames) is extracted alone, `-copyts`
+  and `select` at the midpoint to the frame before, so float seeking never
+  lands on a neighbour. One ffmpeg a picture (~50 ms at 64x48, mostly
+  process start) is accepted for the stock recipe; a persistent pipe is a
+  later speed slice. `bb cli` checks 10 fps, 24000/1001 in a 1/24000 and in
+  a millisecond time base against ffmpeg's own `select=eq(n,i)` frame, and
+  skips cleanly without ffmpeg.
+- **VT-192 The wrappers carry the port in the Encoder's shapes (VT-171).**
+  C: a `nome_media_decoder` callback table, NULL pixels for no picture,
+  `nome_scene_close`; C++ and Dart: classes over it; the pod: requests
+  handed back as the invoke's reply (`decoder-open`/`-frame`/`-close`,
+  resumed by `decoder-answer`, for `scene-frames`, `scene-encode`,
+  `encode-start` and `frames-start`).
+- **VT-193 The JavaScript SDK's decoders are async, by the -4 retry.** The
+  module's shim decoder answers from a table the SDK fills; planning or a
+  step that needs an unopened source or an unsupplied frame answers -4
+  (as a wanted resource does), the SDK reads `nome_media_wanted`, awaits the
+  decoder (sources opened in parallel), supplies the answers and retries.
+  Supplied frames leave module memory once read; `media-bytes` keeps the
+  pictures. Two source lines of one URL share one JS session.
 
 ### Production defaults accepted (owner, 2026-12-31)
 
