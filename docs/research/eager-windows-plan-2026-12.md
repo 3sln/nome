@@ -10616,3 +10616,148 @@ limits`, `bb api-diff`, `bb eagerwin`: exit 0, no FAIL.
 
 * (ak) 121720: a float inside an orthogonal flow root banded in the page's
   axes (70.2).
+
+## 71. (ak) fixed: a float bands its paragraph in the paragraph's own writing mode; §69.5's block-axis keywords, `fit-content(P%)` and a multicol's min-content width (D2068-D2070)
+
+### 71.1 A float in a vertical paragraph (D2068)
+
+§70.2's trace was half the story. `rd-para-bands-on` built a paragraph's
+rows from placements, which have been physical points since D931, and read
+the float's x and y as its inline and block offsets, its `ff-inline-size`
+and `ff-block-size` as its extents. Right in a horizontal paragraph; in a
+vertical one the rows were transposed -- not only in an orthogonal root
+(121720's `vertical-rl` box on a horizontal page) but in every paragraph of
+a vertical page, where a sibling float's lines ran over it too (a
+paragraph's own float happened to land near its right place: its offsets
+were small in both axes). The fix reads both border boxes as physical
+rectangles and converts the float's offset back into the paragraph's flow
+mode (`ff-flow`, the mode its lines are broken in; an orthogonal root that
+is itself the paragraph has its parent's `ff-mode`) with `gm-inline-offset`
+/ `gm-block-offset` from line-left (`wm-ltr`, as `rd-place-descend` placed
+it), its sizes along the paragraph's axes, the paragraph's inline and block
+content sizes likewise. Horizontal paragraphs compute the same numbers as
+before. A `shape-outside` in a vertical paragraph is NOT YET: the strips
+(`rd-shape-strips`) read the shape with x as the inline axis, so there the
+float area is its margin box.
+
+121720's minimized document now settles in two rounds with no pin, both
+flows byte-equal, and the 1-page windows no longer meet reason 9: its
+`fuzz-known.txt` row is `fixed`.
+
+Found on the way, not fixed: in a `sideways-lr` root atomic inlines are
+placed from the line's top, not its line-left bottom, with or without a
+float (text is right, bands are right).
+
+### 71.2 A block-axis keyword clamp (D2069)
+
+css-sizing-3 3.2: in the block axis the keywords are the automatic size,
+the content's height. D2059 read a `min-height`/`max-height` keyword as
+nought/`none`, so `height: 100px; max-height: min-content` stayed 100px over
+30px of content. `lo-block-kw-clamps` (layoutfill, after the orthogonal and
+cell passes) rewrites such a box as the form that means the same over the
+automatic size C, used = max(MIN, min(MAX, H)): a maximum keyword is
+`height: auto; max-height: H` (max(m, min(C, H))), a minimum one `height:
+auto; min-height: min(M, H)` with no maximum (max(C, min(M, H))), both no
+clamp (C); a percentage H moves as a percentage clamp. Only where `auto` is
+the content's height: in-flow blocks and atomic inlines and floats, not
+replaced, table, flex or grid item, orthogonal or out-of-flow boxes; the
+facts keep the written height (margins adjoin as before). Left: a minimum
+keyword beside a percentage height and a length maximum (no length to
+compare at fill time).
+
+### 71.3 `fit-content(P%)` and a multicol's min-content width (D2070)
+
+`fit-content(P%)` had been plain `fit-content`. Layoutfill keeps the
+percentage as -1 - P in `bm-fit-arg`; `bm-fit-length` resolves it against
+the containing block, which `rd-kw-of` rebuilds from the stretch-fit size
+with the box's margins and edges back on, `tl-one-width` from its `cb`. In a
+contribution (`in-atomic-inner`) the cyclic percentage is `fit-content`'s.
+
+css-multicol-1 / WPT multicol-width-004: a multicol's min-content size is
+the smaller of its `column-width` and its content's, or under
+`column-count: N` alone N of its content's and N - 1 gaps; nome had no
+multicol case in `nome.intrinsic`. `in-mc-min` applies it where a block
+row is written (`in-fill-fold`, the incremental `in-ft-row`, the recursive
+`in-inner`), max-content raised to at least it. A container with spanners
+is no multicol box (D1259: its column sets are), so a spanner's row is not
+capped: 80px, 150px, 210px, 250px, the reference's.
+
+### 71.4 Rows, mutants, gates, inventory
+
+Rows (kin/scripts/engine.go), each form against an equivalent one:
+D2068 six forms (a left float, a right float, a float's inline-end and
+block-end margins, a left and a right float, a cleared block, a paragraph's
+own float, a float after a full line, the root's own right float where the
+turned root is itself the paragraph), each as a horizontal-tb root on a horizontal page and with its
+physical axes swapped as a `vertical-rl` root and a `vertical-lr` root on a
+horizontal page and a `vertical-rl` page, read in the root's own frame;
+(control) a horizontal root on a vertical page; a vertical root's
+`shape-outside: circle(30%)` against `none` (not yet); and 121720's
+document, `pins 0 relaxed 0 equal true` (main: `pins 1`). D2069 28 rows:
+each keyword as a maximum and a minimum over shorter and taller content
+against `auto` or the written height, both clamps, a length maximum beside a
+minimum keyword, percentage heights, a float, an inline-block, border-box,
+a vertical page's `width` clamps, and (control) a flex item. D2070
+`fit-content(50%)`/`(25%)` of 200px against `fit-content(100px)`/`(50px)`
+on a block, a narrower block (control), a float, an inline-block, margins
+and edges, border-box, a table and a flex item; the four multicol-width-004
+cases and a `column-width` wider than the content against the widths the
+rule gives; a `column-count: 3` float's max-content.
+
+One existing row changed: B9's `a vertical-lr line moved past a float turns
+about its own band` (a vertical-lr page, `日本<i></i>語A`, the float
+250px along the inline axis after a full first line). It had pinned the
+transposed rows: the first line moved to 6400 past a float drawn at 8000.
+The float cannot sit beside that line (CSS 2.1 9.5.1 rules 6 and 8), so the
+first line stays at 0, the float takes [8000, 14400] and the second line
+starts at 14400 -- what the same document does laid out horizontally (the
+new `a float after a full line` form compares exactly that).
+
+Mutants, each in a throwaway worktree off the code commit, in the kin
+source, run remotely (`engine:D2068`, `engine:D2069`, `engine:D2070`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| M1 `rd-para-bands-on` reads the inline offset as x again | 53074700441 | D2068 (every vertical-rl form) |
+| M2 no margin-box fallback for a vertical paragraph's shape | 53074701581 | D2068 (the shape row) |
+| M3 `lo-block-kw-clamps` not called | 53074702968 | D2069 |
+| M4 a minimum keyword ignores a smaller length maximum | 53074703370 | D2069 (`max-height:50px`, `height:100px`) |
+| M5 `bm-fit-length` cannot resolve a percentage | 53074703471 | D2070 (every `fit-content(P%)` form but the control) |
+| M6 the containing block rebuilt without the box's margins | 53074702419 | D2070 (margins and edges) |
+| M7 `in-mc-min` ignores `column-width` | 53074695067 | D2070 (80px) |
+| M8 `in-mc-min` ignores `column-count` | 53074696485 | D2070 (210px, the `column-count: 3` float) |
+| M9 max-content not raised to the multicol min-content | 53074700510 | D2070 (210px, the float) |
+| M10 the paragraph's inline size from `ff-inline-size` (turned) | 53074694311, 53077524637 | survived at first (no row had a turned paragraph); then the root's-own-right-float form |
+| M10b and its block size from `ff-block-size` | 53077524666 | the same form |
+
+Gates: run 53074583394 on the code commit 42bb9eef4 (snapshot 7348ac3b):
+`unit`, `identity`, `limits`, `floats`, `logical`, `multicol`, `automin`,
+`driver`, `harnesses`, all 8 `eagerwin:--loop` groups, `eagerwin:--fuzz`,
+`eagerwin:--flows`, `bb ci reach`'s (`positioned`, `absolute`, `bg-stream`,
+`bglazy`, `cascade`, `computed`, `shape`), `fragassert`, `driverboxtree`,
+`driverrows`, `tables`, `linebox`, `check`, `exclusion`, `flexmain`,
+`flexcross`, `gridtrack`: PASS; `engine` 8196 of 8197, the B9 row above,
+rewritten in da20eece7; `engine` on the final tree (da20eece7): run 53080764770, 8205 of 8205. Locally on the
+code: `bb unit`, `bb limits`, `bb api-diff`, `bb eagerwin`: exit 0, no FAIL.
+
+Inventory (data/d2068/inventory-summary.json): 1,916 inputs, 1 changed,
+the four hosts agree: `test/wpt/css/css-multicol/multicol-width-004.html`,
+whose `width: min-content` multicols were 100px (cases 1 and 3, the
+content's) and are now 80px and 210px, all four cases as its reference
+draws them (both trees rendered and compared with the reference). No
+tracked input has a float beside text in a vertical paragraph, a block-axis
+keyword clamp or `fit-content(P%)`.
+
+### 71.5 Left
+
+- `shape-outside` in a vertical paragraph (its margin box there).
+- `sideways-lr` atomic inlines placed from the line's top (71.1).
+- A minimum block-axis keyword beside a percentage height and a length
+  maximum; a keyword clamp on a flex or grid item, a table or an
+  out-of-flow box (their `auto` is no content height).
+- `fit-content(calc(P% + L))` is `fit-content`; an absolutely positioned
+  box's `fit-content(P%)` where its stretch-fit size is unknown is
+  `max-content`'s.
+- A multicol's max-content size is still its content's (raised to its
+  min-content); an orthogonal multicol root is 7.3.2's as before.
+- M9 of §69 (`in-own-said`) still survives.

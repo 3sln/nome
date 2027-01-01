@@ -2051,7 +2051,18 @@ This stage owns:
   its mode would be, about its own edges. `auto` margins on its parent's
   inline axis are solved once it is laid out, against its turned size
   (`bl-placed-offset`), so they centre it; a float is placed by its turned
-  size. 7.3's DEPENDENCY INVERSION: before any shrink-to-fit box or table is
+  size. A FLOAT BANDS THE LINES BESIDE IT IN THEIR PARAGRAPH'S OWN MODE
+  (D2068, CSS 2.1 9.5): the paragraph's and the float's placements are
+  physical rectangles, read back into the paragraph's flow mode (`ff-flow`)
+  from its line-left and block-start sides (`rd-para-bands-on`), so a float
+  inside a `vertical-rl` or `vertical-lr` root on a horizontal page, or in
+  any paragraph of a vertical page, shortens the lines its margin box meets
+  along their inline axis, down the page. The rows had been the float's x
+  and y read as inline and block, transposed: the lines ran over the float
+  (and in fuzz 121720 changed between rounds, a pinned two-state cycle). NOT
+  YET a `shape-outside` in a vertical paragraph: its float area there is its
+  margin box (the strips read the shape's geometry with x as the inline
+  axis). 7.3's DEPENDENCY INVERSION: before any shrink-to-fit box or table is
   sized, each root's lines are broken to its inline size and it is laid out
   (`rd-ortho-turn`), and its border-box block size becomes both of its
   intrinsic contributions to its parent (`in-turn`), so a float, an
@@ -6790,10 +6801,27 @@ item's is no `auto` one to stretch, a table's is its columns' min-content or
 max-content width, an absolutely positioned box's a given `width` in 10.3.7.
 A replaced element's keyword is `auto` (its natural size). In the BLOCK axis
 a keyword is the automatic size (css-sizing-3 3.2: `height: min-content` is
-`auto`), a minimum's nought and a maximum's `none` -- not the content height
-Chrome clamps an explicit `height` to (parking lot). `fit-content()` of a
-percentage is `fit-content` (it had panicked); a bound's `fit-content()` is
-`fit-content`. They had been lengths of nought: `width: min-content` took no
+`auto`), the content's height (D2069): a minimum or maximum keyword clamps a
+written `height` to it, so `height: 100px; max-height: min-content` is the
+smaller of 100px and the content's height and `height: 10px; min-height:
+max-content` the larger (`lo-block-kw-clamps` writes each as the equivalent
+`auto` size with the written height for the other clamp: a maximum keyword
+as `max-height: H`, a minimum one as `min-height: min(M, H)` with no
+maximum, both as no clamp). For an in-flow block or atomic inline and a
+float only -- not a replaced element, a table box, a flex or grid item, an
+orthogonal root or an out-of-flow box, whose `auto` is not its content's
+height; a minimum keyword beside a percentage and a length maximum stays
+nought. `fit-content(P%)` is `fit-content(L)` with L P% of the containing
+block's inline size (D2070; the stretch-fit size with the box's margins and
+edges back on, `bm-fit-length`), where that is known (else `max-content`'s),
+and in its contributions a cyclic percentage (`fit-content`'s, css-sizing-3
+5.2.1); a `calc()` argument
+with a percentage is `fit-content`; a bound's `fit-content()` is
+`fit-content`. A MULTI-COLUMN BOX'S MIN-CONTENT SIZE (D2070, css-multicol-1
+3.4) is the smaller of its `column-width` and its content's, or under only
+`column-count: N` N times its content's and N - 1 gaps (`in-mc-min`), its
+max-content size at least that; a container with spanners folds its column
+sets' and its spanners' rows (D1259), so a spanner is not capped. They had been lengths of nought: `width: min-content` took no
 room on a line or in a flex container, `max-width: max-content` collapsed a
 block. An ATOMIC INLINE'S LINE ADVANCE is its size clamped by `min-width` and
 `max-width` (D2061, 10.4), as layout draws it.
