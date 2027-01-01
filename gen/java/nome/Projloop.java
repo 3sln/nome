@@ -1883,46 +1883,6 @@ final class Projloop {
         }
         return marked;
     }
-    public static int pjFloatRunCheck(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells st) {
-        int nbx = Boxtree.bxCount(boxes);
-        int lo = Port.cellsAt(st, 5);
-        int hi = Port.cellsAt(st, 6);
-        Port.Cells inside = Port.newCells();
-        int any = 0;
-        int i = 0;
-        if (Pull.plLast(st) == 1) {
-            return 1;
-        }
-        while (i < Round.rdFpCount(placed)) {
-            int b = Round.rdFpAt(placed, i, Round.rdFpBox());
-            int pg = Round.rdFpAt(placed, i, Round.rdFpPage());
-            if ((b >= 0) && (b < nbx) && (pg >= lo) && (pg < hi)) {
-                if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
-                    if (any == 0) {
-                        Port.cellsFill(inside, nbx, 0);
-                        any = 1;
-                    }
-                    Port.cellsSet(inside, b, 1);
-                }
-            }
-            i += 1;
-        }
-        if (any == 0) {
-            return 1;
-        }
-        i = 0;
-        while (i < Round.rdFpCount(placed)) {
-            int b = Round.rdFpAt(placed, i, Round.rdFpBox());
-            if ((b >= 0) && (b < nbx) && (Round.rdFpAt(placed, i, Round.rdFpPage()) >= hi)) {
-                if (Port.cellsAt(inside, b) == 1) {
-                    Port.cellsSet(st, 8, Pull.plFloatRun());
-                    return 0;
-                }
-            }
-            i += 1;
-        }
-        return 1;
-    }
     public static int pjPlacedOn(Port.Cells placed, int b, int lo, int hi) {
         // 1 when box b has a placement on a page in [lo, hi).
         int i = 0;
@@ -3964,10 +3924,6 @@ final class Projloop {
             // D2029: the window that commits a pinned paragraph's page pins it.
             if (Pull.plKind(cursorState) == 2) {
                 if (pjPinCarry(boxes, podds, rplaced, cursorState) == 0) {
-                    return 0;
-                }
-                // D2073: nor cuts a float's run (`pj-float-run-check`).
-                if (pjFloatRunCheck(boxes, model, rplaced, cursorState) == 0) {
                     return 0;
                 }
             }

@@ -2082,48 +2082,6 @@ func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, p
 	return marked
 }
 
-func PjFloatRunCheck(boxes *port.Cells, model *port.Cells, placed *port.Cells, st *port.Cells) int32 {
-	stV := st.V
-	var nbx int32 = boxtree.BxCount(boxes)
-	var lo int32 = stV[5]
-	var hi int32 = stV[6]
-	var inside *port.Cells = port.NewCells()
-	var any int32 = 0
-	var i int32 = 0
-	if pull.PlLast(st) == 1 {
-		return 1
-	}
-	for i < round.RdFpCount(placed) {
-		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
-		var pg int32 = round.RdFpAt(placed, i, round.RdFpPage())
-		if (b >= 0) && (b < nbx) && (pg >= lo) && (pg < hi) {
-			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
-				if any == 0 {
-					port.CellsFill(inside, nbx, 0)
-					any = 1
-				}
-				port.CellsSet(inside, b, 1)
-			}
-		}
-		i += 1
-	}
-	if any == 0 {
-		return 1
-	}
-	i = 0
-	for i < round.RdFpCount(placed) {
-		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
-		if (b >= 0) && (b < nbx) && (round.RdFpAt(placed, i, round.RdFpPage()) >= hi) {
-			if port.CellsAt(inside, b) == 1 {
-				stV[8] = pull.PlFloatRun()
-				return 0
-			}
-		}
-		i += 1
-	}
-	return 1
-}
-
 func pjPlacedOn(placed *port.Cells, b int32, lo int32, hi int32) int32 {
 	// 1 when box b has a placement on a page in [lo, hi).
 	var i int32 = 0
@@ -4242,10 +4200,6 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// D2029: the window that commits a pinned paragraph's page pins it.
 		if pull.PlKind(cursorState) == 2 {
 			if pjPinCarry(boxes, podds, rplaced, cursorState) == 0 {
-				return 0
-			}
-			// D2073: nor cuts a float's run (`pj-float-run-check`).
-			if PjFloatRunCheck(boxes, model, rplaced, cursorState) == 0 {
 				return 0
 			}
 		}

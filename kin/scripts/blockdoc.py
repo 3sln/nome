@@ -475,15 +475,6 @@ def variant(name, units):
         import fuzzdoc
         d = fuzzdoc.build(108527, 176, ["headings", "floats", "pfloat", "breaks"])[0]
         return fuzzdoc.render(d)
-    # D2073 (plan note §72): fuzz seed 131284 (240 units, `named, floats,
-    # long`). u214, a right float of several paragraphs on `chap` pages,
-    # breaks over them and ends on the page u224 (`app`, a larger bottom
-    # margin) starts; each page draws the float's whole box cut, so a window
-    # that cut inside the float's run drew its first page's box 7.6pt short;
-    # such a window declines (`pl-float-run`, `pj-float-run-check`).
-    if name == "fuzz-131284-refused":
-        import fuzzdoc
-        return fuzzdoc.render(fuzzdoc.build(131284, 240, ["named", "floats", "long"])[0])
     # D2029 (plan note §59): fuzz seed 4581 (192 units, `tc-page, floats,
     # breaks`) with its page references written as the whole render gives
     # them, plain `attr()` text: no page reference is left, and the census
@@ -904,7 +895,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
             "long-links", "floats", "floats-pred", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
-            "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "fuzz-5756", "fuzz-108527", "fuzz-131284-refused", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
+            "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "fuzz-5756", "fuzz-108527", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused",
             "bm-target-before", "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused",

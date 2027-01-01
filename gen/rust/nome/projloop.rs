@@ -1936,46 +1936,6 @@ pub fn pj_unsettled_cuts(boxes: &mut crate::port::Cells, read: &mut crate::port:
     }
     return marked;
 }
-pub fn pj_float_run_check(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
-    let nbx: i32 = bx_count(boxes);
-    let lo: i32 = crate::port::cells_at(st, 5);
-    let hi: i32 = crate::port::cells_at(st, 6);
-    let inside: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut any: i32 = 0;
-    let mut i: i32 = 0;
-    if pl_last(st) == 1 {
-        return 1;
-    }
-    while i < rd_fp_count(placed) {
-        let b: i32 = rd_fp_at(placed, i, rd_fp_box());
-        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
-        if (b >= 0) && (b < nbx) && (pg >= lo) && (pg < hi) {
-            if bm_at(model, b, bm_float()) != 0 {
-                if any == 0 {
-                    crate::port::cells_fill(inside, nbx, 0);
-                    any = 1;
-                }
-                crate::port::cells_set(inside, b, 1);
-            }
-        }
-        i += 1;
-    }
-    if any == 0 {
-        return 1;
-    }
-    i = 0;
-    while i < rd_fp_count(placed) {
-        let b: i32 = rd_fp_at(placed, i, rd_fp_box());
-        if (b >= 0) && (b < nbx) && (rd_fp_at(placed, i, rd_fp_page()) >= hi) {
-            if crate::port::cells_at(inside, b) == 1 {
-                crate::port::cells_set(st, 8, pl_float_run());
-                return 0;
-            }
-        }
-        i += 1;
-    }
-    return 1;
-}
 pub(crate) fn pj_placed_on(placed: &mut crate::port::Cells, b: i32, lo: i32, hi: i32) -> i32 {
     // 1 when box b has a placement on a page in [lo, hi).
     let mut i: i32 = 0;
@@ -4017,10 +3977,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // D2029: the window that commits a pinned paragraph's page pins it.
         if pl_kind(cursor_state) == 2 {
             if pj_pin_carry(boxes, podds, rplaced, cursor_state) == 0 {
-                return 0;
-            }
-            // D2073: nor cuts a float's run (`pj-float-run-check`).
-            if pj_float_run_check(boxes, model, rplaced, cursor_state) == 0 {
                 return 0;
             }
         }

@@ -1792,9 +1792,6 @@ pub fn pl_pins_two() -> i32 {
 pub fn pl_abs_feedback() -> i32 {
     return 128;
 }
-pub fn pl_float_run() -> i32 {
-    return 144;
-}
 pub fn pl_pin_clear(mut st: &mut crate::port::Cells) -> i32 {
     // D2029: no paragraph named to the next window yet.
     crate::port::cells_set(st, 284, 0);

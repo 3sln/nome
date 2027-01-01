@@ -1979,10 +1979,6 @@ func PlAbsFeedback() int32 {
 	return 128
 }
 
-func PlFloatRun() int32 {
-	return 144
-}
-
 func PlPinClear(st *port.Cells) int32 {
 	stV := st.V
 	// D2029: no paragraph named to the next window yet.
