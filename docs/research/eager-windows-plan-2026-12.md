@@ -10761,3 +10761,180 @@ keyword clamp or `fit-content(P%)`.
 - A multicol's max-content size is still its content's (raised to its
   min-content); an orthogonal multicol root is 7.3.2's as before.
 - M9 of §69 (`in-own-said`) still survives.
+
+## 72. A fresh hunt (130000, 131000), `sideways-lr` atomics and shapes in a vertical paragraph (D2071-D2073)
+
+### 72.1 The hunt
+
+On main 41270dc39 (remote run 53082735366, Go and Rust):
+`eagerwin:--fuzz:--seeds:1000:--from:130000` (1,000 seeds, 241 windowed,
+103 through EW2's bytes, 0 failures, 21 whole renders failed) and
+`--from:131000 --with:tc-page` (230 seeds, 63 windowed, 2 failures, 6
+whole renders failed). By class:
+
+* Wrong bytes on the production route, or the whole render's two flows
+  differing: (am) 131083 (below; the seed itself reported only
+  `go:loop2,rust:loop2`, its flows `differ` being the frame path at the
+  rounds limit -- equal at `NOME_LIMIT_ROUNDS=60` -- but its 13-unit cut has
+  both).
+* Windowed bytes wrong at 1- and 2-page windows: (an) 131284 (72.2).
+* A render stopping: none but the rounds limit.
+* The rounds limit (the budget, §67.1's class, counted, not judged): 21 +
+  6 = 27 whole renders (130069, 130086, 130101, 130107, 130134, 130135,
+  130288, 130309, 130400, 130404, 130425, 130452, 130565, 130586, 130681,
+  130770, 130827, 130860, 130958, 130959, 130997; 131053, 131239, 131258,
+  131762, 131765, 131787), two of them reaching 13 (a probe restarts the
+  count, D1967).
+
+Neither is fixed. Both fail identically on main 41270dc39 (a Go arm built from
+it). Each was cut down by ewfuzz's minimizer and then by a unit-line ddmin
+over the Go arm (a scratch tool: the units are fuzzdoc's lines; a probe
+renders the cut and keeps it while the named check still fails).
+
+(am) `131083 --units 1502 --only floats,widows,margins,rows`, unequal at
+2-page windows; its 13-unit cut
+(docs/research/data/d2073/pin-flows-131083.html) has the WHOLE render's two
+flows differ and the production route unequal. Both flows pin u1364 (D1069)
+and lay it out narrow, below u1362's right float where no float is beside
+it; the frame path pins u1366 too, its first line narrow. It needs `widows:
+5`, `orphans: 4` and the float's `margin-top: 23px` (without any one of
+them both flows agree, nothing pinned or one paragraph relaxed). A cycle's
+tie-break the two flows take differently -- (ad)'s and (aj)'s class; not
+fixed, a `repro` row and parking lot (am).
+
+### 72.2 (an) 131284: a broken float's run and a window's cut (not fixed)
+
+`131284 --units 240 --only named,floats,long` (a 12-unit cut): u214 is a
+right float of several paragraphs on `chap` pages (`margin-top: 27mm`) that
+breaks over three of them and ends on the page u224 starts, an `app` page
+(`margin-bottom: 21mm`). A float broken over pages is painted on each page
+as its whole box cut there (css-break-3 5.4.1, `ir-block-strips`: each
+fragment's strip is the fragments' joined extent), so page 1's bytes hold
+the size of the float's last fragment -- which is on a page named by a unit
+past a 1- or 2-page window's units. The window laid that page out as
+`chap`, and the box drawn (and clipped away) on page 1 was 7.6pt short;
+every visible mark was the whole render's. Without the `app` page's bottom
+margin, or with u224 `chap`, the windows are equal. The production route
+is equal (it windows no such cut). Same on main 41270dc39.
+
+Two fixes were tried and neither is kept (projloop and pull are main's):
+
+* Every page end inside a float's run marked no cut (as
+  `pl-token-unsettled` marks one), so a window cuts before the float or
+  after its last page, with the unit that names that page. 131284 was equal
+  (32 and 24 windows; main 41 and 27, unequal), the full seed too, and
+  mutants of it were red; but the remote loop (run 53089945910) found
+  `block/pin-lost-refused` -- D2029's document, built to be declined --
+  windowed with its pinned paragraph wide on both arms: the marks moved the
+  cuts so the window that commits u151's page was no longer one the window
+  before named its pin to, and `pj-pin-carry`'s check never ran on it.
+* A block window that commits a page of a float running on past its
+  committed pages declined (a new reason). 131284 and `pin-lost-refused`
+  declined, but so did `book/192` and `realistic/24` (run 53093990266),
+  which the loop requires to window: a broken float is common in a book.
+
+Left: the window lays out its pages past its own units under the last page
+name it knows. A fix either reads a broken float's later fragments only
+where the window's own units name their pages (and declines only then), or
+paints the clipped box from what the page itself holds; the first also needs
+D2029's check to see pins across a moved cut. A `repro` row and parking lot
+(an).
+
+### 72.3 `sideways-lr` atomic inlines (D2071)
+
+css-writing-modes-4 2.1: a `sideways-lr` line's inline axis runs up the
+page and its over side is the left; `db-turn-back` turns its glyphs a
+quarter counter-clockwise about the fragment's bottom-left corner. Its atomic
+rows were placed by `rd-atomic-y` as `vertical-lr`'s, from the fragment's
+top down. Now a row at line-left offset i, s along the line, has its top at
+the fragment's bottom less i + s (`x` was right already: the block offset
+rightward from the left edge). Engine rows: D2068's eight float forms and
+the words alone, each in a `sideways-lr` root on a horizontal page and on a
+`sideways-lr` page, read in the root's frame (inline up from its bottom,
+block rightward) against the horizontal form.
+
+### 72.4 A shape in a vertical paragraph (D2072)
+
+D2068 left a `shape-outside` in a vertical paragraph at its margin box: the
+strips (`rd-shape-strips`) cut the shape with x as the inline axis and y as
+the block axis, right only horizontally. A shape's geometry is physical --
+its reference box, an `at` position, an inset's sides, a box's radii, a
+polygon's and a path's points, an image's rows -- so it is resolved
+physically and written in the paragraph's frame: `ex-rec-turn` (kin,
+exclusion) maps a point (X, Y) to inline `oi + si Y` and block `ob + sb X`
+(`rd-shape-turn`: `si` -1 in `sideways-lr`, whose inline axis runs up;
+`sb` -1 in the `-rl` modes, whose block axis runs leftward) and writes one
+of four plain forms -- a box (corners and their radii permuted, across and
+down swapped), an ellipse (centre turned, radii swapped, a margin still
+swept), segments (a path's, or a polygon's edges with no slack, which is
+`ex-poly-span`'s walk), an image's rectangles -- which `ex-turned-span`
+reads with the existing spans, so the margin sweeps and the image and path
+readings are the horizontal ones transposed. The reference box and the
+float's thicknesses are turned the other way first (the frame's inline
+start is the physical top, or the bottom in `sideways-lr`; its block start
+the left or the right). The strip cache's key has the paragraph's flow mode.
+Horizontal paragraphs take the old path untouched.
+
+Engine rows (`D2072`): ten forms -- `circle(30% at P)`, `ellipse()`, an
+ellipse with `shape-margin`, `polygon()`, a polygon with `shape-margin`,
+`path()`, `inset() round A / B`, `border-box` with one elliptical corner,
+`content-box` with asymmetric margins and padding, `url()` of an alpha
+triangle -- each as a left and a right float, written for the horizontal
+root and mapped point by point (and side by side, corner by corner) for a
+`vertical-rl`, a `vertical-lr` and a `sideways-lr` root, all on a horizontal
+page, read in the root's frame against the horizontal form; (control) the
+horizontal circle is not its margin box. D2068's "not yet" row is replaced.
+
+### 72.5 Mutants
+
+| Mutant | Change | Run | Verdict |
+|---|---|---|---|
+| M1 | `rd-atomic-y` without the `sideways-lr` branch | 53088880816 | RED (17 of 17 `D2071` rows) |
+| M2 | `rd-shape-turn` always 0 (no turn) | 53088884800 | RED (41) |
+| M3 | a vertical paragraph's shape its margin box again | 53090842655 | RED (57 of 67) |
+| M4 | a box's radii not swapped across and down | 53088891864, 53090932923 | survived the first rows, RED (6) |
+| M5 | a box's corners not flipped | 53088894563, 53090844335 | survived the first rows, RED (5) |
+| M6 | the float's thicknesses not permuted | 53088897350, 53090847799 | survived the first rows, RED (3) |
+| M7 | an ellipse's radii not swapped | 53088901418 | RED (9) |
+| M8 | an ellipse's margin not swept | 53088904382 | RED (6) |
+| M9 | an image's rectangles unturned | 53088907194 | RED (5) |
+| M10 | an ellipse's centre unturned | 53088911114 | RED (6) |
+| M11 | segments unturned | 53088913696 | RED (15) |
+| M14 | the strip cache's key without the flow mode | 53090850196 | survives, equivalent |
+
+M4-M6 survived the first rows because every radius and border there was
+symmetric about the turn (one elliptical corner at the block-start
+inline-start, which every vertical mode maps to a corner the lines never
+pass; a right float's form not mirrored). The rows now put the elliptical
+corner where the lines pass, mirror a right float's form, and add a
+`padding-box` form whose one radius is stepped in by asymmetric borders.
+M14 is equivalent: the cache is per float record, and a float bands only the
+lines of its own formatting context, whose flow mode is one (a box whose
+`writing-mode` differs from its parent's is an independent formatting
+context); the mode stays in the key as the strips' own input.
+
+### 72.6 Gates
+
+On the final tree (785015449, SPEC and docs beside it): run 53095268134,
+all PASS -- engine (8,288 of 8,288), unit, identity, limits, floats,
+logical, shape, exclusion, driver, harnesses, the eight `eagerwin --loop`
+groups, `--fuzz` (150 seeds, 0 failures), `--flows`, bg-stream, bglazy,
+cascade, computed, fragassert, driverboxtree, positioned, absolute, tables,
+linebox, check. Inventory: 1,916 inputs, 1,916 byte-identical, the four
+hosts agree, 0 changed (no tracked input has an atomic inline in a
+`sideways-lr` line or a shape in a vertical paragraph). Local: unit,
+limits, api-diff, eagerwin green. Two earlier runs were cut short by the
+D2073 attempts (53089945910, 53093990266; 72.2).
+
+### 72.7 Left
+
+- (am) 131083 and (an) 131284, `repro` rows (72.1, 72.2).
+- From §71.5, still: a minimum block-axis keyword beside a percentage
+  height and a length maximum; a keyword clamp on a flex or grid item, a
+  table or an out-of-flow box; `fit-content(calc(P% + L))` is
+  `fit-content`; an absolutely positioned box's `fit-content(P%)` where its
+  stretch-fit size is unknown; a multicol's max-content size; §69's M9.
+  §71.5's `sideways-lr` atomics (D2071) and vertical shapes (D2072) are done.
+- A shape in a vertical paragraph on a vertical page is read through the
+  same turn (the D2072 rows put the roots on a horizontal page; D2071's rows
+  cover a `sideways-lr` page for floats without shapes).

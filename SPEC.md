@@ -2001,7 +2001,10 @@ This stage owns:
   T + H] at [x + T, x + T + H] (x + 2T + H, plus twice the fragment's
   shift); a `sideways-lr` fragment's over side is on the left and its
   inline axis runs up, so it is turned a quarter counter-clockwise about its
-  bottom-left corner. Decoration strokes turn with their own line (the text
+  bottom-left corner -- its atomic inlines with it (D2071, `rd-atomic-y`: a
+  row at line-left offset i, s along the line, has its top at the
+  fragment's bottom less i + s; they had been placed from its top, down the
+  page, as `vertical-lr`'s). Decoration strokes turn with their own line (the text
   pass records how many each line drew). An upright glyph is rewritten after shaping: its `vert`
   alternate (the shaper's own GSUB plan over the run), its `vmtx` advance
   height (ascender minus descender for a font without `vmtx`), its vertical
@@ -2059,10 +2062,16 @@ This stage owns:
   any paragraph of a vertical page, shortens the lines its margin box meets
   along their inline axis, down the page. The rows had been the float's x
   and y read as inline and block, transposed: the lines ran over the float
-  (and in fuzz 121720 changed between rounds, a pinned two-state cycle). NOT
-  YET a `shape-outside` in a vertical paragraph: its float area there is its
-  margin box (the strips read the shape's geometry with x as the inline
-  axis). 7.3's DEPENDENCY INVERSION: before any shrink-to-fit box or table is
+  (and in fuzz 121720 changed between rounds, a pinned two-state cycle). A
+  `shape-outside` in a vertical paragraph (D2072, css-shapes-1 1.3) is
+  resolved physically -- its reference box, `at` positions, inset sides,
+  radii, path points and image rows are physical -- and turned into the
+  paragraph's frame (`ex-rec-turn`: a point's y is its inline offset from
+  line-left, down the page or up it in `sideways-lr`, its x its block offset,
+  rightward in the `-lr` modes and leftward in the `-rl` ones, a box's corner
+  radii swapped across and down), where the same spans cut its one-pixel
+  strips along the block axis (`ex-turned-span`); it had been its margin
+  box there. 7.3's DEPENDENCY INVERSION: before any shrink-to-fit box or table is
   sized, each root's lines are broken to its inline size and it is laid out
   (`rd-ortho-turn`), and its border-box block size becomes both of its
   intrinsic contributions to its parent (`in-turn`), so a float, an
