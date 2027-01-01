@@ -7919,6 +7919,14 @@
     (return (rd-bands-count out))))
 
 
+(defn ^I32 rd-deferred-past [^Cells placed ^Cells ix ^I32 box ^I32 page]
+  (comment "D2067: 1 when `box` has a placement and its first is on a page")
+  (comment "after `page`.")
+  (let [^I32 fp (rd-bix-first ix box)]
+    (if (< fp 0) (return 0))
+    (if (> (rd-fp-at placed fp (rd-fp-page)) page) (return 1)))
+  (return 0))
+
 ;; D2000: WHERE A PUSHED PARAGRAPH WOULD HAVE STARTED on page `page`, the page
 ;; before its first placement: the block offset its border box would have
 ;; there, or -1. CSS 2.1 8.3.1: its top border edge is the end of the last
@@ -7935,8 +7943,9 @@
 ;; page's top (it was pushed with it) and it establishes no formatting
 ;; context; its start margin collapses with the child's unless it has a
 ;; start border or padding, which then lies between them (D2000, (z)'s
-;; first child). A float, a sibling not placed complete on `page`, or a
-;; container that started earlier ends the walk with -1, as D1994's did.
+;; first child). A float (but one deferred past `page`, D2067), a sibling
+;; not placed complete on `page`, or a container that started earlier ends
+;; the walk with -1, as D1994's did.
 (defn ^:pub ^I32 rd-push-probe-y [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
                                   ^Cells facts ^Cells model ^Cells ix ^I32 para ^I32 page]
   (let [^:mut ^I32 child para ^:mut ^I32 pos 0 ^:mut ^I32 neg 0 ^:mut ^I32 extra 0]
@@ -7952,8 +7961,12 @@
         (set j (- k 1))
         (while (>= j 0)
           (let [^I32 s (bx-kid boxes kids parent j)]
-            (if (== (rd-is-float facts model s) 1) (return -1))
-            (if (!= (af-at facts s (af-flow)) 1)
+            (comment "D2067: a float placed first on a page after this one was")
+            (comment "deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):")
+            (comment "stepped over. Any other float stops the walk, as before.")
+            (if (== (rd-is-float facts model s) 1)
+              (if (== (rd-deferred-past placed ix s page) 0) (return -1)))
+            (if (or (== (rd-is-float facts model s) 1) (!= (af-at facts s (af-flow)) 1))
               (set j (- j 1))
               (let [^I32 plast (- (rd-bix-placed-hi ix s) 1)]
                 (if (< plast (rd-bix-placed-lo ix s)) (return -1))
@@ -8208,6 +8221,16 @@
                           (or (> (bl-break-at brk para (bl-orphans)) 1)
                               (> (bl-break-at brk para (bl-widows)) 1))))
               (do (set owner (rd-push-owner placed boxes kids facts model ix para)) (set alone 1)))
+            (comment "D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS")
+            (comment "OWN. A float of an earlier sibling that did not fit the page")
+            (comment "before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a")
+            (comment "single pass lays the paragraph after it where its full-width")
+            (comment "lines fit, on the page before, beside nothing (flow 0's page-")
+            (comment "local fit; fuzz 120463's u38 after u37's right float). Read a")
+            (comment "round late the frame path broke it beside that float, it moved")
+            (comment "whole by its widows and stayed: the same fixpoint D2041 leaves.")
+            (comment "So a paragraph pushed by its widows (`alone`) is probed beside")
+            (comment "any float; an avoid box keeps D2001's own-float test.")
             (if (and (>= owner 0) (>= pp 0))
               (let [^I32 bp (rd-bix-first ix owner)]
                 (if (>= bp 0)
@@ -8219,7 +8242,8 @@
                                             (and (== (fr-is-complete frags (rd-fp-at placed bp (rd-fp-frag))) 1)
                                                  (and (or (>= owner (cells-len probed)) (== (cells-at probed owner) 0))
                                                       (and (<= page (cells-len budget))
-                                                           (== (rd-holds-float-on placed ix owner page) 1))))))))
+                                                           (or (== alone 1)
+                                                               (== (rd-holds-float-on placed ix owner page) 1)))))))))
                       (let [^I32 y0 (rd-push-probe-y frags placed boxes kids facts model ix owner (- page 1))
                             ^I32 pf (rd-fp-at placed pp (rd-fp-frag))
                             ^I32 pw (- (fr-at frags pf (ff-inline-size))
@@ -8384,6 +8408,17 @@
       (return 0))
     (cells-set brk (+ at (bl-orphans)) 1)
     (cells-set brk (+ at (bl-widows)) 1))
+  (return 1))
+
+(defn ^I32 rd-relax-would [^Cells brk ^I32 box]
+  (comment "D2067: 1 where `rd-relax-rule3` would change `box` (it is in")
+  (comment "`brk` and its `orphans` or `widows` is above one), without the")
+  (comment "change.")
+  (if (< box 0) (return 0))
+  (let [^I32 at (* box (bl-stride))]
+    (if (>= (+ at (bl-widows)) (cells-len brk)) (return 0))
+    (if (and (<= (cells-at brk (+ at (bl-orphans))) 1) (<= (cells-at brk (+ at (bl-widows))) 1))
+      (return 0)))
   (return 1))
 
 (defn ^I32 rd-bh-float-count [^Cells a]
@@ -8585,6 +8620,7 @@
   (let [^I32 n (rd-bh-rounds hix)
         ^I32 relaxed-in (cells-len relaxed)
         ^:mut ^I32 last-relax -1
+        ^:mut ^I32 last-pin -1
         ^:mut ^I32 found -1
         ^:mut ^I32 pinned 0
         ^:mut ^I32 j (cells-at hix 0)]
@@ -8672,6 +8708,21 @@
                         (if (and (== member 0) (>= last-relax 0))
                           (if (== (rd-ph-apart ph phx found n last-relax p) 0)
                             (set member 1)))
+                        (comment "D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits")
+                        (comment "the same way, neither relaxed nor pinned: the pinned")
+                        (comment "paragraph's next layout moves it, as a relaxed one's")
+                        (comment "does (D1975), so its cycle may be the earlier one's alone.")
+                        (comment "A single sequential pass -- flow 0's page-local fit, which")
+                        (comment "pins the first and reads the later ones again from the")
+                        (comment "pages laid out after it -- relaxes it only if it still")
+                        (comment "cycles there (fuzz 120463: flow 0 pins box 25 and box 48")
+                        (comment "settles with rule 3; the frame path relaxed 48 in the step")
+                        (comment "that pinned 25, and settled elsewhere).")
+                        (if (and (== member 0) (>= last-pin 0))
+                          (if (== (rd-ph-apart ph phx found n last-pin p) 0)
+                            (if (== (rd-relax-would brk p) 1)
+                              (do (set member 1)
+                                  (set floats-differ 0)))))
                         (if (== member 0)
                           (if (== (rd-relax-rule3 brk p) 1)
                             (do (cells-push relaxed p)
@@ -8691,6 +8742,7 @@
                     (if (== floats-differ 1)
                       (let [^:mut ^I32 u 0]
                         (set pinned (+ pinned 1))
+                        (set last-pin p)
                         (while (< u (rd-bands-count union))
                           (do (if (== (rd-bh-frame union u) 0)
                                 (rd-bh-push-row union u adds))

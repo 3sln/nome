@@ -1310,6 +1310,18 @@ func wrapInto(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *po
 	// generated table itself, which 2.2.1 says is an INLINE-table when
 	// the parent would inlinify its children -- so the caller hands
 	// down which, because only the caller knows its own outer type.
+	//
+	// AND ITS CHILDREN ARE GROUPED, not attached as one run (D2065):
+	// an anonymous CELL is a block container like any other (Tables 3
+	// 2.2.1 wraps the misparented run in it whole), so a run that is
+	// an inline -- the white space before a `display: grid` `<tr>` in a
+	// `<tbody>`, which stage one keeps, its neighbour not a table box
+	// -- and a block needs CSS 2.1 9.2.1.1's anonymous block around
+	// the inline. Attached as one run the cell held lines AND a block
+	// child, which no walk is written for: the block walk deferred the
+	// block and retreated to it for ever (D1952's check, fuzz 121320
+	// and 120751). A table or a row holds only table boxes after
+	// `table-fix`, so grouping wraps nothing there.
 	var top int32 = port.CellsLen(scratch)
 	var i int32 = from
 	for i < stop {
@@ -1319,7 +1331,7 @@ func wrapInto(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *po
 	var outer int32 = ifInlineTable(want, tblOuter)
 	var b int32 = bxAdd(boxes, -1, outer, want, 0)
 	var m int32 = tableFix(boxes, kids, scratch, text, nodes, top, stop-from, want, display.OtBlock())
-	attachRun(boxes, kids, scratch, top, m, b, -1)
+	attachGrouped(boxes, kids, scratch, text, nodes, b, top, m, 0, port.CellsLen(kids), want)
 	port.CellsDrop(scratch, top)
 	return b
 }

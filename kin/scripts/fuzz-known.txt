@@ -10,10 +10,7 @@
 # Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
 # run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason); D1960: a
 # whole render that fails (a limit) is no pass there.
-repro	120463 --units 39 --only links,floats,widows	D2055 hunt (aj): the whole render's two flows differ (D1917's class), 1-page windows unequal; flow 0's page-local fit settles at round 2 with six pinned rows and nothing relaxed, the frame path passes the same state at round 5 having relaxed box 48's widows (rule 3) and settles elsewhere at 6 (a 150 mm right float, widows 5, orphans 3)
-repro	121720 --units 375 --only target-text,floats,breaks,margins,vertical	D2055 hunt (ak): reason 9, a resumed window does not reach its token (an EwLoopRender error, Go and Rust; not traced)
-repro	120751 --units 218 --only footnote-area,footnotes,pfloat,flexgrid	D2055 hunt (al): the WHOLE render's internal error, a layout retreat repeats its own pass (D1952's check): a `display: grid` table row in a tbody with footnotes and page floats
-repro	121320 --units 85 --only named,named-size,leader,breaks,flexgrid	D2055 hunt (al): the same, a `display: grid; break-inside: avoid` table row, a row's `::after` leader and a row on a named page of another size
+repro	121720 --units 375 --only target-text,floats,breaks,margins,vertical	D2055 hunt (ak), traced D2066: a float in a `writing-mode: vertical-rl` box (an orthogonal flow root) gives its paragraph band rows in the page's axes, a two-state cycle pinned (D1069); D1991 marks the pinned paragraph's page no cut, and that page is the window's anchor (the window before cut at the forced break before it): reason 9 (3 units: u0, u195 break-before: page, u197 vertical-rl 40mm with a left float)
 fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
 fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
 fixed	55 --units 271 --only ,	D1956 (c): the last window's trailing margin page (pl-trailing-page, 45)
@@ -44,3 +41,6 @@ fixed	109182 --units 74 --only strings,forms	D2036 (ae): a boxless <span>'s stri
 fixed	100227 --units 193 --only strings,text-transform,forms	D2036 (ag): the same, a later span's empty content(first-letter) read a page early by string(part, start)
 fixed	100336 --units 207 --only bm-labels,slot	D2035 (ah): a bookmark label's target-text(url, before) of its own block-child target; the ::before box is an anonymous block's, which mg-pseudo-child did not look in (block/bm-target-before)
 fixed	90185 --only multicol,pfloat-column	D2053 (90185, the 300 s stage limit): a multicol spine holding column floats balanced all its rest twice a page, `bl-mc-cut` refusing any page float in the document (whole 300+ s, now about a second); only a float still to place in the box that is not a column float refuses (`bl-mc-floats-open`)
+fixed	120751 --units 218 --only footnote-area,footnotes,pfloat,flexgrid	D2065 (al): the white space before a `display: grid` <tr> and the grid in one anonymous cell, ungrouped (boxtree wrap-into); the block walk retreated to the deferred grid for ever (D1952's check)
+fixed	121320 --units 85 --only named,named-size,leader,breaks,flexgrid	D2065 (al): the same, a `display: grid; break-inside: avoid` row
+fixed	120463 --units 39 --only links,floats,widows	D2067 (aj): u38 pushed whole by its widows beside u37's deferred right float on the frame path, probed past that float (rd-push-probe-y, rd-avoid-probe-drops' widow case beside any float); its 12-unit cut: a later paragraph relaxed in the step that pinned an earlier one (rd-bands-step-pages waits as after a relaxation)

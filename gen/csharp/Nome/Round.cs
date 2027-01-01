@@ -8122,6 +8122,18 @@ internal static class Round {
         RdBhCopy(grown, pins);
         return RdBandsCount(@out);
     }
+    internal static int RdDeferredPast(Port.Cells placed, Port.Cells ix, int box, int page) {
+        // D2067: 1 when `box` has a placement and its first is on a page
+        // after `page`.
+        int fp = RdBixFirst(ix, box);
+        if (fp < 0) {
+            return 0;
+        }
+        if (RdFpAt(placed, fp, RdFpPage()) > page) {
+            return 1;
+        }
+        return 0;
+    }
     public static int RdPushProbeY(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells ix, int para, int page) {
         int child = para;
         int pos = 0;
@@ -8153,10 +8165,15 @@ internal static class Round {
             j = k - 1;
             while (j >= 0) {
                 int s = Boxtree.BxKid(boxes, kids, parent, j);
+                // D2067: a float placed first on a page after this one was
+                // deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):
+                // stepped over. Any other float stops the walk, as before.
                 if (RdIsFloat(facts, model, s) == 1) {
-                    return -1;
+                    if (RdDeferredPast(placed, ix, s, page) == 0) {
+                        return -1;
+                    }
                 }
-                if (Adjoin.AfAt(facts, s, Adjoin.AfFlow()) != 1) {
+                if ((RdIsFloat(facts, model, s) == 1) || (Adjoin.AfAt(facts, s, Adjoin.AfFlow()) != 1)) {
                     j -= 1;
                 } else {
                     int plast = RdBixPlacedHi(ix, s) - 1;
@@ -8431,11 +8448,21 @@ internal static class Round {
                     owner = RdPushOwner(placed, boxes, kids, facts, model, ix, para);
                     alone = 1;
                 }
+                // D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS
+                // OWN. A float of an earlier sibling that did not fit the page
+                // before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a
+                // single pass lays the paragraph after it where its full-width
+                // lines fit, on the page before, beside nothing (flow 0's page-
+                // local fit; fuzz 120463's u38 after u37's right float). Read a
+                // round late the frame path broke it beside that float, it moved
+                // whole by its widows and stayed: the same fixpoint D2041 leaves.
+                // So a paragraph pushed by its widows (`alone`) is probed beside
+                // any float; an avoid box keeps D2001's own-float test.
                 if ((owner >= 0) && (pp >= 0)) {
                     int bp = RdBixFirst(ix, owner);
                     if (bp >= 0) {
                         int page = RdFpAt(placed, bp, RdFpPage());
-                        if ((page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((Fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= Port.CellsLen(probed)) || (Port.CellsAt(probed, owner) == 0)) && ((page <= Port.CellsLen(budget)) && (RdHoldsFloatOn(placed, ix, owner, page) == 1)))))))) {
+                        if ((page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((Fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= Port.CellsLen(probed)) || (Port.CellsAt(probed, owner) == 0)) && ((page <= Port.CellsLen(budget)) && ((alone == 1) || (RdHoldsFloatOn(placed, ix, owner, page) == 1))))))))) {
                             int y0 = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, owner, page - 1);
                             int pf = RdFpAt(placed, pp, RdFpFrag());
                             int pw = Fragment.FrAt(frags, pf, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd()));
@@ -8621,6 +8648,22 @@ internal static class Round {
         }
         Port.CellsSet(brk, at + Blocklayout.BlOrphans(), 1);
         Port.CellsSet(brk, at + Blocklayout.BlWidows(), 1);
+        return 1;
+    }
+    internal static int RdRelaxWould(Port.Cells brk, int box) {
+        // D2067: 1 where `rd-relax-rule3` would change `box` (it is in
+        // `brk` and its `orphans` or `widows` is above one), without the
+        // change.
+        if (box < 0) {
+            return 0;
+        }
+        int at = box * Blocklayout.BlStride();
+        if ((at + Blocklayout.BlWidows()) >= Port.CellsLen(brk)) {
+            return 0;
+        }
+        if ((Port.CellsAt(brk, at + Blocklayout.BlOrphans()) <= 1) && (Port.CellsAt(brk, at + Blocklayout.BlWidows()) <= 1)) {
+            return 0;
+        }
         return 1;
     }
     internal static int RdBhFloatCount(Port.Cells a) {
@@ -8843,6 +8886,7 @@ internal static class Round {
         int n = RdBhRounds(hix);
         int relaxedIn = Port.CellsLen(relaxed);
         int lastRelax = -1;
+        int lastPin = -1;
         int found = -1;
         int pinned = 0;
         int j = Port.CellsAt(hix, 0);
@@ -8953,6 +8997,24 @@ internal static class Round {
                                 member = 1;
                             }
                         }
+                        // D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits
+                        // the same way, neither relaxed nor pinned: the pinned
+                        // paragraph's next layout moves it, as a relaxed one's
+                        // does (D1975), so its cycle may be the earlier one's alone.
+                        // A single sequential pass -- flow 0's page-local fit, which
+                        // pins the first and reads the later ones again from the
+                        // pages laid out after it -- relaxes it only if it still
+                        // cycles there (fuzz 120463: flow 0 pins box 25 and box 48
+                        // settles with rule 3; the frame path relaxed 48 in the step
+                        // that pinned 25, and settled elsewhere).
+                        if ((member == 0) && (lastPin >= 0)) {
+                            if (RdPhApart(ph, phx, found, n, lastPin, p) == 0) {
+                                if (RdRelaxWould(brk, p) == 1) {
+                                    member = 1;
+                                    floatsDiffer = 0;
+                                }
+                            }
+                        }
                         if (member == 0) {
                             if (RdRelaxRule3(brk, p) == 1) {
                                 Port.CellsPush(relaxed, p);
@@ -8977,6 +9039,7 @@ internal static class Round {
                     if (floatsDiffer == 1) {
                         int u = 0;
                         pinned += 1;
+                        lastPin = p;
                         while (u < RdBandsCount(union)) {
                             if (RdBhFrame(union, u) == 0) {
                                 RdBhPushRow(union, u, adds);

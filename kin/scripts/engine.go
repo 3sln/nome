@@ -32701,6 +32701,85 @@ func main() {
 			flows("avoid-probe-cost.html"), "rounds 2 pins 0 relaxed 0 equal true")
 	}
 
+	// D2065 (CSS 2.1 9.2.1.1, css-tables-3 2.2.1): AN ANONYMOUS CELL'S
+	// CHILDREN ARE GROUPED. Fuzz 121320 and 120751 (docs/research/data/d2065,
+	// minimized): a `display: grid` <tr> in a <tbody> is no table box, so the
+	// white space before it is kept (stage one) and both go into one
+	// anonymous row and cell (stage two); the cell held that text as lines
+	// AND the grid as a block child, which no block walk is written for, and
+	// the walk deferred the grid and retreated to it for ever: the whole
+	// render stopped on D1952's internal check. Now the white space is an
+	// anonymous block of its own and the documents render.
+	//
+	// D2067 (SPEC 2.2.1, css-break-3 4.4): A CYCLE RELAXES A PARAGRAPH AFTER
+	// ONE IT PINNED ONLY PAST A PAGE THE SAME IN EVERY MEMBER (D1993's test,
+	// for a pin as for a relaxation), AND A PARAGRAPH PUSHED WHOLE BY ITS
+	// WIDOWS IS PROBED PAST A SIBLING FLOAT DEFERRED BEYOND THE PAGE BEFORE.
+	// Fuzz 120463 (`--units 39 --only links,floats,widows`, the bundled
+	// serif, docs/research/data/d2067): pin-then-relax is its 12-unit cut, a
+	// cycle that pins box 25 and, in the same step, relaxed box 48, whose
+	// cycle was 25's (flow 0 pins 25 and 48 settles with rule 3); the 38-unit
+	// push-past-deferred keeps u37, a right float deferred to page 7, and
+	// u38 after it, three lines at full width at page 6's foot on flow 0 and
+	// four beside the float on page 7 on the frame path, whose probe stopped
+	// at the float (`rd-push-probe-y`) and asked for its own (D2042). Main:
+	// both documents' flows differ.
+	if filter == "" || strings.Contains("D2065 an anonymous cell's children are grouped", filter) ||
+		strings.Contains("D2067 a cycle relaxes a paragraph after one it pinned only past a page the same in every member", filter) ||
+		strings.Contains("D2067 a paragraph pushed whole by its widows is probed past a sibling float deferred beyond the page before", filter) {
+		data := func(dir, name string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data", dir, name))
+		}
+		med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+		render := func(name string) string {
+			src, dErr := data("d2065", name)
+			if dErr != nil {
+				return fmt.Sprint("unreadable: ", dErr)
+			}
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			if _, err := e.Render(string(src), med); err != nil {
+				return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+			}
+			return "rendered"
+		}
+		flows := func(name string) string {
+			src, dErr := data("d2067", name)
+			if dErr != nil {
+				return fmt.Sprint("unreadable: ", dErr)
+			}
+			var pdfs [][]byte
+			got := ""
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				e := mustNome(nomeapi.New(cfg))
+				d := mustNome(e.Expand(string(src)))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				pdf, err := e.Render(string(src), med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				pdfs = append(pdfs, pdf)
+			}
+			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D2065 an anonymous cell's children are grouped (fuzz 121320: a break-inside: avoid display: grid row)",
+			render("grid-row-121320.html"), "rendered")
+		check("D2065 an anonymous cell's children are grouped (fuzz 120751: a display: grid row with footnotes and page floats)",
+			render("grid-row-120751.html"), "rendered")
+		check("D2067 a cycle relaxes a paragraph after one it pinned only past a page the same in every member (fuzz 120463, 12 units)",
+			flows("pin-then-relax-120463.html"), "pins 1 relaxed 0 equal true")
+		check("D2067 a paragraph pushed whole by its widows is probed past a sibling float deferred beyond the page before (fuzz 120463, 38 units)",
+			flows("push-past-deferred-120463.html"), "pins 0 relaxed 0 equal true")
+	}
+
 	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED
 	// NAME, so `::\61 fter` is `::after` (D1981 found the whole render
 	// ignoring 20586's `.toc a::\61 fter`). Every row's answer is the plain

@@ -8641,6 +8641,19 @@ func RdBandsMerge(boxes *port.Cells, bands *port.Cells, pins *port.Cells, out *p
 	return RdBandsCount(out)
 }
 
+func rdDeferredPast(placed *port.Cells, ix *port.Cells, box int32, page int32) int32 {
+	// D2067: 1 when `box` has a placement and its first is on a page
+	// after `page`.
+	var fp int32 = RdBixFirst(ix, box)
+	if fp < 0 {
+		return 0
+	}
+	if RdFpAt(placed, fp, RdFpPage()) > page {
+		return 1
+	}
+	return 0
+}
+
 func RdPushProbeY(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, ix *port.Cells, para int32, page int32) int32 {
 	var child int32 = para
 	var pos int32 = 0
@@ -8672,10 +8685,15 @@ func RdPushProbeY(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids
 		j = k - 1
 		for j >= 0 {
 			var s int32 = boxtree.BxKid(boxes, kids, parent, j)
+			// D2067: a float placed first on a page after this one was
+			// deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):
+			// stepped over. Any other float stops the walk, as before.
 			if RdIsFloat(facts, model, s) == 1 {
-				return -1
+				if rdDeferredPast(placed, ix, s, page) == 0 {
+					return -1
+				}
 			}
-			if adjoin.AfAt(facts, s, adjoin.AfFlow()) != 1 {
+			if (RdIsFloat(facts, model, s) == 1) || (adjoin.AfAt(facts, s, adjoin.AfFlow()) != 1) {
 				j -= 1
 			} else {
 				var plast int32 = RdBixPlacedHi(ix, s) - 1
@@ -8961,11 +8979,21 @@ func RdAvoidProbeDrops(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 				owner = rdPushOwner(placed, boxes, kids, facts, model, ix, para)
 				alone = 1
 			}
+			// D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS
+			// OWN. A float of an earlier sibling that did not fit the page
+			// before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a
+			// single pass lays the paragraph after it where its full-width
+			// lines fit, on the page before, beside nothing (flow 0's page-
+			// local fit; fuzz 120463's u38 after u37's right float). Read a
+			// round late the frame path broke it beside that float, it moved
+			// whole by its widows and stayed: the same fixpoint D2041 leaves.
+			// So a paragraph pushed by its widows (`alone`) is probed beside
+			// any float; an avoid box keeps D2001's own-float test.
 			if (owner >= 0) && (pp >= 0) {
 				var bp int32 = RdBixFirst(ix, owner)
 				if bp >= 0 {
 					var page int32 = RdFpAt(placed, bp, RdFpPage())
-					if (page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= int32(len(probedV))) || (probedV[owner] == 0)) && ((page <= int32(len(budgetV))) && (rdHoldsFloatOn(placed, ix, owner, page) == 1))))))) {
+					if (page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= int32(len(probedV))) || (probedV[owner] == 0)) && ((page <= int32(len(budgetV))) && ((alone == 1) || (rdHoldsFloatOn(placed, ix, owner, page) == 1)))))))) {
 						var y0 int32 = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, owner, page-1)
 						var pf int32 = RdFpAt(placed, pp, RdFpFrag())
 						var pw int32 = fragment.FrAt(frags, pf, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
@@ -9164,6 +9192,24 @@ func RdRelaxRule3(brk *port.Cells, box int32) int32 {
 	}
 	brkV[at+blocklayout.BlOrphans()] = 1
 	brkV[at+blocklayout.BlWidows()] = 1
+	return 1
+}
+
+func rdRelaxWould(brk *port.Cells, box int32) int32 {
+	brkV := brk.V
+	// D2067: 1 where `rd-relax-rule3` would change `box` (it is in
+	// `brk` and its `orphans` or `widows` is above one), without the
+	// change.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = box * blocklayout.BlStride()
+	if (at + blocklayout.BlWidows()) >= int32(len(brkV)) {
+		return 0
+	}
+	if (brkV[at+blocklayout.BlOrphans()] <= 1) && (brkV[at+blocklayout.BlWidows()] <= 1) {
+		return 0
+	}
 	return 1
 }
 
@@ -9398,6 +9444,7 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 	var n int32 = RdBhRounds(hix)
 	var relaxedIn int32 = port.CellsLen(relaxed)
 	var lastRelax int32 = -1
+	var lastPin int32 = -1
 	var found int32 = -1
 	var pinned int32 = 0
 	var j int32 = port.CellsAt(hix, 0)
@@ -9508,6 +9555,24 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 							member = 1
 						}
 					}
+					// D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits
+					// the same way, neither relaxed nor pinned: the pinned
+					// paragraph's next layout moves it, as a relaxed one's
+					// does (D1975), so its cycle may be the earlier one's alone.
+					// A single sequential pass -- flow 0's page-local fit, which
+					// pins the first and reads the later ones again from the
+					// pages laid out after it -- relaxes it only if it still
+					// cycles there (fuzz 120463: flow 0 pins box 25 and box 48
+					// settles with rule 3; the frame path relaxed 48 in the step
+					// that pinned 25, and settled elsewhere).
+					if (member == 0) && (lastPin >= 0) {
+						if RdPhApart(ph, phx, found, n, lastPin, p) == 0 {
+							if rdRelaxWould(brk, p) == 1 {
+								member = 1
+								floatsDiffer = 0
+							}
+						}
+					}
 					if member == 0 {
 						if RdRelaxRule3(brk, p) == 1 {
 							port.CellsPush(relaxed, p)
@@ -9532,6 +9597,7 @@ func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hi
 				if floatsDiffer == 1 {
 					var u int32 = 0
 					pinned += 1
+					lastPin = p
 					for u < RdBandsCount(union) {
 						if rdBhFrame(union, u) == 0 {
 							rdBhPushRow(union, u, adds)

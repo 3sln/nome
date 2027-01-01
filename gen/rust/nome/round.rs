@@ -8155,6 +8155,18 @@ pub fn rd_bands_merge(boxes: &mut crate::port::Cells, bands: &mut crate::port::C
     rd_bh_copy(grown, pins);
     return rd_bands_count(out);
 }
+pub(crate) fn rd_deferred_past(placed: &mut crate::port::Cells, ix: &mut crate::port::Cells, r#box: i32, page: i32) -> i32 {
+    // D2067: 1 when `box` has a placement and its first is on a page
+    // after `page`.
+    let fp: i32 = rd_bix_first(ix, r#box);
+    if fp < 0 {
+        return 0;
+    }
+    if rd_fp_at(placed, fp, rd_fp_page()) > page {
+        return 1;
+    }
+    return 0;
+}
 pub fn rd_push_probe_y(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, ix: &mut crate::port::Cells, para: i32, page: i32) -> i32 {
     let mut child: i32 = para;
     let mut pos: i32 = 0;
@@ -8186,10 +8198,15 @@ pub fn rd_push_probe_y(frags: &mut crate::port::Cells, placed: &mut crate::port:
         j = k - 1;
         while j >= 0 {
             let s: i32 = bx_kid(boxes, kids, parent, j);
+            // D2067: a float placed first on a page after this one was
+            // deferred past it and takes no room here (CSS 2.1 9.5.1, P3.13):
+            // stepped over. Any other float stops the walk, as before.
             if rd_is_float(facts, model, s) == 1 {
-                return -1;
+                if rd_deferred_past(placed, ix, s, page) == 0 {
+                    return -1;
+                }
             }
-            if af_at(facts, s, af_flow()) != 1 {
+            if (rd_is_float(facts, model, s) == 1) || (af_at(facts, s, af_flow()) != 1) {
                 j -= 1;
             } else {
                 let plast: i32 = rd_bix_placed_hi(ix, s) - 1;
@@ -8464,11 +8481,21 @@ pub fn rd_avoid_probe_drops(frags: &mut crate::port::Cells, placed: &mut crate::
                 owner = rd_push_owner(placed, boxes, kids, facts, model, ix, para);
                 alone = 1;
             }
+            // D2067: AND THE FLOAT BESIDE SUCH A PARAGRAPH NEED NOT BE ITS
+            // OWN. A float of an earlier sibling that did not fit the page
+            // before is deferred to this one (CSS 2.1 9.5.1, P3.13), and a
+            // single pass lays the paragraph after it where its full-width
+            // lines fit, on the page before, beside nothing (flow 0's page-
+            // local fit; fuzz 120463's u38 after u37's right float). Read a
+            // round late the frame path broke it beside that float, it moved
+            // whole by its widows and stayed: the same fixpoint D2041 leaves.
+            // So a paragraph pushed by its widows (`alone`) is probed beside
+            // any float; an avoid box keeps D2001's own-float test.
             if (owner >= 0) && (pp >= 0) {
                 let bp: i32 = rd_bix_first(ix, owner);
                 if bp >= 0 {
                     let page: i32 = rd_fp_at(placed, bp, rd_fp_page());
-                    if (page > 0) && ((rd_fp_at(placed, bp, rd_fp_block()) == 0) && ((rd_fp_at(placed, pp, rd_fp_page()) == page) && (((rd_bix_placed_hi(ix, owner) - rd_bix_placed_lo(ix, owner)) == 1) && ((fr_is_complete(frags, rd_fp_at(placed, bp, rd_fp_frag())) == 1) && (((owner >= crate::port::cells_len(probed)) || (crate::port::cells_at(probed, owner) == 0)) && ((page <= crate::port::cells_len(budget)) && (rd_holds_float_on(placed, ix, owner, page) == 1))))))) {
+                    if (page > 0) && ((rd_fp_at(placed, bp, rd_fp_block()) == 0) && ((rd_fp_at(placed, pp, rd_fp_page()) == page) && (((rd_bix_placed_hi(ix, owner) - rd_bix_placed_lo(ix, owner)) == 1) && ((fr_is_complete(frags, rd_fp_at(placed, bp, rd_fp_frag())) == 1) && (((owner >= crate::port::cells_len(probed)) || (crate::port::cells_at(probed, owner) == 0)) && ((page <= crate::port::cells_len(budget)) && ((alone == 1) || (rd_holds_float_on(placed, ix, owner, page) == 1)))))))) {
                         let y0: i32 = rd_push_probe_y(frags, placed, boxes, kids, facts, model, ix, owner, page - 1);
                         let pf: i32 = rd_fp_at(placed, pp, rd_fp_frag());
                         let pw: i32 = fr_at(frags, pf, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end()));
@@ -8654,6 +8681,22 @@ pub fn rd_relax_rule3(mut brk: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     crate::port::cells_set(brk, at + bl_orphans(), 1);
     crate::port::cells_set(brk, at + bl_widows(), 1);
+    return 1;
+}
+pub(crate) fn rd_relax_would(brk: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D2067: 1 where `rd-relax-rule3` would change `box` (it is in
+    // `brk` and its `orphans` or `widows` is above one), without the
+    // change.
+    if r#box < 0 {
+        return 0;
+    }
+    let at: i32 = r#box * bl_stride();
+    if (at + bl_widows()) >= crate::port::cells_len(brk) {
+        return 0;
+    }
+    if (crate::port::cells_at(brk, at + bl_orphans()) <= 1) && (crate::port::cells_at(brk, at + bl_widows()) <= 1) {
+        return 0;
+    }
     return 1;
 }
 pub(crate) fn rd_bh_float_count(a: &mut crate::port::Cells) -> i32 {
@@ -8876,6 +8919,7 @@ pub fn rd_bands_step_pages(boxes: &mut crate::port::Cells, bands: &mut crate::po
     let n: i32 = rd_bh_rounds(hix);
     let relaxed_in: i32 = crate::port::cells_len(relaxed);
     let mut last_relax: i32 = -1;
+    let mut last_pin: i32 = -1;
     let mut found: i32 = -1;
     let mut pinned: i32 = 0;
     let mut j: i32 = crate::port::cells_at(hix, 0);
@@ -8986,6 +9030,24 @@ pub fn rd_bands_step_pages(boxes: &mut crate::port::Cells, bands: &mut crate::po
                             member = 1;
                         }
                     }
+                    // D2067: AND A LATER ONE AFTER A PIN THIS STEP MADE waits
+                    // the same way, neither relaxed nor pinned: the pinned
+                    // paragraph's next layout moves it, as a relaxed one's
+                    // does (D1975), so its cycle may be the earlier one's alone.
+                    // A single sequential pass -- flow 0's page-local fit, which
+                    // pins the first and reads the later ones again from the
+                    // pages laid out after it -- relaxes it only if it still
+                    // cycles there (fuzz 120463: flow 0 pins box 25 and box 48
+                    // settles with rule 3; the frame path relaxed 48 in the step
+                    // that pinned 25, and settled elsewhere).
+                    if (member == 0) && (last_pin >= 0) {
+                        if rd_ph_apart(ph, phx, found, n, last_pin, p) == 0 {
+                            if rd_relax_would(brk, p) == 1 {
+                                member = 1;
+                                floats_differ = 0;
+                            }
+                        }
+                    }
                     if member == 0 {
                         if rd_relax_rule3(brk, p) == 1 {
                             crate::port::cells_push(relaxed, p);
@@ -9010,6 +9072,7 @@ pub fn rd_bands_step_pages(boxes: &mut crate::port::Cells, bands: &mut crate::po
                 if floats_differ == 1 {
                     let mut u: i32 = 0;
                     pinned += 1;
+                    last_pin = p;
                     while u < rd_bands_count(union) {
                         if rd_bh_frame(union, u) == 0 {
                             rd_bh_push_row(union, u, adds);
