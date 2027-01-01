@@ -30,7 +30,8 @@ import (
 // whose frames after the first redraw only what changed (VT-105, VT-164),
 // and handed to the encoder in order as the window completes; a window
 // waits for the encoder, so a slow encoder holds the render back and no
-// sequence is ever held whole.
+// sequence is ever held whole. The scene's lock is not held while a
+// picture is with the caller (VT-175), so a callback may call its scene.
 
 // Sequence names a frame sequence: Range is `A..B` (times, `f` frames or
 // marks; either end may be left out; empty is the whole scene, which needs
@@ -115,6 +116,8 @@ func (s *Scene) Encode(seq Sequence, settings map[string]string, enc Encoder, w 
 // alphaDropped notes, once a scene, that an encoder without alpha was given
 // a frame with transparency.
 func (s *Scene) alphaDropped(px []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.alphaNoted {
 		return
 	}
@@ -202,9 +205,13 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 	vtseq.VsRateText(plan, rate)
 	vtseq.VsStartText(plan, start)
 	vtseq.VsDurationText(plan, length)
-	if err := open(StreamInfo{Width: int(w), Height: int(h), Fps: string(rate.V), Start: Time{string(start.V)},
-		Duration: Time{string(length.V)}, Frames: int(count), Pictures: len(pics), DPI: int(dpi),
-		Format: format, Audio: []AudioSegment{}}); err != nil {
+	var err error
+	s.unlocked(func() {
+		err = open(StreamInfo{Width: int(w), Height: int(h), Fps: string(rate.V), Start: Time{string(start.V)},
+			Duration: Time{string(length.V)}, Frames: int(count), Pictures: len(pics), DPI: int(dpi),
+			Format: format, Audio: []AudioSegment{}})
+	})
+	if err != nil {
 		panic(err)
 	}
 
@@ -257,7 +264,8 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 			}
 			f.Index, f.Span, f.Time = p.index, p.span, p.time
 			raws[k] = nil
-			if err := each(f); err != nil {
+			s.unlocked(func() { err = each(f) })
+			if err != nil {
 				panic(err)
 			}
 		}

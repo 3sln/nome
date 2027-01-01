@@ -234,12 +234,13 @@ fi
 # the named error `encoder-failed`, returned and never a panic; a sequence
 # past the `frames` limit is that limit's breach before any frame reaches the
 # encoder; the encoder gets one picture at a time in index order, the spans
-# covering every frame, at four threads too; and the scene encodes the same
-# GIF after the failures and at four threads.
+# covering every frame, at four threads too; the scene encodes the same
+# GIF after the failures and at four threads; and a Frames callback may call
+# its own scene (VT-175: Go's lock was held across the callback, a deadlock).
 if [ -z "$selection" ] || [ "$selection" = encoder ]; then
   run_all encoder
-  agree "a failing encoder is encoder-failed, frames is a limit, pictures arrive serially in order, and the scene is reusable" \
-    "refused:encoder-failed refused:encoder-failed limit:frames serial reused"
+  agree "a failing encoder is encoder-failed, frames is a limit, pictures arrive serially in order, the scene is reusable, and a callback may call its scene" \
+    "refused:encoder-failed refused:encoder-failed limit:frames serial reused reentrant"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # D1914: THE HELD PAGES' STORE GROWS WITHOUT A COPY, on Rust (whose mapped

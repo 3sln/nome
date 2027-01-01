@@ -653,6 +653,35 @@ func encoderScenario() string {
 	} else {
 		out = append(out, "not-reused")
 	}
+	// VT-175: a callback may call its own scene -- a frame and the
+	// diagnostics from inside Frames -- and the sequence goes on.
+	at, _ := nome.ParseTime("0.5s")
+	want, _ := sc.RenderFrame(at, nil)
+	calls, inner := 0, ""
+	done := make(chan error, 1)
+	go func() {
+		done <- sc.Frames(seq, nil, func(nome.Picture) error {
+			calls++
+			if calls == 1 {
+				f, err := sc.RenderFrame(at, nil)
+				inner = fmt.Sprintf("%v %d", err, len(sc.Diagnostics()))
+				if err == nil && !bytes.Equal(f, want) {
+					inner = "another-frame"
+				}
+			}
+			return nil
+		})
+	}()
+	select {
+	case err := <-done:
+		if err == nil && inner == "<nil> 0" && calls > 1 && len(want) > 0 {
+			out = append(out, "reentrant")
+		} else {
+			out = append(out, fmt.Sprintf("not-reentrant(%v %q %d)", err, inner, calls))
+		}
+	case <-time.After(120 * time.Second):
+		out = append(out, "deadlocked")
+	}
 	return strings.Join(out, " ")
 }
 

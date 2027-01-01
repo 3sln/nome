@@ -44,12 +44,20 @@ final class Rasterid {
         return 0;
     }
     public static int riBlob(Port.Cells h, byte[] b) {
+        // `ri-byte` a byte at a time, with the two lanes held in locals
+        // (VT-172: a font's bytes, hashed by every frame of a sequence).
         int n = Port.blobLen(b);
         int i = 0;
+        long a = riU(Port.cellsAt(h, 0));
+        long c = riU(Port.cellsAt(h, 1));
         while (i < n) {
-            riByte(h, Port.blobU8(b, i));
+            long v = (long) Port.blobU8(b, i);
+            a = ((a ^ v) * ((long) 16777619)) & riMask();
+            c = ((c ^ v) * ((long) 1540483477)) & riMask();
             i += 1;
         }
+        Port.cellsSet(h, 0, (int) a);
+        Port.cellsSet(h, 1, (int) c);
         riWord(h, n);
         return 0;
     }

@@ -94,6 +94,20 @@ public class Main {
         if (qw.equals("no-error") && q.order && q.next == q.frames && q.frames == 20 && q.finished == 1) out.add("serial");
         else out.add("not-serial(" + qw + " order=" + q.order + " next=" + q.next + " frames=" + q.frames + " finished=" + q.finished + ")");
         out.add(java.util.Arrays.equals(encodeGif(sc), first) && java.util.Arrays.equals(encodeGif(wide), first) && first.length > 100 ? "reused" : "not-reused");
+        // VT-175: a callback may call its own scene -- a frame and the
+        // diagnostics from inside frames -- and the sequence goes on.
+        Time at = Time.parse("0.5s");
+        byte[] want = sc.renderFrame(at, null);
+        int[] calls = {0};
+        String[] inner = {""};
+        String rw = sinkWord(() -> sc.frames(seq, null, pic -> {
+            if (++calls[0] == 1) {
+                byte[] f = sc.renderFrame(at, null);
+                inner[0] = (java.util.Arrays.equals(f, want) ? "ok " : "another-frame ") + sc.diagnostics().size();
+            }
+        }));
+        out.add(rw.equals("no-error") && inner[0].equals("ok 0") && calls[0] > 1 && want.length > 0 ? "reentrant"
+                : "not-reentrant(" + rw + " " + inner[0] + " " + calls[0] + ")");
         return String.join(" ", out);
     }
 

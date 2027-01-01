@@ -758,6 +758,24 @@ fn encoder_scenario() -> String {
     if r.is_ok() && q.order && q.next == q.frames && q.frames == 20 && q.finished == 1 { out.push("serial".into()); }
     else { out.push(format!("not-serial({:?} order={} next={} frames={} finished={})", r.err().map(|e| e.to_string()), q.order, q.next, q.frames, q.finished)); }
     if gif(&sc) == first && gif(&wide) == first && first.len() > 100 { out.push("reused".into()); } else { out.push("not-reused".into()); }
+    // VT-175: a callback may call its own scene -- a frame and the
+    // diagnostics from inside frames -- and the sequence goes on.
+    let at = nome_api::Time::parse("0.5s").unwrap();
+    let want = sc.render_frame(&at, &none).unwrap_or_default();
+    let (mut calls, mut inner) = (0, String::new());
+    let r = sc.frames(&seq, &none, |_| {
+        calls += 1;
+        if calls == 1 {
+            inner = match sc.render_frame(&at, &none) {
+                Ok(f) if f == want => format!("ok {}", sc.diagnostics().len()),
+                Ok(_) => "another-frame".into(),
+                Err(e) => e.to_string(),
+            };
+        }
+        Ok(())
+    });
+    if r.is_ok() && inner == "ok 0" && calls > 1 && !want.is_empty() { out.push("reentrant".into()); }
+    else { out.push(format!("not-reentrant({:?} {:?} {})", r.err().map(|e| e.to_string()), inner, calls)); }
     out.join(" ")
 }
 

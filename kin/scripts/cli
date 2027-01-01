@@ -620,16 +620,20 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-vt-') as tmp:
     long.write_text('<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"1920x1080","fps":30,"duration":"20s","cues":[]}</script>'
                     '<style>body{margin:0;background:#123}div{position:absolute;top:400px;width:200px;height:200px;background:#fa3;animation:m 20s linear both}'
                     '@keyframes m{from{transform:translateX(0)}to{transform:translateX(1700px)}}</style></head><body><div></div></body></html>')
-    peak = subprocess.run([sys.executable, '-c', 'import resource, subprocess, sys\n'
-                           'r = subprocess.run(sys.argv[1:], capture_output=True)\n'
-                           'm = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss\n'
-                           'print(r.returncode, m * (1 if sys.platform == "darwin" else 1024), r.stderr.decode()[-300:])',
-                           str(binary), str(long), '--raster-backend', 'builtin', '-o', str(app / 'long.mkv'),
-                           '--encoder', 'exec:["sh","-c","wc -c"]'],
-                          capture_output=True, text=True).stdout.split(' ', 2)
-    said = (app / 'long.mkv').read_text().strip() if (app / 'long.mkv').exists() else ''
-    check(peak[0] == '0' and said == str(600 * 1920 * 1080 * 4) and int(peak[1]) < 1536 * 1024 * 1024,
-          f'600 frames at 1080p stream through the encoder in {int(peak[1]) >> 20 if len(peak) > 1 else "?"} MiB, never buffered', ' '.join(peak) + ' ' + said)
+    # VT-172: and at 8 threads, where the chains draw a step of pictures at
+    # once (a mutant that lowers the whole sequence before drawing it peaked
+    # at 10 GB here).
+    for more in ([], ['--threads', '8']):
+        peak = subprocess.run([sys.executable, '-c', 'import resource, subprocess, sys\n'
+                               'r = subprocess.run(sys.argv[1:], capture_output=True)\n'
+                               'm = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss\n'
+                               'print(r.returncode, m * (1 if sys.platform == "darwin" else 1024), r.stderr.decode()[-300:])',
+                               str(binary), str(long), '--raster-backend', 'builtin', '-o', str(app / 'long.mkv'),
+                               '--encoder', 'exec:["sh","-c","wc -c"]', *more],
+                              capture_output=True, text=True).stdout.split(' ', 2)
+        said = (app / 'long.mkv').read_text().strip() if (app / 'long.mkv').exists() else ''
+        check(peak[0] == '0' and said == str(600 * 1920 * 1080 * 4) and int(peak[1]) < 1536 * 1024 * 1024,
+              f'600 frames at 1080p{" at 8 threads" if more else ""} stream through the encoder in {int(peak[1]) >> 20 if len(peak) > 1 else "?"} MiB, never buffered', ' '.join(peak) + ' ' + said)
 
 # --- B26 (D1418): nome migrate --from prince, and --prince-compat -------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:

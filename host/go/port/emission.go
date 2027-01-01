@@ -337,3 +337,12 @@ func FrameHistoryKeep(after *Cells) int32 {
 	h.cells.V, after.V = after.V, h.cells.V[:0]
 	return 1
 }
+
+// @kin:link:form:frame-job-keep: {:template "port.FrameJobKeep({0}, {1}, {2}, {3}, {4})" :import "nome/port" :arity 5}
+//
+// FrameJobKeep is a deferring chain's hand-over of a lowered frame (VT-172).
+// No Go chain defers (its windows draw whole frames in parallel, VT-164), so
+// FrameHistoryTake never answers 2 and this answers 0.
+func FrameJobKeep(head, tape, data, rows, budget *Cells) int32 {
+	return 0
+}

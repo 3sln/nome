@@ -3,10 +3,10 @@
 
 use crate::nome::blur::*;
 use crate::nome::frameformat::*;
+use crate::nome::limits::*;
 use crate::nome::rasterdl::*;
 use crate::nome::rastertape::*;
 use crate::nome::settings::*;
-use crate::nome::surface::*;
 
 pub fn rr_png_page() -> i32 {
     return 1;
@@ -381,21 +381,19 @@ pub fn rr_unit_tape(unit: &mut crate::port::Cells) -> i32 {
 }
 pub(crate) fn rr_answer(out: &mut crate::port::Cells, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     // The backend's answer into the surface: charged as the built-in's
-    // would be (what the backend allocates itself is its own).
+    // would be (what the backend allocates itself is its own). The port
+    // answers each sample clamped to 0..255 and each colour to its
+    // alpha (`raster-backend-draw`), which is what `su-set` would make
+    // of it, so the answer is the surface's samples as they are (VT-172:
+    // a pixel at a time was a third of a vello-cpu sequence frame).
     if crate::port::cells_len(out) != ((w * h) * 4) {
         panic!("{}", "raster-backend-failed: the raster backend answered the wrong number of pixels");
     }
-    su_new_budget(pixels, w, h, budget);
-    let mut py: i32 = 0;
-    while py < h {
-        let mut px: i32 = 0;
-        while px < w {
-            let at: i32 = ((py * w) + px) * 4;
-            su_set(pixels, px, py, crate::port::cells_at(out, at), crate::port::cells_at(out, at + 1), crate::port::cells_at(out, at + 2), crate::port::cells_at(out, at + 3));
-            px += 1;
-        }
-        py += 1;
-    }
+    lk_charge_pixels(budget, w, h);
+    crate::port::cells_drop(pixels, 0);
+    crate::port::cells_push(pixels, w);
+    crate::port::cells_push(pixels, h);
+    crate::port::cells_append(pixels, out, 0, crate::port::cells_len(out));
     return 0;
 }
 pub fn rr_render_frame_drawn(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, unit: i32, index: i32, frame: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells, mut drawn: &mut crate::port::Cells) -> i32 {

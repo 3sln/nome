@@ -1858,17 +1858,55 @@ func efPut32(out *port.Cells, v int32) int32 {
 	return 0
 }
 
-func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells, ids *port.Cells, before *port.Cells) int32 {
+func EfFrameDraw(head *port.Cells, tape *port.Cells, data *port.Cells, rows *port.Cells, budget *port.Cells, faces [][]byte, ids *port.Cells, before *port.Cells, after *port.Cells, pixels *port.Cells, drawn *port.Cells) int32 {
+	headV := head.V
+	// VT-172: a lowered frame (`ef-frame-page`'s job: `head` is [w h
+	// pages dpi bgbase], `tape` the page's shifted tape, `data` and `rows`
+	// its image table, `budget` its own copy of the limits) drawn as the
+	// frame `ids` names after `before` (VT-105): `pixels` the surface,
+	// `drawn` the regions redrawn [count, x0 y0 x1 y1 ...] (-1 all),
+	// `after` the history it leaves. A host that defers the raster
+	// (`frame-history-take` answered 2) calls this on any thread.
+	if rasterroute.RrRenderFrameDrawn(tape, faces, data, rows, headV[4], headV[3], headV[0], headV[1], 0, 0, pixels, budget, rasterroute.RrPngPage(), 1, ids, before, after, drawn) < 0 {
+		panic("kin rasterisation failed for this frame")
+	}
+	return 0
+}
+
+func efFrameRaw(head *port.Cells, pixels *port.Cells, drawn *port.Cells, out *port.Cells) int32 {
+	headV := head.V
+	drawnV := drawn.V
+	// The raw frame: magic `NRF1` (`ef-frame-magic`), width, height,
+	// the page count, the regions redrawn (-1 all, else that many x0 y0
+	// x1 y1), each a little-endian word, then premultiplied RGBA8 rows.
+	var w int32 = headV[0]
+	var h int32 = headV[1]
+	efPut32(out, EfFrameMagic())
+	efPut32(out, w)
+	efPut32(out, h)
+	efPut32(out, headV[2])
+	efPut32(out, drawnV[0])
+	var k int32 = 0
+	for k < (4 * drawnV[0]) {
+		efPut32(out, drawnV[k+1])
+		k += 1
+	}
+	port.CellsAppend(out, pixels, 2, (w*h)*4)
+	return port.CellsLen(out)
+}
+
+func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells, ids *port.Cells, before *port.Cells, chain int32) int32 {
 	// VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
 	// as `ef-raster-pages` lowers it and drawn through the raster port
 	// as the NEXT FRAME OF THE CHAIN the host installed
 	// (`ids` and `before`, what `frame-history-take` answered: the
 	// surface and frame ids and the previous frame's history; VT-105),
-	// so only what changed is redrawn, and the
-	// history it leaves goes back (`frame-history-keep`). `out` is the
-	// raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
-	// page count, the regions redrawn (-1 all, else that many x0 y0 x1
-	// y1), each a little-endian word, then premultiplied RGBA8 rows.
+	// so only what changed is redrawn, and the history it leaves goes
+	// back (`frame-history-keep`); `out` is the raw frame
+	// (`ef-frame-raw`). VT-172: when the chain DEFERS (`chain` 2, what
+	// `frame-history-take` answered) the lowered frame goes to the host
+	// instead (`frame-job-keep`), which draws it with `ef-frame-draw` on
+	// a worker, and `out` stays empty.
 	port.CellsDrop(out, 0)
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
@@ -1899,6 +1937,7 @@ func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var matrix *port.Cells = port.NewCells()
 	var pageBudget *port.Cells = port.NewCells()
 	var pixels *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
 	var after *port.Cells = port.NewCells()
 	var drawn *port.Cells = port.NewCells()
 	var left int32 = emitloop.EpPageGeo(geo, prog, 0, pagectx.PcxGeoAreaLeft())
@@ -1917,21 +1956,18 @@ func efFramePage(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	displaylist.DlPutTransform(shifted, matrix)
 	emitloop.EpCopy(tape, shifted)
 	displaylist.DlPutUntransform(shifted)
-	if rasterroute.RrRenderFrameDrawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, pageBudget, rasterroute.RrPngPage(), 1, ids, before, after, drawn) < 0 {
-		panic("kin rasterisation failed for this frame")
+	port.CellsPush(head, w)
+	port.CellsPush(head, h)
+	port.CellsPush(head, pages)
+	port.CellsPush(head, dpi)
+	port.CellsPush(head, bgbase)
+	if chain == 2 {
+		port.FrameJobKeep(head, shifted, data, rows, pageBudget)
+		return 0
 	}
+	EfFrameDraw(head, shifted, data, rows, pageBudget, faces, ids, before, after, pixels, drawn)
 	port.FrameHistoryKeep(after)
-	efPut32(out, EfFrameMagic())
-	efPut32(out, w)
-	efPut32(out, h)
-	efPut32(out, pages)
-	efPut32(out, port.CellsAt(drawn, 0))
-	var k int32 = 0
-	for k < (4 * port.CellsAt(drawn, 0)) {
-		efPut32(out, port.CellsAt(drawn, k+1))
-		k += 1
-	}
-	port.CellsAppend(out, pixels, 2, (w*h)*4)
+	efFrameRaw(head, pixels, drawn, out)
 	return port.CellsLen(out)
 }
 
@@ -2307,8 +2343,9 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		var ids *port.Cells = port.NewCells()
 		var before *port.Cells = port.NewCells()
 		// VT5: inside a sequence's chain, the raw frame (VT-164).
-		if port.FrameHistoryTake(ids, before) == 1 {
-			return efFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles, ids, before)
+		var chain int32 = port.FrameHistoryTake(ids, before)
+		if chain >= 1 {
+			return efFramePage(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles, ids, before, chain)
 		}
 		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles)
 	}

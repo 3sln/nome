@@ -531,7 +531,20 @@ internal static class Port {
         out_.N = 0;
         if (sample == 1) foreach (var b in dst) CellsPush(out_, b);
         else for (int i = 0; i + 1 < dst.Length; i += 2) CellsPush(out_, dst[i] | dst[i + 1] << 8);
+        ClampAnswer(out_);
         return 0;
+    }
+
+    /// A backend's answer as premultiplied 8-bit samples, as `su-set` would
+    /// make it (VT-172): each sample at most 255, each colour at most its
+    /// pixel's alpha. `rr-answer` takes the answer as the surface's samples.
+    static void ClampAnswer(Cells out_) {
+        var v = out_.V;
+        for (int i = 0; i + 3 < out_.N; i += 4) {
+            int a = System.Math.Min(System.Math.Max(v[i + 3], 0), 255);
+            v[i + 3] = a;
+            for (int k = i; k < i + 3; k++) v[k] = System.Math.Min(System.Math.Min(System.Math.Max(v[k], 0), 255), a);
+        }
     }
 
     // @kin:link:form:raster-backend-note: {:template "Port.RasterBackendNote({0})" :arity 1}
@@ -1574,6 +1587,10 @@ internal static class Port {
         h.Cells.V = v; h.Cells.N = 0;
         return 1;
     }
+
+    // @kin:link:form:frame-job-keep: {:template "Port.FrameJobKeep({0}, {1}, {2}, {3}, {4})" :arity 5}
+    /// A deferring chain's hand-over of a lowered frame (VT-172); no C# chain defers, so 0.
+    public static int FrameJobKeep(Cells head, Cells tape, Cells data, Cells rows, Cells budget) => 0;
 
     // @kin:link:form:frame-history-keep: {:template "Port.FrameHistoryKeep({0})" :arity 1}
     /// The history a frame left moved into the installed chain.

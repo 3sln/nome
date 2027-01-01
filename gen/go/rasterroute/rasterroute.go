@@ -6,11 +6,11 @@ package rasterroute
 import (
 	"nome/blur"
 	"nome/frameformat"
+	"nome/limits"
 	"nome/port"
 	"nome/rasterdl"
 	"nome/rastertape"
 	"nome/settings"
-	"nome/surface"
 )
 
 func RrPngPage() int32 {
@@ -424,23 +424,20 @@ func RrUnitTape(unit *port.Cells) int32 {
 }
 
 func rrAnswer(out *port.Cells, w int32, h int32, pixels *port.Cells, budget *port.Cells) int32 {
-	outV := out.V
 	// The backend's answer into the surface: charged as the built-in's
-	// would be (what the backend allocates itself is its own).
-	if int32(len(outV)) != ((w * h) * 4) {
+	// would be (what the backend allocates itself is its own). The port
+	// answers each sample clamped to 0..255 and each colour to its
+	// alpha (`raster-backend-draw`), which is what `su-set` would make
+	// of it, so the answer is the surface's samples as they are (VT-172:
+	// a pixel at a time was a third of a vello-cpu sequence frame).
+	if port.CellsLen(out) != ((w * h) * 4) {
 		panic("raster-backend-failed: the raster backend answered the wrong number of pixels")
 	}
-	surface.SuNewBudget(pixels, w, h, budget)
-	var py int32 = 0
-	for py < h {
-		var px int32 = 0
-		for px < w {
-			var at int32 = ((py * w) + px) * 4
-			surface.SuSet(pixels, px, py, outV[at], outV[at+1], outV[at+2], outV[at+3])
-			px += 1
-		}
-		py += 1
-	}
+	limits.LkChargePixels(budget, w, h)
+	port.CellsDrop(pixels, 0)
+	port.CellsPush(pixels, w)
+	port.CellsPush(pixels, h)
+	port.CellsAppend(pixels, out, 0, port.CellsLen(out))
 	return 0
 }
 

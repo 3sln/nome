@@ -378,21 +378,19 @@ internal static class Rasterroute {
     }
     internal static int RrAnswer(Port.Cells @out, int w, int h, Port.Cells pixels, Port.Cells budget) {
         // The backend's answer into the surface: charged as the built-in's
-        // would be (what the backend allocates itself is its own).
+        // would be (what the backend allocates itself is its own). The port
+        // answers each sample clamped to 0..255 and each colour to its
+        // alpha (`raster-backend-draw`), which is what `su-set` would make
+        // of it, so the answer is the surface's samples as they are (VT-172:
+        // a pixel at a time was a third of a vello-cpu sequence frame).
         if (Port.CellsLen(@out) != ((w * h) * 4)) {
             throw new System.ArgumentException("raster-backend-failed: the raster backend answered the wrong number of pixels");
         }
-        Surface.SuNewBudget(pixels, w, h, budget);
-        int py = 0;
-        while (py < h) {
-            int px = 0;
-            while (px < w) {
-                int at = ((py * w) + px) * 4;
-                Surface.SuSet(pixels, px, py, Port.CellsAt(@out, at), Port.CellsAt(@out, at + 1), Port.CellsAt(@out, at + 2), Port.CellsAt(@out, at + 3));
-                px += 1;
-            }
-            py += 1;
-        }
+        Limits.LkChargePixels(budget, w, h);
+        Port.CellsDrop(pixels, 0);
+        Port.CellsPush(pixels, w);
+        Port.CellsPush(pixels, h);
+        Port.CellsAppend(pixels, @out, 0, Port.CellsLen(@out));
         return 0;
     }
     public static int RrRenderFrameDrawn(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget, int unit, int index, Port.Cells frame, Port.Cells before, Port.Cells after, Port.Cells drawn) {

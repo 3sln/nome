@@ -2140,6 +2140,11 @@ impl Engine {
         port::EngineInstall::enter(self.id, &self.installed_settings, &self.installed_limits, self.hyph, &self.cfg.executor, &self.cfg.raster)
     }
 
+    /// `scope`, under a run of the backend the caller keeps (VT-172).
+    fn scope_kept(&self, run: Option<&std::sync::Arc<port::RasterRun>>) -> port::EngineInstall {
+        port::EngineInstall::enter_kept(self.id, &self.installed_settings, &self.installed_limits, self.hyph, &self.cfg.executor, &self.cfg.raster, run)
+    }
+
     /// The limit this engine's calls run under, for a harness (D1495): read
     /// inside the scope, so what the config said and not what the thread holds.
     #[allow(dead_code)]
@@ -9360,14 +9365,32 @@ fn frame_format(name: &str) -> Option<FrameFormat> {
         reference_white: w[6].parse().unwrap_or(203), peak: w[7].parse().unwrap_or(0) })
 }
 
+/// A drawn picture: its index, span and time, its pixels (premultiplied
+/// RGBA8) and damage.
+type Drawn = (usize, usize, Time, Vec<u8>, Option<Vec<RasterRect>>);
+
 /// A sequence planned but not yet drawn (`Scene::sequence`): the stream
 /// information and, picture by picture, `next_picture`.
+///
+/// VT-172: THE PICTURES ARE DRAWN A STEP AT A TIME, one picture a chain.
+/// A step lowers its pictures on the calling thread (the engine is the
+/// thread's), each inside a chain that DEFERS, so the emission hands the
+/// lowered frame over (`frame-job-keep`) instead of drawing it; then the
+/// chains draw their frames through the engine's executor at once
+/// (`ef-frame-draw`, a unit a chain), each as the next frame of its own
+/// history. Chain j draws pictures j, j+n, j+2n, ... of n chains, so it
+/// redraws what changed over n frames; at one chain that is the picture
+/// before. The bytes are the same at every chain count.
 pub struct SequencePlan {
     se: Rc<SceneEngine>,
     info: StreamInfo,
     pictures: Vec<(usize, usize, i32, Time)>,
     next: usize,
-    history: port::FrameHistory,
+    chains: Vec<port::FrameHistory>,
+    ready: std::collections::VecDeque<Drawn>,
+    /// The backend's session for the whole sequence (VT-104), closed with
+    /// the plan.
+    run: Option<std::sync::Arc<port::RasterRun>>,
 }
 
 impl SequencePlan {
@@ -9377,33 +9400,26 @@ impl SequencePlan {
     /// Steps back over the last picture, so `next_picture` draws it again
     /// (the Wasm binding's deferring resolver, as `FrameBatch::again`), on a
     /// fresh chain: the redrawn frame must not follow its own first draw.
+    /// The Wasm module's plan has one chain, so the last picture is the
+    /// last step's.
     pub(crate) fn again(&mut self) {
         if self.next > 0 {
             self.next -= 1;
-            let surface = self.history.surface + 1;
-            self.history = port::FrameHistory::new(surface);
+            self.ready.clear();
+            let n = self.chains.len() as u64;
+            for h in self.chains.iter_mut() {
+                let mut fresh = port::FrameHistory::new(h.surface + n);
+                fresh.defer = true;
+                *h = fresh;
+            }
         }
     }
 }
 
-/// A raw frame's parts: its regions (None: all) and where its pixels start.
-fn parse_raw_frame(raw: &[u8], w: u32, h: u32) -> (Option<Vec<RasterRect>>, usize) {
-    let le = |at: usize| i32::from_le_bytes([raw[at], raw[at + 1], raw[at + 2], raw[at + 3]]);
-    if raw.len() < 20 || le(0) != crate::nome::emitfile::ef_frame_magic() {
-        panic!("internal: a sequence frame is not a raw frame");
+impl Drop for SequencePlan {
+    fn drop(&mut self) {
+        if let Some(r) = &self.run { r.close(); }
     }
-    if le(4) as u32 != w || le(8) as u32 != h {
-        panic!("internal: a sequence frame is {}x{}, not the planned {w}x{h}", le(4), le(8));
-    }
-    let regions = le(16);
-    let mut at = 20;
-    if regions < 0 { return (None, at); }
-    let mut d = Vec::new();
-    for _ in 0..regions {
-        d.push(RasterRect { x0: le(at), y0: le(at + 4), x1: le(at + 8), y1: le(at + 12) });
-        at += 16;
-    }
-    (Some(d), at)
 }
 
 impl Scene {
@@ -9462,8 +9478,21 @@ impl Scene {
             let info = StreamInfo { width: w as u32, height: h as u32, fps: String::from_utf8_lossy(&rate).into_owned(),
                 start: text(start), duration: text(length), frames: count as usize, pictures: pictures.len(), dpi,
                 format, audio: Vec::new() };
+            // THE CHAINS: one when the config is serial, else a window's
+            // worth (`vs-window`: `frame-window-bytes` over the frame's
+            // size, at most 16) up to the machine's parallelism.
+            let window = crate::nome::vtseq::vs_window(w, h).max(1) as usize;
+            let chains = if port::THREADS_AVAILABLE && (se.e.cfg.executor.is_some() || port::tasks_parallel()) {
+                window.min(std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1))
+            } else { 1 };
+            let chains = (0..chains).map(|j| {
+                let mut h = port::FrameHistory::new(j as u64 + 1);
+                h.defer = true;
+                h
+            }).collect();
             drop(_scope);
-            SequencePlan { se, info, pictures, next: 0, history: port::FrameHistory::new(1) }
+            let run = port::raster_run(&se.e.cfg.raster);
+            SequencePlan { se, info, pictures, next: 0, chains, ready: std::collections::VecDeque::new(), run }
         })
     }
 
@@ -9472,40 +9501,92 @@ impl Scene {
     pub fn next_picture(&self, p: &mut SequencePlan)
         -> std::result::Result<Option<(usize, usize, Time, Vec<u8>, Option<Vec<RasterRect>>)>, Error> {
         self.refused()?;
-        guarded(|| {
-            if p.next >= p.pictures.len() { return None; }
-            let (index, span, count, at) = p.pictures[p.next].clone();
+        if let Some(d) = p.ready.pop_front() { return Ok(Some(d)); }
+        if p.next >= p.pictures.len() { return Ok(None); }
+        guarded(|| self.sequence_step(p))?;
+        Ok(p.ready.pop_front())
+    }
+
+    /// One step of `p` (see `SequencePlan`): a picture a chain, lowered here
+    /// and drawn by the executor, into `p.ready` in index order.
+    fn sequence_step(&self, p: &mut SequencePlan) {
+        let units = p.chains.len().min(p.pictures.len() - p.next);
+        let se = p.se.clone();
+        let e = &se.e;
+        let _scope = e.scope_kept(p.run.as_ref());
+        let mut jobs: Vec<std::sync::Mutex<(port::FrameJob, Vec<std::borrow::Cow<'static, [u8]>>)>> = Vec::with_capacity(units);
+        {
             let mut g = self.lock();
-            let se = p.se.clone();
-            let e = &se.e;
-            let _scope = e.scope();
-            p.history.frame += 1;
-            let _history = port::HistoryScope::enter(&mut p.history);
-            let mut tb = g.state_at(self, count);
-            let fixed = dom::node_count(&mut tb.nodes);
-            tb.anim = Some(self.run(&mut g, &se, count, &at, fixed, false));
-            let mut d = e.expand_built_with(tb, self.prepended, GenMemo::default());
-            if d.anim.as_ref().map_or(false, |r| r.missing) {
-                panic!("internal: a sequence frame's animation ledger was not planned");
+            for k in 0..units {
+                let (_, _, count, at) = p.pictures[p.next + k].clone();
+                let h = &mut p.chains[k];
+                h.frame += 1;
+                let _history = port::HistoryScope::enter(h);
+                let mut tb = g.state_at(self, count);
+                let fixed = dom::node_count(&mut tb.nodes);
+                tb.anim = Some(self.run(&mut g, &se, count, &at, fixed, false));
+                let mut d = e.expand_built_with(tb, self.prepended, GenMemo::default());
+                if d.anim.as_ref().map_or(false, |r| r.missing) {
+                    panic!("internal: a sequence frame's animation ledger was not planned");
+                }
+                d.render_owned = true;
+                d.resolve_unguarded(e);
+                let mut pr = e.project_unguarded(&mut d, se.m);
+                e.emit_unguarded(&mut pr, &mut d);
+                drop(_history);
+                let Some(job) = p.chains[k].job.take() else { panic!("internal: a sequence frame is not a raw frame") };
+                if port::cells_at(&job.head, 2) > 1 && !g.overflowed {
+                    g.overflowed = true;
+                    let mut line = Vec::new();
+                    crate::nome::morph::vt_overflow(at.text.as_bytes(), &mut line);
+                    g.diags.extend(parse_diagnostics(&line));
+                }
+                // THE FACES THE FRAME'S TAPE NAMES, in emission's order,
+                // moved out of the document, which goes now.
+                let faces = std::mem::take(&mut d.faces).into_iter().chain(std::mem::take(&mut d.derived))
+                    .map(|f| f.sfnt).collect();
+                jobs.push(std::sync::Mutex::new((job, faces)));
             }
-            d.render_owned = true;
-            d.resolve_unguarded(e);
-            let mut pr = e.project_unguarded(&mut d, se.m);
-            let mut out = e.emit_unguarded(&mut pr, &mut d);
-            drop(_history);
-            if out.len() >= 16 && i32::from_le_bytes([out[12], out[13], out[14], out[15]]) > 1 && !g.overflowed {
-                g.overflowed = true;
-                let mut line = Vec::new();
-                crate::nome::morph::vt_overflow(at.text.as_bytes(), &mut line);
-                g.diags.extend(parse_diagnostics(&line));
+        }
+        let (w, h) = (p.info.width as usize, p.info.height as usize);
+        let chains: Vec<std::sync::Mutex<&mut port::FrameHistory>> =
+            p.chains[..units].iter_mut().map(std::sync::Mutex::new).collect();
+        let slots: Vec<std::sync::Mutex<Option<(Vec<u8>, Option<Vec<RasterRect>>)>>> =
+            (0..units).map(|_| std::sync::Mutex::new(None)).collect();
+        port::par_for(units, &|k| {
+            let mut chain = chains[k].lock().unwrap_or_else(|p| p.into_inner());
+            let mut job = jobs[k].lock().unwrap_or_else(|p| p.into_inner());
+            let (job, faces) = &mut *job;
+            let faces: Vec<&[u8]> = faces.iter().map(|f| &f[..]).collect();
+            let mut ids = chain.ids();
+            let mut before = std::mem::take(&mut chain.cells);
+            let (mut after, mut pixels, mut drawn) = (port::Cells::new(), port::Cells::new(), port::Cells::new());
+            crate::nome::emitfile::ef_frame_draw(&mut job.head, &mut job.tape, &mut job.data, &mut job.rows, &mut job.budget,
+                &faces, &mut ids, &mut before, &mut after, &mut pixels, &mut drawn);
+            chain.cells = after;
+            let (fw, fh) = (port::cells_at(&job.head, 0) as usize, port::cells_at(&job.head, 1) as usize);
+            if fw != w || fh != h {
+                panic!("internal: a sequence frame is {fw}x{fh}, not the planned {w}x{h}");
             }
-            let (damage, from) = parse_raw_frame(&out, p.info.width, p.info.height);
-            let damage = if p.next == 0 { None } else { damage };
-            out.drain(..from);
-            out.truncate((p.info.width * p.info.height * 4) as usize);
-            p.next += 1;
-            Some((index, span, at, out, damage))
-        })
+            *job = port::FrameJob::default();
+            let bytes = port::cells_bytes(&pixels, 2, w * h * 4);
+            let regions = port::cells_at(&drawn, 0);
+            let damage = (regions >= 0).then(|| (0..regions as usize).map(|r| {
+                let v = |o: usize| port::cells_at(&drawn, (1 + r * 4 + o) as i32);
+                RasterRect { x0: v(0), y0: v(1), x1: v(2), y1: v(3) }
+            }).collect());
+            *slots[k].lock().unwrap_or_else(|p| p.into_inner()) = Some((bytes, damage));
+        });
+        let serial = p.chains.len() == 1;
+        for (k, slot) in slots.into_iter().enumerate() {
+            let (bytes, damage) = slot.into_inner().unwrap_or_else(|p| p.into_inner()).expect("a drawn picture");
+            let (index, span, _, at) = p.pictures[p.next + k].clone();
+            // A CHAIN'S DAMAGE is against its own previous frame, which is
+            // the picture before only when there is one chain.
+            let damage = if serial && p.next + k > 0 { damage } else { None };
+            p.ready.push_back((index, span, at, bytes, damage));
+        }
+        p.next += units;
     }
 
     /// Renders `seq` and gives each picture to `each`, in order; an error

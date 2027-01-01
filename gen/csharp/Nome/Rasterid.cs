@@ -44,12 +44,20 @@ internal static class Rasterid {
         return 0;
     }
     public static int RiBlob(Port.Cells h, byte[] b) {
+        // `ri-byte` a byte at a time, with the two lanes held in locals
+        // (VT-172: a font's bytes, hashed by every frame of a sequence).
         int n = Port.BlobLen(b);
         int i = 0;
+        long a = RiU(Port.CellsAt(h, 0));
+        long c = RiU(Port.CellsAt(h, 1));
         while (i < n) {
-            RiByte(h, Port.BlobU8(b, i));
+            long v = (long) Port.BlobU8(b, i);
+            a = ((a ^ v) * ((long) 16777619)) & RiMask();
+            c = ((c ^ v) * ((long) 1540483477)) & RiMask();
             i += 1;
         }
+        Port.CellsSet(h, 0, (int) a);
+        Port.CellsSet(h, 1, (int) c);
         RiWord(h, n);
         return 0;
     }

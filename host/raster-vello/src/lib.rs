@@ -34,7 +34,7 @@ mod gpu;
 
 pub use cpu::{default_threads, VelloCpu};
 #[cfg(feature = "gpu")]
-pub use gpu::{GpuInfo, VelloGpu};
+pub use gpu::{GpuInfo, Report, VelloGpu};
 
 use tape::R;
 
@@ -107,7 +107,7 @@ enum Choice {
 pub struct Auto {
     threads: u16,
     probe: fn() -> Result<Option<Probed>, String>,
-    on_choice: Option<Box<dyn Fn(&str) + Send + Sync>>,
+    on_choice: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
     choice: std::sync::OnceLock<Choice>,
 }
 
@@ -141,7 +141,7 @@ impl Auto {
     /// `threads` for vello-cpu when it is chosen; `probe` is usually
     /// [`default_probe`].
     pub fn new(threads: u16, probe: fn() -> Result<Option<Probed>, String>, on_choice: Option<Box<dyn Fn(&str) + Send + Sync>>) -> Auto {
-        Auto { threads, probe, on_choice, choice: std::sync::OnceLock::new() }
+        Auto { threads, probe, on_choice: on_choice.map(std::sync::Arc::from), choice: std::sync::OnceLock::new() }
     }
 
     fn choice(&self) -> &Choice {
@@ -155,7 +155,11 @@ impl Auto {
                 Ok(Ok(Some(p))) => {
                     if auto_takes(&p) {
                         #[cfg(feature = "gpu")]
-                        { let why = p.gpu.info().describe(); Choice::Gpu(std::sync::Arc::new(p.gpu), why) }
+                        {
+                            // VT-174: the GPU's fallback units are heard where the choice is.
+                            let why = p.gpu.info().describe();
+                            Choice::Gpu(std::sync::Arc::new(p.gpu.reporting(self.on_choice.clone()).cpu_threads(self.threads)), why)
+                        }
                         #[cfg(not(feature = "gpu"))]
                         { unreachable!() }
                     } else {

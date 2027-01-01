@@ -186,10 +186,12 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
           df -h /
 
-      - name: Install PDF tools, Python and determinism locales
+      # `webp` is libwebp's tools: `bb webp` reads its reference pixels from
+      # `dwebp` and has no fallback (it failed "exec: dwebp not found" here).
+      - name: Install PDF tools, WebP tools, Python and determinism locales
         run: |
           sudo apt-get update
-          sudo apt-get install -y locales poppler-utils qpdf python3
+          sudo apt-get install -y locales poppler-utils qpdf python3 webp
           sudo sed -i -e 's/^# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' \
             -e 's/^# tr_TR ISO-8859-9/tr_TR ISO-8859-9/' /etc/locale.gen
           sudo locale-gen

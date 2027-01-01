@@ -1033,6 +1033,15 @@ impl EngineInstall {
     /// Puts this engine's installs in force on the thread unless they are.
     pub(crate) fn enter(id: u64, settings: &[(i32, i32)], limits: &[(i32, i32)], hyphenation: &'static [u8],
                  executor: &Option<std::sync::Arc<dyn Executor>>, raster: &Option<RasterInstall>) -> EngineInstall {
+        Self::enter_kept(id, settings, limits, hyphenation, executor, raster, None)
+    }
+
+    /// `enter`, with the render's run of the backend `kept` by the caller when
+    /// it is given (VT-172: a scene's sequence keeps one session across its
+    /// frames, VT-104's hook), which the guard installs and does not close.
+    pub(crate) fn enter_kept(id: u64, settings: &[(i32, i32)], limits: &[(i32, i32)], hyphenation: &'static [u8],
+                 executor: &Option<std::sync::Arc<dyn Executor>>, raster: &Option<RasterInstall>,
+                 kept: Option<&std::sync::Arc<RasterRun>>) -> EngineInstall {
         if ENGINE_ID.with(|c| c.get()) == id { return EngineInstall(None); }
         let was_id = ENGINE_ID.with(|c| c.replace(id));
         let settings: std::collections::HashMap<i32, i32> = settings.iter().copied().collect();
@@ -1048,9 +1057,15 @@ impl EngineInstall {
         let was_exec = install_executor(executor.clone());
         // VT-104: the render's own run of the backend -- the config's, or the
         // gates' poke -- whose session ends with it.
-        let run = raster.clone().or_else(env_raster_install).map(|i| std::sync::Arc::new(RasterRun::new(i)));
-        let was_raster = install_raster(run.clone());
-        EngineInstall(Some((was_id, was, was_exec, was_raster, run)))
+        let (run, closes) = match kept {
+            Some(k) => (Some(k.clone()), None),
+            None => {
+                let run = raster_run(raster);
+                (run.clone(), run)
+            }
+        };
+        let was_raster = install_raster(run);
+        EngineInstall(Some((was_id, was, was_exec, was_raster, closes)))
     }
 }
 
@@ -1577,6 +1592,11 @@ struct RasterRunState {
     defined: std::collections::HashSet<u64>,
 }
 
+/// A render's run of the backend: the config's, or the gates' poke (VT-104).
+pub(crate) fn raster_run(raster: &Option<RasterInstall>) -> Option<std::sync::Arc<RasterRun>> {
+    raster.clone().or_else(env_raster_install).map(|i| std::sync::Arc::new(RasterRun::new(i)))
+}
+
 /// A render's use of a backend (VT-104): the session, opened at its first
 /// unit and closed when the render ends, and the ids it holds.
 pub struct RasterRun {
@@ -1784,8 +1804,23 @@ pub fn raster_backend_draw(unit: &Cells, out: &mut Cells) -> i32 {
     if let Err(e) = got { raster_backend_failed(r.install.backend.name(), w, h, &e) }
     out.v.clear();
     buf_reserve(&mut out.v, n);
-    if sample == 1 { out.v.extend(dst.iter().map(|&b| b as i32)); }
-    else { out.v.extend(dst.chunks_exact(2).map(|p| (p[0] as i32) | ((p[1] as i32) << 8))); }
+    // VT-172: premultiplied 8-bit samples as `su-set` would make them (each
+    // at most 255, each colour at most its alpha), which `rr-answer` takes as
+    // the surface's samples.
+    let mut px: Vec<i32> = Vec::with_capacity(n);
+    if sample == 1 {
+        for p in dst.chunks_exact(4) {
+            let a = p[3] as i32;
+            px.extend_from_slice(&[(p[0] as i32).min(a), (p[1] as i32).min(a), (p[2] as i32).min(a), a]);
+        }
+    } else {
+        let s = |p: &[u8]| ((p[0] as i32) | ((p[1] as i32) << 8)).min(255);
+        for p in dst.chunks_exact(8) {
+            let a = s(&p[6..8]);
+            px.extend_from_slice(&[s(&p[0..2]).min(a), s(&p[2..4]).min(a), s(&p[4..6]).min(a), a]);
+        }
+    }
+    out.v.extend_from_slice(&px);
     0
 }
 
@@ -2249,6 +2284,11 @@ pub fn assert_no_throw<F: FnOnce()>(name: &str, f: F) {
     }
 }
 
+/// `n` cells of `c` from `at`, a byte each (the low eight bits).
+pub fn cells_bytes(c: &Cells, at: usize, n: usize) -> Vec<u8> {
+    c.v[at..at + n].iter().map(|&v| v as u8).collect()
+}
+
 /// A `Cells` of BYTE VALUES as a `Blob`. The Go half's comment is the
 /// argument: a law that asks a module to FIND a name it read out a byte at a
 /// time needs the bytes back as the type the lookup takes.
@@ -2618,15 +2658,39 @@ pub fn held_get(k: i32, dst: &mut Cells) -> i32 {
 // (its item keys and pixels), which the next frame redraws from only where
 // the two differ. Installed on the thread for one frame's emission.
 
-/// One chain of a scene's frames; `frame` is the id of the next one.
+/// One chain of a scene's frames; `frame` is the id of the next one. A chain
+/// that DEFERS (VT-172) takes the lowered frame (`job`) instead of having it
+/// drawn in the emission: the host draws it later, on any thread, with
+/// `ef-frame-draw`, and the history stays in `cells` meanwhile.
 pub struct FrameHistory {
     pub surface: u64,
     pub frame: u64,
-    cells: Cells,
+    pub cells: Cells,
+    pub defer: bool,
+    pub job: Option<FrameJob>,
+}
+
+/// A lowered sequence frame (`ef-frame-page`'s `frame-job-keep`): [w h pages
+/// dpi bgbase], the page's tape, its image data and rows, its budget.
+#[derive(Default)]
+pub struct FrameJob {
+    pub head: Cells,
+    pub tape: Cells,
+    pub data: Cells,
+    pub rows: Cells,
+    pub budget: Cells,
 }
 
 impl FrameHistory {
-    pub fn new(surface: u64) -> FrameHistory { FrameHistory { surface, frame: 0, cells: Cells::new() } }
+    pub fn new(surface: u64) -> FrameHistory { FrameHistory { surface, frame: 0, cells: Cells::new(), defer: false, job: None } }
+    /// [surface hi, lo, frame hi, lo], what `frame-history-take` answers.
+    pub fn ids(&self) -> Cells {
+        let mut ids = Cells::new();
+        for v in [(self.surface >> 32) as u32, self.surface as u32, (self.frame >> 32) as u32, self.frame as u32] {
+            cells_push(&mut ids, v as i32);
+        }
+        ids
+    }
 }
 
 thread_local! {
@@ -2655,16 +2719,29 @@ fn history_mut<R>(f: impl FnOnce(Option<&mut FrameHistory>) -> R) -> R {
 // @kin:link:form:frame-history-take: {:template "crate::port::frame_history_take({0}, {1})" :arity 2}
 /// The installed chain's [surface hi, lo, frame hi, lo] into `ids`, and the
 /// previous frame's history moved into `before`. 1, or 0 with no chain.
+/// A chain that defers answers 2 and keeps its history: the frame is only
+/// lowered, and handed over with `frame-job-keep`.
 pub fn frame_history_take(ids: &mut Cells, before: &mut Cells) -> i32 {
     cells_drop(ids, 0);
     history_mut(|h| {
         let Some(h) = h else { return 0 };
-        cells_push(ids, (h.surface >> 32) as u32 as i32);
-        cells_push(ids, h.surface as u32 as i32);
-        cells_push(ids, (h.frame >> 32) as u32 as i32);
-        cells_push(ids, h.frame as u32 as i32);
+        *ids = h.ids();
+        if h.defer { return 2; }
         std::mem::swap(&mut before.v, &mut h.cells.v);
         cells_drop(&mut h.cells, 0);
+        1
+    })
+}
+
+// @kin:link:form:frame-job-keep: {:template "crate::port::frame_job_keep({0}, {1}, {2}, {3}, {4})" :arity 5}
+/// A deferring chain's lowered frame moved into it (VT-172). 1, or 0 when
+/// the installed chain does not defer.
+pub fn frame_job_keep(head: &mut Cells, tape: &mut Cells, data: &mut Cells, rows: &mut Cells, budget: &mut Cells) -> i32 {
+    history_mut(|h| {
+        let Some(h) = h else { return 0 };
+        if !h.defer { return 0; }
+        h.job = Some(FrameJob { head: std::mem::take(head), tape: std::mem::take(tape), data: std::mem::take(data),
+                                rows: std::mem::take(rows), budget: std::mem::take(budget) });
         1
     })
 }

@@ -97,6 +97,19 @@ static string EncoderScenario() {
     if (qw == "no-error" && q.Order && q.Next == q.Frames && q.Frames == 20 && q.Finished == 1) output.Add("serial");
     else output.Add($"not-serial({qw} order={q.Order} next={q.Next} frames={q.Frames} finished={q.Finished})");
     output.Add(System.Linq.Enumerable.SequenceEqual(gif(sc), first) && System.Linq.Enumerable.SequenceEqual(gif(wide), first) && first.Length > 100 ? "reused" : "not-reused");
+    // VT-175: a callback may call its own scene -- a frame and the
+    // diagnostics from inside Frames -- and the sequence goes on.
+    var at = Nome.Time.Parse("0.5s");
+    var want = sc.RenderFrame(at, null);
+    int calls = 0;
+    string inner = "";
+    var rw = word(() => sc.Frames(seq, null, pic => {
+        if (++calls == 1) {
+            var f = sc.RenderFrame(at, null);
+            inner = (System.Linq.Enumerable.SequenceEqual(f, want) ? "ok " : "another-frame ") + sc.Diagnostics().Count;
+        }
+    }));
+    output.Add(rw == "no-error" && inner == "ok 0" && calls > 1 && want.Length > 0 ? "reentrant" : $"not-reentrant({rw} {inner} {calls})");
     return string.Join(" ", output);
 }
 

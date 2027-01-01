@@ -41,12 +41,20 @@ pub fn ri_words(mut h: &mut crate::port::Cells, c: &mut crate::port::Cells, from
     return 0;
 }
 pub fn ri_blob(mut h: &mut crate::port::Cells, b: &[u8]) -> i32 {
+    // `ri-byte` a byte at a time, with the two lanes held in locals
+    // (VT-172: a font's bytes, hashed by every frame of a sequence).
     let n: i32 = crate::port::blob_len(b);
     let mut i: i32 = 0;
+    let mut a: i64 = ri_u(crate::port::cells_at(h, 0));
+    let mut c: i64 = ri_u(crate::port::cells_at(h, 1));
     while i < n {
-        ri_byte(h, crate::port::blob_u8(b, i));
+        let v: i64 = crate::port::blob_u8(b, i) as i64;
+        a = ((a ^ v) * (16777619 as i64)) & ri_mask();
+        c = ((c ^ v) * (1540483477 as i64)) & ri_mask();
         i += 1;
     }
+    crate::port::cells_set(h, 0, a as i32);
+    crate::port::cells_set(h, 1, c as i32);
     ri_word(h, n);
     return 0;
 }

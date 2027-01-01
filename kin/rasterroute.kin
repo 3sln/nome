@@ -52,7 +52,7 @@
             [nome.frameformat :refer [ff-display ff-filter ff-fields]]
             [nome.settings :refer [sk-of sk-quality sk-quality-review]]
             [nome.blur :refer [bu-blur]]
-            [nome.surface :refer [su-new-budget su-set]]
+            [nome.limits :refer [lk-charge-pixels]]
             [kin.lang :refer [defdata defn return let set while if do comment panic + - * quot rem
                               < > <= >= == != and or bit-and bit-or bit-xor]]))
 
@@ -303,19 +303,18 @@
 
 (defn ^I32 rr-answer [^Cells out ^I32 w ^I32 h ^:mut ^Cells pixels ^:mut ^Cells budget]
   (comment "The backend's answer into the surface: charged as the built-in's")
-  (comment "would be (what the backend allocates itself is its own).")
+  (comment "would be (what the backend allocates itself is its own). The port")
+  (comment "answers each sample clamped to 0..255 and each colour to its")
+  (comment "alpha (`raster-backend-draw`), which is what `su-set` would make")
+  (comment "of it, so the answer is the surface's samples as they are (VT-172:")
+  (comment "a pixel at a time was a third of a vello-cpu sequence frame).")
   (if (!= (cells-len out) (* (* w h) 4))
     (panic "raster-backend-failed: the raster backend answered the wrong number of pixels"))
-  (su-new-budget pixels w h budget)
-  (let [^:mut ^I32 py 0]
-    (while (< py h)
-      (let [^:mut ^I32 px 0]
-        (while (< px w)
-          (let [^I32 at (* (+ (* py w) px) 4)]
-            (su-set pixels px py (cells-at out at) (cells-at out (+ at 1)) (cells-at out (+ at 2))
-                    (cells-at out (+ at 3)))
-            (set px (+ px 1))))
-        (set py (+ py 1)))))
+  (lk-charge-pixels budget w h)
+  (cells-drop pixels 0)
+  (cells-push pixels w)
+  (cells-push pixels h)
+  (cells-append pixels out 0 (cells-len out))
   (return 0))
 
 (defn ^:pub ^I32 rr-render-frame-drawn [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase

@@ -563,7 +563,20 @@ final class Port {
         out.n = 0;
         if (sample == 1) for (byte b : dst) cellsPush(out, b & 255);
         else for (int i = 0; i + 1 < dst.length; i += 2) cellsPush(out, (dst[i] & 255) | (dst[i + 1] & 255) << 8);
+        clampAnswer(out);
         return 0;
+    }
+
+    /** A backend's answer as premultiplied 8-bit samples, as `su-set` would
+     *  make it (VT-172): each sample at most 255, each colour at most its
+     *  pixel's alpha. `rr-answer` takes the answer as the surface's samples. */
+    static void clampAnswer(Cells out) {
+        int[] v = out.v;
+        for (int i = 0; i + 3 < out.n; i += 4) {
+            int a = Math.min(Math.max(v[i + 3], 0), 255);
+            v[i + 3] = a;
+            for (int k = i; k < i + 3; k++) v[k] = Math.min(Math.min(Math.max(v[k], 0), 255), a);
+        }
     }
 
     // @kin:link:form:raster-backend-note: {:template "Port.rasterBackendNote({0})" :arity 1}
@@ -1528,6 +1541,10 @@ final class Port {
         h.cells.v = v; h.cells.n = 0;
         return 1;
     }
+
+    // @kin:link:form:frame-job-keep: {:template "Port.frameJobKeep({0}, {1}, {2}, {3}, {4})" :arity 5}
+    /** A deferring chain's hand-over of a lowered frame (VT-172); no Java chain defers, so 0. */
+    public static int frameJobKeep(Cells head, Cells tape, Cells data, Cells rows, Cells budget) { return 0; }
 
     // @kin:link:form:frame-history-keep: {:template "Port.frameHistoryKeep({0})" :arity 1}
     /** The history a frame left moved into the installed chain. */

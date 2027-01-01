@@ -31,8 +31,13 @@ struct Gpu {
     max: u32,
 }
 
-/// The GPU engine.
-pub struct VelloGpu { gpu: Arc<Mutex<Gpu>>, info: GpuInfo }
+/// Hears a sentence about a unit the GPU session drew otherwise (VT-174).
+pub type Report = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// The GPU engine. A unit that paints an image larger than the device's
+/// textures is drawn by vello-cpu (`cpu_threads` workers) over the same
+/// resources, and `report` hears it.
+pub struct VelloGpu { gpu: Arc<Mutex<Gpu>>, info: GpuInfo, report: Option<Report>, cpu_threads: u16 }
 
 impl VelloGpu {
     /// Asks wgpu for an adapter (Vulkan, Metal or DX12; not GL) and makes the
@@ -52,6 +57,21 @@ impl VelloGpu {
     }
 
     pub fn info(&self) -> &GpuInfo { &self.info }
+
+    /// `report` hears each unit drawn by vello-cpu because the device could
+    /// not take one of its images (the CLI's `--raster-report`).
+    pub fn reporting(mut self, report: Option<Report>) -> VelloGpu { self.report = report; self }
+
+    /// The fallback's vello-cpu workers (`--raster-threads`; 0, the default,
+    /// is the rendering thread).
+    pub fn cpu_threads(mut self, threads: u16) -> VelloGpu { self.cpu_threads = threads; self }
+
+    /// The device's texture side as this engine takes it.
+    pub fn max_texture(&self) -> u32 { self.gpu.lock().unwrap_or_else(|p| p.into_inner()).max }
+
+    /// A narrower texture side than the device's, for the fallback's tests.
+    #[cfg(test)]
+    pub(crate) fn limit_texture(&self, max: u32) { self.gpu.lock().unwrap_or_else(|p| p.into_inner()).max = max; }
 }
 
 /// Whether an adapter is a GPU `auto` takes: not a CPU implementation
@@ -92,7 +112,7 @@ fn make() -> R<Option<(VelloGpu, bool)>> {
         format: wgpu::TextureFormat::Rgba8Unorm, width: 256, height: 256,
     });
     let max = limits.max_texture_dimension_2d.min(8192);
-    Ok(Some((VelloGpu { gpu: Arc::new(Mutex::new(Gpu { device, queue, renderer, resources, error, max })), info }, hardware)))
+    Ok(Some((VelloGpu { gpu: Arc::new(Mutex::new(Gpu { device, queue, renderer, resources, error, max })), info, report: None, cpu_threads: 0 }, hardware)))
 }
 
 impl nome::RasterBackend for VelloGpu {
@@ -100,13 +120,22 @@ impl nome::RasterBackend for VelloGpu {
     fn capabilities(&self) -> Vec<String> { crate::caps() }
     fn concurrency(&self) -> nome::RasterConcurrency { nome::RasterConcurrency::Serial }
     fn open(&self) -> R<Box<dyn nome::RasterSession>> {
-        Ok(Box::new(Session { gpu: self.gpu.clone(), store: RwLock::new(HashMap::new()), textures: Mutex::new(HashMap::new()) }))
+        Ok(Box::new(Session { gpu: self.gpu.clone(), store: Arc::new(RwLock::new(HashMap::new())), textures: Mutex::new(HashMap::new()),
+                              cpu: std::sync::OnceLock::new(), cpu_threads: self.cpu_threads, report: self.report.clone() }))
     }
 }
 
 /// `textures` are the session's images on the device, by resource id,
-/// uploaded when a unit first paints one.
-struct Session { gpu: Arc<Mutex<Gpu>>, store: RwLock<HashMap<u64, Res>>, textures: Mutex<HashMap<u64, wgpu::TextureView>> }
+/// uploaded when a unit first paints one. `cpu` is the fallback (VT-174):
+/// a vello-cpu session over the same `store`, made when a unit first needs it.
+struct Session {
+    gpu: Arc<Mutex<Gpu>>,
+    store: Arc<RwLock<HashMap<u64, Res>>>,
+    textures: Mutex<HashMap<u64, wgpu::TextureView>>,
+    cpu: std::sync::OnceLock<crate::cpu::Session>,
+    cpu_threads: u16,
+    report: Option<Report>,
+}
 
 struct GpuCanvas<'a> {
     scene: &'a mut vello_gpu::Scene,
@@ -115,6 +144,8 @@ struct GpuCanvas<'a> {
     max: u32,
     textures: &'a mut HashMap<u64, wgpu::TextureView>,
     bindings: &'a mut vello_gpu::TextureBindings,
+    /// The first image the device cannot take, when the unit paints one.
+    oversize: Option<(u32, u32)>,
 }
 
 impl Canvas for GpuCanvas<'_> {
@@ -130,8 +161,12 @@ impl Canvas for GpuCanvas<'_> {
     fn pop_layer(&mut self) { self.scene.pop_layer() }
     fn image(&mut self, id: u64, pix: &Arc<vello_cpu::Pixmap>) -> R<vello_cpu::ImageSource> {
         let (w, h) = (pix.width() as u32, pix.height() as u32);
-        if w == 0 || h == 0 || w > self.max || h > self.max {
+        if w > self.max || h > self.max {
+            self.oversize = Some((w, h));
             return Err(format!("a {}x{} image, beyond the device's {} px textures", w, h, self.max));
+        }
+        if w == 0 || h == 0 {
+            return Err(format!("a {}x{} image", w, h));
         }
         let view = match self.textures.get(&id) {
             Some(v) => v.clone(),
@@ -189,11 +224,28 @@ impl nome::RasterSession for Session {
             let mut scene = vello_gpu::Scene::new(w, h);
             let cull = crate::cpu::cull_rects(u, &rects);
             let mut bindings = vello_gpu::TextureBindings::new();
-            {
+            let recorded = {
                 let store = self.store.read().unwrap_or_else(|p| p.into_inner());
                 let mut textures = self.textures.lock().unwrap_or_else(|p| p.into_inner());
-                let mut c = GpuCanvas { scene: &mut scene, device: &g.device, queue: &g.queue, max: g.max, textures: &mut textures, bindings: &mut bindings };
-                crate::cpu::record(&mut c, &store, &words, &head, cull.as_deref())?;
+                let mut c = GpuCanvas { scene: &mut scene, device: &g.device, queue: &g.queue, max: g.max, textures: &mut textures,
+                                        bindings: &mut bindings, oversize: None };
+                let r = crate::cpu::record(&mut c, &store, &words, &head, cull.as_deref());
+                (r, c.oversize)
+            };
+            match recorded {
+                (Ok(()), _) => {}
+                // VT-174: AN IMAGE THE DEVICE CANNOT TAKE. The unit is vello-cpu's,
+                // over the same resources; its bytes are vello-cpu's for it.
+                (Err(_), Some((iw, ih))) => {
+                    let max = g.max;
+                    if let Some(f) = &self.report {
+                        f(&format!("vello-gpu: a {}x{} image is beyond the device's {} px textures; vello-cpu drew this {}x{} unit",
+                                   iw, ih, max, u.width, u.height));
+                    }
+                    let cpu = self.cpu.get_or_init(|| crate::cpu::Session::sharing(self.cpu_threads, self.store.clone()));
+                    return nome::RasterSession::render(cpu, u, dst);
+                }
+                (Err(e), None) => return Err(e),
             }
             // what is drawn: the regions' bounding box, in tiles the device takes
             let bx = rects.iter().fold((i32::MAX, i32::MAX, 0, 0), |b, r| (b.0.min(r.x0), b.1.min(r.y0), b.2.max(r.x1), b.3.max(r.y1)));

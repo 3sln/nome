@@ -483,12 +483,25 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 				}
 				done = append(done, shared{print, frame})
 			}
-			if each(i, frame) {
+			var stop bool
+			s.unlocked(func() { stop = each(i, frame) })
+			if stop {
 				return nil
 			}
 		}
 	}
 	return nil
+}
+
+// unlocked runs a caller's callback with the scene's lock released, taking
+// it back however the callback ends (VT-175): a callback may call its own
+// scene (a frame, a sequence, the diagnostics), which a lock held across it
+// would deadlock, as Go's mutex is not reentrant. What a walk keeps across
+// the call is its own; the scene's state is read again under the lock.
+func (s *Scene) unlocked(f func()) {
+	s.mu.Unlock()
+	defer s.mu.Lock()
+	f()
 }
 
 // prevCount is the event count of the group before count's: -1 for the

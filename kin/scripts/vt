@@ -36,9 +36,9 @@
 # files and `vtdecode.py` -- an independent decoder, the standard library
 # only -- decodes them back against the PNG sequence (itself checked, in the
 # driver, to be `render_frame`'s PNG of every frame): the APNG exactly, the
-# GIF within the dither's bound. And Go renders the fixture again at
-# NOME_THREADS=4, whose stdout must be expect.txt: chains split over workers
-# change no byte.
+# GIF within the dither's bound. And Go and Rust render the fixture again at
+# NOME_THREADS=2, 4 and 8, whose stdout must be expect.txt: chains split
+# over workers change no byte (VT-164, VT-172).
 #
 # Fixtures that load (`src`, `template-url`, ...) pass `--base` and `--root`
 # in `args`: the scene fetches through the driver's resolver like any
@@ -131,11 +131,17 @@ PY
     done < "$f/same"
   fi
   if grep -q -- '--sequence=' "$f/args"; then
-    NOME_THREADS=4 scene "$out/driver-go" "$f" > "$work/threads.txt"
-    if ! cmp -s "$work/threads.txt" "$f/expect.txt"; then
-      echo "  FAIL $name: at NOME_THREADS=4 the sequence differs from expect.txt"
-      diff "$f/expect.txt" "$work/threads.txt" | head -6 | sed 's/^/    /'; bad=1
-    fi
+    # VT-172: Rust's chains too, at several counts (one picture a chain a
+    # step, the chains drawn at once), and Go's windows at the same.
+    for host in go rust; do
+      for n in 2 4 8; do
+        NOME_THREADS=$n scene "$out/driver-$host" "$f" > "$work/threads.txt"
+        if ! cmp -s "$work/threads.txt" "$f/expect.txt"; then
+          echo "  FAIL $name: $host at NOME_THREADS=$n, the sequence differs from expect.txt"
+          diff "$f/expect.txt" "$work/threads.txt" | head -6 | sed 's/^/    /'; bad=1
+        fi
+      done
+    done
     # shellcheck disable=SC2046
     "$nome_cap" 900 "$out/driver-go" --stage=scene $( [ -f "$f/timeline.json" ] && echo "--timeline=$f/timeline.json") \
       $(cat "$f/args") "--encode-out=$work/enc" "$f/base.html" > /dev/null 2> "$work/enc.err" || { echo "  FAIL $name: the encode run failed"; bad=1; }

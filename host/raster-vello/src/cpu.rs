@@ -1,7 +1,7 @@
 //! `vello-cpu`: vello_cpu's RenderContext.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use vello_cpu::kurbo::{Affine, BezPath, Rect};
 use vello_cpu::peniko::{BlendMode, Fill};
@@ -28,16 +28,16 @@ impl nome::RasterBackend for VelloCpu {
     fn capabilities(&self) -> Vec<String> { crate::caps() }
     fn concurrency(&self) -> nome::RasterConcurrency { nome::RasterConcurrency::Concurrent }
     fn open(&self) -> R<Box<dyn nome::RasterSession>> {
-        Ok(Box::new(Session { threads: self.threads, store: RwLock::new(HashMap::new()), pool: Mutex::new(Vec::new()) }))
+        Ok(Box::new(Session::sharing(self.threads, Arc::new(RwLock::new(HashMap::new())))))
     }
 }
 
 /// A render context and its resources, kept for the next unit of its size.
 struct Ctx { ctx: RenderContext, res: Resources }
 
-struct Session {
+pub(crate) struct Session {
     threads: u16,
-    store: RwLock<HashMap<u64, Res>>,
+    store: Arc<RwLock<HashMap<u64, Res>>>,
     pool: Mutex<Vec<Ctx>>,
 }
 
@@ -124,6 +124,12 @@ impl nome::RasterSession for Session {
 }
 
 impl Session {
+    /// A session over `store`, which another session may define into: the
+    /// GPU session's fallback for a unit the device cannot take (VT-174).
+    pub(crate) fn sharing(threads: u16, store: Arc<RwLock<HashMap<u64, Res>>>) -> Session {
+        Session { threads, store, pool: Mutex::new(Vec::new()) }
+    }
+
     /// A pooled context of this size, or a new one.
     fn take(&self, w: u16, h: u16) -> Ctx {
         let mut pool = self.pool.lock().unwrap_or_else(|p| p.into_inner());

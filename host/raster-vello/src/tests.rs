@@ -207,3 +207,37 @@ fn auto_takes_hardware_only() {
     assert!(!crate::gpu::hardware(Cpu), "a software adapter is slower than vello-cpu");
     assert!(!crate::gpu::hardware(Other));
 }
+
+/// VT-174: an image wider than the device's textures makes vello-gpu draw the
+/// unit with vello-cpu over the same resources -- vello-cpu's bytes for it,
+/// told to the report once a unit -- and a unit whose images fit is still
+/// the GPU's. The device's side is narrowed to 8 px so a 16x4 image is
+/// beyond it. Skipped where there is no adapter.
+#[cfg(feature = "gpu")]
+#[test]
+fn gpu_oversize_image_falls_back() {
+    let Ok(Some((gpu, _))) = crate::VelloGpu::probe(std::time::Duration::from_secs(10)) else {
+        eprintln!("gpu_oversize_image_falls_back: no GPU adapter here; skipped");
+        return;
+    };
+    let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let (s2, s3) = (said.clone(), said.clone());
+    let gpu = gpu.reporting(Some(std::sync::Arc::new(move |c: &str| s2.lock().unwrap().push(c.to_string()))));
+    gpu.limit_texture(8);
+    let img = |id: u64, w: u32, rgba: [u8; 4]| RasterResource { id, kind: "image".into(), width: w, height: 4, flags: 0,
+                                                                data: rgba.repeat((w * 4) as usize) };
+    let wide = [img(0x3333_0000_0000_0003, 16, [0, 200, 0, 255])];
+    let cmd = [3, 5, 0, 0, 0, 32 * 64, 32 * 64];
+    let t = tape(&[(2, 0x3333_0000_0000_0003)], &cmd);
+    let u = unit(t, None, "premultiplied");
+    let got = draw(&gpu, &u, &wide, 0);
+    assert_eq!(got, draw(&crate::VelloCpu::new(0), &u, &wide, 0), "the unit is vello-cpu's bytes");
+    let said = said.lock().unwrap().clone();
+    assert_eq!(said.len(), 1, "the fallback is told once for the unit: {:?}", said);
+    assert!(said[0].contains("16x4 image is beyond the device's 8 px textures"), "{}", said[0]);
+    // an image that fits is not a fallback
+    let small = [img(0x4444_0000_0000_0004, 4, [0, 0, 200, 255])];
+    let t = tape(&[(2, 0x4444_0000_0000_0004)], &cmd);
+    let _ = draw(&gpu, &unit(t, None, "premultiplied"), &small, 0);
+    assert_eq!(s3.lock().unwrap().len(), 1, "an image the device takes is drawn on it, unreported");
+}

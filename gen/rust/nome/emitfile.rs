@@ -1776,17 +1776,50 @@ pub(crate) fn ef_put32(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells, ids: &mut crate::port::Cells, mut before: &mut crate::port::Cells) -> i32 {
+pub fn ef_frame_draw(head: &mut crate::port::Cells, tape: &mut crate::port::Cells, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, faces: &[&[u8]], ids: &mut crate::port::Cells, before: &mut crate::port::Cells, mut after: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut drawn: &mut crate::port::Cells) -> i32 {
+    // VT-172: a lowered frame (`ef-frame-page`'s job: `head` is [w h
+    // pages dpi bgbase], `tape` the page's shifted tape, `data` and `rows`
+    // its image table, `budget` its own copy of the limits) drawn as the
+    // frame `ids` names after `before` (VT-105): `pixels` the surface,
+    // `drawn` the regions redrawn [count, x0 y0 x1 y1 ...] (-1 all),
+    // `after` the history it leaves. A host that defers the raster
+    // (`frame-history-take` answered 2) calls this on any thread.
+    if rr_render_frame_drawn(tape, faces, data, rows, crate::port::cells_at(head, 4), crate::port::cells_at(head, 3), crate::port::cells_at(head, 0), crate::port::cells_at(head, 1), 0, 0, pixels, budget, rr_png_page(), 1, ids, before, after, drawn) < 0 {
+        panic!("{}", "kin rasterisation failed for this frame");
+    }
+    return 0;
+}
+pub(crate) fn ef_frame_raw(head: &mut crate::port::Cells, pixels: &mut crate::port::Cells, drawn: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The raw frame: magic `NRF1` (`ef-frame-magic`), width, height,
+    // the page count, the regions redrawn (-1 all, else that many x0 y0
+    // x1 y1), each a little-endian word, then premultiplied RGBA8 rows.
+    let w: i32 = crate::port::cells_at(head, 0);
+    let h: i32 = crate::port::cells_at(head, 1);
+    ef_put32(out, ef_frame_magic());
+    ef_put32(out, w);
+    ef_put32(out, h);
+    ef_put32(out, crate::port::cells_at(head, 2));
+    ef_put32(out, crate::port::cells_at(drawn, 0));
+    let mut k: i32 = 0;
+    while k < (4 * crate::port::cells_at(drawn, 0)) {
+        ef_put32(out, crate::port::cells_at(drawn, k + 1));
+        k += 1;
+    }
+    crate::port::cells_append(out, pixels, 2, (w * h) * 4);
+    return crate::port::cells_len(out);
+}
+pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells, ids: &mut crate::port::Cells, mut before: &mut crate::port::Cells, chain: i32) -> i32 {
     // VT5 (VT-164): A SCENE FRAME'S PIXELS, NO PNG. Page 1 is lowered
     // as `ef-raster-pages` lowers it and drawn through the raster port
     // as the NEXT FRAME OF THE CHAIN the host installed
     // (`ids` and `before`, what `frame-history-take` answered: the
     // surface and frame ids and the previous frame's history; VT-105),
-    // so only what changed is redrawn, and the
-    // history it leaves goes back (`frame-history-keep`). `out` is the
-    // raw frame: magic `NRF1` (`ef-frame-magic`), width, height, the
-    // page count, the regions redrawn (-1 all, else that many x0 y0 x1
-    // y1), each a little-endian word, then premultiplied RGBA8 rows.
+    // so only what changed is redrawn, and the history it leaves goes
+    // back (`frame-history-keep`); `out` is the raw frame
+    // (`ef-frame-raw`). VT-172: when the chain DEFERS (`chain` 2, what
+    // `frame-history-take` answered) the lowered frame goes to the host
+    // instead (`frame-job-keep`), which draws it with `ef-frame-draw` on
+    // a worker, and `out` stays empty.
     crate::port::cells_drop(out, 0);
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1817,6 +1850,7 @@ pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate:
     let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let page_budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let after: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let drawn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let left: i32 = ep_page_geo(geo, prog, 0, pcx_geo_area_left());
@@ -1835,21 +1869,18 @@ pub(crate) fn ef_frame_page(steps: &mut crate::port::Cells, colours: &mut crate:
     dl_put_transform(shifted, matrix);
     ep_copy(tape, shifted);
     dl_put_untransform(shifted);
-    if rr_render_frame_drawn(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, page_budget, rr_png_page(), 1, ids, before, after, drawn) < 0 {
-        panic!("{}", "kin rasterisation failed for this frame");
+    crate::port::cells_push(head, w);
+    crate::port::cells_push(head, h);
+    crate::port::cells_push(head, pages);
+    crate::port::cells_push(head, dpi);
+    crate::port::cells_push(head, bgbase);
+    if chain == 2 {
+        crate::port::frame_job_keep(head, shifted, data, rows, page_budget);
+        return 0;
     }
+    ef_frame_draw(head, shifted, data, rows, page_budget, faces, ids, before, after, pixels, drawn);
     crate::port::frame_history_keep(after);
-    ef_put32(out, ef_frame_magic());
-    ef_put32(out, w);
-    ef_put32(out, h);
-    ef_put32(out, pages);
-    ef_put32(out, crate::port::cells_at(drawn, 0));
-    let mut k: i32 = 0;
-    while k < (4 * crate::port::cells_at(drawn, 0)) {
-        ef_put32(out, crate::port::cells_at(drawn, k + 1));
-        k += 1;
-    }
-    crate::port::cells_append(out, pixels, 2, (w * h) * 4);
+    ef_frame_raw(head, pixels, drawn, out);
     return crate::port::cells_len(out);
 }
 pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, text_setting: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, profiles: &mut crate::port::Cells) -> i32 {
@@ -2195,8 +2226,9 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
         let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
         // VT5: inside a sequence's chain, the raw frame (VT-164).
-        if crate::port::frame_history_take(ids, before) == 1 {
-            return ef_frame_page(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles, ids, before);
+        let chain: i32 = crate::port::frame_history_take(ids, before);
+        if chain >= 1 {
+            return ef_frame_page(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles, ids, before, chain);
         }
         return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget, profiles);
     }

@@ -62,7 +62,7 @@ out = r.stdout + r.stderr
 tests = re.search(r'test result: (\w+)\. (\d+) passed; (\d+) failed', out)
 check(r.returncode == 0 and tests is not None, f'cargo test nome-raster-vello ({tests[2] if tests else 0} unit tests)', out[-3000:])
 for line in out.splitlines():
-    if 'skipped' in line and 'gpu_when_present' in line: print('  SKIP ' + line.strip())
+    if 'skipped' in line and 'gpu_' in line: print('  SKIP ' + line.strip())
 
 # 2. the CLI with its default features
 r = subprocess.run(['cargo', 'build', '--release', '--offline', '--quiet'], cwd=stage / 'cli', env=env, capture_output=True, text=True, timeout=3600)
@@ -121,6 +121,23 @@ else:
     chose = [l for l in p.stderr.splitlines() if 'auto chose' in l]
     print('  info ' + (chose[0] if chose else 'auto said nothing'))
     check(len(chose) == 1, 'auto names its choice once')
+    # VT-174: an image wider than any device's textures (vello-gpu takes at
+    # most 8192 px) is not a failed render: vello-cpu draws that unit, over
+    # the same resources, and the report says so.
+    import struct, zlib
+    def png_of(w, h, rgba):
+        raw = b''.join(b'\0' + bytes(rgba) * w for _ in range(h))
+        chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+        return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+    (work / 'wide.png').write_bytes(png_of(9000, 2, [40, 160, 90, 255]))
+    page = (work / 'page.html').read_text()
+    (work / 'page.html').write_text('<!doctype html><html><head><style>@page{size:320px 120px;margin:0}body{margin:0}'
+                                   'img{display:block;width:300px;height:40px}</style></head><body><img src=wide.png></body></html>')
+    p, png = render('vello-gpu')
+    check(p.returncode == 0 and 'a 9000x2 image is beyond the device' in p.stderr and 'vello-cpu drew this 320x120 unit' in p.stderr,
+          'vello-gpu: a unit with an image past the device\'s textures is drawn by vello-cpu, and the report says so', p.stderr[-800:])
+    check(png and png == render('vello-cpu', '--raster-threads', '0')[1], 'vello-gpu\'s fallback unit is vello-cpu\'s bytes')
+    (work / 'page.html').write_text(page)
 
 # 4. the reference presets never reach a backend
 for q in ['review', 'master']:

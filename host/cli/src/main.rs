@@ -1025,11 +1025,14 @@ fn vello_cpu_backend(threads: u16, _: bool) -> Result<std::sync::Arc<dyn nome::R
 }
 /// VT-107: forced, any adapter will do (a software one included); none is an error.
 #[cfg(feature = "vello-gpu")]
-fn vello_gpu_backend(_: u16, report: bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String> {
+fn vello_gpu_backend(threads: u16, report: bool) -> Result<std::sync::Arc<dyn nome::RasterBackend>, String> {
     match nome_raster_vello::VelloGpu::probe(std::time::Duration::from_secs(10)) {
         Ok(Some((gpu, _))) => {
             if report { eprintln!("raster: vello-gpu: {}", gpu.info().describe()); }
-            Ok(std::sync::Arc::new(gpu))
+            // VT-174: a unit whose image the device cannot take is vello-cpu's
+            // (`--raster-threads` workers), and `--raster-report` says so.
+            let say: Option<nome_raster_vello::Report> = if report { Some(std::sync::Arc::new(|c: &str| eprintln!("raster: {c}"))) } else { None };
+            Ok(std::sync::Arc::new(gpu.reporting(say).cpu_threads(threads)))
         }
         Ok(None) => Err("--raster-backend vello-gpu: no GPU adapter (use auto or vello-cpu)".into()),
         Err(e) => Err(format!("--raster-backend vello-gpu: {e}")),

@@ -55,12 +55,21 @@ func RiWords(h *port.Cells, c *port.Cells, from int32, n int32) int32 {
 }
 
 func RiBlob(h *port.Cells, b []byte) int32 {
+	hV := h.V
+	// `ri-byte` a byte at a time, with the two lanes held in locals
+	// (VT-172: a font's bytes, hashed by every frame of a sequence).
 	var n int32 = port.BlobLen(b)
 	var i int32 = 0
+	var a int64 = riU(hV[0])
+	var c int64 = riU(hV[1])
 	for i < n {
-		RiByte(h, port.BlobU8(b, i))
+		var v int64 = int64(port.BlobU8(b, i))
+		a = ((a ^ v) * int64(16777619)) & riMask()
+		c = ((c ^ v) * int64(1540483477)) & riMask()
 		i += 1
 	}
+	hV[0] = int32(a)
+	hV[1] = int32(c)
 	RiWord(h, n)
 	return 0
 }

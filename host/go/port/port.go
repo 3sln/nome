@@ -1067,7 +1067,21 @@ func RasterBackendDraw(unit, out *Cells) int32 {
 			out.V = append(out.V, int32(uint32(dst[i])|uint32(dst[i+1])<<8))
 		}
 	}
+	clampAnswer(out.V)
 	return 0
+}
+
+// clampAnswer makes a backend's answer premultiplied 8-bit samples as
+// `su-set` would (VT-172): each sample at most 255, each colour at most its
+// pixel's alpha. `rr-answer` takes the answer as the surface's samples.
+func clampAnswer(v []int32) {
+	for i := 0; i+3 < len(v); i += 4 {
+		a := min(max(v[i+3], 0), 255)
+		v[i+3] = a
+		for k := i; k < i+3; k++ {
+			v[k] = min(max(v[k], 0), 255, a)
+		}
+	}
 }
 
 // @kin:link:form:raster-backend-note: {:template "port.RasterBackendNote({0})" :import "nome/port" :arity 1}
