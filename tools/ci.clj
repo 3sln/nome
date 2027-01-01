@@ -179,7 +179,7 @@
                          ["docs and notes request none" (= [] (pr-gates pr ["docs/releasing.md" "docs/research/x/y.json" "README.md" ".github/workflows/pr.yml"]))]
                          ["ROADMAP is scored" (= ["scores"] (pr-gates pr ["ROADMAP.md"]))]
                          ["a WPT case requests wpt only" (= ["wpt"] (pr-gates pr ["test/wpt/css/a.html"]))]
-                         ["host code requests the usual remote set" (= ["engine" "unit" "limits" "driver" "check" "harnesses" "identity"] (pr-gates pr ["host/go/nome/document.go"]))]
+                         ["host code requests the usual remote set" (= ["engine" "unit" "limits" "driver" "vt" "check" "harnesses" "identity"] (pr-gates pr ["host/go/nome/document.go"]))]
                          ["the Dart package requests its gate alone" (= ["dart"] (pr-gates pr ["host/dart/nome/lib/src/api.dart"]))]
                          ["the C API requests the usual remote set and the Dart gate" (= #{"engine" "unit" "limits" "driver" "check" "harnesses" "identity" "dart"} (set (pr-gates pr ["host/c/nome.h"])))]
                          ["an unknown path requests every heavy gate" (= heavy (pr-gates pr ["tools/package.py" "docs/a.md"]))]
