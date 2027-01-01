@@ -32959,29 +32959,39 @@ func main() {
 		// float in each vertical root -- (x, y) to (90 - y, x) in vertical-rl,
 		// (y, x) in vertical-lr, (y, 90 - x) in sideways-lr, its sides and
 		// corners with them -- and the two must band alike. D2068 read the
-		// margin box there (main: every form differs but the control).
+		// margin box there.
 		type shapeMap struct {
-			mode, box       string
-			pt              func(x, y int) (int, int)
-			top, right, bot string
-			left            string
+			mode, box string
+			pt        func(x, y int) (int, int)
 		}
-		ident := shapeMap{"horizontal-tb", "", func(x, y int) (int, int) { return x, y }, "top", "right", "bottom", "left"}
+		ident := shapeMap{"horizontal-tb", "", func(x, y int) (int, int) { return x, y }}
 		maps := []shapeMap{
-			{"vertical-rl", "writing-mode:vertical-rl", func(x, y int) (int, int) { return 90 - y, x }, "right", "bottom", "left", "top"},
-			{"vertical-lr", "writing-mode:vertical-lr", func(x, y int) (int, int) { return y, x }, "left", "bottom", "right", "top"},
-			{"sideways-lr", "writing-mode:sideways-lr", func(x, y int) (int, int) { return y, 90 - x }, "left", "top", "right", "bottom"},
+			{"vertical-rl", "writing-mode:vertical-rl", func(x, y int) (int, int) { return 90 - y, x }},
+			{"vertical-lr", "writing-mode:vertical-lr", func(x, y int) (int, int) { return y, x }},
+			{"sideways-lr", "writing-mode:sideways-lr", func(x, y int) (int, int) { return y, 90 - x }},
 		}
+		// The physical side the horizontal form's side `s` maps to: where
+		// its midpoint goes.
 		side := func(m shapeMap, s string) string {
+			x, y := 0, 45
 			switch s {
 			case "top":
-				return m.top
+				x, y = 45, 0
 			case "right":
-				return m.right
+				x, y = 90, 45
 			case "bottom":
-				return m.bot
+				x, y = 45, 90
 			}
-			return m.left
+			X, Y := m.pt(x, y)
+			switch {
+			case Y == 0:
+				return "top"
+			case X == 90:
+				return "right"
+			case Y == 90:
+				return "bottom"
+			}
+			return "left"
 		}
 		corner := func(m shapeMap, x, y int) string {
 			X, Y := m.pt(x, y)
@@ -33023,9 +33033,11 @@ func main() {
 						// Pixel (x, y) spans [x, x + 1): an axis the map
 						// runs back puts it at 89 - x, not 90 - x.
 						X, Y := m.pt(x, y)
-						if X0, Y0 := m.pt(0, 0); X0 == 90 {
+						X0, Y0 := m.pt(0, 0)
+						if X0 == 90 {
 							X--
-						} else if Y0 == 90 {
+						}
+						if Y0 == 90 {
 							Y--
 						}
 						img.SetNRGBA(X, Y, color.NRGBA{0, 0, 0, 255})
@@ -33060,8 +33072,12 @@ func main() {
 			{"inset(10px 20px 30px 5px round 20px / 5px)", func(m shapeMap) string {
 				return "shape-outside:inset(" + rect(m, 5, 10, 70, 60) + " round " + strings.Replace(swapped(m, "20px", "5px"), " ", " / ", 1) + ")"
 			}},
-			{"border-box, one elliptical corner (40px 20px at the block-start inline-start)", func(m shapeMap) string {
-				return "shape-outside:border-box;border-" + corner(m, 0, 0) + "-radius:" + swapped(m, "40px", "20px")
+			{"border-box, one elliptical corner (60px 40px at the block-start corner the lines pass)", func(m shapeMap) string {
+				return "shape-outside:border-box;border-" + corner(m, 90, 0) + "-radius:" + swapped(m, "60px", "40px")
+			}},
+			{"padding-box, one corner's radii stepped in by asymmetric borders", func(m shapeMap) string {
+				return "shape-outside:padding-box;border:0 solid #ff0000;border-" + side(m, "top") + "-width:6px;border-" + side(m, "right") + "-width:14px;border-" +
+					corner(m, 90, 0) + "-radius:" + swapped(m, "60px", "45px")
 			}},
 			{"content-box, asymmetric margins and padding", func(m shapeMap) string {
 				return "box-sizing:content-box;shape-outside:circle(50%) content-box;margin-" + side(m, "top") + ":5px;margin-" + side(m, "right") + ":10px;margin-" +
@@ -33070,8 +33086,17 @@ func main() {
 			{"url(), an image's alpha", func(m shapeMap) string { return "shape-outside:" + tri(m) }},
 		} {
 			for _, fl := range []string{"left", "right"} {
+				// A right float's form is the left one's mirrored across
+				// the inline axis, so its shape faces the lines too.
+				facing := func(m shapeMap) shapeMap {
+					if fl == "right" {
+						pt := m.pt
+						m.pt = func(x, y int) (int, int) { return pt(90-x, y) }
+					}
+					return m
+				}
 				float := func(m shapeMap) string {
-					return `<div style="float:` + fl + `;width:90px;height:90px;background:#ff0000;` + sf.css(m) + `"></div>`
+					return `<div style="float:` + fl + `;width:90px;height:90px;background:#ff0000;` + sf.css(facing(m)) + `"></div>`
 				}
 				want := framed("horizontal-tb", hz, `i{width:40px;height:30px}`, `<div style="background:#ffff00;width:200px;height:150px">`+float(ident)+words+`</div>`)
 				for _, m := range maps {
