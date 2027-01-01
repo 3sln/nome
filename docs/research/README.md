@@ -50,6 +50,7 @@ notes and evidence directories.
 - [host-to-kin.md](host-to-kin.md) — Host-policy migration, arena enablers and the progress behind track HK.
 - [inventory-cpu.md](inventory-cpu.md) — The inventory's slowest inputs profiled: inline rectangles, sparse-row scans and SVG rebinding made linear; top ten per host (D1228).
 - [inline-boxes.md](inline-boxes.md) — Ordinary inline decoration, fragment geometry and independent printed measurements (D1169).
+- [layout-flows-study-2027-01.md](layout-flows-study-2027-01.md) — Flow 0 against the frame path: why their fixpoints diverge (iteration order), probes against a shared page-local driver, measured costs and a staged plan (2027-01).
 - [leaders.md](leaders.md) — Multiple generated leaders, float bands and native line filling (D1165).
 - [locale-determinism.md](locale-determinism.md) — UTF-8 boundaries, invariant culture and the cross-host locale matrix (D1189).
 - [modern-colors.md](modern-colors.md) — Fixed-point sRGB paint conversion, local-MINDE gamut mapping and numeric references (D1168).
