@@ -11,6 +11,64 @@ final _repo = Directory.current.uri.resolve('../../../');
 String _read(String path) => File.fromUri(_repo.resolve(path)).readAsStringSync();
 
 void main() {
+  // VT5: a scene's sequence through the C library's picture callback and Encoder port: test/vt/seq-hold's pictures and
+  // the built-in encoders' files are the bytes every host's driver prints (the fixture's `picture` and `encode` lines).
+  test('a scene\'s pictures and the built-in gif, apng and png files are seq-hold\'s (VT5)', () {
+    final expect_ = _read('test/vt/seq-hold/expect.txt').split('\n');
+    final nome = Nome();
+    addTearDown(nome.close);
+    final scene = nome.scene(_read('test/vt/seq-hold/base.html'), timeline: _read('test/vt/seq-hold/timeline.json'));
+    addTearDown(scene.close);
+    expect(scene.size, (width: 160, height: 90));
+    final pictures = <String>[];
+    scene.frames(const Sequence(range: '0s..2.5s'), (p) => pictures.add('picture ${p.index} ${p.span} ${p.time} ${_fnv(p.pixels)}'));
+    expect(pictures, expect_.where((l) => l.startsWith('picture ')).toList());
+    final files = <String>[];
+    for (final kind in ['gif', 'apng', 'png']) {
+      final out = BytesBuilder();
+      final n = scene.encode(const Sequence(range: '0s..2.5s'), Encoder.builtin(kind), out.add);
+      final b = out.takeBytes();
+      expect(n, b.length);
+      files.add('encode $kind ${b.length} ${_fnv(b)}');
+    }
+    expect(files, expect_.where((l) => l.startsWith('encode ')).toList());
+    final forwarded = BytesBuilder();
+    scene.encode(const Sequence(range: '0s..2.5s'), _Forward('apng'), forwarded.add);
+    final f = forwarded.takeBytes();
+    expect('encode apng ${f.length} ${_fnv(f)}', files[1], reason: 'a Dart encoder forwarding to the built-in writes its bytes');
+    final boom = StateError('enough');
+    var seen = 0;
+    expect(() => scene.frames(const Sequence(), (p) {
+          seen++;
+          if (p.index >= 7) throw boom;
+        }), throwsA(same(boom)));
+    expect(seen, 2);
+    expect(() => scene.encode(const Sequence(), Encoder.builtin('gif'), (_) => throw StateError('disk full')),
+        throwsA(isA<NomeException>().having((e) => e.message, 'message', startsWith('encoder-failed:')).having((e) => e.kind, 'kind', 'refused')));
+    expect(() => Encoder.builtin('mp4'), throwsA(isA<NomeException>().having((e) => e.kind, 'kind', 'config')));
+  });
+
+  test('scene diagnostics are the fixtures\', and a refused timeline\'s sequence is refused by name (VT5)', () {
+    final nome = Nome();
+    addTearDown(nome.close);
+    for (final fx in ['missing', 'refused']) {
+      final scene = nome.scene(_read('test/vt/$fx/base.html'), timeline: _read('test/vt/$fx/timeline.json'));
+      addTearDown(scene.close);
+      expect([for (final d in scene.diagnostics) 'diag ${d.severity} ${d.name} ${d.cue} ${d.pointer} ${d.line} ${d.col} ${d.message}'],
+          _read('test/vt/$fx/expect.txt').split('\n').where((l) => l.startsWith('diag ')).toList());
+    }
+    final refused = nome.scene(_read('test/vt/refused/base.html'), timeline: _read('test/vt/refused/timeline.json'));
+    addTearDown(refused.close);
+    expect(() => refused.encode(const Sequence(range: '0s..1s'), Encoder.builtin('gif'), (_) {}),
+        throwsA(isA<NomeException>().having((e) => e.message, 'message', startsWith('vt-not-yet:'))));
+  });
+
+  // The `encoder` scenario of `bb limits`, word for word: its agree line is read from kin/scripts/limits.
+  test('the encoder scenario: encoder-failed, the frames limit, serial pictures, a reusable scene (VT5)', () {
+    final want = RegExp(r'^ *"(refused:encoder-failed[^"]*)"$', multiLine: true).firstMatch(_read('kin/scripts/limits'))![1];
+    expect(_encoderScenario(), want);
+  });
+
   test('the library is the version.edn release (stamped, not the placeholder)', () {
     final want = RegExp(r'\{:version "([^"]+)"\}').firstMatch(_read('version.edn'))![1];
     expect(Nome.version, want);
@@ -382,4 +440,129 @@ class _PartialSession extends RasterSession {
 
   @override
   void close() => b.closed++;
+}
+
+String _fnv(List<int> b) {
+  var h = 0xcbf29ce484222325;
+  for (final c in b) {
+    h ^= c;
+    h *= 0x100000001b3;
+  }
+  return (h >>> 32).toRadixString(16).padLeft(8, '0') + (h & 0xffffffff).toRadixString(16).padLeft(8, '0');
+}
+
+const _encoderDoc = '<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"64x48","fps":10,"duration":"2s","cues":['
+    '{"id":"a","at":"0.5s","op":"class","target":"#b","add":"on"},'
+    '{"id":"t","at":"1.2s","op":"text","target":"#b","text":"two"}]}</script>'
+    '<style>body{margin:0}p{margin:0;font-size:12px}.on{color:red}</style></head><body><p id="b">one</p></body></html>';
+
+/// `kind:name`: the name the sentence's first word, or a limit's (`the NAME limit is`).
+String _word(NomeException e) {
+  final m = e.message;
+  final name = m.startsWith('the ') && m.contains(' limit is ') ? m.substring(4, m.indexOf(' ', 4)) : m.split(RegExp('[: ]')).first;
+  return '${e.kind}:$name';
+}
+
+String _encoderScenario() {
+  final nome = Nome(), limitedNome = Nome(const NomeConfig(limits: {'frames': 5})), wideNome = Nome(const NomeConfig(threads: 4));
+  try {
+    final sc = nome.scene(_encoderDoc), limited = limitedNome.scene(_encoderDoc), wide = wideNome.scene(_encoderDoc);
+    Uint8List gif(Scene s) {
+      final out = BytesBuilder();
+      s.encode(const Sequence(), Encoder.builtin('gif'), out.add);
+      return out.takeBytes();
+    }
+
+    String attempt(Scene s, Encoder e) {
+      try {
+        s.encode(const Sequence(), e, (_) {});
+        return 'no-error';
+      } on NomeException catch (x) {
+        return _word(x);
+      }
+    }
+
+    final first = gif(sc);
+    final words = <String>[attempt(sc, _Probe(failOpen: true)), attempt(sc, _Probe(failAt: 7))];
+    final l = _Probe();
+    final r = attempt(limited, l);
+    words.add(l.next == 0 ? r : 'framed-past-the-limit(${l.next})');
+    final w = _Probe();
+    final rw = attempt(wide, w);
+    words.add(rw == 'no-error' && w.order && w.next == w.frames && w.frames == 20 && w.finished == 1 && w.closed == 1
+        ? 'serial'
+        : 'not-serial($rw order=${w.order} next=${w.next} frames=${w.frames} finished=${w.finished} closed=${w.closed})');
+    bool same(Uint8List a, Uint8List b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
+    words.add(first.length > 100 && same(gif(sc), first) && same(gif(wide), first) ? 'reused' : 'not-reused');
+    for (final s in [sc, limited, wide]) {
+      s.close();
+    }
+    return words.join(' ');
+  } finally {
+    nome.close();
+    limitedNome.close();
+    wideNome.close();
+  }
+}
+
+/// kin/scripts/limits.rs's probe encoder: fails to open, or at frame [failAt]; checks the pictures arrive in order.
+class _Probe extends Encoder {
+  _Probe({this.failOpen = false, this.failAt});
+
+  final bool failOpen;
+  final int? failAt;
+  var next = 0, frames = 0, finished = 0, closed = 0;
+  var order = false;
+
+  @override
+  String get name => 'probe';
+
+  @override
+  EncoderCapabilities get capabilities => const EncoderCapabilities();
+
+  @override
+  EncoderSession open(StreamInfo info, EncoderOutput out) {
+    if (failOpen) throw StateError('no codec');
+    frames = info.frames;
+    order = true;
+    return _ProbeSession(this);
+  }
+}
+
+class _ProbeSession extends EncoderSession {
+  _ProbeSession(this.p);
+
+  final _Probe p;
+
+  @override
+  void frame(Picture f) {
+    if (f.index != p.next || f.span < 1 || f.pixels.length != f.width * f.height * 4) p.order = false;
+    p.next = f.index + f.span;
+    if (p.failAt != null && f.index >= p.failAt!) throw StateError('disk full');
+  }
+
+  @override
+  int finish() {
+    p.finished++;
+    return 0;
+  }
+
+  @override
+  void close() => p.closed++;
+}
+
+/// A Dart encoder of its own over a built-in one: the trampolines both ways.
+class _Forward extends Encoder {
+  _Forward(String kind) : _in = Encoder.builtin(kind);
+
+  final Encoder _in;
+
+  @override
+  String get name => 'forward';
+
+  @override
+  EncoderCapabilities get capabilities => _in.capabilities;
+
+  @override
+  EncoderSession open(StreamInfo info, EncoderOutput out) => _in.open(info, out);
 }

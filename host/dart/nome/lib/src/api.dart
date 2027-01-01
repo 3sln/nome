@@ -82,7 +82,11 @@ class NomeConfig {
     this.expanders = const {},
     this.generators = const {},
     this.rasterBackend,
+    this.threads,
   });
+
+  /// The stock pool's worker count (PP0; 0 or 1: serial, the default). The thread count never changes a byte.
+  final int? threads;
 
   /// Expanders by custom element name (SPEC 2.0.2; D1706): each called with the element's [ExpandContext] during the
   /// render, synchronously on this isolate, answering its shadow root, children and state. An exception stops the render
@@ -794,6 +798,20 @@ class Nome implements Finalizable {
     }
   }
 
+  /// A scene (VT5): [html] and its timeline -- [timeline], or, when it is null, the document's own
+  /// `<script type="application/nome-timeline+json">`. A timeline with errors still makes a scene: [Scene.diagnostics] says
+  /// what is wrong, and its sequences throw. Close the scene before this [Nome].
+  Scene scene(String html, {String? timeline}) {
+    if (_engine == nullptr) throw StateError('this Nome is closed');
+    return using((arena) {
+      final (src, len) = _utf8(html, arena);
+      final (tl, tn) = timeline == null ? (nullptr.cast<Uint8>(), 0) : _utf8(timeline, arena);
+      final raw = c.nome_scene_new(_engine, src, len, tl, tn);
+      if (raw == nullptr) throw _failure('the scene was not made');
+      return Scene._(raw, this);
+    });
+  }
+
   /// Free the engine. A closed engine refuses [render].
   void close() {
     if (_engine == nullptr) return;
@@ -934,6 +952,7 @@ void _configure(Pointer<c.nome_config> cfg, NomeConfig config) {
       final (np, nn) = _utf8(e.key, arena);
       if (c.nome_config_limit(cfg, np, nn, e.value) != 0) throw _failure('limit ${e.key} refused');
     }
+    if (config.threads != null && c.nome_config_threads(cfg, config.threads!) != 0) throw _failure('threads refused');
     if (config.fileRoot != null) {
       final (rp, rn) = _utf8(config.fileRoot!, arena);
       final (ep, en) = _utf8(config.fileExtensions.join('\n'), arena);
@@ -978,5 +997,459 @@ String _lastError(String fallback) {
     return utf8.decode(e.ptr.asTypedList(e.len), allowMalformed: true);
   } finally {
     c.nome_str_free(e);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------- VT5: scenes and sequences
+//
+// THE FOUR BLOCKING HOSTS' SHAPE (VT-160): a [Scene], its [Scene.diagnostics] and [Scene.size], [Scene.frames] with a
+// callback and [Scene.encode] through an [Encoder] -- a class of the program's, or nome's own by name
+// ([Encoder.builtin]). Every callback runs synchronously on this isolate, during the call. What an encoder throws is the
+// encode's [NomeException] `encoder-failed` (kind refused), the thrown object its cause; what a [Scene.frames] callback
+// throws stops the sequence and is rethrown as it was.
+
+/// One timeline diagnostic (SPEC-VT 7): [name] (`vt-...`), [severity] (`error`, `warning`, `info`), [message], the [cue]'s
+/// id, an RFC 6901 [pointer], and a 1-based [line] and [col] (0: no place).
+class Diagnostic {
+  const Diagnostic(this.name, this.severity, this.message, this.cue, this.pointer, this.line, this.col);
+
+  final String name, severity, message, cue, pointer;
+  final int line, col;
+}
+
+/// A frame sequence: [range] `A..B` (times, frames or marks; either end optional; empty is the whole scene) and [fps]
+/// (`30`, `24000/1001`; empty is the timeline's, else 30).
+class Sequence {
+  const Sequence({this.range = '', this.fps = ''});
+
+  final String range, fps;
+}
+
+/// What an encoder is opened with: the raster size, the exact rate `N/D`, the first frame's time and the duration, frame
+/// and picture counts, the raster dpi, and the frame format chosen from the encoder's.
+class StreamInfo {
+  const StreamInfo(this.width, this.height, this.fps, this.start, this.duration, this.frames, this.pictures, this.dpi, this.format);
+
+  final int width, height;
+  final String fps, start, duration;
+  final int frames, pictures, dpi;
+  final String format;
+}
+
+/// One picture: sequence frames [index] to `index + span - 1`, the first at [time]; [pixels] is width x height x 4 bytes
+/// of RGBA8 (premultiplied unless the stream's format is `rgba8-straight`), a view valid for the call; [damage], when
+/// set, the regions outside which it is the previous picture.
+class Picture {
+  const Picture(this.index, this.span, this.time, this.width, this.height, this.pixels, this.damage);
+
+  final int index, span;
+  final String time;
+  final int width, height;
+  final Uint8List pixels;
+  final List<RasterRect>? damage;
+}
+
+/// What an encoder takes: frame format names, best first (`rgba8` premultiplied, `rgba8-straight`), and whether it keeps
+/// alpha (without it a frame with transparency adds the warning `vt-alpha-dropped`).
+class EncoderCapabilities {
+  const EncoderCapabilities({this.formats = const ['rgba8'], this.alpha = true});
+
+  final List<String> formats;
+  final bool alpha;
+}
+
+/// Where an encoder's bytes go: the encode's writer, during the encoder's open, frame and finish calls.
+class EncoderOutput {
+  EncoderOutput._();
+
+  c.nome_write_fn? _fn;
+  Pointer<Void> _user = nullptr;
+
+  /// Writes [bytes]; throws when the caller's writer refused them, or outside an encoder call.
+  void write(List<int> bytes) {
+    final fn = _fn;
+    if (fn == null) throw StateError('an encoder writes during its open, frame and finish calls');
+    if (bytes.isEmpty) return;
+    using((arena) {
+      final p = arena<Uint8>(bytes.length);
+      p.asTypedList(bytes.length).setAll(0, bytes);
+      if (fn.asFunction<int Function(Pointer<Void>, Pointer<Uint8>, int)>()(_user, p, bytes.length) != 0) {
+        throw StateError('the writer refused the bytes');
+      }
+    });
+  }
+
+  T _during<T>(c.nome_write_fn fn, Pointer<Void> user, T Function() f) {
+    final (was, wasUser) = (_fn, _user);
+    _fn = fn;
+    _user = user;
+    try {
+      return f();
+    } finally {
+      _fn = was;
+      _user = wasUser;
+    }
+  }
+}
+
+/// One stream: [frame] once a picture, in index order, then [finish] once, answering the bytes written; [close] after.
+abstract class EncoderSession {
+  void frame(Picture picture);
+
+  int finish();
+
+  /// One sentence about the stream.
+  void notice(String sentence) {}
+
+  /// Releases the session; nothing is called on it afterwards.
+  void close() {}
+}
+
+/// Makes a file of a frame sequence (VT-160's Encoder port).
+abstract class Encoder {
+  const Encoder();
+
+  /// One of nome's kin encoders: `gif`, `apng` or `png` (a PNG datastream a frame). Throws [NomeException] kind config
+  /// for a name nome does not know.
+  factory Encoder.builtin(String name) = _BuiltinEncoder;
+
+  String get name;
+
+  EncoderCapabilities get capabilities;
+
+  /// Opens a stream; the session writes through [out].
+  EncoderSession open(StreamInfo info, EncoderOutput out);
+}
+
+class _BuiltinEncoder extends Encoder implements Finalizable {
+  _BuiltinEncoder(String name) : _raw = _make(name) {
+    _finalizer.attach(this, _raw.cast());
+  }
+
+  static Pointer<c.nome_encoder> _make(String name) => using((arena) {
+        final (p, n) = _utf8(name, arena);
+        final raw = c.nome_encoder_builtin(p, n);
+        if (raw == nullptr) throw _failure('no such encoder');
+        return raw;
+      });
+
+  static final _finalizer =
+      NativeFinalizer(Native.addressOf<NativeFunction<Void Function(Pointer<c.nome_encoder>)>>(c.nome_encoder_free).cast());
+
+  final Pointer<c.nome_encoder> _raw;
+
+  @override
+  String get name => _raw.ref.name.cast<Utf8>().toDartString();
+
+  @override
+  EncoderCapabilities get capabilities => EncoderCapabilities(
+      formats: _raw.ref.formats.cast<Utf8>().toDartString().split(RegExp(r'[\s,]+')).where((w) => w.isNotEmpty).toList(),
+      alpha: _raw.ref.alpha != 0);
+
+  @override
+  EncoderSession open(StreamInfo info, EncoderOutput out) => using((arena) {
+        final i = arena<c.nome_stream_info>();
+        i.ref
+          ..width = info.width
+          ..height = info.height
+          ..fps = _utf8(info.fps, arena).$1
+          ..start = _utf8(info.start, arena).$1
+          ..duration = _utf8(info.duration, arena).$1
+          ..format = _utf8(info.format, arena).$1
+          ..frames = info.frames
+          ..pictures = info.pictures
+          ..dpi = info.dpi;
+        final session = arena<Pointer<Void>>();
+        final why = arena<Uint8>(512);
+        final fn = out._fn;
+        if (fn == null) throw StateError('an encoder opens during an encode');
+        final open = _raw.ref.open.asFunction<
+            int Function(Pointer<Void>, Pointer<c.nome_stream_info>, c.nome_write_fn, Pointer<Void>, Pointer<Pointer<Void>>, Pointer<Uint8>, int)>();
+        if (open(_raw.ref.user, i, fn, out._user, session, why, 512) != 0) throw StateError(why.cast<Utf8>().toDartString());
+        return _BuiltinSession(this, session.value, out);
+      });
+}
+
+class _BuiltinSession extends EncoderSession {
+  _BuiltinSession(this._enc, this._handle, this._out);
+
+  final _BuiltinEncoder _enc; // keeps the table alive
+  final Pointer<Void> _handle;
+  final EncoderOutput _out;
+
+  @override
+  void frame(Picture picture) => using((arena) {
+        final px = arena<Uint8>(picture.pixels.isEmpty ? 1 : picture.pixels.length);
+        px.asTypedList(picture.pixels.length).setAll(0, picture.pixels);
+        final d = picture.damage;
+        final rects = arena<c.nome_raster_rect>(d == null || d.isEmpty ? 1 : d.length);
+        for (var k = 0; k < (d?.length ?? 0); k++) {
+          rects[k]
+            ..x0 = d![k].x0
+            ..y0 = d[k].y0
+            ..x1 = d[k].x1
+            ..y1 = d[k].y1;
+        }
+        final p = arena<c.nome_picture>();
+        p.ref
+          ..index = picture.index
+          ..span = picture.span
+          ..time = _utf8(picture.time, arena).$1
+          ..width = picture.width
+          ..height = picture.height
+          ..pixels = px
+          ..pixelsLen = picture.pixels.length
+          ..damage = d == null ? nullptr : rects
+          ..damageCount = d == null ? -1 : d.length;
+        final why = arena<Uint8>(512);
+        final fn = _out._fn;
+        if (fn == null) throw StateError('an encoder draws during an encode');
+        final frame = _enc._raw.ref.frame.asFunction<
+            int Function(Pointer<Void>, Pointer<c.nome_picture>, c.nome_write_fn, Pointer<Void>, Pointer<Uint8>, int)>();
+        if (frame(_handle, p, fn, _out._user, why, 512) != 0) throw StateError(why.cast<Utf8>().toDartString());
+      });
+
+  @override
+  int finish() => using((arena) {
+        final written = arena<Int64>();
+        final why = arena<Uint8>(512);
+        final fn = _out._fn;
+        if (fn == null) throw StateError('an encoder finishes during an encode');
+        final finish = _enc._raw.ref.finish
+            .asFunction<int Function(Pointer<Void>, c.nome_write_fn, Pointer<Void>, Pointer<Int64>, Pointer<Uint8>, int)>();
+        if (finish(_handle, fn, _out._user, written, why, 512) != 0) throw StateError(why.cast<Utf8>().toDartString());
+        return written.value;
+      });
+
+  @override
+  void close() {
+    final close = _enc._raw.ref.close;
+    if (close != nullptr) close.asFunction<void Function(Pointer<Void>)>()(_handle);
+  }
+}
+
+Picture _picture(c.nome_picture p) => Picture(
+    p.index,
+    p.span,
+    p.time.cast<Utf8>().toDartString(),
+    p.width,
+    p.height,
+    p.pixelsLen == 0 ? Uint8List(0) : p.pixels.asTypedList(p.pixelsLen),
+    p.damageCount < 0
+        ? null
+        : [for (var i = 0; i < p.damageCount; i++) RasterRect(p.damage[i].x0, p.damage[i].y0, p.damage[i].x1, p.damage[i].y1)]);
+
+/// A Dart encoder's callbacks (isolate-local), its sessions by handle, and the last thing it threw.
+class _EncoderCallbacks {
+  _EncoderCallbacks(this.encoder);
+
+  final Encoder encoder;
+  final out = EncoderOutput._();
+  Object? thrown;
+  final _sessions = <int, EncoderSession>{};
+  var _next = 1;
+  late final open = NativeCallable<c.NomeEncoderOpen>.isolateLocal(_open, exceptionalReturn: -1);
+  late final frame = NativeCallable<c.NomeEncoderFrame>.isolateLocal(_frame, exceptionalReturn: -1);
+  late final finish = NativeCallable<c.NomeEncoderFinish>.isolateLocal(_finish, exceptionalReturn: -1);
+  late final notice = NativeCallable<c.NomeEncoderNotice>.isolateLocal(_notice);
+  late final closeSession = NativeCallable<c.NomeEncoderClose>.isolateLocal(_close);
+
+  int _fail(Object e, Pointer<Uint8> error, int errorCap) {
+    thrown = e;
+    final reason = utf8.encode(e is StateError ? e.message : e.toString());
+    final len = reason.length < errorCap - 1 ? reason.length : errorCap - 1;
+    error.asTypedList(errorCap).setRange(0, len, reason);
+    error[len] = 0;
+    return -1;
+  }
+
+  String _text(Pointer<Uint8> p) => p.cast<Utf8>().toDartString();
+
+  int _open(Pointer<Void> user, Pointer<c.nome_stream_info> info, c.nome_write_fn write, Pointer<Void> writeUser,
+      Pointer<Pointer<Void>> session, Pointer<Uint8> error, int errorCap) {
+    try {
+      final i = info.ref;
+      final s = out._during(write, writeUser, () => encoder.open(
+          StreamInfo(i.width, i.height, _text(i.fps), _text(i.start), _text(i.duration), i.frames, i.pictures, i.dpi, _text(i.format)),
+          out));
+      final id = _next++;
+      _sessions[id] = s;
+      session.value = Pointer<Void>.fromAddress(id);
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  int _frame(Pointer<Void> session, Pointer<c.nome_picture> picture, c.nome_write_fn write, Pointer<Void> writeUser,
+      Pointer<Uint8> error, int errorCap) {
+    try {
+      out._during(write, writeUser, () => _sessions[session.address]!.frame(_picture(picture.ref)));
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  int _finish(Pointer<Void> session, c.nome_write_fn write, Pointer<Void> writeUser, Pointer<Int64> written, Pointer<Uint8> error,
+      int errorCap) {
+    try {
+      written.value = out._during(write, writeUser, () => _sessions[session.address]!.finish());
+      return 0;
+    } catch (e) {
+      return _fail(e, error, errorCap);
+    }
+  }
+
+  void _notice(Pointer<Void> session, Pointer<Uint8> text, int length) {
+    try {
+      _sessions[session.address]?.notice(utf8.decode(text.asTypedList(length)));
+    } catch (_) {
+      // A notice is observational.
+    }
+  }
+
+  void _close(Pointer<Void> session) {
+    try {
+      _sessions.remove(session.address)?.close();
+    } catch (_) {
+      // Nothing is called on the session afterwards.
+    }
+  }
+
+  void dispose() {
+    for (final f in [open, frame, finish, notice, closeSession]) {
+      f.close();
+    }
+  }
+}
+
+/// A document and its timeline, read once ([Nome.scene]).
+class Scene implements Finalizable {
+  Scene._(this._raw, this._owner) {
+    _finalizer.attach(this, _raw.cast(), detach: this);
+  }
+
+  static final _finalizer =
+      NativeFinalizer(Native.addressOf<NativeFunction<Void Function(Pointer<c.nome_scene>)>>(c.nome_scene_free).cast());
+
+  Pointer<c.nome_scene> _raw;
+  final Nome _owner; // the engine's callbacks live there
+
+  Pointer<c.nome_scene> get _live {
+    if (_raw == nullptr || _owner._engine == nullptr) throw StateError('this Scene is closed');
+    return _raw;
+  }
+
+  /// Every timeline diagnostic, errors first in file order.
+  List<Diagnostic> get diagnostics => using((arena) {
+        final n = arena<Int32>();
+        final d = c.nome_scene_diagnostics(_live, n);
+        try {
+          String s(c.nome_str x) => x.ptr == nullptr || x.len <= 0 ? '' : utf8.decode(x.ptr.asTypedList(x.len), allowMalformed: true);
+          return [
+            for (var i = 0; i < n.value; i++)
+              Diagnostic(s(d[i].name), s(d[i].severity), s(d[i].message), s(d[i].cue), s(d[i].pointer), d[i].line, d[i].col),
+          ];
+        } finally {
+          c.nome_diagnostics_free(d, n.value);
+        }
+      });
+
+  /// The authored size in CSS px (the timeline's size, else 1920x1080).
+  ({int width, int height}) get size => using((arena) {
+        final w = arena<Int32>(), h = arena<Int32>();
+        c.nome_scene_size(_live, w, h);
+        return (width: w.value, height: h.value);
+      });
+
+  static String _settings(Map<String, String> s) => s.entries.map((e) => '${e.key}=${e.value}\n').join();
+
+  /// Renders [seq] and gives each picture to [each], in index order (premultiplied RGBA8). What [each] throws stops the
+  /// sequence and is rethrown; a refusal or a breached limit (`frames`) is a [NomeException].
+  void frames(Sequence seq, void Function(Picture picture) each, {Map<String, String> settings = const {}}) {
+    Object? thrown;
+    StackTrace? trace;
+    final callback = NativeCallable<c.NomePicture>.isolateLocal((Pointer<Void> _, Pointer<c.nome_picture> p) {
+      try {
+        each(_picture(p.ref));
+        return 0;
+      } catch (e, st) {
+        thrown = e;
+        trace = st;
+        return 1;
+      }
+    }, exceptionalReturn: 1);
+    try {
+      final rc = using((arena) {
+        final (rp, rn) = _utf8(seq.range, arena);
+        final (fp, fn) = _utf8(seq.fps, arena);
+        final (sp, sn) = _utf8(_settings(settings), arena);
+        return c.nome_scene_frames(_live, rp, rn, fp, fn, sp, sn, callback.nativeFunction, nullptr);
+      });
+      if (thrown != null) Error.throwWithStackTrace(thrown!, trace!);
+      if (rc < 0) throw _failure('the sequence was refused');
+    } finally {
+      callback.close();
+    }
+  }
+
+  /// Renders [seq] through [encoder], its bytes handed to [write] as they are made; answers what the encoder says it
+  /// wrote. Any encoder failure -- a throw in its open, frame or finish, or a [write] that throws -- is the
+  /// [NomeException] `encoder-failed`, what was thrown its cause.
+  int encode(Sequence seq, Encoder encoder, void Function(Uint8List chunk) write, {Map<String, String> settings = const {}}) {
+    Object? writeThrown;
+    final writer = NativeCallable<c.NomeWrite>.isolateLocal((Pointer<Void> _, Pointer<Uint8> bytes, int len) {
+      try {
+        write(Uint8List.fromList(bytes.asTypedList(len)));
+        return 0;
+      } catch (e) {
+        writeThrown = e;
+        return 1;
+      }
+    }, exceptionalReturn: 1);
+    final callbacks = encoder is _BuiltinEncoder ? null : _EncoderCallbacks(encoder);
+    try {
+      final n = using((arena) {
+        final (rp, rn) = _utf8(seq.range, arena);
+        final (fp, fn) = _utf8(seq.fps, arena);
+        final (sp, sn) = _utf8(_settings(settings), arena);
+        Pointer<c.nome_encoder> table;
+        if (encoder is _BuiltinEncoder) {
+          table = encoder._raw;
+        } else {
+          final caps = encoder.capabilities;
+          table = arena<c.nome_encoder>();
+          table.ref
+            ..user = nullptr
+            ..name = _utf8(encoder.name, arena).$1
+            ..formats = _utf8(caps.formats.join(' '), arena).$1
+            ..alpha = caps.alpha ? 1 : 0
+            ..open = callbacks!.open.nativeFunction
+            ..frame = callbacks.frame.nativeFunction
+            ..finish = callbacks.finish.nativeFunction
+            ..notice = callbacks.notice.nativeFunction
+            ..close = callbacks.closeSession.nativeFunction;
+        }
+        return c.nome_scene_encode(_live, rp, rn, fp, fn, sp, sn, table, writer.nativeFunction, nullptr);
+      });
+      if (n < 0) {
+        final e = _failure('the sequence was not encoded');
+        final cause = callbacks?.thrown ?? writeThrown;
+        throw cause == null ? e : NomeException(e.message, kind: e.kind, cause: cause);
+      }
+      return n;
+    } finally {
+      writer.close();
+      callbacks?.dispose();
+    }
+  }
+
+  /// Frees the scene.
+  void close() {
+    if (_raw == nullptr) return;
+    _finalizer.detach(this);
+    c.nome_scene_free(_raw);
+    _raw = nullptr;
   }
 }

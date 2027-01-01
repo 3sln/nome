@@ -316,3 +316,117 @@ external nome_str nome_config_pack_summary(ffi.Pointer<nome_config> cfg);
 
 @ffi.Native<nome_str Function(ffi.Pointer<nome_config>)>()
 external nome_str nome_config_pack_status_json(ffi.Pointer<nome_config> cfg);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Int32)>()
+external int nome_config_threads(ffi.Pointer<nome_config> cfg, int threads);
+
+// SCENES AND FRAME SEQUENCES (VT5): nome.h's scene, diagnostic, picture and encoder structs and callbacks, field for field.
+
+final class nome_scene extends ffi.Opaque {}
+
+final class nome_diagnostic extends ffi.Struct {
+  external nome_str name;
+  external nome_str severity;
+  external nome_str message;
+  external nome_str cue;
+  external nome_str pointer;
+  @ffi.Int32()
+  external int line;
+  @ffi.Int32()
+  external int col;
+}
+
+final class nome_picture extends ffi.Struct {
+  @ffi.Int32()
+  external int index;
+  @ffi.Int32()
+  external int span;
+  external ffi.Pointer<ffi.Uint8> time;
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  external ffi.Pointer<ffi.Uint8> pixels;
+  @ffi.Size()
+  external int pixelsLen;
+  external ffi.Pointer<nome_raster_rect> damage;
+  @ffi.Int32()
+  external int damageCount;
+}
+
+final class nome_stream_info extends ffi.Struct {
+  @ffi.Uint32()
+  external int width;
+  @ffi.Uint32()
+  external int height;
+  external ffi.Pointer<ffi.Uint8> fps;
+  external ffi.Pointer<ffi.Uint8> start;
+  external ffi.Pointer<ffi.Uint8> duration;
+  external ffi.Pointer<ffi.Uint8> format;
+  @ffi.Int32()
+  external int frames;
+  @ffi.Int32()
+  external int pictures;
+  @ffi.Int32()
+  external int dpi;
+}
+
+typedef NomeWrite = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomePicture = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<nome_picture>);
+typedef nome_picture_fn = ffi.Pointer<ffi.NativeFunction<NomePicture>>;
+typedef NomeEncoderOpen = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<nome_stream_info>, nome_write_fn, ffi.Pointer<ffi.Void>,
+    ffi.Pointer<ffi.Pointer<ffi.Void>>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeEncoderFrame = ffi.Int32 Function(
+    ffi.Pointer<ffi.Void>, ffi.Pointer<nome_picture>, nome_write_fn, ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeEncoderFinish = ffi.Int32 Function(
+    ffi.Pointer<ffi.Void>, nome_write_fn, ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Int64>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeEncoderNotice = ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeEncoderClose = ffi.Void Function(ffi.Pointer<ffi.Void>);
+
+final class nome_encoder extends ffi.Struct {
+  external ffi.Pointer<ffi.Void> user;
+  external ffi.Pointer<ffi.Uint8> name;
+  external ffi.Pointer<ffi.Uint8> formats;
+  @ffi.Int32()
+  external int alpha;
+  external ffi.Pointer<ffi.NativeFunction<NomeEncoderOpen>> open;
+  external ffi.Pointer<ffi.NativeFunction<NomeEncoderFrame>> frame;
+  external ffi.Pointer<ffi.NativeFunction<NomeEncoderFinish>> finish;
+  external ffi.Pointer<ffi.NativeFunction<NomeEncoderNotice>> notice;
+  external ffi.Pointer<ffi.NativeFunction<NomeEncoderClose>> close;
+}
+
+@ffi.Native<ffi.Pointer<nome_scene> Function(ffi.Pointer<nome_engine>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external ffi.Pointer<nome_scene> nome_scene_new(
+    ffi.Pointer<nome_engine> eng, ffi.Pointer<ffi.Uint8> src, int len, ffi.Pointer<ffi.Uint8> timeline, int timelineLen);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_scene>)>()
+external void nome_scene_free(ffi.Pointer<nome_scene> scene);
+
+@ffi.Native<ffi.Pointer<nome_diagnostic> Function(ffi.Pointer<nome_scene>, ffi.Pointer<ffi.Int32>)>()
+external ffi.Pointer<nome_diagnostic> nome_scene_diagnostics(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Int32> outLen);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_diagnostic>, ffi.Int32)>()
+external void nome_diagnostics_free(ffi.Pointer<nome_diagnostic> diagnostics, int len);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_scene>, ffi.Pointer<ffi.Int32>, ffi.Pointer<ffi.Int32>)>()
+external int nome_scene_size(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Int32> width, ffi.Pointer<ffi.Int32> height);
+
+@ffi.Native<
+    ffi.Int32 Function(ffi.Pointer<nome_scene>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>,
+        ffi.Int32, nome_picture_fn, ffi.Pointer<ffi.Void>)>()
+external int nome_scene_frames(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Uint8> range, int rangeLen, ffi.Pointer<ffi.Uint8> fps, int fpsLen,
+    ffi.Pointer<ffi.Uint8> settings, int settingsLen, nome_picture_fn each, ffi.Pointer<ffi.Void> user);
+
+@ffi.Native<ffi.Pointer<nome_encoder> Function(ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external ffi.Pointer<nome_encoder> nome_encoder_builtin(ffi.Pointer<ffi.Uint8> name, int len);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_encoder>)>()
+external void nome_encoder_free(ffi.Pointer<nome_encoder> encoder);
+
+@ffi.Native<
+    ffi.Int64 Function(ffi.Pointer<nome_scene>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>,
+        ffi.Int32, ffi.Pointer<nome_encoder>, nome_write_fn, ffi.Pointer<ffi.Void>)>()
+external int nome_scene_encode(ffi.Pointer<nome_scene> scene, ffi.Pointer<ffi.Uint8> range, int rangeLen, ffi.Pointer<ffi.Uint8> fps,
+    int fpsLen, ffi.Pointer<ffi.Uint8> settings, int settingsLen, ffi.Pointer<nome_encoder> encoder, nome_write_fn write,
+    ffi.Pointer<ffi.Void> user);

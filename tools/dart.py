@@ -95,7 +95,11 @@ C_TO_FFI = {'void': 'ffi.Void', 'int32_t': 'ffi.Int32', 'int64_t': 'ffi.Int64', 
             'const nome_raster_backend *': 'ffi.Pointer<nome_raster_backend>',
             # D1706: expanders and generators
             'nome_context *': 'ffi.Pointer<nome_context>', 'nome_expander_fn': 'nome_expander_fn',
-            'nome_gen_open_fn': 'nome_gen_open_fn', 'nome_gen_next_fn': 'nome_gen_next_fn', 'nome_gen_close_fn': 'nome_gen_close_fn'}
+            'nome_gen_open_fn': 'nome_gen_open_fn', 'nome_gen_next_fn': 'nome_gen_next_fn', 'nome_gen_close_fn': 'nome_gen_close_fn',
+            # VT5: scenes, their diagnostics, the picture callback and the encoder table (its structs and callbacks in bindings.dart)
+            'nome_scene *': 'ffi.Pointer<nome_scene>', 'const nome_scene *': 'ffi.Pointer<nome_scene>',
+            'nome_diagnostic *': 'ffi.Pointer<nome_diagnostic>', 'nome_picture_fn': 'nome_picture_fn',
+            'nome_encoder *': 'ffi.Pointer<nome_encoder>', 'const nome_encoder *': 'ffi.Pointer<nome_encoder>'}
 
 
 def binding_problems(h, dart):
