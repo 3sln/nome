@@ -2780,7 +2780,10 @@ This stage owns:
 
   **Tables have their own grid layout (D1127).** The repaired box tree supplies
   the wrapper, captions and anonymous table objects (CSS 2.1 §17.2.1 and
-  CSS Tables 3's box model). Captions take their `caption-side`; the wrapper's
+  CSS Tables 3's box model). An anonymous cell is a block container like any
+  other: its children are grouped by CSS 2.1 §9.2.1.1, so a misparented run
+  of an inline and a block (the white space before a `display: grid` row in
+  a row group) holds the inline in an anonymous block (D2065). Captions take their `caption-side`; the wrapper's
   width is the grid's border-box width and its margins surround both.
   Production column sizing calls the fixed and automatic algorithms of
   §17.5.2 (D322/D323), from intrinsic cell widths, spans and column widths.
@@ -3519,7 +3522,13 @@ last page and before the later one's first page is laid out the same in
 every round of the cycle (D1993): the layout after such a page follows from
 that page's end, so the earlier relaxation cannot have moved the later
 paragraph. A paragraph with no such page is neither relaxed nor pinned in
-that step, and is judged again if its cycle comes back. Flow 0's page-local
+that step, and is judged again if its cycle comes back. The same holds for
+a paragraph after one the step PINNED (D2067): a pin moves the paragraphs
+after it as a relaxation does, so one the pin may have moved, with no such
+page between, is neither relaxed nor pinned in that step (fuzz 120463: the
+frame path relaxed a paragraph whose cycle was an earlier pinned one's, and
+settled where flow 0, which pins the first and lays the rest again after
+it, does not). Flow 0's page-local
 fit relaxes the first changed paragraph and reads the rest again after its
 refit (D1676), and this is the same answer without a cycle a relaxation.
 At a fixpoint the frame path also PROBES A PARAGRAPH PUSHED WHOLE
@@ -3541,7 +3550,7 @@ its own on that page and could have started on the page before, where the
 paragraph has no rows, has its rows dropped; the next round lays it out at
 the earlier page's width, and if the box still does not fit it moves again
 and its float's rows come back. So does A PARAGRAPH ITS WIDOWS PUSH WHOLE
-BESIDE ITS OWN FLOAT (D2042): where no `break-inside: avoid` ancestor holds
+BESIDE A FLOAT (D2042, D2067): where no `break-inside: avoid` ancestor holds
 it, the box pushed is the paragraph with each container it starts at its
 page's top, nothing in flow before it there (the anonymous block of a `div`
 whose float comes first is the `div`'s, and the float the `div`'s), and the
@@ -3550,7 +3559,12 @@ started on the page before, meet `orphans` and leave fewer than `widows`.
 Beside its own float its lines are narrowed and more; at that page's width
 they may fit, with the float, which does not, deferred to the next page --
 what a single sequential pass gives and flow 0's page-local fit finds (fuzz
-108527, D2041: the two flows settled on these two fixpoints). The probes
+108527, D2041: the two flows settled on these two fixpoints). The float
+need not be the paragraph's own (D2067): an earlier sibling's float that
+did not fit the page before is deferred to this one, and the place the
+paragraph would have started steps over a float whose first placement is
+past the page before (it takes no room there); any other float still ends
+the walk (fuzz 120463: u38 after u37's deferred right float). The probes
 share D1967's widow probe's one run.
 A frame restores each box's style inputs from the raw model, but not what
 the passes after that model own: a table cell's inline size is the table's

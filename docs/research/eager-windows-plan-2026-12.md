@@ -10488,3 +10488,131 @@ the content's min-content width; before/after PDFs compared:
   its content's; multicol-width-004 expects 80px, nome gives 100px).
 - M9 (`in-own-said`) survives: no form moves a keyword box's content between
   rounds.
+
+## 70. The hunt's (al), (ak), (aj): an anonymous cell's mixed children, a float in an orthogonal root, a pin before a relaxation (D2065-D2067)
+
+§67.3 left three `repro` rows. Each traced on the Go arm (scratch probes in
+`bl-layout-body`, `pl-tok-matches`, `pj-unsettled-cuts`,
+`rd-bands-step-pages`, `pj-page-cands-x`, `rd-avoid-probe-drops`).
+
+### 70.1 (al) 121320 and 120751: an anonymous cell holding lines and a block (D2065)
+
+Both minimize to a `<tbody>` whose first child is a `display: grid` `<tr>`
+(121320: three rows; 120751: four). The grid row is no table box, so the
+white space before it survives stage one of css-tables-3 2.2.1 (its
+neighbour is not a table-non-root box) and stage two wraps the run --
+the white space and the grid -- in one anonymous row and cell. `wrap-into`
+attached the run with `attach-run`, as a run already grouped, so the cell
+had an inline child (the text) and a block child (the grid): CSS 2.1
+9.2.1.1's anonymous block was never made. The text pass gave the cell
+lines; `bl-layout-body` walked its block child as well, deferred the grid
+(taller than the room, `break-inside: avoid` in 121320), retreated to
+child 1, and the capped pass -- whose `bl-capped` still takes the first
+attached child -- deferred it again: retreat 1 from upto 1, D1952's check.
+Not the check's fault, and not a walk to teach about mixed boxes: the box
+tree was wrong. `wrap-into` now attaches with `attach-grouped` (kin,
+boxtree): the cell's inline run gets its anonymous block. A table or a row
+holds only table boxes after `table-fix`, so grouping changes nothing there.
+121320's minimized document now renders exactly as the same document
+without the white space.
+
+Fixtures: boxtree row `an anonymous cell around an inline and a block
+groups them (D2065)` (`<div class=t>x<p>y</p></div>`, `.t{display:table}`:
+`anon-cell[anon['x']|p['y']]`); engine rows `D2065 an anonymous cell's
+children are grouped` over docs/research/data/d2065 (the two minimized
+documents render); `fuzz-known.txt` `fixed` rows 120751 and 121320 (were
+`repro`). Mutant `wrap-into` back to `attach-run`: `bb boxtree` 135 of 136
+(the new row), engine D2065 rows RED.
+
+### 70.2 (ak) 121720: traced, not fixed (D2066)
+
+Minimized to three units (docs/research/data/d2066/vertical-float-121720.html):
+a paragraph, one with `break-before: page`, and a 40 mm `writing-mode:
+vertical-rl` box holding a left float and text. The 1-page loop's window
+anchored at the forced break meets reason 9 on its second attempt: its own
+anchor record has the footnote queue -1, `pl-token-ahead`'s mark, set by
+`pj-unsettled-cuts` (D1991): box 12 (the vertical box's text) is read
+against a row its placements do not give. The cause is the rows: a float
+inside an orthogonal flow root banded in the page's axes (the row's block
+range 17 mm is the float's height, its inline size in `vertical-rl`), so
+round 0 gives a row, round 1, broken against it, gives none, and the
+two-state cycle is pinned (D1069) to the union. The whole render draws the
+float over the vertical text. The window before cut at the forced break
+without the vertical box in it, so the mark lands on a record already
+committed. Fixing it is banding a float inside an orthogonal root in that
+root's own mode (`rd-para-bands-at` and the text pass's line windows for a
+turned root) -- writing-mode work, not a window rule; left as the `repro`
+row, its description now the cause.
+
+### 70.3 (aj) 120463: which rule wins, and the frame path made to find it (D2067)
+
+D1764 (flow 0's page-local fit) and D1916 (the frame path) state one rule:
+in a cycle, a paragraph whose union is no member's rows drops rule 3 first,
+else it is pinned. D1676 and D1993 add the order: flow 0 judges the first
+changed paragraph and lays the rest again after its refit; the frame path,
+which judges a whole cycle at once, relaxes a later paragraph only past a
+page the same in every member, and D1975 pins none after one it relaxed.
+The answer for 120463 is the single sequential pass's (as D2041): flow 0's.
+Two causes, each its own document:
+
+* The 12-unit cut (data/d2067/pin-then-relax-120463.html): the frame path's
+  cycle (rounds 2-4) pinned box 25 (union a member's rows) and, in the same
+  step, relaxed box 48, whose rows changed only because 25's did; relaxed,
+  48 re-broke and settled elsewhere. Flow 0 pins 25 at round 1 and 48,
+  laid out after the pin, settles with its widows. D1993's test now applies
+  after a pin as after a relaxation (`last-pin`, `rd-relax-would`): a later
+  paragraph the pin may have moved, with no page between the same in every
+  member, is neither relaxed nor pinned in that step, and is judged again
+  if its cycle comes back. A paragraph whose rule 3 is already one is
+  pinned as before.
+* The 38-unit document (data/d2067/push-past-deferred-120463.html): u37 is
+  a right float that does not fit page 6 and is deferred to page 7; u38
+  after it (`orphans: 3; widows: 5`, three lines at full width) fits at page
+  6's foot on flow 0. The frame path, a round late, broke it beside the
+  float, four lines that its widows refuse to split, so it moved whole to
+  page 7 and stayed there: D2041's two fixpoints again. D2042's probe
+  refused it twice: `rd-push-probe-y` stops at any float sibling (here the
+  deferred u37, -1), and the float was not u38's own
+  (`rd-holds-float-on`). Now the walk steps over a float whose first
+  placement is past the page before (`rd-deferred-past`; any other float
+  still ends it), and a paragraph pushed by its widows (`alone`) is probed
+  beside any float; an avoid box keeps D2001's own-float test. The probe
+  drops u38's rows, the next round lays it at full width on page 6, it fits,
+  and the loop settles on flow 0's answer.
+
+Each document needs its own fix: with the wait off the 12-unit cut's
+flows differ and the 39-unit repro's agree; with the probe change off the
+39- and 38-unit documents differ and the 12-unit cut's agree (the cut
+dropped the units that defer u37's float). Frame path only: flow 0's bytes
+cannot change (every document here renders flow 0 byte for byte as
+before). SPEC 2.2.1 amended (a pin as a relaxation; the float need not be
+the paragraph's own).
+
+Fixtures: engine rows `D2067 ...` (flow 1's pins and relaxations and
+whether its PDF is flow 0's: `pins 1 relaxed 0 equal true`, `pins 0 relaxed
+0 equal true`); `fuzz-known.txt` 120463 a `fixed` row.
+
+### 70.4 Mutants, gates, inventory
+
+Mutants (each baked into gen/go and run through the engine rows): `wrap-into`
+with `attach-run` RED (both D2065 rows: the D1952 error; `bb boxtree` 135 of
+136); the pin wait off RED (the 12-unit row `pins 1 relaxed 1 equal false`);
+`rd-deferred-past` answering 0 RED and `alone` no longer exempt from the
+own-float test RED (the 38-unit row unequal).
+
+Gates: run 53061930891 on the code commit rebased onto dea403b9a: `engine`,
+`unit`, `identity`, `limits`, `floats`, `footnote`, `driver`, `harnesses`,
+`boxtree`, `driverboxtree`, `tables`, all 8 `eagerwin:--loop` groups,
+`eagerwin:--fuzz`, `eagerwin:--flows`, and `bb ci reach`'s (`bg-stream`,
+`bglazy`, `positioned`, `absolute`, `annot`, `cascade`, `color`,
+`computed`, `counters`, `cssparse`, `driverrows`, `fontface`, `fontmatch`,
+`fontpick`, `fontrun`, `imageset`, `namedpage`, `pagesel`, `selectors`,
+`shape`, `supports`, `values`): PASS. Inventory 1,916 inputs, 0 changed,
+the four hosts agree: no tracked input holds an anonymous cell with an
+inline and a block, or the two frame-path cycles. Locally: `bb unit`, `bb
+limits`, `bb api-diff`, `bb eagerwin`: exit 0, no FAIL.
+
+### 70.5 Left
+
+* (ak) 121720: a float inside an orthogonal flow root banded in the page's
+  axes (70.2).
