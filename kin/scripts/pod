@@ -917,6 +917,12 @@ cat "$work/gen.txt"
 # test/vt/missing's diagnostics are its `diag` lines; test/vt/refused's
 # sequence is refused, vt-not-yet.
 enc_want=$(sed -n 's/^ *"\(refused:encoder-failed[^"]*\)"$/\1/p' "$repo/kin/scripts/limits")
+# ALL BUT `reentrant` (VT-175: a callback may call its own scene). A pod client
+# cannot re-enter: while an encoder or picture request is pending, the pod
+# answers any other invoke with "answer the pending raster request before
+# invoking another var", and the one worker thread is inside the sequence. So
+# the word is not claimed here; the rest are checked as `bb limits` says them.
+enc_want=${enc_want% reentrant}
 cat > "$work/vt.clj" <<CLJ
 (require '[babashka.pods :as pods])
 (pods/load-pod "$work/pod/nome-pod")

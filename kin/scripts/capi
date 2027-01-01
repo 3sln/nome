@@ -2434,6 +2434,24 @@ static nome_scene *scene_of(int32_t frames_limit, int32_t threads, const char *d
     nome_engine_free(e);
     return sc;
 }
+static int32_t grab(void *user, const nome_picture *p) { put(user, p->pixels, (int32_t)p->pixels_len); return 0; }
+static nome_scene *re_sc;
+static buf re_want;
+static int re_calls;
+static char re_inner[256] = "not-called";
+static int32_t re_each(void *user, const nome_picture *p) {
+    (void)user; (void)p;
+    if (++re_calls != 1) return 0;
+    buf got = {0, 0, 0};
+    if (nome_scene_frames(re_sc, S("0.5s..0.6s"), "", 0, "", 0, grab, &got) != 0) word(re_inner, sizeof re_inner);
+    else if (got.n == re_want.n && got.n > 0 && !memcmp(got.b, re_want.b, got.n)) {
+        int32_t n = 0;
+        nome_diagnostics_free(nome_scene_diagnostics(re_sc, &n), n);
+        snprintf(re_inner, sizeof re_inner, "ok %d", n);
+    } else strcpy(re_inner, "another-frame");
+    free(got.b);
+    return 0;
+}
 /* The `encoder` scenario of kin/scripts/limits, word for word. */
 static void encoder_scenario(void) {
     char w[256];
@@ -2459,8 +2477,21 @@ static void encoder_scenario(void) {
     if (rc == 0 && s.order && s.next == s.frames && s.frames == 20 && s.finished == 1 && s.closed == 1) printf(" serial");
     else printf(" not-serial(rc=%lld order=%d next=%d frames=%d finished=%d closed=%d)", (long long)rc, s.order, s.next, s.frames, s.finished, s.closed);
     buf again = gif(sc), widened = gif(wide);
-    if (first.n > 100 && again.n == first.n && widened.n == first.n && !memcmp(again.b, first.b, first.n) && !memcmp(widened.b, first.b, first.n)) printf(" reused\n");
-    else printf(" not-reused\n");
+    if (first.n > 100 && again.n == first.n && widened.n == first.n && !memcmp(again.b, first.b, first.n) && !memcmp(widened.b, first.b, first.n)) printf(" reused");
+    else printf(" not-reused");
+    /* VT-175: a picture callback may call its own scene -- a nested one-picture
+     * sequence and the diagnostics -- and gets what the same calls get outside
+     * (the diagnostics hold the gif encodes' vt-alpha-dropped by now). */
+    re_sc = sc;
+    re_want = (buf){0, 0, 0};
+    int32_t wrc = nome_scene_frames(sc, S("0.5s..0.6s"), "", 0, "", 0, grab, &re_want);
+    int32_t dn = 0;
+    nome_diagnostics_free(nome_scene_diagnostics(sc, &dn), dn);
+    char ok[32];
+    snprintf(ok, sizeof ok, "ok %d", dn);
+    int32_t rrc = nome_scene_frames(sc, "", 0, "", 0, "", 0, re_each, NULL);
+    if (wrc == 0 && rrc == 0 && re_want.n > 0 && re_calls > 1 && !strcmp(re_inner, ok)) printf(" reentrant\n");
+    else printf(" not-reentrant(%d %d %s %d)\n", wrc, rrc, re_inner, re_calls);
     nome_scene_free(sc); nome_scene_free(limited); nome_scene_free(wide);
 }
 int main(int argc, char **argv) {
@@ -2640,6 +2671,24 @@ static void encoder_scenario() {
     if (r == "no-error" && w.order && w.next == w.frames && w.frames == 20 && w.finished == 1 && w.closed == 1) out += " serial";
     else out += " not-serial(" + r + ")";
     out += first.size() > 100 && gif(sc) == first && gif(wide) == first ? " reused" : " not-reused";
+    // VT-175: a closure may call its own scene -- a nested one-picture sequence
+    // and the diagnostics -- and gets what the same call gets outside.
+    auto one = [&]() {
+        std::string px;
+        sc.frames({"0.5s..0.6s", ""}, {}, [&](const nome::Picture &p) { px.append(reinterpret_cast<const char *>(p.pixels), p.size); });
+        return px;
+    };
+    std::string want = one(), inner = "not-called", ok = "ok " + std::to_string(sc.diagnostics().size());
+    int calls = 0;
+    try {
+        sc.frames({}, {}, [&](const nome::Picture &) {
+            if (++calls != 1) return;
+            try {
+                inner = one() == want ? "ok " + std::to_string(sc.diagnostics().size()) : "another-frame";
+            } catch (const nome::Error &x) { inner = word(x); }
+        });
+        out += !want.empty() && calls > 1 && inner == ok ? " reentrant" : " not-reentrant(" + inner + " " + std::to_string(calls) + ")";
+    } catch (const nome::Error &x) { out += " not-reentrant(" + word(x) + ")"; }
     std::printf("%s\n", out.c_str());
 }
 int main(int argc, char **argv) {

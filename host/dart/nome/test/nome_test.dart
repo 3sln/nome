@@ -494,6 +494,30 @@ String _encoderScenario() {
         : 'not-serial($rw order=${w.order} next=${w.next} frames=${w.frames} finished=${w.finished} closed=${w.closed})');
     bool same(Uint8List a, Uint8List b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
     words.add(first.length > 100 && same(gif(sc), first) && same(gif(wide), first) ? 'reused' : 'not-reused');
+    // VT-175: a callback may call its own scene -- a nested one-picture sequence and the diagnostics -- and gets what the
+    // same call gets outside.
+    Uint8List one() {
+      final out = BytesBuilder();
+      sc.frames(const Sequence(range: '0.5s..0.6s'), (p) => out.add(p.pixels));
+      return out.takeBytes();
+    }
+
+    final want = one(), ok = 'ok ${sc.diagnostics.length}';
+    var calls = 0;
+    var inner = 'not-called';
+    try {
+      sc.frames(const Sequence(), (_) {
+        if (++calls != 1) return;
+        try {
+          inner = same(one(), want) ? 'ok ${sc.diagnostics.length}' : 'another-frame';
+        } on NomeException catch (x) {
+          inner = _word(x);
+        }
+      });
+      words.add(want.isNotEmpty && calls > 1 && inner == ok ? 'reentrant' : 'not-reentrant($inner $calls)');
+    } on NomeException catch (x) {
+      words.add('not-reentrant(${_word(x)})');
+    }
     for (final s in [sc, limited, wide]) {
       s.close();
     }
