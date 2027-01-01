@@ -135,6 +135,8 @@ type seqPicture struct {
 	index, span int
 	count       int32
 	time        Time
+	// media: the picture's media rows (VT6), which its frame attaches.
+	media *port.Cells
 }
 
 // sequence plans seq, opens the stream and renders it.
@@ -178,7 +180,13 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 		window = vtseq.VsWindow(w, h)
 	}()
 
-	// THE PLAN: every frame's count and fingerprint, pictures by runs.
+	func() {
+		leave := se.e.cfg.execution.Enter()
+		defer leave()
+		s.mediaSetup()
+	}()
+	// THE PLAN: every frame's count and fingerprint (its media rows too,
+	// VT6), pictures by runs.
 	var pics []seqPicture
 	var last *port.Cells
 	for i := 0; i < int(count); i++ {
@@ -194,11 +202,13 @@ func (s *Scene) sequence(seq Sequence, set map[string]string, formats []string,
 		print := port.NewCells()
 		tn, td := timeRational(t.text)
 		transit.TrPrint(se.ledgers[c].cells, se.ledgers[c].tx, tn, td, print)
+		rows := s.mediaRows(t, dpi)
+		port.CellsAppend(print, rows, 0, port.CellsLen(rows))
 		if n := len(pics); n > 0 && pics[n-1].count == c && animate.AmSame(last, print) == 1 {
 			pics[n-1].span++
 			continue
 		}
-		pics = append(pics, seqPicture{index: i, span: 1, count: c, time: t})
+		pics = append(pics, seqPicture{index: i, span: 1, count: c, time: t, media: rows})
 		last = print
 	}
 	rate, start, length := port.NewBytes(), port.NewBytes(), port.NewBytes()
@@ -312,6 +322,7 @@ func (s *Scene) seqFrame(se *sceneEngine, tb *TreeBuilder, p seqPicture, h *port
 	}
 	d.renderOwned = true
 	d.resolve(e)
+	s.attachMedia(d, p.media)
 	pr := e.project(d, se.m)
 	out := e.emit(pr, d)
 	if len(out) >= 16 && binary.LittleEndian.Uint32(out[12:]) > 1 {

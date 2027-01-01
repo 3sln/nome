@@ -1,0 +1,2 @@
+{"nome-timeline": 1, "size": "80x64",
+ "cues": [{"id": "noloop", "at": "1.5s", "op": "attr", "target": "#v", "set": {"loop": null}}]}

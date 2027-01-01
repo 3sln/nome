@@ -1,0 +1,4 @@
+{"nome-timeline": 1, "size": "80x64",
+ "cues": [{"id": "ins", "at": "1s", "op": "insert", "target": "#stage", "html": "<video autoplay src=clip.tpm></video>"},
+          {"id": "out", "at": "2s", "op": "remove", "target": "video"},
+          {"id": "back", "at": "3s", "op": "insert", "target": "#stage", "html": "<video src=clip.tpm autoplay></video>"}]}

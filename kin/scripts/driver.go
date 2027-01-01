@@ -104,6 +104,9 @@ type opts struct {
 	// also writes <prefix>.gif, .apng and .png for `vtdecode.py`.
 	sequence  string
 	encodeOut string
+	// VT6: `--decoder=test` installs the test-pattern MediaDecoder
+	// (testDecoder), the same in every driver and the JavaScript SDK's.
+	decoder string
 }
 
 func die(msg string) {
@@ -153,6 +156,8 @@ func parseArgs(argv []string) opts {
 			o.sequence = a[11:]
 		case strings.HasPrefix(a, "--encode-out="):
 			o.encodeOut = a[13:]
+		case strings.HasPrefix(a, "--decoder="):
+			o.decoder = a[10:]
 		case strings.HasPrefix(a, "--frame-setting="):
 			rest := a[16:]
 			i := strings.Index(rest, "=")
@@ -604,6 +609,11 @@ func main() {
 		cfg.Resolver(schemeOf(o.base), rootResolver(o.base, o.root))
 	}
 
+	if o.decoder == "test" {
+		cfg.MediaDecoder(testDecoder{})
+	} else if o.decoder != "" {
+		die("--decoder takes test")
+	}
 	eng := mustNome(nomeapi.New(cfg))
 	if o.stage == "scene" {
 		sceneStage(eng, string(src), o)
@@ -3548,3 +3558,131 @@ func sceneProbe(eng *nomeapi.Engine, src string, o opts) {
 		n, batch.Milliseconds(), len(times), oneScene.Milliseconds(), float64(oneScene)/float64(batch),
 		len(times), separate.Milliseconds(), float64(separate)/float64(batch))
 }
+
+// VT6: THE TEST-PATTERN DECODER, a MediaDecoder with no codec, so `bb vt`
+// checks media pictures byte for byte on every host. Its "media" is a text
+// file (test/vt/media-*/*.tpm):
+//
+//	nome-test-media 1
+//	size 64x48
+//	fps 10          (N or N/D)
+//	frames 40
+//	audio 1         (optional)
+//	fail open       (optional: Open answers an error)
+//	fail frame 12   (optional: Frame of frame 12 or later answers an error)
+//
+// Its duration is frames/fps exactly. Frame n = floor(t * fps), clamped to
+// [0, frames-1], shown at its presentation time n/fps. The picture, at the
+// asked size w x h (the natural size when 0), samples the natural one at
+// X = x*W/w, Y = y*H/h: red (n*37) mod 256, green X*255/(W-1), blue
+// Y*255/(H-1), opaque, and a white bar of W/16 columns from n*W/frames. Every
+// number is an integer, so every host draws the same bytes.
+type testDecoder struct{}
+
+type testMedia struct {
+	w, h, fpsN, fpsD, frames int64
+	audio                    bool
+	failFrame                int64
+}
+
+func (testDecoder) Name() string           { return "test" }
+func (testDecoder) Capabilities() []string { return []string{"video"} }
+func (testDecoder) Open(blob []byte, url string) (nomeapi.MediaSession, error) {
+	lines := strings.Split(string(blob), "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "nome-test-media 1" {
+		return nil, fmt.Errorf("%s is not test media", url)
+	}
+	m := &testMedia{fpsN: 10, fpsD: 1, failFrame: -1}
+	for _, l := range lines[1:] {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		switch f[0] {
+		case "size":
+			w, h, _ := strings.Cut(f[1], "x")
+			m.w, _ = strconv.ParseInt(w, 10, 64)
+			m.h, _ = strconv.ParseInt(h, 10, 64)
+		case "fps":
+			n, d, ok := strings.Cut(f[1], "/")
+			m.fpsN, _ = strconv.ParseInt(n, 10, 64)
+			m.fpsD = 1
+			if ok {
+				m.fpsD, _ = strconv.ParseInt(d, 10, 64)
+			}
+		case "frames":
+			m.frames, _ = strconv.ParseInt(f[1], 10, 64)
+		case "audio":
+			m.audio = f[1] == "1"
+		case "fail":
+			if f[1] == "open" {
+				return nil, fmt.Errorf("the test media says it cannot be opened")
+			}
+			if f[1] == "frame" && len(f) > 2 {
+				m.failFrame, _ = strconv.ParseInt(f[2], 10, 64)
+			}
+		}
+	}
+	if m.w <= 0 || m.h <= 0 || m.fpsN <= 0 || m.fpsD <= 0 || m.frames <= 0 {
+		return nil, fmt.Errorf("%s lacks a size, fps or frames", url)
+	}
+	return m, nil
+}
+
+func (m *testMedia) Info() nomeapi.MediaInfo {
+	d := mustNome(nomeapi.ParseTime(fmt.Sprintf("%d/%ds", m.frames*m.fpsD, m.fpsN)))
+	return nomeapi.MediaInfo{Duration: d, Width: int(m.w), Height: int(m.h),
+		Fps: fmt.Sprintf("%d/%d", m.fpsN, m.fpsD), HasAudio: m.audio}
+}
+
+// ratio reads an exact `N/Ds` or decimal `2.5s` time as num/den.
+func ratio(t string) (int64, int64) {
+	t = strings.TrimSuffix(t, "s")
+	if n, d, ok := strings.Cut(t, "/"); ok {
+		a, _ := strconv.ParseInt(n, 10, 64)
+		b, _ := strconv.ParseInt(d, 10, 64)
+		return a, b
+	}
+	whole, frac, _ := strings.Cut(t, ".")
+	den := int64(1)
+	for range frac {
+		den *= 10
+	}
+	a, _ := strconv.ParseInt(whole+frac, 10, 64)
+	return a, den
+}
+
+func (m *testMedia) Frame(req nomeapi.MediaRequest) (nomeapi.MediaFrame, error) {
+	tn, td := ratio(req.Time.String())
+	n := tn * m.fpsN / (td * m.fpsD)
+	if n < 0 {
+		n = 0
+	}
+	if n >= m.frames {
+		n = m.frames - 1
+	}
+	if m.failFrame >= 0 && n >= m.failFrame {
+		return nomeapi.MediaFrame{}, fmt.Errorf("the test media says frame %d cannot be decoded", n)
+	}
+	w, h := int64(req.Width), int64(req.Height)
+	if w <= 0 || h <= 0 {
+		w, h = m.w, m.h
+	}
+	px := make([]byte, w*h*4)
+	bar := n * m.w / m.frames
+	for y := int64(0); y < h; y++ {
+		for x := int64(0); x < w; x++ {
+			X, Y := x*m.w/w, y*m.h/h
+			i := (y*w + x) * 4
+			r, g, b := byte(n*37%256), byte(X*255/max(m.w-1, 1)), byte(Y*255/max(m.h-1, 1))
+			if X >= bar && X < bar+max(m.w/16, 1) {
+				r, g, b = 255, 255, 255
+			}
+			px[i], px[i+1], px[i+2], px[i+3] = r, g, b, 255
+		}
+	}
+	pts := mustNome(nomeapi.ParseTime(fmt.Sprintf("%d/%ds", n*m.fpsD, m.fpsN)))
+	return nomeapi.MediaFrame{Time: pts, Width: int(w), Height: int(h), Format: "rgba8", Pixels: px}, nil
+}
+
+func (m *testMedia) Close() error { return nil }

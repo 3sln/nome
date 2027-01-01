@@ -108,7 +108,8 @@ void nome_config_viewport(nome_config *cfg, int32_t width, int32_t height);
  * work (D1620: the layout work budget, fragments per box a pagination pass),
  * generated-bytes (D1698: the markup a document's generators answer),
  * frames and frame-window-bytes (VT5: a sequence's frame count and the
- * bytes of frames in flight).
+ * bytes of frames in flight), media-bytes (VT6: decoded media pictures a
+ * scene keeps).
  * Engines install configured values with settings, ahead of NOME_LIMIT_*. */
 int32_t nome_config_setting(nome_config *cfg, const char *name, int32_t name_len,
                             const char *value, int32_t value_len);

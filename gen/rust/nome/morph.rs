@@ -11,6 +11,7 @@ use crate::nome::timeline::*;
 use crate::nome::tree::*;
 use crate::nome::url::*;
 use crate::nome::vtime::*;
+use crate::nome::vtmedia::*;
 
 pub(crate) static MO_PHRASES: [i32; 315] = [
     15, 31, 30, 61, 4, 65, 3, 68, 5, 73, 5, 78, 2, 80, 11, 91,
@@ -1307,7 +1308,7 @@ pub(crate) fn missing_dg(mut diag: &mut Vec<u8>, mut hd: &mut crate::port::Cells
     }
     return tl_dg_end(diag);
 }
-pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, b: &[u8], t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut org: &mut crate::port::Cells, mut undo: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32) -> i32 {
+pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, b: &[u8], t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, c: i32, mut org: &mut crate::port::Cells, mut undo: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32, mk: &mut crate::port::Cells, mut ml: &mut crate::port::Cells) -> i32 {
     // Cue `c`'s start event on the tree as it is now. A span's start
     // writes what it changes into the undo log.
     let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1362,6 +1363,16 @@ pub(crate) fn apply_cue(mut nodes: &mut crate::port::Cells, mut attrs: &mut crat
         }
         if op == to_remove() {
             detach(nodes, el);
+        }
+        if op >= to_play() {
+            if vm_is_media(nodes, el) > 0 {
+                let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let vat: i32 = (c * tc_stride()) + tc_value();
+                vt_put(v, 0, vt_num(cues, vat), vt_den(cues, vat));
+                vm_command(mk, ml, el, op, c, cues, (c * tc_stride()) + tc_at(), v, 0);
+            } else {
+                kind_dg(diag, hd, b, t, cues, c, nodes, text, el);
+            }
         }
         if op == to_attr() {
             let mut m: i32 = js_at(t, tl_cue_key(cues, c, tp_p_set()), jf_first());
@@ -2042,17 +2053,37 @@ pub fn vt_apply(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port:
     // first `from`; `org` is the origin table (VT-6) and `undo` the
     // undo log, both part of the tree's state. Answers 0, or -1 when
     // `strict` made a missing target an error (`refusal` names it).
+    return vt_apply_media(nodes, attrs, text, doc, body, t, hd, cues, order, from, to, org, undo, diag, strict, refusal, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut Vec::<u8>::new());
+}
+pub fn vt_apply_media(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, doc: i32, body: &mut Vec<u8>, t: &mut crate::port::Cells, mut hd: &mut crate::port::Cells, cues: &mut crate::port::Cells, order: &mut crate::port::Cells, from: i32, to: i32, mut org: &mut crate::port::Cells, mut undo: &mut crate::port::Cells, mut diag: &mut Vec<u8>, strict: i32, mut refusal: &mut Vec<u8>, mut ml: &mut crate::port::Cells, mut mk: &mut crate::port::Cells, mut mn: &mut Vec<u8>) -> i32 {
+    // `vt-apply` that also writes the media log (VT6, `nome.vtmedia`)
+    // when `vm-begin` started one on `ml`, `mk`, `mn`: the scene's
+    // creation walk, the one walk that applies every event once. After
+    // each event every media element's facts are compared with the log
+    // (`vm-sync`); a media command's rows are its own; a `play` span's
+    // end pauses what its start played.
     let tl: &[u8] = &(body)[..];
     let before: i32 = crate::port::cells_at(hd, th_errors());
     let mine: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut i: i32 = from;
+    let rec: i32 = vm_recording(mk);
     org_grow(org, nodes);
     while i < to {
         let e: i32 = crate::port::cells_at(order, i);
+        let c: i32 = tl_ev_cue(e);
+        let op: i32 = tl_cue_at(cues, c, tc_op());
+        let ta: i32 = (c * tc_stride()) + tl_ev_time(e);
         if e >= 0 {
-            apply_cue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict);
+            apply_cue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict, mk, ml);
         } else {
-            end_cue(nodes, attrs, text, doc, cues, tl_ev_cue(e), org, undo);
+            end_cue(nodes, attrs, text, doc, cues, c, org, undo);
+        }
+        if rec == 1 {
+            if (e < 0) && (op == to_play()) {
+                vm_span_end(mk, ml, c, cues, ta);
+            } else if (e < 0) || (op < to_play()) {
+                vm_sync(nodes, attrs, text, doc, cues, ta, ml, mk, mn);
+            }
         }
         i += 1;
     }

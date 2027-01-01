@@ -15,6 +15,7 @@ import (
 	"nome/tree"
 	"nome/url"
 	"nome/vtime"
+	"nome/vtmedia"
 )
 
 var moPhrases [315]int32 = [315]int32{
@@ -1406,7 +1407,7 @@ func missingDg(diag *port.Bytes, hd *port.Cells, b []byte, t *port.Cells, cues *
 	return timeline.TlDgEnd(diag)
 }
 
-func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, b []byte, t *port.Cells, hd *port.Cells, cues *port.Cells, c int32, org *port.Cells, undo *port.Cells, diag *port.Bytes, strict int32) int32 {
+func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, b []byte, t *port.Cells, hd *port.Cells, cues *port.Cells, c int32, org *port.Cells, undo *port.Cells, diag *port.Bytes, strict int32, mk *port.Cells, ml *port.Cells) int32 {
 	// Cue `c`'s start event on the tree as it is now. A span's start
 	// writes what it changes into the undo log.
 	var found *port.Cells = port.NewCells()
@@ -1461,6 +1462,16 @@ func applyCue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32,
 		}
 		if op == timeline.ToRemove() {
 			dom.Detach(nodes, el)
+		}
+		if op >= timeline.ToPlay() {
+			if vtmedia.VmIsMedia(nodes, el) > 0 {
+				var v *port.Cells = port.NewCells()
+				var vat int32 = (c * timeline.TcStride()) + timeline.TcValue()
+				vtime.VtPut(v, 0, vtime.VtNum(cues, vat), vtime.VtDen(cues, vat))
+				vtmedia.VmCommand(mk, ml, el, op, c, cues, (c*timeline.TcStride())+timeline.TcAt(), v, 0)
+			} else {
+				kindDg(diag, hd, b, t, cues, c, nodes, text, el)
+			}
 		}
 		if op == timeline.ToAttr() {
 			var m int32 = json.JsAt(t, timeline.TlCueKey(cues, c, timeline.TpPSet()), json.JfFirst())
@@ -2170,22 +2181,43 @@ func VtDue(cues *port.Cells, order *port.Cells, at []byte) int32 {
 }
 
 func VtApply(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, body *port.Bytes, t *port.Cells, hd *port.Cells, cues *port.Cells, order *port.Cells, from int32, to int32, org *port.Cells, undo *port.Cells, diag *port.Bytes, strict int32, refusal *port.Bytes) int32 {
-	orderV := order.V
 	// Events `from..to` of `order` applied to a tree that has the
 	// first `from`; `org` is the origin table (VT-6) and `undo` the
 	// undo log, both part of the tree's state. Answers 0, or -1 when
 	// `strict` made a missing target an error (`refusal` names it).
+	return VtApplyMedia(nodes, attrs, text, doc, body, t, hd, cues, order, from, to, org, undo, diag, strict, refusal, port.NewCells(), port.NewCells(), port.NewBytes())
+}
+
+func VtApplyMedia(nodes *port.Cells, attrs *port.Cells, text *port.Cells, doc int32, body *port.Bytes, t *port.Cells, hd *port.Cells, cues *port.Cells, order *port.Cells, from int32, to int32, org *port.Cells, undo *port.Cells, diag *port.Bytes, strict int32, refusal *port.Bytes, ml *port.Cells, mk *port.Cells, mn *port.Bytes) int32 {
+	orderV := order.V
+	// `vt-apply` that also writes the media log (VT6, `nome.vtmedia`)
+	// when `vm-begin` started one on `ml`, `mk`, `mn`: the scene's
+	// creation walk, the one walk that applies every event once. After
+	// each event every media element's facts are compared with the log
+	// (`vm-sync`); a media command's rows are its own; a `play` span's
+	// end pauses what its start played.
 	var tl []byte = port.BytesBlob(body)
 	var before int32 = port.CellsAt(hd, timeline.ThErrors())
 	var mine *port.Bytes = port.NewBytes()
 	var i int32 = from
+	var rec int32 = vtmedia.VmRecording(mk)
 	orgGrow(org, nodes)
 	for i < to {
 		var e int32 = orderV[i]
+		var c int32 = timeline.TlEvCue(e)
+		var op int32 = timeline.TlCueAt(cues, c, timeline.TcOp())
+		var ta int32 = (c * timeline.TcStride()) + timeline.TlEvTime(e)
 		if e >= 0 {
-			applyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict)
+			applyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict, mk, ml)
 		} else {
-			endCue(nodes, attrs, text, doc, cues, timeline.TlEvCue(e), org, undo)
+			endCue(nodes, attrs, text, doc, cues, c, org, undo)
+		}
+		if rec == 1 {
+			if (e < 0) && (op == timeline.ToPlay()) {
+				vtmedia.VmSpanEnd(mk, ml, c, cues, ta)
+			} else if (e < 0) || (op < timeline.ToPlay()) {
+				vtmedia.VmSync(nodes, attrs, text, doc, cues, ta, ml, mk, mn)
+			}
 		}
 		i += 1
 	}

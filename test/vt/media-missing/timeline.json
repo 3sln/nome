@@ -1,0 +1,4 @@
+{"nome-timeline": 1, "size": "80x100",
+ "cues": [{"id": "play", "at": "1s", "op": "play", "target": "#v, #p"},
+          {"id": "grow", "at": "1s", "op": "style", "target": "#v", "set": {"width": "40px"}},
+          {"id": "bad", "at": "2s", "op": "rate", "target": "#v", "rate": 1}]}

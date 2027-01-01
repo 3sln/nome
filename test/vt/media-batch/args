@@ -1,0 +1,1 @@
+--base=https://vt.test/m/ --root=test/vt/media-batch --decoder=test --at=3s,0.5s,1.2s,3s,2.5s,0s,1.2s,2.7s --frame-setting=quality=draft

@@ -1,0 +1,3 @@
+{"nome-timeline": 1, "size": "80x64", "fps": 10,
+ "cues": [{"id": "play", "at": "0.3s", "op": "play", "target": "#v"},
+          {"id": "pause", "at": "0.8s", "op": "pause", "target": "#v"}]}

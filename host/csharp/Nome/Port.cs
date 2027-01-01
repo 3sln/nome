@@ -1123,6 +1123,7 @@ internal static class Port {
             case 15: return "GENERATED_BYTES";
             case 16: return "FRAMES";
             case 17: return "FRAME_WINDOW_BYTES";
+            case 18: return "MEDIA_BYTES";
             default: return "UNKNOWN";
         }
     }
@@ -1147,6 +1148,7 @@ internal static class Port {
             case 15: return 1073741824;
             case 16: return 1000000;
             case 17: return 1073741824;
+            case 18: return 1073741824;
             default: return 0;
         }
     }

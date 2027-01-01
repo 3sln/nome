@@ -204,6 +204,8 @@ func main() {
 		msg = sinkScenario()
 	case "encoder":
 		msg = encoderScenario()
+	case "decoder":
+		msg = decoderScenario()
 	case "frames":
 		msg = caught(func() {
 			sc := mustNome(mustNome(nome.New(nome.NewConfig())).Scene(encoderDoc, nil))
@@ -682,6 +684,102 @@ func encoderScenario() string {
 		}
 	case <-time.After(120 * time.Second):
 		out = append(out, "deadlocked")
+	}
+	return strings.Join(out, " ")
+}
+
+// VT6: THE MEDIADECODER PORT'S CONTRACT. A decoder whose Open fails, whose
+// Frame fails, or whose answer is not its size's pixels is
+// `media-decoder-failed`, a returned error, and the scene renders the same
+// bytes after; a `media-bytes` limit of one byte evicts every picture and
+// changes none.
+const decoderDoc = `<html><head><script type="application/nome-timeline+json">{"nome-timeline":1,"size":"64x48","fps":10,"cues":[
+ {"id":"gone","at":"1s","op":"remove","target":"#v"}]}</script>
+ <style>body{margin:0}video{width:32px;height:24px}</style></head><body><video id="v" src="data:,media" autoplay></video></body></html>`
+
+type probeDecoder struct {
+	failOpen, badSize bool
+	failAt            string // the media time whose Frame fails; "" never
+}
+
+type probeMedia struct{ p *probeDecoder }
+
+func (p *probeDecoder) Name() string           { return "probe" }
+func (p *probeDecoder) Capabilities() []string { return []string{"video"} }
+func (p *probeDecoder) Open(blob []byte, url string) (nome.MediaSession, error) {
+	if p.failOpen {
+		return nil, errors.New("no codec")
+	}
+	return &probeMedia{p}, nil
+}
+func (m *probeMedia) Info() nome.MediaInfo {
+	return nome.MediaInfo{Duration: mustNome(nome.ParseTime("4s")), Width: 16, Height: 12}
+}
+func (m *probeMedia) Frame(req nome.MediaRequest) (nome.MediaFrame, error) {
+	if m.p.failAt != "" && req.Time.String() == m.p.failAt {
+		return nome.MediaFrame{}, errors.New("corrupt frame")
+	}
+	n := req.Width * req.Height * 4
+	if m.p.badSize {
+		n++
+	}
+	px := make([]byte, n)
+	for i := range px {
+		px[i] = byte(i * 7)
+	}
+	for i := 3; i < len(px); i += 4 {
+		px[i] = 255
+	}
+	return nome.MediaFrame{Time: req.Time, Width: req.Width, Height: req.Height, Format: "rgba8", Pixels: px}, nil
+}
+func (m *probeMedia) Close() error { return nil }
+
+func decoderScenario() string {
+	var out []string
+	word := func(err error) string {
+		var e *nome.Error
+		if errors.As(err, &e) {
+			return string(e.Kind) + ":" + e.Name
+		}
+		return fmt.Sprintf("no-error(%v)", err)
+	}
+	scene := func(cfg *nome.Config, d *probeDecoder) *nome.Scene {
+		return mustNome(mustNome(nome.New(cfg.MediaDecoder(d))).Scene(decoderDoc, nil))
+	}
+	t0, t7 := mustNome(nome.ParseTime("0s")), mustNome(nome.ParseTime("0.7s"))
+	_, err := scene(nome.NewConfig(), &probeDecoder{failOpen: true}).RenderFrame(t0, nil)
+	out = append(out, word(err))
+	sc := scene(nome.NewConfig(), &probeDecoder{failAt: "0.7s"})
+	first, err := sc.RenderFrame(t0, nil)
+	if err == nil {
+		out = append(out, "ok")
+	} else {
+		out = append(out, word(err))
+	}
+	_, err = sc.RenderFrame(t7, nil)
+	out = append(out, word(err))
+	if again, err := sc.RenderFrame(t0, nil); err == nil && bytes.Equal(again, first) {
+		out = append(out, "reused")
+	} else {
+		out = append(out, fmt.Sprintf("not-reused(%v)", err))
+	}
+	_, err = scene(nome.NewConfig(), &probeDecoder{badSize: true}).RenderFrame(t0, nil)
+	out = append(out, word(err))
+	full := scene(nome.NewConfig(), &probeDecoder{})
+	tight := scene(nome.NewConfig().Limit("media-bytes", 1), &probeDecoder{})
+	times := []nome.Time{t0, t7, t0, mustNome(nome.ParseTime("0.3s")), t7}
+	same := true
+	for _, t := range times {
+		a, e1 := full.RenderFrame(t, nil)
+		b, e2 := tight.RenderFrame(t, nil)
+		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
+			same = false
+		}
+	}
+	if same {
+		out = append(out, "bounded")
+	} else {
+		out = append(out, "not-bounded")
 	}
 	return strings.Join(out, " ")
 }

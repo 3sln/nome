@@ -1,0 +1,5 @@
+diag warning vt-target-kind play /cues/0/target 2 62 cue play at 1s: skipped an element this operation cannot change (<p>)
+canonical 406 2fa3378a1e6da1e8
+frame 0s 806 774d3ba08b1078fb
+frame 1s 808 b7e5a0efa4a61f86
+diag warning vt-media-load   0 0 the media `https://vt.test/m/nope.tpm` could not be loaded: it is absent

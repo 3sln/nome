@@ -1,0 +1,1 @@
+--base=https://vt.test/m/ --root=test/vt/media-play --decoder=test --at=0s,0.5s,1s,1.5s,2s,2.5s,3s,3.5s,4s,4.5s,6s

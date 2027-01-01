@@ -1723,6 +1723,8 @@ func limitSpec(kind int32) (string, int32) {
 		return "FRAMES", 1000000
 	case 17:
 		return "FRAME_WINDOW_BYTES", 1073741824
+	case 18:
+		return "MEDIA_BYTES", 1073741824
 	}
 	return "UNKNOWN", 0
 }

@@ -1,0 +1,1034 @@
+;; VT6: `nome.vtmedia`, the media clock (design VT §4; SPEC-VT §4).
+;;
+;; A MEDIA ELEMENT'S POSITION IS A PURE FUNCTION OF THE TIMELINE. The scene's
+;; creation walk (the one walk that applies every event, `nome.morph`) writes
+;; a LOG, one row for each thing that moves a `<video>` or `<audio>`: it is
+;; seen, connected or disconnected, its effective source changes (the load
+;; algorithm), its `loop` or `muted` attribute changes, or a media command
+;; (`play`, `pause`, `seek`, `rate`, `volume`) reaches it. Each row carries its
+;; event's exact time. The position at `t` is the rows up to `t` folded:
+;;
+;;     m(t) = M0 + rate * (t - T0)    playing        m(t) = M0    paused
+;;
+;; re-anchored (`T0 = T`, `M0 = m(T)`) at every row that changes the clock,
+;; wrapping modulo the duration under `loop`, and without `loop` pausing at
+;; the end (or a `#t=a,b` fragment's end) at the exact rational time `T0 +
+;; (end - M0) / rate`. The duration is the `MediaDecoder`'s (the host puts
+;; each source's metadata in the SOURCE TABLE, `vm-source-put`); with none a
+;; medium never ends and never wraps. Nothing here reads a clock or a float:
+;; every time is `nome.vtime`'s exact rational, so every host agrees.
+;;
+;; THE ARENAS (the host makes them and keeps them with the scene):
+;;
+;;   ml   the log, `vm-stride` cells a row (kind, element, source, aux, aux2,
+;;        time, value, value2; times and values three cells each)
+;;   mk   the known elements: cell 0 is 1 while a walk records, then
+;;        `vk-stride` cells an element (its last recorded facts)
+;;   mn   the names, one a line: line 0 the document's base URL, then every
+;;        effective `src` and every source (a `src` without its fragment),
+;;        each once
+;;   msrc the source table, `vs-stride` cells a source line, the host's
+;;
+;; WHAT IS NOT MODELLED: `<source>`'s `type` and `media` (the first `<source
+;; src>` child is the source; nome cannot ask a decoder what it plays before
+;; it loads), `preload`, `controls` (no UI in a frame), network states and
+;; events. HTML's `ended` is a position at the end, not a flag.
+(ns nome.vtmedia
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-len
+                               bytes-at bytes-push bytes-drop bytes-blob i64 i32]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set
+                               cells-push cells-drop cells-append]]
+            [nome.dom :refer [nf-kind nf-parent nf-next nf-attrs nf-ns nf-tag nk-element
+                              ns-html an-none node-at node-count first-child attr-at
+                              af-name af-name-span af-value af-value-span af-next af-ns]]
+            [nome.tags :refer [tag-video tag-audio tag-source]]
+            [nome.vtime :refer [vt-num vt-den vt-put vt-cmp vt-add vt-floor vt-gcd vt-parse
+                                vt-format vt-size vr-ok vt-in-range vt-max-seconds]]
+            [nome.json :refer [js-put-cp]]
+            [nome.url :refer [clean parse field serialize uf-valid]]
+            [nome.png :refer [pn-chunk pn-be32]]
+            [nome.surface :refer [su-unpremul]]
+            [nome.lu :refer [lu-from-px]]
+            [nome.timeline :refer [tl-dg-at tl-dg-end tl-say tl-say-bytes th-size tp-s-warning
+                                   tp-n-media-load tp-n-media-duration tp-m-media-the
+                                   tp-m-media-load tp-m-media-duration tp-m-load-absent]]
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment
+                              + - * < > <= >= == != quot rem and or]]))
+
+(defdata vm-phrases
+  :emitter nome.lang/phrases
+  :data ["src" "autoplay" "loop" "muted" "t" "npt:" "png"]
+  :accessors {^I32 vm-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 vp-src [] (return 0))
+(defn ^I32 vp-autoplay [] (return 1))
+(defn ^I32 vp-loop [] (return 2))
+(defn ^I32 vp-muted [] (return 3))
+(defn ^I32 vp-png [] (return 6))
+
+(defn ^I32 vp-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (vm-phrase-at 0 (+ 1 (* k 2))) ^I32 n (vm-phrase-at 0 (+ 2 (* k 2)))
+        ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (vm-phrase-at 0 (+ start i))) (set i (+ i 1))))
+    (return n)))
+
+;; ------------------------------------------------------------ the log
+
+(defn ^:pub ^I32 vm-stride [] (return 14))
+(defn ^:pub ^I32 vl-kind [] (return 0))
+(defn ^:pub ^I32 vl-el [] (return 1))
+(defn ^:pub ^I32 vl-src [] (return 2))
+(defn ^:pub ^I32 vl-aux [] (return 3))
+(defn ^:pub ^I32 vl-aux2 [] (return 4))
+(defn ^:pub ^I32 vl-time [] (return 5))
+(defn ^:pub ^I32 vl-value [] (return 8))
+(defn ^:pub ^I32 vl-value2 [] (return 11))
+
+;; Row kinds. `element` (aux 1 video, 2 audio) is an element's first row;
+;; `connect` and `src` carry in aux whether `autoplay` is present then;
+;; `src` carries the source line (-1: none), the fragment's start in value
+;; and, when aux2 is 1, its end in value2; `loop` and `muted` the new state
+;; in aux; `play` the cue in aux2 (for a span's end); `seek`, `rate` and
+;; `volume` their value.
+(defn ^:pub ^I32 vk-element [] (return 1))
+(defn ^:pub ^I32 vk-connect [] (return 2))
+(defn ^:pub ^I32 vk-disconnect [] (return 3))
+(defn ^:pub ^I32 vk-src [] (return 4))
+(defn ^:pub ^I32 vk-loop [] (return 5))
+(defn ^:pub ^I32 vk-muted [] (return 6))
+(defn ^:pub ^I32 vk-play [] (return 7))
+(defn ^:pub ^I32 vk-pause [] (return 8))
+(defn ^:pub ^I32 vk-seek [] (return 9))
+(defn ^:pub ^I32 vk-rate [] (return 10))
+(defn ^:pub ^I32 vk-volume [] (return 11))
+
+(defn ^I32 row-at [^Cells ml ^I32 r ^I32 f] (return (cells-at ml (+ (* r (vm-stride)) f))))
+(defn ^I32 row-count [^Cells ml] (return (quot (cells-len ml) (vm-stride))))
+
+(defn ^:pub ^I32 vm-push [^:mut ^Cells ml ^I32 kind ^I32 el ^I32 src ^I32 aux ^I32 aux2
+                          ^I64 tn ^I64 td ^I64 vn ^I64 vd ^I64 wn ^I64 wd]
+  (comment "Appends one row; answers its number.")
+  (let [^I32 at (cells-len ml) ^:mut ^I32 i 0]
+    (while (< i (vm-stride)) (do (cells-push ml 0) (set i (+ i 1))))
+    (cells-set ml (+ at (vl-kind)) kind)
+    (cells-set ml (+ at (vl-el)) el)
+    (cells-set ml (+ at (vl-src)) src)
+    (cells-set ml (+ at (vl-aux)) aux)
+    (cells-set ml (+ at (vl-aux2)) aux2)
+    (vt-put ml (+ at (vl-time)) tn td)
+    (vt-put ml (+ at (vl-value)) vn vd)
+    (vt-put ml (+ at (vl-value2)) wn wd)
+    (return (- (row-count ml) 1))))
+
+;; ------------------------------------------------------------ names
+
+(defn ^I32 line-find [^Bytes mn ^Bytes s]
+  (comment "The line of `mn` that is exactly `s`, or -1.")
+  (let [^:mut ^I32 line 0 ^:mut ^I32 at 0 ^I32 n (bytes-len mn)]
+    (while (< at n)
+      (let [^:mut ^I32 end at]
+        (while (and (< end n) (!= (bytes-at mn end) 10)) (set end (+ end 1)))
+        (if (== (- end at) (bytes-len s))
+          (let [^:mut ^I32 same 1 ^:mut ^I32 i 0]
+            (while (and (== same 1) (< i (bytes-len s)))
+              (do (if (!= (bytes-at mn (+ at i)) (bytes-at s i)) (set same 0)) (set i (+ i 1))))
+            (if (and (== same 1) (> line 0)) (return line))))
+        (set line (+ line 1))
+        (set at (+ end 1)))))
+  (return -1))
+
+(defn ^I32 line-count [^Bytes mn]
+  (let [^:mut ^I32 k 0 ^:mut ^I32 i 0]
+    (while (< i (bytes-len mn)) (do (if (== (bytes-at mn i) 10) (set k (+ k 1))) (set i (+ i 1))))
+    (return k)))
+
+(defn ^I32 intern [^:mut ^Bytes mn ^Bytes s]
+  (comment "`s`'s line, added when new (line 0, the base, is never matched).")
+  (let [^I32 found (line-find mn s)]
+    (if (>= found 0) (return found))
+    (let [^I32 k (line-count mn) ^:mut ^I32 i 0]
+      (while (< i (bytes-len s))
+        (do (if (!= (bytes-at s i) 10) (bytes-push mn (bytes-at s i))) (set i (+ i 1))))
+      (bytes-push mn 10)
+      (return k))))
+
+(defn ^:pub ^I32 vm-line [^Bytes mn ^I32 k ^:mut ^Bytes out]
+  (comment "Line `k` of the names onto `out` (emptied first); answers 1, 0")
+  (comment "when there is none.")
+  (bytes-drop out 0)
+  (let [^:mut ^I32 line 0 ^:mut ^I32 at 0]
+    (while (< at (bytes-len mn))
+      (do (if (== line k)
+            (do (while (and (< at (bytes-len mn)) (!= (bytes-at mn at) 10))
+                  (do (bytes-push out (bytes-at mn at)) (set at (+ at 1))))
+                (return 1)))
+          (if (== (bytes-at mn at) 10) (set line (+ line 1)))
+          (set at (+ at 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------ attributes
+
+(defn ^I32 attr-is [^Cells text ^Cells attrs ^I32 a ^I32 k]
+  (comment "1 when no-namespace attribute `a` is named phrase `k`.")
+  (if (!= (attr-at attrs a (af-ns)) (an-none)) (return 0))
+  (let [^I32 at (attr-at attrs a (af-name)) ^I32 n (attr-at attrs a (af-name-span))
+        ^I32 start (vm-phrase-at 0 (+ 1 (* k 2))) ^I32 plen (vm-phrase-at 0 (+ 2 (* k 2)))
+        ^:mut ^I32 i 0]
+    (if (!= n plen) (return 0))
+    (while (< i n)
+      (do (if (!= (cells-at text (+ at i)) (vm-phrase-at 0 (+ start i))) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 attr-of [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 k]
+  (comment "`el`'s attribute named phrase `k`, or -1.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (attr-is text attrs a k) 1) (return a))
+          (set a (attr-at attrs a (af-next))))))
+  (return -1))
+
+(defn ^I32 has-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 k]
+  (if (>= (attr-of nodes attrs text el k) 0) (return 1))
+  (return 0))
+
+(defn ^I32 is-space [^I32 c]
+  (if (or (== c 32) (or (== c 9) (or (== c 10) (or (== c 12) (== c 13))))) (return 1))
+  (return 0))
+
+(defn ^I32 attr-text [^Cells attrs ^Cells text ^I32 a ^:mut ^Bytes out]
+  (comment "Attribute `a`'s value as UTF-8, ASCII whitespace trimmed (a URL's).")
+  (let [^I32 at (attr-at attrs a (af-value)) ^I32 n (attr-at attrs a (af-value-span))
+        ^:mut ^I32 from 0 ^:mut ^I32 to n]
+    (while (and (< from to) (== (is-space (cells-at text (+ at from))) 1)) (set from (+ from 1)))
+    (while (and (> to from) (== (is-space (cells-at text (+ at (- to 1)))) 1)) (set to (- to 1)))
+    (while (< from to) (do (js-put-cp out (cells-at text (+ at from))) (set from (+ from 1)))))
+  (return 0))
+
+(defn ^I32 media-kind [^Cells nodes ^I32 n]
+  (comment "1 for an HTML `video`, 2 for an `audio`, else 0.")
+  (if (!= (node-at nodes n (nf-kind)) (nk-element)) (return 0))
+  (if (!= (node-at nodes n (nf-ns)) (ns-html)) (return 0))
+  (let [^I32 tag (node-at nodes n (nf-tag))]
+    (if (== tag (tag-video)) (return 1))
+    (if (== tag (tag-audio)) (return 2)))
+  (return 0))
+
+(defn ^:pub ^I32 vm-is-media [^Cells nodes ^I32 n] (return (media-kind nodes n)))
+
+(defn ^I32 effective-ref [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes out]
+  (comment "The element's source reference onto `out`: its `src` when it has")
+  (comment "one (an empty one is none, as HTML's load algorithm fails it),")
+  (comment "else its first `<source>` child's `src`. Answers 1, 0 for none.")
+  (let [^I32 a (attr-of nodes attrs text el (vp-src))]
+    (if (>= a 0)
+      (do (attr-text attrs text a out)
+          (if (> (bytes-len out) 0) (return 1))
+          (return 0))))
+  (let [^:mut ^I32 c (first-child nodes el)]
+    (while (>= c 0)
+      (do (if (and (== (node-at nodes c (nf-kind)) (nk-element))
+                   (and (== (node-at nodes c (nf-ns)) (ns-html)) (== (node-at nodes c (nf-tag)) (tag-source))))
+            (let [^I32 sa (attr-of nodes attrs text c (vp-src))]
+              (if (>= sa 0)
+                (do (attr-text attrs text sa out)
+                    (if (> (bytes-len out) 0) (return 1))))))
+          (set c (node-at nodes c (nf-next))))))
+  (return 0))
+
+(defn ^I32 connected [^Cells nodes ^I32 doc ^I32 n]
+  (let [^:mut ^I32 x n]
+    (while (>= x 0)
+      (do (if (== x doc) (return 1))
+          (set x (node-at nodes x (nf-parent))))))
+  (return 0))
+
+;; ------------------------------------------------------------ media fragments
+
+(defn ^I32 npt-digits [^Bytes s ^I32 from ^I32 to]
+  (comment "1 when `s[from..to]` is one or more ASCII digits.")
+  (if (<= to from) (return 0))
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (or (< (bytes-at s i) 48) (> (bytes-at s i) 57)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 npt-int [^Bytes s ^I32 from ^I32 to]
+  (let [^:mut ^I32 v 0 ^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (< v 100000000) (set v (+ (* v 10) (- (bytes-at s i) 48)))) (set i (+ i 1))))
+    (return v)))
+
+(defn ^I32 npt-time [^Bytes s ^I32 from ^I32 to ^:mut ^Cells out ^I32 at]
+  (comment "Media Fragments URI 1.0 5.1.1's npt-time `s[from..to]`: seconds")
+  (comment "with an optional fraction (`10`, `2.5`), or `mm:ss[.f]`, or")
+  (comment "`hh:mm:ss[.f]` (mm and ss below 60), exactly into `out` at `at`.")
+  (comment "Answers 1, 0 when it is not one.")
+  (let [^:mut ^I32 c1 -1 ^:mut ^I32 c2 -1 ^:mut ^I32 dot -1 ^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 ch (bytes-at s i)]
+        (if (== ch 58) (if (< c1 0) (set c1 i) (if (< c2 0) (set c2 i) (return 0))))
+        (if (== ch 46) (if (< dot 0) (set dot i) (return 0)))
+        (set i (+ i 1))))
+    (let [^:mut ^I32 send to ^:mut ^I64 fn (i64 0) ^:mut ^I64 fd (i64 1)]
+      (if (>= dot 0)
+        (do (if (== (npt-digits s (+ dot 1) to) 0) (return 0))
+            (if (> (- to (+ dot 1)) 9) (return 0))
+            (let [^:mut ^I32 k (+ dot 1)]
+              (while (< k to)
+                (do (set fn (+ (* fn (i64 10)) (i64 (- (bytes-at s k) 48))))
+                    (set fd (* fd (i64 10)))
+                    (set k (+ k 1)))))
+            (set send dot)))
+      (if (and (>= dot 0) (or (and (>= c1 0) (> c1 dot)) (and (>= c2 0) (> c2 dot)))) (return 0))
+      (let [^:mut ^I64 secs (i64 0)]
+        (if (< c1 0)
+          (do (if (== (npt-digits s from send) 0) (return 0))
+              (set secs (i64 (npt-int s from send))))
+          (if (< c2 0)
+            (do (if (or (== (npt-digits s from c1) 0) (== (npt-digits s (+ c1 1) send) 0)) (return 0))
+                (if (!= (- send (+ c1 1)) 2) (return 0))
+                (let [^I32 ss (npt-int s (+ c1 1) send)]
+                  (if (>= ss 60) (return 0))
+                  (set secs (+ (* (i64 (npt-int s from c1)) (i64 60)) (i64 ss)))))
+            (do (if (or (== (npt-digits s from c1) 0) (or (== (npt-digits s (+ c1 1) c2) 0)
+                                                           (== (npt-digits s (+ c2 1) send) 0))) (return 0))
+                (if (or (!= (- c2 (+ c1 1)) 2) (!= (- send (+ c2 1)) 2)) (return 0))
+                (let [^I32 mm (npt-int s (+ c1 1) c2) ^I32 ss (npt-int s (+ c2 1) send)]
+                  (if (or (>= mm 60) (>= ss 60)) (return 0))
+                  (set secs (+ (* (i64 (npt-int s from c1)) (i64 3600))
+                               (+ (* (i64 mm) (i64 60)) (i64 ss))))))))
+        (if (> secs (vt-max-seconds)) (return 0))
+        (vt-put out at (+ (* secs fd) fn) fd)
+        (return 1)))))
+
+(defn ^:pub ^I32 vm-fragment [^Bytes url ^:mut ^Cells out]
+  (comment "The temporal fragment of `url` (`#t=a,b`, `#t=npt:a`, `#t=,b`;")
+  (comment "Media Fragments URI 1.0 4.2.1, the last `t=` of the fragment's")
+  (comment "`&`-separated pairs): `out` is [has-start start(3) has-end end(3)].")
+  (comment "An invalid one, or an end not after its start, is ignored (HTML).")
+  (comment "Answers where the fragment starts (`#`), or the length.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 hash -1 ^:mut ^I32 i 0]
+    (while (< i 8) (do (cells-push out 0) (set i (+ i 1))))
+    (vt-put out 1 (i64 0) (i64 1)) (vt-put out 5 (i64 0) (i64 1))
+    (set i 0)
+    (while (and (< i (bytes-len url)) (< hash 0))
+      (do (if (== (bytes-at url i) 35) (set hash i)) (set i (+ i 1))))
+    (if (< hash 0) (return (bytes-len url)))
+    (let [^:mut ^I32 at (+ hash 1) ^I32 n (bytes-len url)]
+      (while (< at n)
+        (let [^:mut ^I32 end at]
+          (while (and (< end n) (!= (bytes-at url end) 38)) (set end (+ end 1)))
+          (if (and (> (- end at) 2) (and (== (bytes-at url at) 116) (== (bytes-at url (+ at 1)) 61)))
+            (let [^:mut ^I32 from (+ at 2) ^:mut ^I32 comma -1 ^:mut ^I32 k 0 ^Cells v (new-cells)
+                  ^:mut ^I32 ok 1 ^:mut ^I32 hs 0 ^:mut ^I32 he 0]
+              (while (< k 8) (do (cells-push v 0) (set k (+ k 1))))
+              (vt-put v 1 (i64 0) (i64 1)) (vt-put v 5 (i64 0) (i64 1))
+              (if (and (>= (- end from) 4)
+                       (and (== (bytes-at url from) 110) (and (== (bytes-at url (+ from 1)) 112)
+                            (and (== (bytes-at url (+ from 2)) 116) (== (bytes-at url (+ from 3)) 58)))))
+                (set from (+ from 4)))
+              (set k from)
+              (while (< k end) (do (if (and (== (bytes-at url k) 44) (< comma 0)) (set comma k)) (set k (+ k 1))))
+              (let [^:mut ^I32 a-end end]
+                (if (>= comma 0) (set a-end comma))
+                (if (> a-end from)
+                  (if (== (npt-time url from a-end v 1) 1) (set hs 1) (set ok 0)))
+                (if (>= comma 0)
+                  (if (== (npt-time url (+ comma 1) end v 5) 1) (set he 1) (set ok 0))))
+              (if (and (== hs 0) (== he 0)) (set ok 0))
+              (if (and (== ok 1) (== he 1))
+                (if (<= (vt-cmp (vt-num v 5) (vt-den v 5) (vt-num v 1) (vt-den v 1)) 0) (set ok 0)))
+              (if (== ok 1)
+                (do (cells-drop out 0)
+                    (cells-append out v 0 8)
+                    (cells-set out 0 hs)
+                    (cells-set out 4 he)))))
+          (set at (+ end 1)))))
+    (return hash)))
+
+;; ------------------------------------------------------------ known elements
+
+(defn ^:pub ^I32 vk-stride [] (return 6))
+;; el, kind, connected, effective src line (-1 none), loop, muted
+
+(defn ^I32 known-find [^Cells mk ^I32 el]
+  (let [^:mut ^I32 at 1]
+    (while (< at (cells-len mk))
+      (do (if (== (cells-at mk at) el) (return at))
+          (set at (+ at (vk-stride))))))
+  (return -1))
+
+(defn ^:pub ^I32 vm-recording [^Cells mk]
+  (comment "1 while a walk records the log (after `vm-begin`).")
+  (if (and (> (cells-len mk) 0) (== (cells-at mk 0) 1)) (return 1))
+  (return 0))
+
+(defn ^I32 src-rows [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 line ^I32 auto
+                     ^Cells tc ^I32 tat ^:mut ^Cells ml ^:mut ^Bytes mn]
+  (comment "A `src` row for effective src line `line` (-1 none): its source")
+  (comment "and its fragment.")
+  (let [^I64 tn (vt-num tc tat) ^I64 td (vt-den tc tat)]
+    (if (< line 0)
+      (return (vm-push ml (vk-src) el -1 auto 0 tn td (i64 0) (i64 1) (i64 0) (i64 1))))
+    (let [^Bytes url (new-bytes) ^Cells frag (new-cells) ^Bytes bare (new-bytes)]
+      (vm-line mn line url)
+      (let [^I32 hash (vm-fragment url frag) ^:mut ^I32 i 0]
+        (while (< i hash) (do (bytes-push bare (bytes-at url i)) (set i (+ i 1))))
+        (let [^I32 source (intern mn bare)]
+          (return (vm-push ml (vk-src) el source auto (cells-at frag 4) tn td
+                           (vt-num frag 1) (vt-den frag 1) (vt-num frag 5) (vt-den frag 5))))))))
+
+(defn ^I32 resolve-url [^Blob base ^Blob reference ^:mut ^Cells result]
+  (comment "`reference` against `base` (the URL Standard, `nome.url`) as")
+  (comment "bytes into `result`; answers their count, -1 when it does not parse.")
+  (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells)
+        ^Cells in (new-cells) ^Cells i1 (new-cells) ^Cells i2 (new-cells)
+        ^Cells i3 (new-cells) ^Cells i4 (new-cells) ^Cells i5 (new-cells)
+        ^:mut ^I32 br -1]
+    (if (> (blob-len base) 0)
+      (let [^I32 bn (clean in base 0 (blob-len base))
+            ^I32 b (parse out recs tmp in 0 bn -1 i1 i2 i3 i4 i5)]
+        (if (== (field recs b (uf-valid)) 1) (set br b))))
+    (let [^I32 at (cells-len in) ^I32 n (clean in reference 0 (blob-len reference))
+          ^I32 r (parse out recs tmp in at (+ at n) br i1 i2 i3 i4 i5)]
+      (if (== (field recs r (uf-valid)) 0) (return -1))
+      (serialize result out recs r)))
+  (return (cells-len result)))
+
+(defn ^I32 src-line [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes mn]
+  (comment "The element's effective src, resolved against the base (line 0),")
+  (comment "as a names line; -1 for none.")
+  (let [^Bytes ref (new-bytes)]
+    (if (== (effective-ref nodes attrs text el ref) 0) (return -1))
+    (let [^Bytes base (new-bytes) ^Cells resolved (new-cells) ^Bytes url (new-bytes)]
+      (vm-line mn 0 base)
+      (let [^I32 n (resolve-url (bytes-blob base) (bytes-blob ref) resolved)]
+        (if (< n 0)
+          (let [^:mut ^I32 i 0]
+            (while (< i (bytes-len ref)) (do (bytes-push url (bytes-at ref i)) (set i (+ i 1)))))
+          (let [^:mut ^I32 i 0]
+            (while (< i n) (do (bytes-push url (cells-at resolved i)) (set i (+ i 1)))))))
+      (return (intern mn url)))))
+
+(defn ^:pub ^I32 vm-sync [^Cells nodes ^Cells attrs ^Cells text ^I32 doc ^Cells tc ^I32 tat
+                          ^:mut ^Cells ml ^:mut ^Cells mk ^:mut ^Bytes mn]
+  (comment "After an event at time `tc[tat]`: every media element's facts")
+  (comment "compared with what the log last said, in node order, and a row")
+  (comment "for each change. An element first seen connected is logged as")
+  (comment "seen, its source, then connected (so `autoplay` starts it).")
+  (if (== (vm-recording mk) 0) (return 0))
+  (let [^I32 n (node-count nodes) ^:mut ^I32 el 0 ^I64 tn (vt-num tc tat) ^I64 td (vt-den tc tat)
+        ^I64 z (i64 0) ^I64 one (i64 1)]
+    (while (< el n)
+      (do (let [^I32 kind (media-kind nodes el)]
+            (if (> kind 0)
+              (let [^I32 k (known-find mk el) ^I32 live (connected nodes doc el)]
+                (if (and (< k 0) (== live 1))
+                  (let [^I32 line (src-line nodes attrs text el mn)
+                        ^I32 auto (has-attr nodes attrs text el (vp-autoplay))
+                        ^I32 lp (has-attr nodes attrs text el (vp-loop))
+                        ^I32 mu (has-attr nodes attrs text el (vp-muted))]
+                    (vm-push ml (vk-element) el -1 kind 0 tn td z one z one)
+                    (if (== lp 1) (vm-push ml (vk-loop) el -1 1 0 tn td z one z one))
+                    (if (== mu 1) (vm-push ml (vk-muted) el -1 1 0 tn td z one z one))
+                    (src-rows nodes attrs text el line auto tc tat ml mn)
+                    (vm-push ml (vk-connect) el -1 auto 0 tn td z one z one)
+                    (cells-push mk el) (cells-push mk kind) (cells-push mk 1)
+                    (cells-push mk line) (cells-push mk lp) (cells-push mk mu)))
+                (if (>= k 0)
+                  (let [^I32 line (src-line nodes attrs text el mn)
+                        ^I32 auto (has-attr nodes attrs text el (vp-autoplay))
+                        ^I32 lp (has-attr nodes attrs text el (vp-loop))
+                        ^I32 mu (has-attr nodes attrs text el (vp-muted))]
+                    (if (!= lp (cells-at mk (+ k 4)))
+                      (do (vm-push ml (vk-loop) el -1 lp 0 tn td z one z one)
+                          (cells-set mk (+ k 4) lp)))
+                    (if (!= mu (cells-at mk (+ k 5)))
+                      (do (vm-push ml (vk-muted) el -1 mu 0 tn td z one z one)
+                          (cells-set mk (+ k 5) mu)))
+                    (if (!= line (cells-at mk (+ k 3)))
+                      (do (src-rows nodes attrs text el line auto tc tat ml mn)
+                          (cells-set mk (+ k 3) line)))
+                    (if (!= live (cells-at mk (+ k 2)))
+                      (do (if (== live 1)
+                            (vm-push ml (vk-connect) el -1 auto 0 tn td z one z one)
+                            (vm-push ml (vk-disconnect) el -1 0 0 tn td z one z one))
+                          (cells-set mk (+ k 2) live))))))))
+          (set el (+ el 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 vm-begin [^Cells nodes ^Cells attrs ^Cells text ^I32 doc ^Blob base
+                           ^:mut ^Cells ml ^:mut ^Cells mk ^:mut ^Bytes mn]
+  (comment "Starts recording on the base document (time 0): `base` is what")
+  (comment "a media `src` resolves against (`vt-base-url`'s answer).")
+  (cells-drop ml 0) (cells-drop mk 0) (bytes-drop mn 0)
+  (cells-push mk 1)
+  (let [^:mut ^I32 i 0 ^Cells zero (new-cells)]
+    (while (< i (blob-len base))
+      (do (if (!= (blob-u8 base i) 10) (bytes-push mn (blob-u8 base i))) (set i (+ i 1))))
+    (bytes-push mn 10)
+    (vt-put zero 0 (i64 0) (i64 1))
+    (return (vm-sync nodes attrs text doc zero 0 ml mk mn))))
+
+(defn ^:pub ^I32 vm-command [^Cells mk ^:mut ^Cells ml ^I32 el ^I32 op ^I32 cue ^Cells tc ^I32 tat
+                             ^Cells vc ^I32 vat]
+  (comment "Media command `op` (7 play .. 11 volume, `nome.timeline`'s) of cue")
+  (comment "`cue` reaching element `el` at `tc[tat]`, its value at `vc[vat]`.")
+  (if (== (vm-recording mk) 0) (return 0))
+  (let [^I64 tn (vt-num tc tat) ^I64 td (vt-den tc tat) ^I32 kind (+ (vk-play) (- op 7))]
+    (vm-push ml kind el -1 0 cue tn td (vt-num vc vat) (vt-den vc vat) (i64 0) (i64 1))
+    (return 1)))
+
+(defn ^:pub ^I32 vm-span-end [^Cells mk ^:mut ^Cells ml ^I32 cue ^Cells tc ^I32 tat]
+  (comment "A `play` span's end: a `pause` of every element its start played.")
+  (if (== (vm-recording mk) 0) (return 0))
+  (let [^I32 n (row-count ml) ^:mut ^I32 r 0 ^I64 tn (vt-num tc tat) ^I64 td (vt-den tc tat)]
+    (while (< r n)
+      (do (if (and (== (row-at ml r (vl-kind)) (vk-play)) (== (row-at ml r (vl-aux2)) cue))
+            (let [^I32 who (row-at ml r (vl-el))]
+              (vm-push ml (vk-pause) who -1 0 cue tn td (i64 0) (i64 1) (i64 0) (i64 1))))
+          (set r (+ r 1))))
+    (return 0)))
+
+;; ------------------------------------------------------------ sources
+
+(defn ^:pub ^I32 vm-sources [^Cells ml ^:mut ^Cells out]
+  (comment "Every source line a `src` row names, each once, first use first.")
+  (cells-drop out 0)
+  (let [^I32 n (row-count ml) ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (if (and (== (row-at ml r (vl-kind)) (vk-src)) (>= (row-at ml r (vl-src)) 0))
+            (let [^I32 s (row-at ml r (vl-src)) ^:mut ^I32 seen 0 ^:mut ^I32 i 0]
+              (while (< i (cells-len out)) (do (if (== (cells-at out i) s) (set seen 1)) (set i (+ i 1))))
+              (if (== seen 0) (cells-push out s))))
+          (set r (+ r 1))))
+    (return (cells-len out))))
+
+(defn ^:pub ^I32 vs-stride [] (return 8))
+;; status, load kind, width, height, has audio, duration (three cells)
+(defn ^:pub ^I32 vs-none [] (return 0))
+(defn ^:pub ^I32 vs-open [] (return 1))
+(defn ^:pub ^I32 vs-failed [] (return 2))
+
+(defn ^:pub ^I32 vm-source-put [^:mut ^Cells msrc ^I32 line ^I32 status ^I32 load ^Blob dur
+                                ^I32 w ^I32 h ^I32 audio]
+  (comment "What the host learnt of source `line`: `status` 1 when a decoder")
+  (comment "opened it (its `w` x `h`, `audio` 1 when it has sound, `dur` its")
+  (comment "exact duration, `N/Ds` or `2.5s`, empty when unknown), 0 when no")
+  (comment "decoder is configured, 2 when it could not be loaded (`load` the")
+  (comment "Resource outcome kind). Answers 0 when `dur` is not a time (the")
+  (comment "source then has no duration), else 1.")
+  (while (< (cells-len msrc) (* (+ line 1) (vs-stride))) (cells-push msrc 0))
+  (let [^I32 at (* line (vs-stride)) ^:mut ^I32 ok 1]
+    (cells-set msrc at status) (cells-set msrc (+ at 1) load)
+    (cells-set msrc (+ at 2) w) (cells-set msrc (+ at 3) h) (cells-set msrc (+ at 4) audio)
+    (vt-put msrc (+ at 5) (i64 0) (i64 1))
+    (if (> (blob-len dur) 0)
+      (if (!= (vt-parse dur 0 (blob-len dur) (i64 0) (i64 1) msrc (+ at 5)) (vr-ok))
+        (do (vt-put msrc (+ at 5) (i64 0) (i64 1)) (set ok 0))))
+    (return ok)))
+
+(defn ^I32 src-status [^Cells msrc ^I32 s]
+  (if (or (< s 0) (>= (* (+ s 1) (vs-stride)) (+ (cells-len msrc) 1))) (return 0))
+  (return (cells-at msrc (* s (vs-stride)))))
+
+(defn ^I32 src-cell [^Cells msrc ^I32 s ^I32 f]
+  (if (< (src-status msrc s) (vs-open)) (return 0))
+  (return (cells-at msrc (+ (* s (vs-stride)) f))))
+
+(defn ^I32 dur-of [^Cells msrc ^I32 s ^:mut ^Cells out ^I32 at]
+  (comment "Source `s`'s duration into `out` at `at`; answers 1 when it has")
+  (comment "one (opened, above 0), else 0 (and 0 written).")
+  (vt-put out at (i64 0) (i64 1))
+  (if (!= (src-status msrc s) (vs-open)) (return 0))
+  (let [^I32 b (+ (* s (vs-stride)) 5)]
+    (if (<= (vt-num msrc b) (i64 0)) (return 0))
+    (vt-put out at (vt-num msrc b) (vt-den msrc b))
+    (return 1)))
+
+;; ------------------------------------------------------------ exact arithmetic
+
+(defn ^I64 abs64 [^I64 v] (if (< v (i64 0)) (return (- (i64 0) v))) (return v))
+
+(defn ^I32 rq-put [^:mut ^Cells out ^I32 at ^I64 n0 ^I64 d0]
+  (comment "n/d into `out`, reduced, clamped into the exact range (never")
+  (comment "reached by a sane scene: 2^30 s).")
+  (let [^:mut ^I64 g (vt-gcd n0 d0) ^:mut ^I64 n n0 ^:mut ^I64 d d0]
+    (if (> g (i64 1)) (do (set n (quot n0 g)) (set d (quot d0 g))))
+    (if (or (<= d (i64 0)) (== (vt-in-range (abs64 n) d) 0))
+    (do (if (< n (i64 0)) (vt-put out at (i64 0) (i64 1)) (vt-put out at (vt-max-seconds) (i64 1)))
+        (return 1)))
+    (vt-put out at n d)
+    (return 0)))
+
+(defn ^I32 rq-mul [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (comment "an/ad * bn/bd into `out` at `at`, cross-reduced first.")
+  (let [^:mut ^I64 g1 (vt-gcd an bd) ^:mut ^I64 g2 (vt-gcd bn ad)]
+    (if (== g1 (i64 0)) (set g1 (i64 1)))
+    (if (== g2 (i64 0)) (set g2 (i64 1)))
+    (let [^I64 a (quot an g1) ^I64 d2 (quot bd g1) ^I64 b (quot bn g2) ^I64 d1 (quot ad g2)
+          ^I64 lim (i64 2305843009213693951)]
+      (if (and (!= a (i64 0)) (> (abs64 b) (quot lim (abs64 a))))
+        (return (rq-put out at (i64 1) (i64 0))))
+      (if (and (!= d1 (i64 0)) (> (abs64 d2) (quot lim (abs64 d1))))
+        (return (rq-put out at (i64 1) (i64 0))))
+      (return (rq-put out at (* a b) (* d1 d2))))))
+
+(defn ^I32 rq-add [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (if (!= (vt-add an ad bn bd out at) (vr-ok)) (return (rq-put out at (i64 1) (i64 0))))
+  (return 0))
+
+(defn ^I32 rq-sub [^I64 an ^I64 ad ^I64 bn ^I64 bd ^:mut ^Cells out ^I32 at]
+  (return (rq-add an ad (- (i64 0) bn) bd out at)))
+
+(defn ^I32 rq-cmp-at [^Cells a ^I32 ai ^Cells b ^I32 bi]
+  (return (vt-cmp (vt-num a ai) (vt-den a ai) (vt-num b bi) (vt-den b bi))))
+
+(defn ^I32 rq-copy [^Cells from ^I32 fa ^:mut ^Cells to ^I32 ta]
+  (vt-put to ta (vt-num from fa) (vt-den from fa))
+  (return 0))
+
+(defn ^I32 rq-mod [^:mut ^Cells x ^I32 xa ^Cells d ^I32 da]
+  (comment "x := x - d * floor(x / d), for d > 0.")
+  (let [^I64 xn (vt-num x xa) ^I64 xd (vt-den x xa) ^I64 dn (vt-num d da) ^I64 dd (vt-den d da)
+        ^Cells q (new-cells) ^Cells k (new-cells)]
+    (rq-mul xn xd dd dn q 0)
+    (let [^I64 f (vt-floor (vt-num q 0) (vt-den q 0))]
+      (rq-mul dn dd f (i64 1) k 0)
+      (return (rq-sub xn xd (vt-num k 0) (vt-den k 0) x xa)))))
+
+;; ------------------------------------------------------------ the clock
+
+(defn ^:pub ^I32 vc-size [] (return 24))
+(defn ^:pub ^I32 vc-connected [] (return 0))
+(defn ^:pub ^I32 vc-src [] (return 1))
+(defn ^:pub ^I32 vc-playing [] (return 2))
+(defn ^:pub ^I32 vc-poster [] (return 3))
+(defn ^I32 vc-auto [] (return 4))
+(defn ^:pub ^I32 vc-loop [] (return 5))
+(defn ^:pub ^I32 vc-muted [] (return 6))
+(defn ^:pub ^I32 vc-kind [] (return 7))
+(defn ^I32 vc-has-end [] (return 8))
+(defn ^:pub ^I32 vc-t0 [] (return 9))
+(defn ^:pub ^I32 vc-m0 [] (return 12))
+(defn ^:pub ^I32 vc-rate [] (return 15))
+(defn ^:pub ^I32 vc-volume [] (return 18))
+(defn ^I32 vc-end [] (return 21))
+
+(defn ^I32 st-init [^:mut ^Cells st]
+  (cells-drop st 0)
+  (let [^:mut ^I32 i 0] (while (< i (vc-size)) (do (cells-push st 0) (set i (+ i 1)))))
+  (cells-set st (vc-src) -1)
+  (cells-set st (vc-poster) 1)
+  (vt-put st (vc-t0) (i64 0) (i64 1)) (vt-put st (vc-m0) (i64 0) (i64 1))
+  (vt-put st (vc-rate) (i64 1) (i64 1)) (vt-put st (vc-volume) (i64 1) (i64 1))
+  (vt-put st (vc-end) (i64 0) (i64 1))
+  (return 0))
+
+(defn ^I32 pos-at [^Cells st ^Cells msrc ^I64 tn ^I64 td ^:mut ^Cells out ^I32 at]
+  (comment "m(T) of the state: M0 paused; M0 + rate (T - T0) playing, modulo")
+  (comment "the duration under `loop`, at most the duration otherwise.")
+  (if (== (cells-at st (vc-playing)) 0)
+    (return (rq-copy st (vc-m0) out at)))
+  (let [^Cells w (new-cells) ^Cells d (new-cells)]
+    (rq-sub tn td (vt-num st (vc-t0)) (vt-den st (vc-t0)) w 0)
+    (rq-mul (vt-num st (vc-rate)) (vt-den st (vc-rate)) (vt-num w 0) (vt-den w 0) w 0)
+    (rq-add (vt-num st (vc-m0)) (vt-den st (vc-m0)) (vt-num w 0) (vt-den w 0) out at)
+    (if (== (dur-of msrc (cells-at st (vc-src)) d 0) 1)
+      (if (== (cells-at st (vc-loop)) 1)
+        (rq-mod out at d 0)
+        (if (> (rq-cmp-at out at d 0) 0) (rq-copy d 0 out at))))
+    (if (< (vt-num out at) (i64 0)) (vt-put out at (i64 0) (i64 1)))
+    (return 0)))
+
+(defn ^I32 reach-time [^Cells st ^Cells target ^I32 ta ^:mut ^Cells out ^I32 at]
+  (comment "The time the playing clock reaches media time `target`: T0 +")
+  (comment "(target - M0) / rate.")
+  (let [^Cells w (new-cells)]
+    (rq-sub (vt-num target ta) (vt-den target ta) (vt-num st (vc-m0)) (vt-den st (vc-m0)) w 0)
+    (rq-mul (vt-num w 0) (vt-den w 0) (vt-den st (vc-rate)) (vt-num st (vc-rate)) w 0)
+    (return (rq-add (vt-num st (vc-t0)) (vt-den st (vc-t0)) (vt-num w 0) (vt-den w 0) out at))))
+
+(defn ^I32 stop-of [^Cells st ^Cells msrc ^:mut ^Cells out]
+  (comment "Where a playing clock next stops by itself: `out` is [kind, time(3),")
+  (comment "position(3)], kind 0 none, 1 the fragment's end, 2 the media's end.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0] (while (< i 7) (do (cells-push out 0) (set i (+ i 1)))))
+  (vt-put out 1 (i64 0) (i64 1)) (vt-put out 4 (i64 0) (i64 1))
+  (if (== (cells-at st (vc-playing)) 0) (return 0))
+  (let [^Cells d (new-cells) ^I32 known (dur-of msrc (cells-at st (vc-src)) d 0) ^Cells fe (new-cells)]
+    (rq-copy st (vc-end) fe 0)
+    (if (and (== (cells-at st (vc-has-end)) 1) (< (rq-cmp-at st (vc-m0) fe 0) 0))
+      (do (cells-set out 0 1)
+          (reach-time st fe 0 out 1)
+          (rq-copy fe 0 out 4)))
+    (if (and (== known 1) (and (== (cells-at st (vc-loop)) 0) (<= (rq-cmp-at st (vc-m0) d 0) 0)))
+      (let [^Cells te (new-cells)]
+        (reach-time st d 0 te 0)
+        (if (or (== (cells-at out 0) 0) (< (rq-cmp-at te 0 out 1) 0))
+          (do (cells-set out 0 2) (rq-copy te 0 out 1) (rq-copy d 0 out 4)))))
+    (return (cells-at out 0))))
+
+(defn ^I32 advance [^:mut ^Cells st ^Cells msrc ^I64 tn ^I64 td]
+  (comment "A stop the playing clock reaches by time T, taken: paused there,")
+  (comment "anchored at the stop's exact time.")
+  (let [^Cells s (new-cells) ^I32 k (stop-of st msrc s)]
+    (if (== k 0) (return 0))
+    (if (> (vt-cmp (vt-num s 1) (vt-den s 1) tn td) 0) (return 0))
+    (rq-copy s 1 st (vc-t0))
+    (rq-copy s 4 st (vc-m0))
+    (cells-set st (vc-playing) 0)
+    (if (== k 1) (cells-set st (vc-has-end) 0))
+    (return k)))
+
+(defn ^I32 anchor [^:mut ^Cells st ^Cells msrc ^I64 tn ^I64 td]
+  (comment "T0 = T, M0 = m(T).")
+  (let [^Cells p (new-cells)]
+    (pos-at st msrc tn td p 0)
+    (rq-copy p 0 st (vc-m0))
+    (vt-put st (vc-t0) tn td)
+    (return 0)))
+
+(defn ^I32 start [^:mut ^Cells st ^Cells msrc ^I64 tn ^I64 td]
+  (comment "HTML's play(): from the start when playback has ended.")
+  (anchor st msrc tn td)
+  (let [^Cells d (new-cells)]
+    (if (and (== (dur-of msrc (cells-at st (vc-src)) d 0) 1)
+             (and (== (cells-at st (vc-loop)) 0) (>= (rq-cmp-at st (vc-m0) d 0) 0)))
+      (vt-put st (vc-m0) (i64 0) (i64 1))))
+  (cells-set st (vc-playing) 1)
+  (cells-set st (vc-poster) 0)
+  (cells-set st (vc-auto) 0)
+  (return 0))
+
+(defn ^I32 apply-row [^:mut ^Cells st ^Cells msrc ^Cells ml ^I32 r]
+  (let [^I32 kind (row-at ml r (vl-kind)) ^I32 b (* r (vm-stride))
+        ^I64 tn (vt-num ml (+ b (vl-time))) ^I64 td (vt-den ml (+ b (vl-time)))]
+    (advance st msrc tn td)
+    (if (== kind (vk-element)) (cells-set st (vc-kind) (row-at ml r (vl-aux))))
+    (if (== kind (vk-connect))
+      (do (cells-set st (vc-connected) 1)
+          (if (and (== (cells-at st (vc-auto)) 1)
+                   (and (== (row-at ml r (vl-aux)) 1)
+                        (and (== (cells-at st (vc-playing)) 0) (>= (cells-at st (vc-src)) 0))))
+            (start st msrc tn td))))
+    (if (== kind (vk-disconnect))
+      (do (cells-set st (vc-connected) 0)
+          (if (== (cells-at st (vc-playing)) 1)
+            (do (anchor st msrc tn td) (cells-set st (vc-playing) 0)))
+          (cells-set st (vc-auto) 0)))
+    (if (== kind (vk-src))
+      (let [^Cells d (new-cells)]
+        (cells-set st (vc-src) (row-at ml r (vl-src)))
+        (rq-copy ml (+ b (vl-value)) st (vc-m0))
+        (if (== (dur-of msrc (cells-at st (vc-src)) d 0) 1)
+          (if (> (rq-cmp-at st (vc-m0) d 0) 0) (rq-copy d 0 st (vc-m0))))
+        (vt-put st (vc-t0) tn td)
+        (cells-set st (vc-playing) 0)
+        (cells-set st (vc-poster) 1)
+        (cells-set st (vc-has-end) (row-at ml r (vl-aux2)))
+        (rq-copy ml (+ b (vl-value2)) st (vc-end))
+        (vt-put st (vc-rate) (i64 1) (i64 1))
+        (cells-set st (vc-auto) 1)
+        (if (and (== (cells-at st (vc-connected)) 1)
+                 (and (== (row-at ml r (vl-aux)) 1) (>= (cells-at st (vc-src)) 0)))
+          (start st msrc tn td))))
+    (if (== kind (vk-loop))
+      (do (anchor st msrc tn td) (cells-set st (vc-loop) (row-at ml r (vl-aux)))))
+    (if (== kind (vk-muted)) (cells-set st (vc-muted) (row-at ml r (vl-aux))))
+    (if (== kind (vk-play)) (start st msrc tn td))
+    (if (== kind (vk-pause))
+      (do (if (== (cells-at st (vc-playing)) 1)
+            (do (anchor st msrc tn td) (cells-set st (vc-playing) 0)))
+          (cells-set st (vc-auto) 0)))
+    (if (== kind (vk-seek))
+      (let [^Cells d (new-cells)]
+        (rq-copy ml (+ b (vl-value)) st (vc-m0))
+        (if (== (dur-of msrc (cells-at st (vc-src)) d 0) 1)
+          (if (> (rq-cmp-at st (vc-m0) d 0) 0) (rq-copy d 0 st (vc-m0))))
+        (vt-put st (vc-t0) tn td)
+        (cells-set st (vc-poster) 0)))
+    (if (== kind (vk-rate))
+      (do (anchor st msrc tn td) (rq-copy ml (+ b (vl-value)) st (vc-rate))))
+    (if (== kind (vk-volume)) (rq-copy ml (+ b (vl-value)) st (vc-volume)))
+    (return 0)))
+
+(defn ^I32 row-before [^Cells ml ^I32 r ^I64 tn ^I64 td]
+  (comment "1 when row `r`'s time is at or before T (an event at t is in).")
+  (let [^I32 b (+ (* r (vm-stride)) (vl-time))]
+    (if (<= (vt-cmp (vt-num ml b) (vt-den ml b) tn td) 0) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 vm-state [^Cells ml ^Cells msrc ^I32 el ^I64 tn ^I64 td ^:mut ^Cells st ^:mut ^Cells pos]
+  (comment "Element `el`'s clock at time T folded into `st` (`vc-...` cells),")
+  (comment "its position m(T) into `pos` at 0. Answers 1 when the log knows")
+  (comment "the element, else 0.")
+  (st-init st)
+  (cells-drop pos 0)
+  (vt-put pos 0 (i64 0) (i64 1))
+  (let [^I32 n (row-count ml) ^:mut ^I32 r 0 ^:mut ^I32 seen 0]
+    (while (and (< r n) (== (row-before ml r tn td) 1))
+      (do (if (== (row-at ml r (vl-el)) el)
+            (do (apply-row st msrc ml r) (set seen 1)))
+          (set r (+ r 1))))
+    (advance st msrc tn td)
+    (pos-at st msrc tn td pos 0)
+    (return seen)))
+
+;; ------------------------------------------------------------ pictures
+
+(defn ^:pub ^I32 vf-stride [] (return 11))
+;; el, poster flag, source, opened (1: the decoder has it), natural width,
+;; height, the size to ask for, the position (three cells)
+
+(defn ^:pub ^I32 vm-ask-size [^I32 natural ^I32 dpi]
+  (comment "The size asked of the decoder for a natural size at a raster dpi:")
+  (comment "the natural size scaled by dpi/96, rounded up, at most the natural")
+  (comment "size and at least 1 (a preset that rasterises small decodes small).")
+  (if (<= natural 0) (return 0))
+  (let [^I64 v (quot (+ (* (i64 natural) (i64 dpi)) (i64 95)) (i64 96))]
+    (if (>= v (i64 natural)) (return natural))
+    (if (< v (i64 1)) (return 1))
+    (return (i32 v))))
+
+(defn ^:pub ^I32 vm-frames [^Cells ml ^Cells msrc ^I64 tn ^I64 td ^I32 dpi ^:mut ^Cells out]
+  (comment "The pictures of time T: a row (`vf-stride`) for each connected")
+  (comment "`<video>` with a source, in the order the log first saw them.")
+  (comment "The rows are also the frame's media fingerprint: two times whose")
+  (comment "rows are equal show the same pictures. Answers how many.")
+  (cells-drop out 0)
+  (let [^I32 n (row-count ml) ^:mut ^I32 r 0 ^Cells st (new-cells) ^Cells pos (new-cells)]
+    (while (< r n)
+      (do (if (and (== (row-at ml r (vl-kind)) (vk-element)) (== (row-at ml r (vl-aux)) 1))
+            (let [^I32 el (row-at ml r (vl-el))]
+              (vm-state ml msrc el tn td st pos)
+              (if (and (== (cells-at st (vc-connected)) 1) (>= (cells-at st (vc-src)) 0))
+                (let [^I32 s (cells-at st (vc-src)) ^I32 w (src-cell msrc s 2) ^I32 h (src-cell msrc s 3)
+                      ^I32 at (cells-len out)]
+                  (cells-push out el) (cells-push out (cells-at st (vc-poster))) (cells-push out s)
+                  (if (and (== (src-status msrc s) (vs-open)) (and (> w 0) (> h 0)))
+                    (cells-push out 1) (cells-push out 0))
+                  (cells-push out w) (cells-push out h)
+                  (cells-push out (vm-ask-size w dpi)) (cells-push out (vm-ask-size h dpi))
+                  (cells-push out 0) (cells-push out 0) (cells-push out 0)
+                  (rq-copy pos 0 out (+ at 8))))))
+          (set r (+ r 1))))
+    (return (quot (cells-len out) (vf-stride)))))
+
+(defn ^:pub ^I32 vm-time-text [^Cells c ^I32 at ^:mut ^Bytes out]
+  (comment "The exact time at `c[at]` in canonical text (`2.5s`, `1001/24000s`).")
+  (bytes-drop out 0)
+  (vt-format (vt-num c at) (vt-den c at) out)
+  (return 0))
+
+(defn ^:pub ^I32 vm-parse-time [^Blob v ^:mut ^Cells out ^I32 at]
+  (comment "A decoder's presentation time (`N/Ds`, `2.5s`) into `out`; 1, 0 when")
+  (comment "it is not one.")
+  (if (== (vt-parse v 0 (blob-len v) (i64 0) (i64 1) out at) (vr-ok)) (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------ the picture as an image
+
+(defn ^I32 push-le16 [^:mut ^Cells out ^I32 v]
+  (cells-push out (rem v 256)) (cells-push out (quot v 256)) (return 0))
+
+(defn ^:pub ^I32 vm-frame-image [^Blob px ^I32 straight ^I32 w ^I32 h ^I32 nw ^I32 nh
+                                 ^:mut ^Bytes picture ^:mut ^Cells info ^:mut ^Bytes kind]
+  (comment "A decoder's frame (`w` x `h` RGBA8, premultiplied unless")
+  (comment "`straight` is 1) as the picture a `<video>` shows: a PNG")
+  (comment "(colour type 2 when every pixel is opaque, else 6; filter 0;")
+  (comment "stored deflate blocks, so making it costs a copy) whose natural size")
+  (comment "is the media's `nw` x `nh` -- a frame decoded small for a preset")
+  (comment "is drawn into the same box. Answers 1, 0 when the pixels are not")
+  (comment "`w * h * 4` bytes (nothing written).")
+  (bytes-drop picture 0) (cells-drop info 0) (bytes-drop kind 0)
+  (if (or (<= w 0) (<= h 0)) (return 0))
+  (if (!= (i64 (blob-len px)) (* (* (i64 w) (i64 h)) (i64 4))) (return 0))
+  (let [^:mut ^I32 opaque 1 ^:mut ^I32 i 3 ^I32 n (blob-len px)]
+    (while (and (== opaque 1) (< i n))
+      (do (if (!= (blob-u8 px i) 255) (set opaque 0)) (set i (+ i 4))))
+    (let [^Cells raw (new-cells) ^:mut ^I32 y 0 ^:mut ^I32 bpp 4]
+      (if (== opaque 1) (set bpp 3))
+      (while (< y h)
+        (let [^:mut ^I32 x 0 ^I32 row (* y (* w 4))]
+          (cells-push raw 0)
+          (while (< x w)
+            (let [^I32 p (+ row (* x 4)) ^I32 a (blob-u8 px (+ p 3))]
+              (if (or (== straight 1) (== a 255))
+                (do (cells-push raw (blob-u8 px p)) (cells-push raw (blob-u8 px (+ p 1)))
+                    (cells-push raw (blob-u8 px (+ p 2))))
+                (do (cells-push raw (su-unpremul (blob-u8 px p) a))
+                    (cells-push raw (su-unpremul (blob-u8 px (+ p 1)) a))
+                    (cells-push raw (su-unpremul (blob-u8 px (+ p 2)) a))))
+              (if (== bpp 4) (cells-push raw a))
+              (set x (+ x 1))))
+          (set y (+ y 1))))
+      (let [^Cells z (new-cells) ^Cells ihdr (new-cells) ^Cells file (new-cells) ^Cells none (new-cells)
+            ^I32 total (cells-len raw) ^:mut ^I32 at 0 ^:mut ^I64 a1 (i64 1) ^:mut ^I64 a2 (i64 0)]
+        (comment "RFC 1950: CMF 0x78, FLG 0x01 (no dictionary, fastest), then")
+        (comment "RFC 1951 stored blocks of at most 65535 bytes, then Adler-32.")
+        (cells-push z 120) (cells-push z 1)
+        (while (< at total)
+          (let [^:mut ^I32 blen (- total at)]
+            (if (> blen 65535) (set blen 65535))
+            (if (== (+ at blen) total) (cells-push z 1) (cells-push z 0))
+            (push-le16 z blen) (push-le16 z (- 65535 blen))
+            (cells-append z raw at blen)
+            (set at (+ at blen))))
+        (set at 0)
+        (while (< at total)
+          (do (set a1 (rem (+ a1 (i64 (cells-at raw at))) (i64 65521)))
+              (set a2 (rem (+ a2 a1) (i64 65521)))
+              (set at (+ at 1))))
+        (pn-be32 z (+ (* a2 (i64 65536)) a1))
+        (pn-be32 ihdr (i64 w)) (pn-be32 ihdr (i64 h))
+        (cells-push ihdr 8) (if (== bpp 3) (cells-push ihdr 2) (cells-push ihdr 6))
+        (cells-push ihdr 0) (cells-push ihdr 0) (cells-push ihdr 0)
+        (cells-push file 137) (cells-push file 80) (cells-push file 78) (cells-push file 71)
+        (cells-push file 13) (cells-push file 10) (cells-push file 26) (cells-push file 10)
+        (pn-chunk file 73 72 68 82 ihdr)
+        (pn-chunk file 73 68 65 84 z)
+        (pn-chunk file 73 69 78 68 none)
+        (set at 0)
+        (while (< at (cells-len file)) (do (bytes-push picture (cells-at file at)) (set at (+ at 1))))))
+    (cells-push info nw) (cells-push info nh) (cells-push info (lu-from-px nw)) (cells-push info (lu-from-px nh))
+    (cells-push info nw) (cells-push info nh)
+    (vp-say kind (vp-png))
+    (return 1)))
+
+;; ------------------------------------------------------------ audio segments (VT7's input)
+
+(defn ^:pub ^I32 vg-stride [] (return 15))
+;; start, end (timeline time), in (media time at start), rate, gain: three
+;; cells each
+
+(defn ^I32 audible [^Cells st]
+  (if (and (== (cells-at st (vc-connected)) 1)
+           (and (== (cells-at st (vc-playing)) 1)
+                (and (== (cells-at st (vc-muted)) 0) (>= (cells-at st (vc-src)) 0))))
+    (return 1))
+  (return 0))
+
+(defn ^I32 seg-emit [^:mut ^Cells out ^Cells st ^Cells a ^I32 aa ^Cells b ^I32 ba ^Cells in ^I32 ia]
+  (comment "Segment [a, b) at media `in`, merged into the last one when it")
+  (comment "continues it exactly (same rate and gain, no gap in either clock).")
+  (if (>= (rq-cmp-at a aa b ba) 0) (return 0))
+  (let [^I32 n (quot (cells-len out) (vg-stride))]
+    (if (> n 0)
+      (let [^I32 p (* (- n 1) (vg-stride)) ^Cells w (new-cells)]
+        (if (and (== (rq-cmp-at out (+ p 3) a aa) 0)
+                 (and (== (rq-cmp-at out (+ p 9) st (vc-rate)) 0)
+                      (== (rq-cmp-at out (+ p 12) st (vc-volume)) 0)))
+          (do (rq-sub (vt-num out (+ p 3)) (vt-den out (+ p 3)) (vt-num out p) (vt-den out p) w 0)
+              (rq-mul (vt-num w 0) (vt-den w 0) (vt-num out (+ p 9)) (vt-den out (+ p 9)) w 0)
+              (rq-add (vt-num w 0) (vt-den w 0) (vt-num out (+ p 6)) (vt-den out (+ p 6)) w 0)
+              (if (== (rq-cmp-at w 0 in ia) 0)
+                (do (rq-copy b ba out (+ p 3)) (return 0)))))))
+    (let [^I32 at (cells-len out) ^:mut ^I32 i 0]
+      (while (< i (vg-stride)) (do (cells-push out 0) (set i (+ i 1))))
+      (rq-copy a aa out at) (rq-copy b ba out (+ at 3)) (rq-copy in ia out (+ at 6))
+      (rq-copy st (vc-rate) out (+ at 9)) (rq-copy st (vc-volume) out (+ at 12))
+      (return 1))))
+
+(defn ^I32 seg-run [^:mut ^Cells st ^Cells msrc ^:mut ^Cells cur ^Cells upto ^I32 ua ^:mut ^Cells out]
+  (comment "The clock run from `cur` to `upto`: audible stretches emitted,")
+  (comment "split where the media wraps, and the clock's own stops taken.")
+  (let [^:mut ^I32 guard 0]
+    (while (and (< (rq-cmp-at cur 0 upto ua) 0) (< guard 100000))
+      (let [^Cells stop (new-cells) ^I32 k (stop-of st msrc stop) ^Cells next (new-cells)
+            ^Cells pos (new-cells) ^Cells d (new-cells) ^:mut ^I32 took 0]
+        (set guard (+ guard 1))
+        (rq-copy upto ua next 0)
+        (if (and (> k 0) (< (rq-cmp-at stop 1 next 0) 0))
+          (do (rq-copy stop 1 next 0) (set took 1)))
+        (if (and (== took 0) (and (== (rq-cmp-at stop 1 next 0) 0) (> k 0))) (set took 1))
+        (pos-at st msrc (vt-num cur 0) (vt-den cur 0) pos 0)
+        (if (and (== (cells-at st (vc-playing)) 1)
+                 (and (== (cells-at st (vc-loop)) 1) (== (dur-of msrc (cells-at st (vc-src)) d 0) 1)))
+          (let [^Cells wrap (new-cells) ^Cells w (new-cells)]
+            (comment "The next wrap: cur + (D - m(cur)) / rate.")
+            (rq-sub (vt-num d 0) (vt-den d 0) (vt-num pos 0) (vt-den pos 0) w 0)
+            (rq-mul (vt-num w 0) (vt-den w 0) (vt-den st (vc-rate)) (vt-num st (vc-rate)) w 0)
+            (rq-add (vt-num cur 0) (vt-den cur 0) (vt-num w 0) (vt-den w 0) wrap 0)
+            (if (< (rq-cmp-at wrap 0 next 0) 0) (do (rq-copy wrap 0 next 0) (set took 0)))))
+        (if (== (audible st) 1) (seg-emit out st cur 0 next 0 pos 0))
+        (if (== took 1) (advance st msrc (vt-num next 0) (vt-den next 0)))
+        (rq-copy next 0 cur 0)))
+    (return 0)))
+
+(defn ^:pub ^I32 vm-segments [^Cells ml ^Cells msrc ^I32 el ^I64 en ^I64 ed ^:mut ^Cells out]
+  (comment "Element `el`'s audible segments up to timeline time `en/ed`: the")
+  (comment "maximal stretches in which it is connected, playing, unmuted and")
+  (comment "has a source, at one rate and volume, split where a looping")
+  (comment "medium wraps (SPEC-VT 4, design 4.5). VT7 turns them into the")
+  (comment "encoder's audio list. Answers how many (`vg-stride` cells each).")
+  (cells-drop out 0)
+  (let [^Cells st (new-cells) ^Cells cur (new-cells) ^Cells end (new-cells) ^I32 n (row-count ml)
+        ^:mut ^I32 r 0]
+    (st-init st)
+    (vt-put cur 0 (i64 0) (i64 1))
+    (rq-put end 0 en ed)
+    (while (< r n)
+      (do (if (== (row-at ml r (vl-el)) el)
+            (let [^I32 b (+ (* r (vm-stride)) (vl-time)) ^Cells rt (new-cells)]
+              (rq-copy ml b rt 0)
+              (if (> (rq-cmp-at rt 0 end 0) 0) (rq-copy end 0 rt 0))
+              (seg-run st msrc cur rt 0 out)
+              (if (<= (rq-cmp-at ml b end 0) 0) (apply-row st msrc ml r))))
+          (set r (+ r 1))))
+    (seg-run st msrc cur end 0 out)
+    (return (quot (cells-len out) (vg-stride)))))
+
+;; ------------------------------------------------------------ diagnostics
+
+(defn ^:pub ^I32 vm-loops-unknown [^Cells ml ^Cells msrc]
+  (comment "1 when some element loops (a `loop` row) on a source with no")
+  (comment "known duration: the `vt-media-duration` warning's condition.")
+  (let [^I32 n (row-count ml) ^:mut ^I32 r 0 ^Cells st (new-cells) ^Cells pos (new-cells)
+        ^Cells d (new-cells)]
+    (while (< r n)
+      (do (if (and (== (row-at ml r (vl-kind)) (vk-loop)) (== (row-at ml r (vl-aux)) 1))
+            (let [^I32 b (+ (* r (vm-stride)) (vl-time)) ^I32 who (row-at ml r (vl-el))
+                  ^I64 tn (vt-num ml b) ^I64 td (vt-den ml b)]
+              (vm-state ml msrc who tn td st pos)
+              (comment "The source the element has when it loops; one it gets")
+              (comment "later is its own `src` row's question.")
+              (if (== (dur-of msrc (cells-at st (vc-src)) d 0) 0) (return 1))))
+          (if (and (== (row-at ml r (vl-kind)) (vk-src)) (>= (row-at ml r (vl-src)) 0))
+            (let [^I32 b (+ (* r (vm-stride)) (vl-time)) ^I32 who (row-at ml r (vl-el))
+                  ^I64 tn (vt-num ml b) ^I64 td (vt-den ml b)]
+              (vm-state ml msrc who tn td st pos)
+              (if (and (== (cells-at st (vc-loop)) 1) (== (dur-of msrc (row-at ml r (vl-src)) d 0) 0))
+                (return 1))))
+          (set r (+ r 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 vm-notes [^Cells ml ^Cells msrc ^Bytes mn ^:mut ^Bytes out]
+  (comment "The scene's media warnings as diagnostic lines onto `out`: each")
+  (comment "source that could not be loaded (`vt-media-load`, its outcome in")
+  (comment "the words `vt-timeline-load` uses), and once a looping element")
+  (comment "whose media has no duration (`vt-media-duration`).")
+  (let [^Cells hd (new-cells) ^Bytes none (new-bytes) ^Bytes nowhere (new-bytes) ^Cells srcs (new-cells) ^:mut ^I32 i 0]
+    (while (< i (th-size)) (do (cells-push hd 0) (set i (+ i 1))))
+    (vm-sources ml srcs)
+    (set i 0)
+    (while (< i (cells-len srcs))
+      (let [^I32 s (cells-at srcs i)]
+        (if (== (src-status msrc s) (vs-failed))
+          (let [^Bytes url (new-bytes) ^:mut ^I32 k (cells-at msrc (+ (* s (vs-stride)) 1))]
+            (if (or (< k 1) (> k 6)) (set k 3))
+            (vm-line mn s url)
+            (tl-dg-at out hd (tp-s-warning) (tp-n-media-load) none nowhere 0 0)
+            (tl-say out (tp-m-media-the))
+            (tl-say-bytes out url)
+            (tl-say out (tp-m-media-load))
+            (tl-say out (+ (tp-m-load-absent) (- k 1)))
+            (tl-dg-end out)))
+        (set i (+ i 1))))
+    (if (== (vm-loops-unknown ml msrc) 1)
+      (do (tl-dg-at out hd (tp-s-warning) (tp-n-media-duration) none nowhere 0 0)
+          (tl-say out (tp-m-media-duration))
+          (tl-dg-end out)))
+    (return 0)))

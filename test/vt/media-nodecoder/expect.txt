@@ -1,0 +1,6 @@
+canonical 270 745b1295b9d0391d
+frame 0s 1167 4fba683ae83fa7b4
+frame 1s 1167 4fba683ae83fa7b4
+frame 1.5s 1167 4fba683ae83fa7b4
+frame 2s 1181 75c4c7a0ab0b431c
+diag warning vt-media-duration   0 0 a media element loops, but its media has no known duration (no decoder, or the decoder gave none), so it never wraps

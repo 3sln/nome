@@ -1,0 +1,1 @@
+--base=https://vt.test/m/ --root=test/vt/media-seq --decoder=test --at=0s,0.5s --sequence=0s..1.2s@

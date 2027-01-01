@@ -19,9 +19,11 @@
 ;; message is kin's sentence, so every host prints the same words; a value
 ;; the author wrote is echoed with tabs and line breaks made spaces.
 ;;
-;; WHAT IT REFUSES AS "NOT YET" (`vt-not-yet`, an error): the media commands
-;; (VT6). Spans (`dur`, VT-8) and templates in another document (`url#id`,
-;; loaded by the scene, VT2) are read here; everything else of design §2 too.
+;; Since VT6 nothing is refused as "not yet": the media commands `play`,
+;; `pause`, `seek` (`to`), `rate` and `volume` are read here, their values
+;; exact in `tc-value`, and a `play` may be a span (its end pauses). Spans
+;; (`dur`, VT-8) and templates in another document (`url#id`, loaded by the
+;; scene, VT2) are read here; everything else of design §2 too.
 (ns nome.timeline
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-len
                                bytes-at bytes-push bytes-drop bytes-blob i64 i32]]
@@ -36,13 +38,14 @@
             [nome.vtime :refer [vt-parse vt-parse-rate vt-put vt-num vt-den vt-add
                                 vt-cmp vt-cmp-at vt-size vr-ok vr-syntax vr-range
                                 vr-fps vt-unit vt-unit-len vt-norm-number vt-format
-                                vt-is-alias vt-rate-text]]
+                                vt-is-alias vt-rate-text vt-is-number]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.selectors :refer [parse-selector]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment
                               + - * < > <= >= == != quot rem and or]]))
 
 (declarefn lane-id-rec)
+(declarefn read-level)
 
 (defdata tl-phrases
   :emitter nome.lang/phrases
@@ -215,7 +218,17 @@
          "it is not loaded yet"
          " has no <template> with the id "
          "vt-exit-cut"
-         ": removes an element whose animation or transition is running at that time, which ends it at once; for an exit, change a class first and remove the element later"]
+         ": removes an element whose animation or transition is running at that time, which ends it at once; for an exit, change a class first and remove the element later"
+         "vt-rate"
+         "`rate` must be a number above 0 and at most 16, with at most three decimals (0.5, 1, 2.25)"
+         "vt-volume"
+         "`volume` must be a number from 0 to 1 with at most three decimals (0, 0.25, 1)"
+         "vt-media-load"
+         "vt-media-duration"
+         "the media `"
+         "` could not be loaded: "
+         "a media element loops, but its media has no known duration (no decoder, or the decoder gave none), so it never wraps"
+         "the media of "]
   :accessors {^I32 tl-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^:pub ^I32 tp-k-version [] (return 0))
@@ -387,6 +400,16 @@
 (defn ^:pub ^I32 tp-m-template-in [] (return 166))
 (defn ^:pub ^I32 tp-n-exit-cut [] (return 167))
 (defn ^:pub ^I32 tp-m-exit-cut [] (return 168))
+(defn ^:pub ^I32 tp-n-rate [] (return 169))
+(defn ^:pub ^I32 tp-m-rate [] (return 170))
+(defn ^:pub ^I32 tp-n-volume [] (return 171))
+(defn ^:pub ^I32 tp-m-volume [] (return 172))
+(defn ^:pub ^I32 tp-n-media-load [] (return 173))
+(defn ^:pub ^I32 tp-n-media-duration [] (return 174))
+(defn ^:pub ^I32 tp-m-media-the [] (return 175))
+(defn ^:pub ^I32 tp-m-media-load [] (return 176))
+(defn ^:pub ^I32 tp-m-media-duration [] (return 177))
+(defn ^:pub ^I32 tp-m-media-of [] (return 178))
 
 ;; ------------------------------------------------------------ tables
 
@@ -433,7 +456,10 @@
 ;; arenas, -1 for the scene's own document, or -2 - the outcome kind when it
 ;; could not be loaded.
 (defn ^:pub ^I32 tc-ext [] (return 40))
-(defn ^:pub ^I32 tc-stride [] (return 41))
+;; VT6: a media command's value, exact (three cells): `seek`'s `to` (a media
+;; time), `rate`'s rate, `volume`'s volume; 0 for every other op.
+(defn ^:pub ^I32 tc-value [] (return 41))
+(defn ^:pub ^I32 tc-stride [] (return 44))
 
 (defn ^:pub ^I32 tt-selector [] (return 0))
 (defn ^:pub ^I32 tt-cue [] (return 1))
@@ -1262,7 +1288,7 @@
   (comment "1 when op `op` may be a span: the ones whose start has one")
   (comment "inverse (design §2.5; `play` arrives with the media commands).")
   (if (or (== op (to-insert)) (or (== op (to-attr)) (or (== op (to-class))
-          (or (== op (to-style)) (== op (to-text))))))
+          (or (== op (to-style)) (or (== op (to-text)) (== op (to-play)))))))
     (return 1))
   (return 0))
 
@@ -1273,12 +1299,10 @@
   (if (== (kind-is t durm (jk-string)) 0)
     (return (dg-type diag hd b t durm cue (tp-t-string))))
   (if (and (>= op 0) (== (tl-span-op-ok op) 0))
-    (do (if (< op (to-play))
-          (do (dg diag hd b t durm 1 cue (tp-s-error) (tp-n-span-op))
-              (say-op-cue diag op)
-              (tl-say diag (tp-m-span))
-              (return (tl-dg-end diag))))
-        (return 0)))
+    (do (dg diag hd b t durm 1 cue (tp-s-error) (tp-n-span-op))
+        (say-op-cue diag op)
+        (tl-say diag (tp-m-span))
+        (return (tl-dg-end diag))))
   (let [^Bytes s (new-bytes) ^Cells dlen (new-cells)]
     (js-string-of b t durm s)
     (let [^Blob v (bytes-blob s) ^I32 r (tl-time v (blob-len v) hd b t marks 0 dlen 0)]
@@ -1336,12 +1360,7 @@
                   (tl-say diag (tp-m-op-unknown))
                   (tl-dg-end diag))
               (do (set op (- k (tp-o-insert)))
-                  (cue-put cues c (tc-op) op)
-                  (if (>= op (to-play))
-                    (do (dg diag hd b t opm 0 cue (tp-s-error) (tp-n-not-yet))
-                        (say-str diag b t opm)
-                        (tl-say diag (tp-m-media))
-                        (tl-dg-end diag))))))))
+                  (cue-put cues c (tc-op) op))))))
       (if (>= op 0)
         (let [^:mut ^I32 p (tp-p-html)]
           (while (<= p (tp-p-volume))
@@ -1459,7 +1478,52 @@
           (if (< txm 0)
             (missing diag hd b t cue op (tp-p-text))
             (check-string diag hd b t txm cue))))
+      ;; VT6: THE MEDIA COMMANDS' VALUES, exact (design 2.4).
+      (vt-put cues (+ (* c (tc-stride)) (tc-value)) (i64 0) (i64 1))
+      (if (== op 9)
+        (let [^I32 tom (tl-cue-key cues c (tp-p-to))]
+          (if (< tom 0)
+            (missing diag hd b t cue op (tp-p-to))
+            (read-time diag hd b t marks tom cue 0 cues (+ (* c (tc-stride)) (tc-value))))))
+      (if (or (== op 10) (== op 11))
+        (let [^:mut ^I32 pk (tp-p-rate)]
+          (if (== op 11) (set pk (tp-p-volume)))
+          (let [^I32 vm (tl-cue-key cues c pk)]
+            (if (< vm 0)
+              (missing diag hd b t cue op pk)
+              (read-level diag hd b t vm cue op cues (+ (* c (tc-stride)) (tc-value)))))))
       (return 1))))
+
+(defn ^I32 read-level [^:mut ^Bytes diag ^:mut ^Cells hd ^Blob b ^Cells t ^I32 rec ^I32 cue
+                       ^I32 op ^:mut ^Cells out ^I32 at]
+  (comment "VT6: `rate` (op 10: above 0, at most 16) or `volume` (op 11: 0 to")
+  (comment "1), a JSON number with at most three decimals, exactly into `out`")
+  (comment "at `at` as thousandths reduced; answers 1, or 0 after its")
+  (comment "diagnostic (and 1 written: normal speed, full volume).")
+  (vt-put out at (i64 1) (i64 1))
+  (let [^:mut ^I32 ok (kind-is t rec (jk-number)) ^:mut ^I64 v (i64 0)]
+    (if (== ok 1)
+      (let [^I32 from (js-at t rec (jf-start)) ^I32 to (js-at t rec (jf-end))
+            ^:mut ^I32 i from ^:mut ^I32 dot -1 ^:mut ^I32 digits 0]
+        (if (== (vt-is-number b from to 0) 0) (set ok 0))
+        (while (and (== ok 1) (< i to))
+          (let [^I32 ch (blob-u8 b i)]
+            (if (== ch 46)
+              (set dot i)
+              (do (if (> v (i64 100000000)) (set ok 0))
+                  (set v (+ (* v (i64 10)) (i64 (- ch 48))))
+                  (if (>= dot 0) (set digits (+ digits 1)))))
+            (set i (+ i 1))))
+        (if (> digits 3) (set ok 0))
+        (while (< digits 3) (do (set v (* v (i64 10))) (set digits (+ digits 1))))
+        (if (== op 10) (if (or (<= v (i64 0)) (> v (i64 16000))) (set ok 0)))
+        (if (== op 11) (if (> v (i64 1000)) (set ok 0)))))
+    (if (== ok 1)
+      (do (vt-put out at v (i64 1000)) (return 1)))
+    (if (== op 10)
+      (do (dg diag hd b t rec 0 cue (tp-s-error) (tp-n-rate)) (tl-say diag (tp-m-rate)))
+      (do (dg diag hd b t rec 0 cue (tp-s-error) (tp-n-volume)) (tl-say diag (tp-m-volume))))
+    (return (tl-dg-end diag))))
 
 (defn ^:pub ^I32 tl-before [^Cells cues ^I32 x ^I32 y]
   (comment "1 when cue `x`'s start event comes before cue `y`'s (VT-5: time,")

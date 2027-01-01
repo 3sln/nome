@@ -48,7 +48,7 @@
                                    tc-ref tc-id tc-src-kind tc-src tc-position tc-optional
                                    tc-target tc-rec th-fps-n th-fps-d th-width th-height
                                    th-errors th-base-line th-base-col th-size tl-canonical tp-n-time tp-m-not-time tt-selector tt-cue ts-html ts-template to-insert
-                                   to-replace to-remove to-attr to-class to-style to-text
+                                   to-replace to-remove to-attr to-class to-style to-text to-play
                                    tx-append tx-prepend tx-before tx-after
                                    tp-s-error tp-s-warning tp-p-set tp-p-important tp-p-add
                                    tp-p-remove tp-p-toggle tp-p-text tp-k-target
@@ -57,12 +57,13 @@
                                    tp-m-cue-word tp-m-at-word tp-m-matched tp-m-open tp-m-close
                                    tp-m-kind tp-m-template-missing tp-m-shadowed tp-m-duplicate
                                    tp-m-script-src tp-o-insert tp-k-cue tp-m-tick
-                                   tc-end tc-span tc-ext tl-events tl-ev-cue tl-ev-time tl-ev-cmp
+                                   tc-end tc-span tc-ext tc-value tl-events tl-ev-cue tl-ev-time tl-ev-cmp
                                    tp-n-span-overlap tp-n-frame-overflow tp-n-timeline-load
                                    tp-m-changes tp-m-which-span tp-m-overlap-end tp-m-w-class
                                    tp-m-w-attr tp-m-w-property tp-m-w-children tp-m-overflow
                                    tp-n-exit-cut tp-m-exit-cut tp-s-info
                                    tp-m-load-failed tp-m-load-absent tp-m-template-in]]
+            [nome.vtmedia :refer [vm-is-media vm-command vm-span-end vm-sync vm-recording]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment
                               + - * < > <= >= == != quot rem and or]]))
 
@@ -74,6 +75,7 @@
 (declarefn mp-say)
 (declarefn slice-bytes)
 (declarefn event-dg-at)
+(declarefn vt-apply-media)
 
 (defdata mo-phrases
   :emitter nome.lang/phrases
@@ -974,7 +976,7 @@
 
 (defn ^I32 apply-cue [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
                       ^Blob b ^Cells t ^:mut ^Cells hd ^Cells cues ^I32 c ^:mut ^Cells org
-                      ^:mut ^Cells undo ^:mut ^Bytes diag ^I32 strict]
+                      ^:mut ^Cells undo ^:mut ^Bytes diag ^I32 strict ^Cells mk ^:mut ^Cells ml]
   (comment "Cue `c`'s start event on the tree as it is now. A span's start")
   (comment "writes what it changes into the undo log.")
   (let [^Cells found (new-cells) ^I32 op (tl-cue-at cues c (tc-op))
@@ -1010,6 +1012,14 @@
                     (do (place-roots nodes org roots el position c k)
                         (if (== op (to-replace)) (detach nodes el))))))))
           (if (== op (to-remove)) (detach nodes el))
+          ;; VT6: A MEDIA COMMAND CHANGES NO NODE; it is a row of the media
+          ;; log (`nome.vtmedia`) for each `<video>` or `<audio>` it reaches.
+          (if (>= op (to-play))
+            (if (> (vm-is-media nodes el) 0)
+              (let [^Cells v (new-cells) ^I32 vat (+ (* c (tc-stride)) (tc-value))]
+                (vt-put v 0 (vt-num cues vat) (vt-den cues vat))
+                (vm-command mk ml el op c cues (+ (* c (tc-stride)) (tc-at)) v 0))
+              (kind-dg diag hd b t cues c nodes text el)))
           (if (== op (to-attr))
             (let [^:mut ^I32 m (js-at t (tl-cue-key cues c (tp-p-set)) (jf-first))]
               (while (>= m 0)
@@ -1510,14 +1520,34 @@
   (comment "first `from`; `org` is the origin table (VT-6) and `undo` the")
   (comment "undo log, both part of the tree's state. Answers 0, or -1 when")
   (comment "`strict` made a missing target an error (`refusal` names it).")
+  (return (vt-apply-media nodes attrs text doc body t hd cues order from to org undo diag strict
+                          refusal (new-cells) (new-cells) (new-bytes))))
+
+(defn ^:pub ^I32 vt-apply-media [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 doc
+                                 ^Bytes body ^Cells t ^:mut ^Cells hd ^Cells cues ^Cells order
+                                 ^I32 from ^I32 to ^:mut ^Cells org ^:mut ^Cells undo
+                                 ^:mut ^Bytes diag ^I32 strict ^:mut ^Bytes refusal
+                                 ^:mut ^Cells ml ^:mut ^Cells mk ^:mut ^Bytes mn]
+  (comment "`vt-apply` that also writes the media log (VT6, `nome.vtmedia`)")
+  (comment "when `vm-begin` started one on `ml`, `mk`, `mn`: the scene's")
+  (comment "creation walk, the one walk that applies every event once. After")
+  (comment "each event every media element's facts are compared with the log")
+  (comment "(`vm-sync`); a media command's rows are its own; a `play` span's")
+  (comment "end pauses what its start played.")
   (let [^Blob tl (bytes-blob body) ^I32 before (cells-at hd (th-errors))
-        ^Bytes mine (new-bytes) ^:mut ^I32 i from]
+        ^Bytes mine (new-bytes) ^:mut ^I32 i from ^I32 rec (vm-recording mk)]
     (org-grow org nodes)
     (while (< i to)
-      (let [^I32 e (cells-at order i)]
+      (let [^I32 e (cells-at order i) ^I32 c (tl-ev-cue e) ^I32 op (tl-cue-at cues c (tc-op))
+            ^I32 ta (+ (* c (tc-stride)) (tl-ev-time e))]
         (if (>= e 0)
-          (apply-cue nodes attrs text doc tl t hd cues e org undo mine strict)
-          (end-cue nodes attrs text doc cues (tl-ev-cue e) org undo))
+          (apply-cue nodes attrs text doc tl t hd cues e org undo mine strict mk ml)
+          (end-cue nodes attrs text doc cues c org undo))
+        (if (== rec 1)
+          (if (and (< e 0) (== op (to-play)))
+            (vm-span-end mk ml c cues ta)
+            (if (or (< e 0) (< op (to-play)))
+              (vm-sync nodes attrs text doc cues ta ml mk mn))))
         (set i (+ i 1))))
     (let [^:mut ^I32 k 0]
       (while (< k (bytes-len mine))

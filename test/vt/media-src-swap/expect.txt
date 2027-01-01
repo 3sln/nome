@@ -1,0 +1,5 @@
+canonical 203 5fde53a8f23b9429
+frame 0s 493 f9088e99d8254e5e
+frame 1.5s 508 8b718eaca21e951c
+frame 2s 502 e76b5d746d694fab
+frame 2.5s 510 3577c18c95019131

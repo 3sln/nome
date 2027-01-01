@@ -1,0 +1,13 @@
+canonical 263 1707916160f4b9ad
+frame 0s 493 f9088e99d8254e5e
+frame 0.5s 501 c502cda56c7af7d8
+picture 0 3 0s 2a7683f7e54119d1
+picture 3 1 0.3s 2a7683f7e54119d1
+picture 4 1 0.4s 332289a3b2e76a71
+picture 5 1 0.5s da531e0489b05f21
+picture 6 1 0.6s 12fd8dbea10af851
+picture 7 1 0.7s cf28d81a56024f71
+picture 8 4 0.8s 3af9bb7665d2c3b1
+encode gif 19969 33263f277ba3ca26
+encode apng 2014 39f2edb0d1633970
+encode png 6019 d13b358c110f8023

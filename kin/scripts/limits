@@ -157,9 +157,9 @@ agree() {                       # agree <label> <expected-substring>
   esac
 }
 
-for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES WORK GENERATED_BYTES FRAMES FRAME_WINDOW_BYTES; do unset "NOME_LIMIT_$name"; done
+for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES WORK GENERATED_BYTES FRAMES FRAME_WINDOW_BYTES MEDIA_BYTES; do unset "NOME_LIMIT_$name"; done
 run_all catalog
-agree "all eighteen native defaults equal kin's catalog" "no breach"
+agree "all nineteen native defaults equal kin's catalog" "no breach"
 
 for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "bytes BYTES 10" "resource RESOURCE 10" \
@@ -241,6 +241,17 @@ if [ -z "$selection" ] || [ "$selection" = encoder ]; then
   run_all encoder
   agree "a failing encoder is encoder-failed, frames is a limit, pictures arrive serially in order, the scene is reusable, and a callback may call its scene" \
     "refused:encoder-failed refused:encoder-failed limit:frames serial reused reentrant"
+  [ "$fails" -eq 0 ] || exit 1
+fi
+# VT6: THE MEDIADECODER PORT'S CONTRACT. A decoder whose open or frame fails,
+# or whose answer is not its size's pixels, is the named error
+# `media-decoder-failed`, returned and never a panic; the scene renders the
+# same frame after a failure; and a `media-bytes` limit of one byte (every
+# picture evicted and asked again) changes no frame.
+if [ -z "$selection" ] || [ "$selection" = decoder ]; then
+  run_all decoder
+  agree "a failing decoder is media-decoder-failed, the scene is reusable, and media-bytes bounds without changing frames" \
+    "refused:media-decoder-failed ok refused:media-decoder-failed reused refused:media-decoder-failed bounded"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # D1914: THE HELD PAGES' STORE GROWS WITHOUT A COPY, on Rust (whose mapped

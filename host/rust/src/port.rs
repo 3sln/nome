@@ -2175,6 +2175,7 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         15 => ("GENERATED_BYTES", 1073741824),
         16 => ("FRAMES", 1000000),
         17 => ("FRAME_WINDOW_BYTES", 1073741824),
+        18 => ("MEDIA_BYTES", 1073741824),
         _ => ("UNKNOWN", 0),
     }
 }

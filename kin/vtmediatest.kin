@@ -1,0 +1,222 @@
+;; VT6's media clock laws (`nome.vtmedia`; SPEC-VT 4). Each is stated against
+;; the exact answer HTML's media element gives -- a position in rational
+;; seconds, the exact time an end pauses -- built from a hand-written log, so a
+;; clock that drifts, forgets to re-anchor, wraps without `loop` or ends a
+;; looping medium fails here whatever the fixtures render.
+(ns nome.vtmediatest
+  (:require [nome.lang :refer [I32 I64 Cells Bytes i64 i32 new-bytes bytes-push bytes-len bytes-at bytes-blob]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.vtime :refer [vt-num vt-den vt-cmp]]
+            [nome.vtmedia :refer [vm-push vm-state vm-source-put vm-segments vm-fragment vm-ask-size
+                                  vm-frame-image vk-element vk-connect vk-disconnect vk-src vk-loop
+                                  vk-muted vk-play vk-pause vk-seek vk-rate vc-playing vc-poster
+                                  vg-stride vs-open]]
+            [kin.lang :refer [defn comment return let set while if do and or + - * < <= > >= == != quot]]))
+
+(defn ^I32 src-with [^:mut ^Cells msrc ^I32 line ^I64 dn ^I64 dd]
+  (comment "Source `line` opened with duration dn/dd seconds (0: none).")
+  (let [^Bytes d (new-bytes)]
+    (if (> dn (i64 0))
+      (let [^:mut ^I64 n dn ^Bytes digits (new-bytes) ^:mut ^I32 k 0]
+        (comment "as `N/Ds` text, the decoder's own spelling")
+        (while (> n (i64 0)) (do (bytes-push digits (+ 48 (i32 (- n (* (quot n (i64 10)) (i64 10)))))) (set n (quot n (i64 10)))))
+        (set k (bytes-len digits))
+        (while (> k 0) (do (set k (- k 1)) (bytes-push d (bytes-at digits k))))
+        (bytes-push d 47)
+        (set n dd)
+        (let [^Bytes dg (new-bytes)]
+          (while (> n (i64 0)) (do (bytes-push dg (+ 48 (i32 (- n (* (quot n (i64 10)) (i64 10)))))) (set n (quot n (i64 10)))))
+          (set k (bytes-len dg))
+          (while (> k 0) (do (set k (- k 1)) (bytes-push d (bytes-at dg k)))))
+        (bytes-push d 115)))
+    (return (vm-source-put msrc line (vs-open) 0 (bytes-blob d) 64 48 1))))
+
+(defn ^I32 base [^:mut ^Cells ml ^I32 el ^I32 auto]
+  (comment "A `<video>` seen at 0 with source line 1 and connected.")
+  (vm-push ml (vk-element) el -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+  (vm-push ml (vk-src) el 1 auto 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+  (return (vm-push ml (vk-connect) el -1 auto 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))))
+
+(defn ^I32 cmd [^:mut ^Cells ml ^I32 kind ^I32 el ^I64 tn ^I64 td ^I64 vn ^I64 vd]
+  (return (vm-push ml kind el -1 0 0 tn td vn vd (i64 0) (i64 1))))
+
+(defn ^I32 pos-is [^Cells ml ^Cells msrc ^I32 el ^I64 tn ^I64 td ^I64 en ^I64 ed]
+  (comment "1 when the position at tn/td is exactly en/ed.")
+  (let [^Cells st (new-cells) ^Cells pos (new-cells)]
+    (vm-state ml msrc el tn td st pos)
+    (if (== (vt-cmp (vt-num pos 0) (vt-den pos 0) en ed) 0) (return 1))
+    (return 0)))
+
+(defn ^I32 state-at [^Cells ml ^Cells msrc ^I32 el ^I64 tn ^I64 td ^I32 f]
+  (let [^Cells st (new-cells) ^Cells pos (new-cells)]
+    (vm-state ml msrc el tn td st pos)
+    (return (cells-at st f))))
+
+(deftest test-play-pause-and-rate-re-anchor
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells)]
+    (src-with msrc 1 (i64 0) (i64 1))
+    (base ml 5 0)
+    (cmd ml (vk-play) 5 (i64 1) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-rate) 5 (i64 2) (i64 1) (i64 3) (i64 2))
+    (cmd ml (vk-pause) 5 (i64 4) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 5 (i64 1) (i64 2) (i64 0) (i64 1)) 1 "before play: the position is 0")
+    (assert-eq (state-at ml msrc 5 (i64 1) (i64 2) (vc-poster)) 1 "before play: the poster shows")
+    (assert-eq (pos-is ml msrc 5 (i64 2) (i64 1) (i64 1) (i64 1)) 1 "played from 1s: 1s at 2s")
+    (assert-eq (state-at ml msrc 5 (i64 2) (i64 1) (vc-poster)) 0 "play clears the poster flag")
+    (assert-eq (pos-is ml msrc 5 (i64 3) (i64 1) (i64 5) (i64 2)) 1 "rate 1.5 from 2s: 2.5s at 3s")
+    (assert-eq (pos-is ml msrc 5 (i64 10) (i64 1) (i64 4) (i64 1)) 1 "paused at 4s: 1 + 2 * 1.5 = 4s, held")
+    (assert-eq (state-at ml msrc 5 (i64 10) (i64 1) (vc-playing)) 0 "paused")))
+
+(deftest test-the-end-pauses-at-its-exact-time
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells)]
+    (src-with msrc 1 (i64 5) (i64 1))
+    (base ml 2 0)
+    (cmd ml (vk-rate) 2 (i64 0) (i64 1) (i64 3) (i64 2))
+    (cmd ml (vk-play) 2 (i64 0) (i64 1) (i64 0) (i64 1))
+    (comment "5 s of media at rate 1.5 ends at 10/3 s exactly.")
+    (assert-eq (state-at ml msrc 2 (i64 3333) (i64 1000) (vc-playing)) 1 "still playing at 3.333 s")
+    (assert-eq (state-at ml msrc 2 (i64 10) (i64 3) (vc-playing)) 0 "paused at 10/3 s, the end")
+    (assert-eq (pos-is ml msrc 2 (i64 10) (i64 3) (i64 5) (i64 1)) 1 "at the end, 5 s")
+    (assert-eq (pos-is ml msrc 2 (i64 9) (i64 1) (i64 5) (i64 1)) 1 "and held there")
+    (cmd ml (vk-play) 2 (i64 10) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 2 (i64 11) (i64 1) (i64 3) (i64 2)) 1 "play after the end starts over: 1.5 s at 11 s")))
+
+(deftest test-loop-wraps-modulo-the-duration
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells)]
+    (src-with msrc 1 (i64 2) (i64 1))
+    (base ml 3 0)
+    (vm-push ml (vk-loop) 3 -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-play) 3 (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 3 (i64 5) (i64 1) (i64 1) (i64 1)) 1 "5 s into a 2 s loop is 1 s")
+    (assert-eq (pos-is ml msrc 3 (i64 4) (i64 1) (i64 0) (i64 1)) 1 "a wrap lands on 0")
+    (assert-eq (state-at ml msrc 3 (i64 100) (i64 1) (vc-playing)) 1 "a loop never ends")
+    (comment "Turning loop off re-anchors: at 5 s (position 1 s) it plays on")
+    (comment "to the end, 2 s, at 6 s.")
+    (vm-push ml (vk-loop) 3 -1 0 0 (i64 5) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 3 (i64 11) (i64 2) (i64 3) (i64 2)) 1 "5.5 s: 1.5 s")
+    (assert-eq (state-at ml msrc 3 (i64 6) (i64 1) (vc-playing)) 0 "ended at 6 s")
+    (assert-eq (pos-is ml msrc 3 (i64 7) (i64 1) (i64 2) (i64 1)) 1 "held at the end")))
+
+(deftest test-no-duration-never-ends-or-wraps
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells)]
+    (src-with msrc 1 (i64 0) (i64 1))
+    (base ml 3 0)
+    (vm-push ml (vk-loop) 3 -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-play) 3 (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 3 (i64 100) (i64 1) (i64 100) (i64 1)) 1 "100 s in, 100 s")))
+
+(deftest test-fragments-start-and-pause-once
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells f (new-cells) ^Bytes u (new-bytes)]
+    (src-with msrc 1 (i64 10) (i64 1))
+    (comment "a.mp4#t=1,3")
+    (bytes-push u 97) (bytes-push u 35) (bytes-push u 116) (bytes-push u 61) (bytes-push u 49)
+    (bytes-push u 44) (bytes-push u 51)
+    (assert-eq (vm-fragment u f) 1 "the fragment starts after `a`")
+    (assert-eq (cells-at f 0) 1 "it has a start")
+    (assert-eq (vt-cmp (vt-num f 1) (vt-den f 1) (i64 1) (i64 1)) 0 "at 1 s")
+    (assert-eq (cells-at f 4) 1 "and an end")
+    (assert-eq (vt-cmp (vt-num f 5) (vt-den f 5) (i64 3) (i64 1)) 0 "at 3 s")
+    (vm-push ml (vk-element) 4 -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-src) 4 1 0 1 (i64 0) (i64 1) (i64 1) (i64 1) (i64 3) (i64 1))
+    (vm-push ml (vk-connect) 4 -1 0 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-play) 4 (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 4 (i64 1) (i64 1) (i64 2) (i64 1)) 1 "starts at 1 s: 2 s at 1 s")
+    (assert-eq (state-at ml msrc 4 (i64 2) (i64 1) (vc-playing)) 0 "pauses at the fragment's end at 2 s")
+    (assert-eq (pos-is ml msrc 4 (i64 5) (i64 1) (i64 3) (i64 1)) 1 "held at 3 s")
+    (cmd ml (vk-play) 4 (i64 6) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 4 (i64 8) (i64 1) (i64 5) (i64 1)) 1 "played again, it goes past the end: 5 s at 8 s")))
+
+(deftest test-npt-forms
+  (let [^Cells f (new-cells) ^Bytes u (new-bytes) ^Bytes v (new-bytes) ^Bytes w (new-bytes)]
+    (comment "#t=npt:1:02.5")
+    (bytes-push u 35) (bytes-push u 116) (bytes-push u 61) (bytes-push u 110) (bytes-push u 112)
+    (bytes-push u 116) (bytes-push u 58) (bytes-push u 49) (bytes-push u 58) (bytes-push u 48)
+    (bytes-push u 50) (bytes-push u 46) (bytes-push u 53)
+    (vm-fragment u f)
+    (assert-eq (vt-cmp (vt-num f 1) (vt-den f 1) (i64 125) (i64 2)) 0 "mm:ss.f is 62.5 s")
+    (assert-eq (cells-at f 4) 0 "no end")
+    (comment "#t=10,5: an end before its start is not a fragment")
+    (bytes-push v 35) (bytes-push v 116) (bytes-push v 61) (bytes-push v 49) (bytes-push v 48)
+    (bytes-push v 44) (bytes-push v 53)
+    (vm-fragment v f)
+    (assert-eq (cells-at f 0) 0 "ignored: no start")
+    (comment "#t=,20")
+    (bytes-push w 35) (bytes-push w 116) (bytes-push w 61) (bytes-push w 44) (bytes-push w 50)
+    (bytes-push w 48)
+    (vm-fragment w f)
+    (assert-eq (cells-at f 0) 0 "no start")
+    (assert-eq (vt-cmp (vt-num f 5) (vt-den f 5) (i64 20) (i64 1)) 0 "an end at 20 s")))
+
+(deftest test-seek-clamps-and-shows-a-frame
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells)]
+    (src-with msrc 1 (i64 4) (i64 1))
+    (base ml 1 0)
+    (cmd ml (vk-seek) 1 (i64 1) (i64 1) (i64 9) (i64 1))
+    (assert-eq (pos-is ml msrc 1 (i64 2) (i64 1) (i64 4) (i64 1)) 1 "a seek past the end lands on it")
+    (assert-eq (state-at ml msrc 1 (i64 2) (i64 1) (vc-poster)) 0 "a seek clears the poster flag")
+    (assert-eq (state-at ml msrc 1 (i64 2) (i64 1) (vc-playing)) 0 "and does not play")))
+
+(deftest test-autoplay-at-connection-or-load
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells)]
+    (src-with msrc 1 (i64 0) (i64 1))
+    (base ml 7 1)
+    (assert-eq (pos-is ml msrc 7 (i64 3) (i64 1) (i64 3) (i64 1)) 1 "autoplay from 0")
+    (vm-push ml (vk-disconnect) 7 -1 0 0 (i64 3) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-connect) 7 -1 1 0 (i64 5) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (state-at ml msrc 7 (i64 4) (i64 1) (vc-playing)) 0 "a removal pauses")
+    (assert-eq (pos-is ml msrc 7 (i64 6) (i64 1) (i64 3) (i64 1)) 1 "a reinsertion does not autoplay again")
+    (vm-push ml (vk-src) 7 1 1 0 (i64 7) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (pos-is ml msrc 7 (i64 8) (i64 1) (i64 1) (i64 1)) 1 "a new src loads and autoplays from 0")))
+
+(deftest test-segments-split-at-wraps-and-changes
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells out (new-cells)]
+    (src-with msrc 1 (i64 2) (i64 1))
+    (base ml 9 0)
+    (vm-push ml (vk-loop) 9 -1 1 0 (i64 0) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-play) 9 (i64 1) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-muted) 9 -1 1 0 (i64 4) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (vm-push ml (vk-muted) 9 -1 0 0 (i64 5) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (cmd ml (vk-rate) 9 (i64 5) (i64 1) (i64 2) (i64 1))
+    (cmd ml (vk-pause) 9 (i64 13) (i64 2) (i64 0) (i64 1))
+    (comment "[1,3) in 0 (the wrap at 3), [3,4) in 0, muted to 5 (the media")
+    (comment "ran on: at 5 it wraps to 0), then at rate 2 [5,6) in 0 and, after")
+    (comment "the wrap at 6, [6,6.5) in 0.")
+    (assert-eq (vm-segments ml msrc 9 (i64 10) (i64 1) out) 4 "four segments")
+    (assert-eq (vt-cmp (vt-num out 0) (vt-den out 0) (i64 1) (i64 1)) 0 "the first starts at 1 s")
+    (assert-eq (vt-cmp (vt-num out 3) (vt-den out 3) (i64 3) (i64 1)) 0 "and ends at the wrap, 3 s")
+    (assert-eq (vt-cmp (vt-num out (+ 15 3)) (vt-den out (+ 15 3)) (i64 4) (i64 1)) 0 "the second ends when muted")
+    (assert-eq (vt-cmp (vt-num out 30) (vt-den out 30) (i64 5) (i64 1)) 0 "the third starts unmuted at 5 s")
+    (assert-eq (vt-cmp (vt-num out (+ 30 3)) (vt-den out (+ 30 3)) (i64 6) (i64 1)) 0 "and wraps at 6 s")
+    (assert-eq (vt-cmp (vt-num out (+ 30 9)) (vt-den out (+ 30 9)) (i64 2) (i64 1)) 0 "at rate 2")
+    (assert-eq (vt-cmp (vt-num out (+ 45 3)) (vt-den out (+ 45 3)) (i64 13) (i64 2)) 0 "the last ends at the pause")))
+
+(deftest test-segments-merge-what-continues
+  (let [^Cells ml (new-cells) ^Cells msrc (new-cells) ^Cells out (new-cells)]
+    (src-with msrc 1 (i64 0) (i64 1))
+    (base ml 9 0)
+    (cmd ml (vk-play) 9 (i64 0) (i64 1) (i64 0) (i64 1))
+    (comment "A mute that is already off changes nothing: one segment.")
+    (vm-push ml (vk-muted) 9 -1 0 0 (i64 2) (i64 1) (i64 0) (i64 1) (i64 0) (i64 1))
+    (assert-eq (vm-segments ml msrc 9 (i64 4) (i64 1) out) 1 "one segment")
+    (assert-eq (vt-cmp (vt-num out 3) (vt-den out 3) (i64 4) (i64 1)) 0 "to the bound")))
+
+(deftest test-ask-size-follows-the-raster
+  (assert-eq (vm-ask-size 1920 48) 960 "draft decodes at half size")
+  (assert-eq (vm-ask-size 1920 96) 1920 "full scale")
+  (assert-eq (vm-ask-size 1920 192) 1920 "never above the natural size")
+  (assert-eq (vm-ask-size 641 48) 321 "rounded up"))
+
+(deftest test-frame-image-is-a-png-of-the-natural-size
+  (let [^Bytes px (new-bytes) ^Bytes png (new-bytes) ^Cells info (new-cells) ^Bytes kind (new-bytes)]
+    (comment "2x1: opaque red, then half-transparent premultiplied red")
+    (bytes-push px 255) (bytes-push px 0) (bytes-push px 0) (bytes-push px 255)
+    (bytes-push px 128) (bytes-push px 0) (bytes-push px 0) (bytes-push px 128)
+    (assert-eq (vm-frame-image (bytes-blob px) 0 2 1 64 32 png info kind) 1 "made")
+    (assert-eq (bytes-at png 25) 6 "a transparent pixel makes colour type 6")
+    (assert-eq (cells-at info 0) 64 "the natural width is the media's")
+    (assert-eq (cells-at info 1) 32 "and the height")
+    (comment "the filter byte, then R G B A of pixel 0 and pixel 1, stored:")
+    (comment "the second's red is un-premultiplied to 255")
+    (assert-eq (bytes-at png (+ 41 (+ 2 5 1 4))) 255 "128/128 un-premultiplied")
+    (assert-eq (vm-frame-image (bytes-blob px) 0 3 1 64 32 png info kind) 0 "a size that is not the pixels' refuses")))

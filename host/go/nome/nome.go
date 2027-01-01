@@ -584,6 +584,8 @@ type Config struct {
 	// raster is the raster backend and its capability bits (D1728,
 	// `Config.RasterBackend`); nil is the built-in.
 	raster *port.RasterInstall
+	// decoder: the MediaDecoder port (VT6); nil, posters only.
+	decoder MediaDecoder
 	// spill opens each emission's Spill (BG1a, `Config.Spill`); nil is
 	// memory.
 	spill func() (Spill, error)

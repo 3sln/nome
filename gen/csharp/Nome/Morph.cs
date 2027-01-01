@@ -1300,7 +1300,7 @@ internal static class Morph {
         }
         return Timeline.TlDgEnd(diag);
     }
-    internal static int ApplyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict) {
+    internal static int ApplyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict, Port.Cells mk, Port.Cells ml) {
         // Cue `c`'s start event on the tree as it is now. A span's start
         // writes what it changes into the undo log.
         Port.Cells found = Port.NewCells();
@@ -1355,6 +1355,16 @@ internal static class Morph {
             }
             if (op == Timeline.ToRemove()) {
                 Dom.Detach(nodes, el);
+            }
+            if (op >= Timeline.ToPlay()) {
+                if (Vtmedia.VmIsMedia(nodes, el) > 0) {
+                    Port.Cells v = Port.NewCells();
+                    int vat = (c * Timeline.TcStride()) + Timeline.TcValue();
+                    Vtime.VtPut(v, 0, Vtime.VtNum(cues, vat), Vtime.VtDen(cues, vat));
+                    Vtmedia.VmCommand(mk, ml, el, op, c, cues, (c * Timeline.TcStride()) + Timeline.TcAt(), v, 0);
+                } else {
+                    KindDg(diag, hd, b, t, cues, c, nodes, text, el);
+                }
             }
             if (op == Timeline.ToAttr()) {
                 int m = Json.JsAt(t, Timeline.TlCueKey(cues, c, Timeline.TpPSet()), Json.JfFirst());
@@ -2035,17 +2045,37 @@ internal static class Morph {
         // first `from`; `org` is the origin table (VT-6) and `undo` the
         // undo log, both part of the tree's state. Answers 0, or -1 when
         // `strict` made a missing target an error (`refusal` names it).
+        return VtApplyMedia(nodes, attrs, text, doc, body, t, hd, cues, order, from, to, org, undo, diag, strict, refusal, Port.NewCells(), Port.NewCells(), Port.NewBytes());
+    }
+    public static int VtApplyMedia(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells cues, Port.Cells order, int from, int to, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict, Port.Bytes refusal, Port.Cells ml, Port.Cells mk, Port.Bytes mn) {
+        // `vt-apply` that also writes the media log (VT6, `nome.vtmedia`)
+        // when `vm-begin` started one on `ml`, `mk`, `mn`: the scene's
+        // creation walk, the one walk that applies every event once. After
+        // each event every media element's facts are compared with the log
+        // (`vm-sync`); a media command's rows are its own; a `play` span's
+        // end pauses what its start played.
         byte[] tl = Port.BytesBlob(body);
         int before = Port.CellsAt(hd, Timeline.ThErrors());
         Port.Bytes mine = Port.NewBytes();
         int i = from;
+        int rec = Vtmedia.VmRecording(mk);
         OrgGrow(org, nodes);
         while (i < to) {
             int e = Port.CellsAt(order, i);
+            int c = Timeline.TlEvCue(e);
+            int op = Timeline.TlCueAt(cues, c, Timeline.TcOp());
+            int ta = (c * Timeline.TcStride()) + Timeline.TlEvTime(e);
             if (e >= 0) {
-                ApplyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict);
+                ApplyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict, mk, ml);
             } else {
-                EndCue(nodes, attrs, text, doc, cues, Timeline.TlEvCue(e), org, undo);
+                EndCue(nodes, attrs, text, doc, cues, c, org, undo);
+            }
+            if (rec == 1) {
+                if ((e < 0) && (op == Timeline.ToPlay())) {
+                    Vtmedia.VmSpanEnd(mk, ml, c, cues, ta);
+                } else if ((e < 0) || (op < Timeline.ToPlay())) {
+                    Vtmedia.VmSync(nodes, attrs, text, doc, cues, ta, ml, mk, mn);
+                }
             }
             i += 1;
         }

@@ -105,6 +105,14 @@ func (s *sceneState) apply(sc *Scene, to int32, diag, refusal *port.Bytes) bool 
 		s.count, to, s.org, s.undo, diag, sc.strict, refusal) >= 0
 }
 
+// record is apply for the scene's creation walk, which also writes the media
+// log (VT6, `vt-apply-media`).
+func (s *sceneState) record(sc *Scene, to int32, diag, refusal *port.Bytes) bool {
+	m := sc.media
+	return morph.VtApplyMedia(s.nodes, s.attrs, s.text, sc.doc, sc.body, sc.t, sc.hd, sc.cue, sc.order,
+		s.count, to, s.org, s.undo, diag, sc.strict, refusal, m.ml, m.mk, m.mn) >= 0
+}
+
 // sceneLoads fetches what a scene's timeline needs (VT2): the timeline
 // script's `src` and every document a `template: "url#id"` names, through
 // the config's resolvers against the document's base (the `Resource` port,
@@ -165,6 +173,8 @@ type Scene struct {
 	ends []int32
 	// alphaNoted: `vt-alpha-dropped` has been said (VT5).
 	alphaNoted bool
+	// media: the media log, sources, sessions and pictures (VT6).
+	media *sceneMedia
 }
 
 // What a frame engine emits: the config's output, a PNG (RenderFrame's
@@ -205,7 +215,8 @@ func (e *Engine) Scene(source string, timeline *string) (s *Scene, err error) {
 func (e *Engine) sceneOf(t *TreeBuilder, source []byte, timeline *string, prepended bool) (s *Scene) {
 	s = &Scene{e: e, doc: t.doc, quirks: t.quirks, prepended: prepended,
 		body: port.NewBytes(), t: port.NewCells(), hd: port.NewCells(), cue: port.NewCells(),
-		order: port.NewCells(), marks: port.NewCells(), engines: map[string]*sceneEngine{}}
+		order: port.NewCells(), marks: port.NewCells(), engines: map[string]*sceneEngine{},
+		media: newSceneMedia()}
 	if e.cfg.vtStrict {
 		s.strict = 1
 	}
@@ -222,6 +233,9 @@ func (e *Engine) sceneOf(t *TreeBuilder, source []byte, timeline *string, prepen
 		pool, loads, diag, refusal, facts, s.body, s.t, s.hd, s.marks, s.cue, s.order)
 	base := &sceneState{nodes: t.nodes, attrs: t.attrs, text: t.text, org: port.NewCells(),
 		undo: port.NewCells()}
+	if r == 0 || r == 1 {
+		e.cfg.mediaBegin(t, s.media)
+	}
 	s.checkpoints = []*sceneState{base}
 	s.width, s.height = 0, 0
 	if r == 0 {
@@ -235,7 +249,7 @@ func (e *Engine) sceneOf(t *TreeBuilder, source []byte, timeline *string, prepen
 		for g := int32(0); g < port.CellsLen(groups); g++ {
 			to := port.CellsAt(groups, g)
 			s.ends = append(s.ends, to)
-			if !w.apply(s, to, diag, refusal) {
+			if !w.record(s, to, diag, refusal) {
 				r = -1
 				break
 			}
@@ -397,6 +411,8 @@ func (s *Scene) StateAt(t Time) (d *Document, err error) {
 		tb.anim = r
 		d = se.e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
 		d.resolve(se.e)
+		s.mediaSetup()
+		s.attachMedia(d, s.mediaRows(t, se.frameDpi()))
 		if !r.missing {
 			se.keep(count, r)
 			s.noteCuts(count, r)
@@ -434,6 +450,12 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 		return nil
 	}
 	se := s.engineFor(settings, framePNG)
+	func() {
+		leave := se.e.cfg.execution.Enter()
+		defer leave()
+		s.mediaSetup()
+	}()
+	dpi := se.frameDpi()
 	byCount := map[int32][]int{}
 	var counts []int32
 	for i, t := range times {
@@ -461,25 +483,38 @@ func (s *Scene) RenderFrames(times []Time, settings map[string]string, each func
 		for _, i := range byCount[c] {
 			var frame []byte
 			var print *port.Cells
+			// AND EVERY PICTURE'S: the media rows (VT6) end the print, so
+			// two times of one group share a frame only when each video
+			// shows the same picture.
+			rows := s.mediaRows(times[i], dpi)
 			if l := se.ledgers[c]; l != nil {
 				print = port.NewCells()
 				tn, td := timeRational(times[i].text)
 				transit.TrPrint(l.cells, l.tx, tn, td, print)
+				port.CellsAppend(print, rows, 0, port.CellsLen(rows))
 				for _, f := range done {
 					if animate.AmSame(f.print, print) == 1 {
 						frame = f.frame
 						break
 					}
 				}
-			} else if len(done) > 0 {
-				frame = done[0].frame
+			} else {
+				for _, f := range done {
+					if f.print != nil && animate.AmSame(f.print, rows) == 1 {
+						frame = f.frame
+						break
+					}
+				}
 			}
 			if frame == nil {
-				frame = s.frame(se, c, times[i])
-				if l := se.ledgers[c]; l != nil && print == nil {
+				frame = s.frame(se, c, times[i], rows)
+				if l := se.ledgers[c]; l != nil {
 					print = port.NewCells()
 					tn, td := timeRational(times[i].text)
 					transit.TrPrint(l.cells, l.tx, tn, td, print)
+					port.CellsAppend(print, rows, 0, port.CellsLen(rows))
+				} else {
+					print = rows
 				}
 				done = append(done, shared{print, frame})
 			}
@@ -630,7 +665,7 @@ func (s *Scene) ledgersTo(se *sceneEngine, count int32) {
 	}
 }
 
-func (s *Scene) frame(se *sceneEngine, count int32, at Time) []byte {
+func (s *Scene) frame(se *sceneEngine, count int32, at Time, rows *port.Cells) []byte {
 	tb := s.stateAt(count)
 	fixed := treeNodes(tb)
 	e := se.e
@@ -641,12 +676,13 @@ func (s *Scene) frame(se *sceneEngine, count int32, at Time) []byte {
 	d := e.expandBuilt(tb, s.prepended, false, false, newGenMemo())
 	if r.missing {
 		s.satisfy(se, count, r)
-		return s.frame(se, count, at)
+		return s.frame(se, count, at, rows)
 	}
 	se.keep(count, r)
 	s.noteCuts(count, r)
 	d.renderOwned = true
 	d.resolve(e)
+	s.attachMedia(d, rows)
 	p := e.project(d, se.m)
 	out := e.emit(p, d)
 	one := morph.VtPageOne(out)

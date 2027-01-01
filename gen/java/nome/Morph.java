@@ -1300,7 +1300,7 @@ final class Morph {
         }
         return Timeline.tlDgEnd(diag);
     }
-    public static int applyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict) {
+    public static int applyCue(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, byte[] b, Port.Cells t, Port.Cells hd, Port.Cells cues, int c, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict, Port.Cells mk, Port.Cells ml) {
         // Cue `c`'s start event on the tree as it is now. A span's start
         // writes what it changes into the undo log.
         Port.Cells found = Port.newCells();
@@ -1355,6 +1355,16 @@ final class Morph {
             }
             if (op == Timeline.toRemove()) {
                 Dom.detach(nodes, el);
+            }
+            if (op >= Timeline.toPlay()) {
+                if (Vtmedia.vmIsMedia(nodes, el) > 0) {
+                    Port.Cells v = Port.newCells();
+                    int vat = (c * Timeline.tcStride()) + Timeline.tcValue();
+                    Vtime.vtPut(v, 0, Vtime.vtNum(cues, vat), Vtime.vtDen(cues, vat));
+                    Vtmedia.vmCommand(mk, ml, el, op, c, cues, (c * Timeline.tcStride()) + Timeline.tcAt(), v, 0);
+                } else {
+                    kindDg(diag, hd, b, t, cues, c, nodes, text, el);
+                }
             }
             if (op == Timeline.toAttr()) {
                 int m = Json.jsAt(t, Timeline.tlCueKey(cues, c, Timeline.tpPSet()), Json.jfFirst());
@@ -2035,17 +2045,37 @@ final class Morph {
         // first `from`; `org` is the origin table (VT-6) and `undo` the
         // undo log, both part of the tree's state. Answers 0, or -1 when
         // `strict` made a missing target an error (`refusal` names it).
+        return vtApplyMedia(nodes, attrs, text, doc, body, t, hd, cues, order, from, to, org, undo, diag, strict, refusal, Port.newCells(), Port.newCells(), Port.newBytes());
+    }
+    public static int vtApplyMedia(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int doc, Port.Bytes body, Port.Cells t, Port.Cells hd, Port.Cells cues, Port.Cells order, int from, int to, Port.Cells org, Port.Cells undo, Port.Bytes diag, int strict, Port.Bytes refusal, Port.Cells ml, Port.Cells mk, Port.Bytes mn) {
+        // `vt-apply` that also writes the media log (VT6, `nome.vtmedia`)
+        // when `vm-begin` started one on `ml`, `mk`, `mn`: the scene's
+        // creation walk, the one walk that applies every event once. After
+        // each event every media element's facts are compared with the log
+        // (`vm-sync`); a media command's rows are its own; a `play` span's
+        // end pauses what its start played.
         byte[] tl = Port.bytesBlob(body);
         int before = Port.cellsAt(hd, Timeline.thErrors());
         Port.Bytes mine = Port.newBytes();
         int i = from;
+        int rec = Vtmedia.vmRecording(mk);
         orgGrow(org, nodes);
         while (i < to) {
             int e = Port.cellsAt(order, i);
+            int c = Timeline.tlEvCue(e);
+            int op = Timeline.tlCueAt(cues, c, Timeline.tcOp());
+            int ta = (c * Timeline.tcStride()) + Timeline.tlEvTime(e);
             if (e >= 0) {
-                applyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict);
+                applyCue(nodes, attrs, text, doc, tl, t, hd, cues, e, org, undo, mine, strict, mk, ml);
             } else {
-                endCue(nodes, attrs, text, doc, cues, Timeline.tlEvCue(e), org, undo);
+                endCue(nodes, attrs, text, doc, cues, c, org, undo);
+            }
+            if (rec == 1) {
+                if ((e < 0) && (op == Timeline.toPlay())) {
+                    Vtmedia.vmSpanEnd(mk, ml, c, cues, ta);
+                } else if ((e < 0) || (op < Timeline.toPlay())) {
+                    Vtmedia.vmSync(nodes, attrs, text, doc, cues, ta, ml, mk, mn);
+                }
             }
             i += 1;
         }
