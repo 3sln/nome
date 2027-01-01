@@ -289,6 +289,27 @@ final class Intrinsic {
         }
         return Lu.luMax(c, Lu.luAdd(run, c));
     }
+    public static int inMcMin(Port.Cells model, int box, int wmin) {
+        // D2070 (css-multicol-1 3.4, css-sizing-3 5): A MULTI-COLUMN BOX'S OWN
+        // MIN-CONTENT SIZE from its content's, `wmin`: with a `column-width`
+        // the smaller of the two -- its columns may be that narrow, the content
+        // overflowing them -- and with only a `column-count` N that many
+        // columns of the content's and N - 1 gaps. A spanner's is its
+        // container's row, whose column sets are the multicol boxes (D1259),
+        // so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+        int cw = Blocklayout.bmAt(model, box, Blocklayout.bmMcWidth());
+        int cc = Blocklayout.bmAt(model, box, Blocklayout.bmMcCount());
+        if (Multicol.muIsMulticol(cw, cc) == 0) {
+            return wmin;
+        }
+        if (cw != Multicol.muAuto()) {
+            return Lu.luMin(cw, wmin);
+        }
+        if (cc <= 1) {
+            return wmin;
+        }
+        return Lu.luAdd(cc * wmin, (cc - 1) * Lu.luMax(0, Blocklayout.bmAt(model, box, Blocklayout.bmMcGap())));
+    }
     public static int inInnerMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
         // Min-content's fold: the largest of every counted child's outer
         // contribution. A float counts alongside the in-flow (D982) -- it
@@ -441,6 +462,14 @@ final class Intrinsic {
         if (Para.paContext(boxes, kids, facts, box) == 1) {
             return inAt(intr, box, field);
         }
+        if (Multicol.muIsMulticol(Blocklayout.bmAt(model, box, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, box, Blocklayout.bmMcCount())) == 1) {
+            int cmin = inInnerMin(boxes, kids, facts, model, intr, box, inMin());
+            int wmin = inMcMin(model, box, cmin);
+            if (field == inMax()) {
+                return Lu.luMax(wmin, inInnerMax(boxes, kids, facts, model, intr, box, field));
+            }
+            return wmin;
+        }
         if (field == inMax()) {
             return inInnerMax(boxes, kids, facts, model, intr, box, field);
         }
@@ -463,7 +492,9 @@ final class Intrinsic {
         if (kw == Sizing.szKwMax()) {
             return inInner(boxes, kids, facts, model, intr, box, inMax());
         }
-        if (kw == Sizing.szKwFitArg()) {
+        // D2070: not `fit-content(P%)`, a cyclic percentage: its
+        // contribution is `fit-content`'s, the box's `auto` one (css-sizing-3 5.2.1).
+        if ((kw == Sizing.szKwFitArg()) && (Blocklayout.bmAt(model, box, Blocklayout.bmFitArg()) >= 0)) {
             int lo = inInner(boxes, kids, facts, model, intr, box, inMin());
             int hi = inInner(boxes, kids, facts, model, intr, box, inMax());
             int arg = Blocklayout.bmAt(model, box, Blocklayout.bmFitArg());
@@ -702,6 +733,8 @@ final class Intrinsic {
             c += 1;
         }
         wmax = Lu.luMax(wmax, run);
+        wmin = inMcMin(model, box, wmin);
+        wmax = Lu.luMax(wmax, wmin);
         inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
         return 0;
     }
@@ -948,11 +981,13 @@ final class Intrinsic {
         if (Port.cellsAt(fc, at + 5) > Lu.luLimit()) {
             return 0;
         }
-        int wmin = Lu.luMax(0, Port.cellsAt(fc, at + 4));
+        int fmin = Lu.luMax(0, Port.cellsAt(fc, at + 4));
+        int wmin = inMcMin(model, box, fmin);
         int wmax = Lu.luMax(0, Port.cellsAt(fc, at + 3));
         if (Port.cellsAt(fc, at) == 1) {
             wmax = Lu.luMax(wmax, Lu.luMax(Port.cellsAt(fc, at + 1), Port.cellsAt(fc, at + 2)));
         }
+        wmax = Lu.luMax(wmax, wmin);
         inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
         return 1;
     }

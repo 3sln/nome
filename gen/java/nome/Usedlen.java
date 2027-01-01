@@ -1815,6 +1815,21 @@ final class Usedlen {
         }
         return ulSizeKwAt(t, ulFrom(t, rows, i), ulTo(t, rows, i));
     }
+    public static int ulFitPct(byte[] t, Port.Cells rows, int el, int k) {
+        // D2070: `fit-content(P%)`'s percentage in 64ths of a percent, or
+        // `sz-auto` where slot `k` is not that function of a bare percentage.
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return Sizing.szAuto();
+        }
+        int from = ulFrom(t, rows, i);
+        int to = ulTo(t, rows, i);
+        if (ulSizeKwAt(t, from, to) != Sizing.szKwFitArg()) {
+            return Sizing.szAuto();
+        }
+        int open = ulFitOpen(t, from, to);
+        return Sizing.szPctOfRange(t, open, to - 1);
+    }
     public static int ulHasPct(byte[] t, Port.Cells rows, int el, int k) {
         // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
         // inside a `calc()` -- which makes it layout's (D877, D906).

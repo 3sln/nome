@@ -13,6 +13,7 @@ import (
 	"nome/layoutplans"
 	"nome/lines"
 	"nome/lu"
+	"nome/multicol"
 	"nome/para"
 	"nome/port"
 	"nome/running"
@@ -331,6 +332,28 @@ func inBeside(run int32, c int32, beside int32) int32 {
 	return lu.LuMax(c, lu.LuAdd(run, c))
 }
 
+func InMcMin(model *port.Cells, box int32, wmin int32) int32 {
+	// D2070 (css-multicol-1 3.4, css-sizing-3 5): A MULTI-COLUMN BOX'S OWN
+	// MIN-CONTENT SIZE from its content's, `wmin`: with a `column-width`
+	// the smaller of the two -- its columns may be that narrow, the content
+	// overflowing them -- and with only a `column-count` N that many
+	// columns of the content's and N - 1 gaps. A spanner's is its
+	// container's row, whose column sets are the multicol boxes (D1259),
+	// so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+	var cw int32 = blocklayout.BmAt(model, box, blocklayout.BmMcWidth())
+	var cc int32 = blocklayout.BmAt(model, box, blocklayout.BmMcCount())
+	if multicol.MuIsMulticol(cw, cc) == 0 {
+		return wmin
+	}
+	if cw != multicol.MuAuto() {
+		return lu.LuMin(cw, wmin)
+	}
+	if cc <= 1 {
+		return wmin
+	}
+	return lu.LuAdd(cc*wmin, (cc-1)*lu.LuMax(0, blocklayout.BmAt(model, box, blocklayout.BmMcGap())))
+}
+
 func inInnerMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
 	// Min-content's fold: the largest of every counted child's outer
 	// contribution. A float counts alongside the in-flow (D982) -- it
@@ -487,6 +510,14 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	if para.PaContext(boxes, kids, facts, box) == 1 {
 		return InAt(intr, box, field)
 	}
+	if multicol.MuIsMulticol(blocklayout.BmAt(model, box, blocklayout.BmMcWidth()), blocklayout.BmAt(model, box, blocklayout.BmMcCount())) == 1 {
+		var cmin int32 = inInnerMin(boxes, kids, facts, model, intr, box, InMin())
+		var wmin int32 = InMcMin(model, box, cmin)
+		if field == InMax() {
+			return lu.LuMax(wmin, inInnerMax(boxes, kids, facts, model, intr, box, field))
+		}
+		return wmin
+	}
 	if field == InMax() {
 		return inInnerMax(boxes, kids, facts, model, intr, box, field)
 	}
@@ -510,7 +541,9 @@ func InAtomicInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 	if kw == sizing.SzKwMax() {
 		return InInner(boxes, kids, facts, model, intr, box, InMax())
 	}
-	if kw == sizing.SzKwFitArg() {
+	// D2070: not `fit-content(P%)`, a cyclic percentage: its
+	// contribution is `fit-content`'s, the box's `auto` one (css-sizing-3 5.2.1).
+	if (kw == sizing.SzKwFitArg()) && (blocklayout.BmAt(model, box, blocklayout.BmFitArg()) >= 0) {
 		var lo int32 = InInner(boxes, kids, facts, model, intr, box, InMin())
 		var hi int32 = InInner(boxes, kids, facts, model, intr, box, InMax())
 		var arg int32 = blocklayout.BmAt(model, box, blocklayout.BmFitArg())
@@ -758,6 +791,8 @@ func inFillFold(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 		c += 1
 	}
 	wmax = lu.LuMax(wmax, run)
+	wmin = InMcMin(model, box, wmin)
+	wmax = lu.LuMax(wmax, wmin)
 	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
 	return 0
 }
@@ -1024,11 +1059,13 @@ func inFtRow(model *port.Cells, intr *port.Cells, fc *port.Cells, r int32, box i
 	if fcV[at+5] > lu.LuLimit() {
 		return 0
 	}
-	var wmin int32 = lu.LuMax(0, fcV[at+4])
+	var fmin int32 = lu.LuMax(0, fcV[at+4])
+	var wmin int32 = InMcMin(model, box, fmin)
 	var wmax int32 = lu.LuMax(0, fcV[at+3])
 	if fcV[at] == 1 {
 		wmax = lu.LuMax(wmax, lu.LuMax(fcV[at+1], fcV[at+2]))
 	}
+	wmax = lu.LuMax(wmax, wmin)
 	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
 	return 1
 }

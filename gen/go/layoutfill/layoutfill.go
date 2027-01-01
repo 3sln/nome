@@ -1408,8 +1408,14 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		}
 		if (skw + (nkw + xkw)) > 0 {
 			var code int32 = skw + ((nkw * 8) + (xkw * 32))
+			// D2070: `fit-content(P%)` keeps its percentage, -1 - P
+			// (`rd-kw-arg` resolves it); another argument no length
+			// (a `calc()` with a percentage) is `fit-content`'s.
 			if skw == sizing.SzKwFitArg() {
-				if usedlen.UlSort(lens, el, pctK) == cssvalues.EvInvalid() {
+				var fpct int32 = usedlen.UlFitPct(t, rows, el, pctK)
+				if sizing.SzIsAuto(fpct) == 0 {
+					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitArg(), -1-fpct)
+				} else if usedlen.UlSort(lens, el, pctK) == cssvalues.EvInvalid() {
 					code = (code - skw) + sizing.SzKwFit()
 				} else {
 					tabledata.TdColdPut(model, row*blocklayout.BmStride(), blocklayout.BmFitArg(), usedlen.UlLength(lens, el, pctK))
@@ -2182,6 +2188,81 @@ func loTableDirs(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells,
 	return 0
 }
 
+func loBlockKwClamps(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	parentsV := parents.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var up int32 = parentsV[b]
+		if (el >= 0) && (up >= 0) {
+			var vertical int32 = wm.WmVertical(LoMode(wmd, el))
+			var bminK int32 = usedlen.UlMinHeight()
+			var bmaxK int32 = usedlen.UlMaxHeight()
+			if vertical == 1 {
+				bminK = usedlen.UlMinWidth()
+				bmaxK = usedlen.UlMaxWidth()
+			}
+			var nkw int32 = usedlen.UlSizeKw(t, rows, el, bminK)
+			var xkw int32 = usedlen.UlSizeKw(t, rows, el, bmaxK)
+			var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+			var pin int32 = boxtree.BxAt(boxes, up, boxtree.BfInner())
+			var row int32 = b * blocklayout.BmStride()
+			if ((nkw != 0) || (xkw != 0)) && (((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0)) && ((adjoin.AfAt(facts, b, adjoin.AfReplaced()) == 0) && (((inner == display.ItFlow()) || (inner == display.ItFlowRoot())) && (((pin != display.ItFlex()) && (pin != display.ItGrid())) && (blocklayout.BmOrthoMode(model, b) < 0))))) {
+				var h int32 = port.CellsAt(model, row+blocklayout.BmBlockSize())
+				var hp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPct())
+				var hadd int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockPctAdd())
+				var xp int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockBoundPct()+1)
+				var xv int32 = blocklayout.BmAt(model, b, blocklayout.BmMaxBlock())
+				if (sizing.SzIsAuto(h) == 0) || (sizing.SzIsAuto(hp) == 0) {
+					if (nkw != 0) && (xkw != 0) {
+						port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
+						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+						blocklayout.BmSetBlockBoundPct(model, b, 0, sizing.SzAuto())
+						blocklayout.BmSetBlockBoundPct(model, b, 1, sizing.SzAuto())
+						blocklayout.BmSetBlockBounds(model, b, 0, sizing.SzNoMax())
+					}
+					if (nkw == 0) && (xkw != 0) {
+						port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
+						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+						if sizing.SzIsAuto(hp) == 0 {
+							blocklayout.BmSetBlockBoundPct(model, b, 1, hp)
+							if hadd == 0 {
+								tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
+							} else {
+								tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), hadd)
+							}
+						} else {
+							tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), h)
+						}
+					}
+					if (nkw != 0) && (xkw == 0) {
+						var nomax int32 = 0
+						if (sizing.SzIsAuto(xp) == 1) && (xv == sizing.SzNoMax()) {
+							nomax = 1
+						}
+						if (nomax == 1) || ((sizing.SzIsAuto(xp) == 1) && (sizing.SzIsAuto(hp) == 1)) {
+							port.CellsSet(model, row+blocklayout.BmBlockSize(), sizing.SzAuto())
+							blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+							if sizing.SzIsAuto(hp) == 0 {
+								blocklayout.BmSetBlockBoundPct(model, b, 0, hp)
+								tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), hadd)
+							} else if (nomax == 0) && (xv < h) {
+								tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), xv)
+							} else {
+								tabledata.TdColdPut(model, row, blocklayout.BmMinBlock(), h)
+							}
+							tabledata.TdColdPut(model, row, blocklayout.BmMaxBlock(), sizing.SzNoMax())
+						}
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func loCellPctBlocks(t []byte, rows *port.Cells, imgs *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, model *port.Cells) int32 {
 	parentsV := parents.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -2548,6 +2629,7 @@ func LoLayoutFactsPresent(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	loFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loTableDirs(t, rows, wmd, boxes, parents, facts, model)
 	loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model)
+	loBlockKwClamps(t, rows, lens, wmd, boxes, parents, facts, model)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
 	// its column sets are. Each anonymous child of one -- every child
 	// but a spanner is in a set -- takes its column cells and becomes

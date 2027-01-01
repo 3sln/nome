@@ -1827,6 +1827,21 @@ pub fn ul_size_kw(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i
     }
     return ul_size_kw_at(t, ul_from(t, rows, i), ul_to(t, rows, i));
 }
+pub fn ul_fit_pct(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
+    // D2070: `fit-content(P%)`'s percentage in 64ths of a percent, or
+    // `sz-auto` where slot `k` is not that function of a bare percentage.
+    let i: i32 = ut_at(rows, el, ul_slot(k));
+    if i < 0 {
+        return sz_auto();
+    }
+    let from: i32 = ul_from(t, rows, i);
+    let to: i32 = ul_to(t, rows, i);
+    if ul_size_kw_at(t, from, to) != sz_kw_fit_arg() {
+        return sz_auto();
+    }
+    let open: i32 = ul_fit_open(t, from, to);
+    return sz_pct_of_range(t, open, to - 1);
+}
 pub fn ul_has_pct(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
     // inside a `calc()` -- which makes it layout's (D877, D906).

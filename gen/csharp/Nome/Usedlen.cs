@@ -1815,6 +1815,21 @@ internal static class Usedlen {
         }
         return UlSizeKwAt(t, UlFrom(t, rows, i), UlTo(t, rows, i));
     }
+    public static int UlFitPct(byte[] t, Port.Cells rows, int el, int k) {
+        // D2070: `fit-content(P%)`'s percentage in 64ths of a percent, or
+        // `sz-auto` where slot `k` is not that function of a bare percentage.
+        int i = Usedtext.UtAt(rows, el, UlSlot(k));
+        if (i < 0) {
+            return Sizing.SzAuto();
+        }
+        int from = UlFrom(t, rows, i);
+        int to = UlTo(t, rows, i);
+        if (UlSizeKwAt(t, from, to) != Sizing.SzKwFitArg()) {
+            return Sizing.SzAuto();
+        }
+        int open = UlFitOpen(t, from, to);
+        return Sizing.SzPctOfRange(t, open, to - 1);
+    }
     public static int UlHasPct(byte[] t, Port.Cells rows, int el, int k) {
         // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
         // inside a `calc()` -- which makes it layout's (D877, D906).

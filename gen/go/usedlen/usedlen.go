@@ -1959,6 +1959,22 @@ func UlSizeKw(t []byte, rows *port.Cells, el int32, k int32) int32 {
 	return UlSizeKwAt(t, ulFrom(t, rows, i), ulTo(t, rows, i))
 }
 
+func UlFitPct(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// D2070: `fit-content(P%)`'s percentage in 64ths of a percent, or
+	// `sz-auto` where slot `k` is not that function of a bare percentage.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return sizing.SzAuto()
+	}
+	var from int32 = ulFrom(t, rows, i)
+	var to int32 = ulTo(t, rows, i)
+	if UlSizeKwAt(t, from, to) != sizing.SzKwFitArg() {
+		return sizing.SzAuto()
+	}
+	var open int32 = ulFitOpen(t, from, to)
+	return sizing.SzPctOfRange(t, open, to-1)
+}
+
 func UlHasPct(t []byte, rows *port.Cells, el int32, k int32) int32 {
 	// 1 when slot `k`'s text has a `%` in it anywhere -- bare or
 	// inside a `calc()` -- which makes it layout's (D877, D906).

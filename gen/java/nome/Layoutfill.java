@@ -1319,8 +1319,14 @@ final class Layoutfill {
             }
             if ((skw + (nkw + xkw)) > 0) {
                 int code = skw + ((nkw * 8) + (xkw * 32));
+                // D2070: `fit-content(P%)` keeps its percentage, -1 - P
+                // (`rd-kw-arg` resolves it); another argument no length
+                // (a `calc()` with a percentage) is `fit-content`'s.
                 if (skw == Sizing.szKwFitArg()) {
-                    if (Usedlen.ulSort(lens, el, pctK) == Cssvalues.evInvalid()) {
+                    int fpct = Usedlen.ulFitPct(t, rows, el, pctK);
+                    if (Sizing.szIsAuto(fpct) == 0) {
+                        Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitArg(), -1 - fpct);
+                    } else if (Usedlen.ulSort(lens, el, pctK) == Cssvalues.evInvalid()) {
                         code = (code - skw) + Sizing.szKwFit();
                     } else {
                         Tabledata.tdColdPut(model, row * Blocklayout.bmStride(), Blocklayout.bmFitArg(), Usedlen.ulLength(lens, el, pctK));
@@ -2079,6 +2085,79 @@ final class Layoutfill {
         }
         return 0;
     }
+    public static int loBlockKwClamps(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts, Port.Cells model) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int up = Port.cellsAt(parents, b);
+            if ((el >= 0) && (up >= 0)) {
+                int vertical = Wm.wmVertical(loMode(wmd, el));
+                int bminK = Usedlen.ulMinHeight();
+                int bmaxK = Usedlen.ulMaxHeight();
+                if (vertical == 1) {
+                    bminK = Usedlen.ulMinWidth();
+                    bmaxK = Usedlen.ulMaxWidth();
+                }
+                int nkw = Usedlen.ulSizeKw(t, rows, el, bminK);
+                int xkw = Usedlen.ulSizeKw(t, rows, el, bmaxK);
+                int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+                int pin = Boxtree.bxAt(boxes, up, Boxtree.bfInner());
+                int row = b * Blocklayout.bmStride();
+                if (((nkw != 0) || (xkw != 0)) && (((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) && ((Adjoin.afAt(facts, b, Adjoin.afReplaced()) == 0) && (((inner == Display.itFlow()) || (inner == Display.itFlowRoot())) && (((pin != Display.itFlex()) && (pin != Display.itGrid())) && (Blocklayout.bmOrthoMode(model, b) < 0)))))) {
+                    int h = Port.cellsAt(model, row + Blocklayout.bmBlockSize());
+                    int hp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPct());
+                    int hadd = Blocklayout.bmAt(model, b, Blocklayout.bmBlockPctAdd());
+                    int xp = Blocklayout.bmAt(model, b, Blocklayout.bmBlockBoundPct() + 1);
+                    int xv = Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock());
+                    if ((Sizing.szIsAuto(h) == 0) || (Sizing.szIsAuto(hp) == 0)) {
+                        if ((nkw != 0) && (xkw != 0)) {
+                            Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                            Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                            Blocklayout.bmSetBlockBoundPct(model, b, 0, Sizing.szAuto());
+                            Blocklayout.bmSetBlockBoundPct(model, b, 1, Sizing.szAuto());
+                            Blocklayout.bmSetBlockBounds(model, b, 0, Sizing.szNoMax());
+                        }
+                        if ((nkw == 0) && (xkw != 0)) {
+                            Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                            Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                            if (Sizing.szIsAuto(hp) == 0) {
+                                Blocklayout.bmSetBlockBoundPct(model, b, 1, hp);
+                                if (hadd == 0) {
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                                } else {
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), hadd);
+                                }
+                            } else {
+                                Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), h);
+                            }
+                        }
+                        if ((nkw != 0) && (xkw == 0)) {
+                            int nomax = 0;
+                            if ((Sizing.szIsAuto(xp) == 1) && (xv == Sizing.szNoMax())) {
+                                nomax = 1;
+                            }
+                            if ((nomax == 1) || ((Sizing.szIsAuto(xp) == 1) && (Sizing.szIsAuto(hp) == 1))) {
+                                Port.cellsSet(model, row + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                                Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                                if (Sizing.szIsAuto(hp) == 0) {
+                                    Blocklayout.bmSetBlockBoundPct(model, b, 0, hp);
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), hadd);
+                                } else if ((nomax == 0) && (xv < h)) {
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), xv);
+                                } else {
+                                    Tabledata.tdColdPut(model, row, Blocklayout.bmMinBlock(), h);
+                                }
+                                Tabledata.tdColdPut(model, row, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int loCellPctBlocks(byte[] t, Port.Cells rows, Port.Cells imgs, Port.Cells boxes, Port.Cells parents, Port.Cells facts, Port.Cells model) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
@@ -2430,6 +2509,7 @@ final class Layoutfill {
         loFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loTableDirs(t, rows, wmd, boxes, parents, facts, model);
         loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
+        loBlockKwClamps(t, rows, lens, wmd, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

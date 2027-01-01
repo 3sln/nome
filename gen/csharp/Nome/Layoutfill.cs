@@ -1319,8 +1319,14 @@ internal static class Layoutfill {
             }
             if ((skw + (nkw + xkw)) > 0) {
                 int code = skw + ((nkw * 8) + (xkw * 32));
+                // D2070: `fit-content(P%)` keeps its percentage, -1 - P
+                // (`rd-kw-arg` resolves it); another argument no length
+                // (a `calc()` with a percentage) is `fit-content`'s.
                 if (skw == Sizing.SzKwFitArg()) {
-                    if (Usedlen.UlSort(lens, el, pctK) == Cssvalues.EvInvalid()) {
+                    int fpct = Usedlen.UlFitPct(t, rows, el, pctK);
+                    if (Sizing.SzIsAuto(fpct) == 0) {
+                        Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmFitArg(), -1 - fpct);
+                    } else if (Usedlen.UlSort(lens, el, pctK) == Cssvalues.EvInvalid()) {
                         code = (code - skw) + Sizing.SzKwFit();
                     } else {
                         Tabledata.TdColdPut(model, row * Blocklayout.BmStride(), Blocklayout.BmFitArg(), Usedlen.UlLength(lens, el, pctK));
@@ -2079,6 +2085,79 @@ internal static class Layoutfill {
         }
         return 0;
     }
+    internal static int LoBlockKwClamps(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts, Port.Cells model) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int up = Port.CellsAt(parents, b);
+            if ((el >= 0) && (up >= 0)) {
+                int vertical = Wm.WmVertical(LoMode(wmd, el));
+                int bminK = Usedlen.UlMinHeight();
+                int bmaxK = Usedlen.UlMaxHeight();
+                if (vertical == 1) {
+                    bminK = Usedlen.UlMinWidth();
+                    bmaxK = Usedlen.UlMaxWidth();
+                }
+                int nkw = Usedlen.UlSizeKw(t, rows, el, bminK);
+                int xkw = Usedlen.UlSizeKw(t, rows, el, bmaxK);
+                int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+                int pin = Boxtree.BxAt(boxes, up, Boxtree.BfInner());
+                int row = b * Blocklayout.BmStride();
+                if (((nkw != 0) || (xkw != 0)) && (((Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 1) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) && ((Adjoin.AfAt(facts, b, Adjoin.AfReplaced()) == 0) && (((inner == Display.ItFlow()) || (inner == Display.ItFlowRoot())) && (((pin != Display.ItFlex()) && (pin != Display.ItGrid())) && (Blocklayout.BmOrthoMode(model, b) < 0)))))) {
+                    int h = Port.CellsAt(model, row + Blocklayout.BmBlockSize());
+                    int hp = Blocklayout.BmAt(model, b, Blocklayout.BmBlockPct());
+                    int hadd = Blocklayout.BmAt(model, b, Blocklayout.BmBlockPctAdd());
+                    int xp = Blocklayout.BmAt(model, b, Blocklayout.BmBlockBoundPct() + 1);
+                    int xv = Blocklayout.BmAt(model, b, Blocklayout.BmMaxBlock());
+                    if ((Sizing.SzIsAuto(h) == 0) || (Sizing.SzIsAuto(hp) == 0)) {
+                        if ((nkw != 0) && (xkw != 0)) {
+                            Port.CellsSet(model, row + Blocklayout.BmBlockSize(), Sizing.SzAuto());
+                            Blocklayout.BmSetBlockPct(model, b, Sizing.SzAuto());
+                            Blocklayout.BmSetBlockBoundPct(model, b, 0, Sizing.SzAuto());
+                            Blocklayout.BmSetBlockBoundPct(model, b, 1, Sizing.SzAuto());
+                            Blocklayout.BmSetBlockBounds(model, b, 0, Sizing.SzNoMax());
+                        }
+                        if ((nkw == 0) && (xkw != 0)) {
+                            Port.CellsSet(model, row + Blocklayout.BmBlockSize(), Sizing.SzAuto());
+                            Blocklayout.BmSetBlockPct(model, b, Sizing.SzAuto());
+                            if (Sizing.SzIsAuto(hp) == 0) {
+                                Blocklayout.BmSetBlockBoundPct(model, b, 1, hp);
+                                if (hadd == 0) {
+                                    Tabledata.TdColdPut(model, row, Blocklayout.BmMaxBlock(), Sizing.SzNoMax());
+                                } else {
+                                    Tabledata.TdColdPut(model, row, Blocklayout.BmMaxBlock(), hadd);
+                                }
+                            } else {
+                                Tabledata.TdColdPut(model, row, Blocklayout.BmMaxBlock(), h);
+                            }
+                        }
+                        if ((nkw != 0) && (xkw == 0)) {
+                            int nomax = 0;
+                            if ((Sizing.SzIsAuto(xp) == 1) && (xv == Sizing.SzNoMax())) {
+                                nomax = 1;
+                            }
+                            if ((nomax == 1) || ((Sizing.SzIsAuto(xp) == 1) && (Sizing.SzIsAuto(hp) == 1))) {
+                                Port.CellsSet(model, row + Blocklayout.BmBlockSize(), Sizing.SzAuto());
+                                Blocklayout.BmSetBlockPct(model, b, Sizing.SzAuto());
+                                if (Sizing.SzIsAuto(hp) == 0) {
+                                    Blocklayout.BmSetBlockBoundPct(model, b, 0, hp);
+                                    Tabledata.TdColdPut(model, row, Blocklayout.BmMinBlock(), hadd);
+                                } else if ((nomax == 0) && (xv < h)) {
+                                    Tabledata.TdColdPut(model, row, Blocklayout.BmMinBlock(), xv);
+                                } else {
+                                    Tabledata.TdColdPut(model, row, Blocklayout.BmMinBlock(), h);
+                                }
+                                Tabledata.TdColdPut(model, row, Blocklayout.BmMaxBlock(), Sizing.SzNoMax());
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     internal static int LoCellPctBlocks(byte[] t, Port.Cells rows, Port.Cells imgs, Port.Cells boxes, Port.Cells parents, Port.Cells facts, Port.Cells model) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
@@ -2430,6 +2509,7 @@ internal static class Layoutfill {
         LoFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         LoTableDirs(t, rows, wmd, boxes, parents, facts, model);
         LoCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
+        LoBlockKwClamps(t, rows, lens, wmd, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

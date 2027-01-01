@@ -3457,7 +3457,16 @@ internal static class Round {
             return hi;
         }
         if (kw == Sizing.SzKwFitArg()) {
-            int arg = Blocklayout.BmAt(model, b, Blocklayout.BmFitArg());
+            int cb = -1;
+            // D2070: the containing block is the stretch-fit size with the
+            // box's margins and edges back on (`bl-content-inline` took them off).
+            if (avail >= 0) {
+                cb = avail + ((Blocklayout.BlMargin(Blocklayout.BmAt(model, b, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, b, Blocklayout.BmMarginInlineEnd()))) + (Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()))));
+            }
+            int arg = Blocklayout.BmFitLength(model, b, cb);
+            if (arg < 0) {
+                return hi;
+            }
             if (Blocklayout.BmIsBorderBox(model, b) == 1) {
                 arg -= Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())) + Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()));
             }
@@ -7107,15 +7116,32 @@ internal static class Round {
     }
     internal static int RdParaBandsOn(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int ppage, int pby, int pbfc, Port.Cells ix, Port.Cells @out) {
         // `rd-para-bands-at` with placement `pp` read on page `ppage` at
-        // block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+        // physical y `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+        // 
+        // D2068: THE ROWS ARE IN THE PARAGRAPH'S OWN FRAME, its flow mode
+        // (`ff-flow`, the mode its lines are broken and set in), not the
+        // page's. A placement is a physical point (D931), so the paragraph's
+        // and each float's border boxes are physical rectangles, and a float's
+        // offset in the paragraph is read back into that mode from line-left
+        // (`gm-inline-offset`, `gm-block-offset`, `wm-ltr` as `rd-place-descend`
+        // placed it), its sizes along the paragraph's axes. In a horizontal
+        // paragraph that is x and y as before; in a vertical one (a vertical
+        // page's, or a `vertical-rl` orthogonal flow root's on a horizontal
+        // page, css-writing-modes-4 7.3) the inline offset is down the page and
+        // the block offset from the right: the rows had been the float's
+        // physical x and y read as inline and block, so its lines ran over it.
         int pfrag = RdFpAt(placed, pp, RdFpFrag());
         int pbx = RdFpAt(placed, pp, RdFpInline());
+        int lmode = Fragment.FrAt(frags, pfrag, Fragment.FfFlow());
+        int pmode = Fragment.FrAt(frags, pfrag, Fragment.FfMode());
+        int pw = Geom.GmWidth(Fragment.FrAt(frags, pfrag, Fragment.FfInlineSize()), Fragment.FrAt(frags, pfrag, Fragment.FfBlockSize()), pmode);
+        int ph = Geom.GmHeight(Fragment.FrAt(frags, pfrag, Fragment.FfInlineSize()), Fragment.FrAt(frags, pfrag, Fragment.FfBlockSize()), pmode);
         int eb = Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
-        int pcx = (pbx + RdParaLineLeft(facts, model, para)) + RdLwInline(windows, pp);
-        int pcy = (pby + RdLwAt(windows, pp, RdLwShift())) + eb;
-        int pwidth = RdLwWidth(windows, pp, Fragment.FrAt(frags, pfrag, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd())));
+        int pcx = RdParaLineLeft(facts, model, para) + RdLwInline(windows, pp);
+        int pcy = RdLwAt(windows, pp, RdLwShift()) + eb;
+        int pwidth = RdLwWidth(windows, pp, Geom.GmInlineSize(pw, ph, lmode) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd())));
         int windowed = RdLwAt(windows, pp, RdLwTo());
-        int pheight = Fragment.FrAt(frags, pfrag, Fragment.FfBlockSize()) - (eb + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockEnd()));
+        int pheight = Geom.GmBlockSize(pw, ph, lmode) - (eb + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockEnd()));
         int fhi = RdBixFloatsHi(ix, ppage);
         int fm = RdBixFloatsLo(ix, ppage);
         // THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
@@ -7129,27 +7155,32 @@ internal static class Round {
                     int fp = fp0;
                     if (fp >= 0) {
                         if (RdFpAt(placed, fp, RdFpPage()) == ppage) {
-                            int fbx = RdFpAt(placed, fp, RdFpInline());
-                            int fby = RdFpAt(placed, fp, RdFpBlock());
                             int ffrag = RdFpAt(placed, fp, RdFpFrag());
+                            int fmode = Fragment.FrAt(frags, ffrag, Fragment.FfMode());
+                            int fpw = Geom.GmWidth(Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize()), Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize()), fmode);
+                            int fph = Geom.GmHeight(Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize()), Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize()), fmode);
+                            int fdx = RdFpAt(placed, fp, RdFpInline()) - pbx;
+                            int fdy = RdFpAt(placed, fp, RdFpBlock()) - pby;
+                            int fbx = Geom.GmInlineOffset(fdx, fdy, lmode, Wm.WmLtr(), pw, ph, fpw, fph) - pcx;
+                            int fby = Geom.GmBlockOffset(fdx, fdy, lmode, Wm.WmLtr(), pw, ph, fpw, fph) - pcy;
                             int side = RdFloatSide(boxes, ix, facts, model, f);
                             int mis = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineStart()));
                             int mie = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineEnd()));
                             int mbs = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockStart()));
                             int mbe = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockEnd()));
-                            int fw = Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize());
-                            int fh = Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize());
-                            int @is = (fbx - mis) - pcx;
-                            int ie = ((fbx + fw) + mie) - pcx;
-                            int bs = (fby - mbs) - pcy;
-                            int be = ((fby + fh) + mbe) - pcy;
+                            int fw = Geom.GmInlineSize(fpw, fph, lmode);
+                            int fh = Geom.GmBlockSize(fpw, fph, lmode);
+                            int @is = fbx - mis;
+                            int ie = (fbx + fw) + mie;
+                            int bs = fby - mbs;
+                            int be = (fby + fh) + mbe;
                             int keep = 0;
                             if (Fragment.FrAt(frags, ffrag, Fragment.FfStripSize()) < -1) {
                                 if (Fragment.FrAt(frags, ffrag, Fragment.FfStripOffset()) > 0) {
-                                    bs = fby - pcy;
+                                    bs = fby;
                                 }
                                 if (Fragment.FrAt(frags, ffrag, Fragment.FfBreak()) >= 0) {
-                                    be = (fby + fh) - pcy;
+                                    be = fby + fh;
                                 }
                             }
                             if (bs != be) {
@@ -7194,6 +7225,13 @@ internal static class Round {
                             if (keep == 1) {
                                 int shaped = Exclusion.ExRecFindIx(shapes, shix, f);
                                 int sord = Exclusion.ExRecOrdIx(shapes, shix, f);
+                                // D2068: NOT YET a shape in a vertical paragraph: the
+                                // strips read the shape's physical geometry as if its
+                                // inline axis were x (`rd-shape-strips`), so there the
+                                // float area is its margin box, as `shape-outside: none`'s.
+                                if (Wm.WmVertical(lmode) == 1) {
+                                    shaped = -1;
+                                }
                                 if (shaped < 0) {
                                     Port.CellsPush(@out, para);
                                     Port.CellsPush(@out, side);
@@ -7203,7 +7241,7 @@ internal static class Round {
                                     Port.CellsPush(@out, be);
                                 } else {
                                     int tag = Fragment.FrAt(frags, ffrag, Fragment.FfStripSize());
-                                    int origin = fby - pcy;
+                                    int origin = fby;
                                     int whole = fh;
                                     int shift = 0;
                                     int first = bs;
@@ -7219,7 +7257,7 @@ internal static class Round {
                                             last = be - shift;
                                         }
                                     }
-                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx - pcx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, @out);
+                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, @out);
                                 }
                             }
                         }

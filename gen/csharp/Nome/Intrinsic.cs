@@ -289,6 +289,27 @@ internal static class Intrinsic {
         }
         return Lu.LuMax(c, Lu.LuAdd(run, c));
     }
+    public static int InMcMin(Port.Cells model, int box, int wmin) {
+        // D2070 (css-multicol-1 3.4, css-sizing-3 5): A MULTI-COLUMN BOX'S OWN
+        // MIN-CONTENT SIZE from its content's, `wmin`: with a `column-width`
+        // the smaller of the two -- its columns may be that narrow, the content
+        // overflowing them -- and with only a `column-count` N that many
+        // columns of the content's and N - 1 gaps. A spanner's is its
+        // container's row, whose column sets are the multicol boxes (D1259),
+        // so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+        int cw = Blocklayout.BmAt(model, box, Blocklayout.BmMcWidth());
+        int cc = Blocklayout.BmAt(model, box, Blocklayout.BmMcCount());
+        if (Multicol.MuIsMulticol(cw, cc) == 0) {
+            return wmin;
+        }
+        if (cw != Multicol.MuAuto()) {
+            return Lu.LuMin(cw, wmin);
+        }
+        if (cc <= 1) {
+            return wmin;
+        }
+        return Lu.LuAdd(cc * wmin, (cc - 1) * Lu.LuMax(0, Blocklayout.BmAt(model, box, Blocklayout.BmMcGap())));
+    }
     internal static int InInnerMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int field) {
         // Min-content's fold: the largest of every counted child's outer
         // contribution. A float counts alongside the in-flow (D982) -- it
@@ -441,6 +462,14 @@ internal static class Intrinsic {
         if (Para.PaContext(boxes, kids, facts, box) == 1) {
             return InAt(intr, box, field);
         }
+        if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, box, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, box, Blocklayout.BmMcCount())) == 1) {
+            int cmin = InInnerMin(boxes, kids, facts, model, intr, box, InMin());
+            int wmin = InMcMin(model, box, cmin);
+            if (field == InMax()) {
+                return Lu.LuMax(wmin, InInnerMax(boxes, kids, facts, model, intr, box, field));
+            }
+            return wmin;
+        }
         if (field == InMax()) {
             return InInnerMax(boxes, kids, facts, model, intr, box, field);
         }
@@ -463,7 +492,9 @@ internal static class Intrinsic {
         if (kw == Sizing.SzKwMax()) {
             return InInner(boxes, kids, facts, model, intr, box, InMax());
         }
-        if (kw == Sizing.SzKwFitArg()) {
+        // D2070: not `fit-content(P%)`, a cyclic percentage: its
+        // contribution is `fit-content`'s, the box's `auto` one (css-sizing-3 5.2.1).
+        if ((kw == Sizing.SzKwFitArg()) && (Blocklayout.BmAt(model, box, Blocklayout.BmFitArg()) >= 0)) {
             int lo = InInner(boxes, kids, facts, model, intr, box, InMin());
             int hi = InInner(boxes, kids, facts, model, intr, box, InMax());
             int arg = Blocklayout.BmAt(model, box, Blocklayout.BmFitArg());
@@ -702,6 +733,8 @@ internal static class Intrinsic {
             c += 1;
         }
         wmax = Lu.LuMax(wmax, run);
+        wmin = InMcMin(model, box, wmin);
+        wmax = Lu.LuMax(wmax, wmin);
         InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
         return 0;
     }
@@ -948,11 +981,13 @@ internal static class Intrinsic {
         if (Port.CellsAt(fc, at + 5) > Lu.LuLimit()) {
             return 0;
         }
-        int wmin = Lu.LuMax(0, Port.CellsAt(fc, at + 4));
+        int fmin = Lu.LuMax(0, Port.CellsAt(fc, at + 4));
+        int wmin = InMcMin(model, box, fmin);
         int wmax = Lu.LuMax(0, Port.CellsAt(fc, at + 3));
         if (Port.CellsAt(fc, at) == 1) {
             wmax = Lu.LuMax(wmax, Lu.LuMax(Port.CellsAt(fc, at + 1), Port.CellsAt(fc, at + 2)));
         }
+        wmax = Lu.LuMax(wmax, wmin);
         InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
         return 1;
     }

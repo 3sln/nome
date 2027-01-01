@@ -856,7 +856,11 @@ internal static class Tablelayout {
                 want = thi + outerEdges;
             }
             if (tkw == Sizing.SzKwFitArg()) {
-                int targ = Blocklayout.BmAt(model, grid, Blocklayout.BmFitArg());
+                int targ = Blocklayout.BmFitLength(model, grid, cb);
+                // D2070: a percentage's of `cb`; unknown, `fit-content`'s max.
+                if (targ < 0) {
+                    targ = thi;
+                }
                 if (targ < tlo) {
                     targ = tlo;
                 }

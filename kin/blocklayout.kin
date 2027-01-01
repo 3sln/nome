@@ -320,7 +320,8 @@
 ;; `min-inline-size`'s and 5-6 `max-inline-size`'s (1-3; a bound's
 ;; `fit-content()` is `fit-content`'s). The size cell is `auto` and the clamps nought and `none` until
 ;; `rd-shrink-inline-blocks`, `rd-keyword-items` writes them from the box's intrinsic sizes; the
-;; `fit-content()` argument is `bm-fit-arg`, a length of the `box-sizing` box.
+;; `fit-content()` argument is `bm-fit-arg`, a length of the `box-sizing` box,
+;; or (D2070) -1 - P for a percentage P in 64ths of a percent (`bm-fit-length`).
 (defn ^:pub ^I32 bm-size-kw [] (return (+ (td-cold-base) 60)))
 (defn ^:pub ^I32 bm-fit-arg [] (return (+ (td-cold-base) 61)))
 ;; D1857: AND THE WIDTH A BOX'S PERCENTAGE MARGINS, PADDINGS AND INLINE CLAMPS
@@ -471,6 +472,16 @@
 (defn ^:pub ^I32 bm-kw-inline [^Cells model ^I32 box]
   (comment "D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).")
   (return (rem (bm-at model box (bm-size-kw)) 8)))
+
+(defn ^:pub ^I32 bm-fit-length [^Cells model ^I32 b ^I32 cb]
+  (comment "D2070: box `b`'s `fit-content()` argument as a length of the")
+  (comment "`box-sizing` box: its length, or its percentage (kept as -1 - P,")
+  (comment "P in 64ths of a percent) of the containing block's inline size")
+  (comment "`cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).")
+  (let [^I32 arg (bm-at model b (bm-fit-arg))]
+    (if (>= arg 0) (return arg))
+    (if (< cb 0) (return -1))
+    (return (lu-scale cb (- -1 arg) 6400))))
 
 (defn ^:pub ^I32 bm-max-of [^Cells model ^I32 box]
   (comment "The computed `max-inline-size`, or `sz-no-max` for a box the arena")

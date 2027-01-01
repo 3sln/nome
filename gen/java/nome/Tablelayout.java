@@ -856,7 +856,11 @@ final class Tablelayout {
                 want = thi + outerEdges;
             }
             if (tkw == Sizing.szKwFitArg()) {
-                int targ = Blocklayout.bmAt(model, grid, Blocklayout.bmFitArg());
+                int targ = Blocklayout.bmFitLength(model, grid, cb);
+                // D2070: a percentage's of `cb`; unknown, `fit-content`'s max.
+                if (targ < 0) {
+                    targ = thi;
+                }
                 if (targ < tlo) {
                     targ = tlo;
                 }

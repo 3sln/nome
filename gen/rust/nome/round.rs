@@ -3490,7 +3490,16 @@ pub(crate) fn rd_kw_of(model: &mut crate::port::Cells, intr: &mut crate::port::C
         return hi;
     }
     if kw == sz_kw_fit_arg() {
-        let mut arg: i32 = bm_at(model, b, bm_fit_arg());
+        let mut cb: i32 = -1;
+        // D2070: the containing block is the stretch-fit size with the
+        // box's margins and edges back on (`bl-content-inline` took them off).
+        if avail >= 0 {
+            cb = avail + ((bl_margin(bm_at(model, b, bm_margin_inline_start())) + bl_margin(bm_at(model, b, bm_margin_inline_end()))) + (lu_clamp(bm_at(model, b, bm_edges_inline_start())) + lu_clamp(bm_at(model, b, bm_edges_inline_end()))));
+        }
+        let mut arg: i32 = bm_fit_length(model, b, cb);
+        if arg < 0 {
+            return hi;
+        }
         if bm_is_border_box(model, b) == 1 {
             arg -= lu_clamp(bm_at(model, b, bm_edges_inline_start())) + lu_clamp(bm_at(model, b, bm_edges_inline_end()));
         }
@@ -7140,15 +7149,32 @@ pub(crate) fn rd_para_line_left(facts: &mut crate::port::Cells, model: &mut crat
 }
 pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, para: i32, pp: i32, ppage: i32, pby: i32, pbfc: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `rd-para-bands-at` with placement `pp` read on page `ppage` at
-    // block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+    // physical y `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+    // 
+    // D2068: THE ROWS ARE IN THE PARAGRAPH'S OWN FRAME, its flow mode
+    // (`ff-flow`, the mode its lines are broken and set in), not the
+    // page's. A placement is a physical point (D931), so the paragraph's
+    // and each float's border boxes are physical rectangles, and a float's
+    // offset in the paragraph is read back into that mode from line-left
+    // (`gm-inline-offset`, `gm-block-offset`, `wm-ltr` as `rd-place-descend`
+    // placed it), its sizes along the paragraph's axes. In a horizontal
+    // paragraph that is x and y as before; in a vertical one (a vertical
+    // page's, or a `vertical-rl` orthogonal flow root's on a horizontal
+    // page, css-writing-modes-4 7.3) the inline offset is down the page and
+    // the block offset from the right: the rows had been the float's
+    // physical x and y read as inline and block, so its lines ran over it.
     let pfrag: i32 = rd_fp_at(placed, pp, rd_fp_frag());
     let pbx: i32 = rd_fp_at(placed, pp, rd_fp_inline());
+    let lmode: i32 = fr_at(frags, pfrag, ff_flow());
+    let pmode: i32 = fr_at(frags, pfrag, ff_mode());
+    let pw: i32 = gm_width(fr_at(frags, pfrag, ff_inline_size()), fr_at(frags, pfrag, ff_block_size()), pmode);
+    let ph: i32 = gm_height(fr_at(frags, pfrag, ff_inline_size()), fr_at(frags, pfrag, ff_block_size()), pmode);
     let eb: i32 = bm_at(model, para, bm_edges_block_start());
-    let pcx: i32 = (pbx + rd_para_line_left(facts, model, para)) + rd_lw_inline(windows, pp);
-    let pcy: i32 = (pby + rd_lw_at(windows, pp, rd_lw_shift())) + eb;
-    let pwidth: i32 = rd_lw_width(windows, pp, fr_at(frags, pfrag, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end())));
+    let pcx: i32 = rd_para_line_left(facts, model, para) + rd_lw_inline(windows, pp);
+    let pcy: i32 = rd_lw_at(windows, pp, rd_lw_shift()) + eb;
+    let pwidth: i32 = rd_lw_width(windows, pp, gm_inline_size(pw, ph, lmode) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end())));
     let windowed: i32 = rd_lw_at(windows, pp, rd_lw_to());
-    let pheight: i32 = fr_at(frags, pfrag, ff_block_size()) - (eb + bm_at(model, para, bm_edges_block_end()));
+    let pheight: i32 = gm_block_size(pw, ph, lmode) - (eb + bm_at(model, para, bm_edges_block_end()));
     let fhi: i32 = rd_bix_floats_hi(ix, ppage);
     let mut fm: i32 = rd_bix_floats_lo(ix, ppage);
     // THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
@@ -7162,27 +7188,32 @@ pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crat
                 let fp: i32 = fp0;
                 if fp >= 0 {
                     if rd_fp_at(placed, fp, rd_fp_page()) == ppage {
-                        let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
-                        let fby: i32 = rd_fp_at(placed, fp, rd_fp_block());
                         let ffrag: i32 = rd_fp_at(placed, fp, rd_fp_frag());
+                        let fmode: i32 = fr_at(frags, ffrag, ff_mode());
+                        let fpw: i32 = gm_width(fr_at(frags, ffrag, ff_inline_size()), fr_at(frags, ffrag, ff_block_size()), fmode);
+                        let fph: i32 = gm_height(fr_at(frags, ffrag, ff_inline_size()), fr_at(frags, ffrag, ff_block_size()), fmode);
+                        let fdx: i32 = rd_fp_at(placed, fp, rd_fp_inline()) - pbx;
+                        let fdy: i32 = rd_fp_at(placed, fp, rd_fp_block()) - pby;
+                        let fbx: i32 = gm_inline_offset(fdx, fdy, lmode, wm_ltr(), pw, ph, fpw, fph) - pcx;
+                        let fby: i32 = gm_block_offset(fdx, fdy, lmode, wm_ltr(), pw, ph, fpw, fph) - pcy;
                         let side: i32 = rd_float_side(boxes, ix, facts, model, f);
                         let mis: i32 = bl_margin(bm_at(model, f, bm_margin_inline_start()));
                         let mie: i32 = bl_margin(bm_at(model, f, bm_margin_inline_end()));
                         let mbs: i32 = bl_margin(bm_at(model, f, bm_margin_block_start()));
                         let mbe: i32 = bl_margin(bm_at(model, f, bm_margin_block_end()));
-                        let fw: i32 = fr_at(frags, ffrag, ff_inline_size());
-                        let fh: i32 = fr_at(frags, ffrag, ff_block_size());
-                        let is: i32 = (fbx - mis) - pcx;
-                        let ie: i32 = ((fbx + fw) + mie) - pcx;
-                        let mut bs: i32 = (fby - mbs) - pcy;
-                        let mut be: i32 = ((fby + fh) + mbe) - pcy;
+                        let fw: i32 = gm_inline_size(fpw, fph, lmode);
+                        let fh: i32 = gm_block_size(fpw, fph, lmode);
+                        let is: i32 = fbx - mis;
+                        let ie: i32 = (fbx + fw) + mie;
+                        let mut bs: i32 = fby - mbs;
+                        let mut be: i32 = (fby + fh) + mbe;
                         let mut keep: i32 = 0;
                         if fr_at(frags, ffrag, ff_strip_size()) < -1 {
                             if fr_at(frags, ffrag, ff_strip_offset()) > 0 {
-                                bs = fby - pcy;
+                                bs = fby;
                             }
                             if fr_at(frags, ffrag, ff_break()) >= 0 {
-                                be = (fby + fh) - pcy;
+                                be = fby + fh;
                             }
                         }
                         if bs != be {
@@ -7225,8 +7256,15 @@ pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crat
                             }
                         }
                         if keep == 1 {
-                            let shaped: i32 = ex_rec_find_ix(shapes, shix, f);
+                            let mut shaped: i32 = ex_rec_find_ix(shapes, shix, f);
                             let sord: i32 = ex_rec_ord_ix(shapes, shix, f);
+                            // D2068: NOT YET a shape in a vertical paragraph: the
+                            // strips read the shape's physical geometry as if its
+                            // inline axis were x (`rd-shape-strips`), so there the
+                            // float area is its margin box, as `shape-outside: none`'s.
+                            if wm_vertical(lmode) == 1 {
+                                shaped = -1;
+                            }
                             if shaped < 0 {
                                 crate::port::cells_push(out, para);
                                 crate::port::cells_push(out, side);
@@ -7236,7 +7274,7 @@ pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crat
                                 crate::port::cells_push(out, be);
                             } else {
                                 let tag: i32 = fr_at(frags, ffrag, ff_strip_size());
-                                let mut origin: i32 = fby - pcy;
+                                let mut origin: i32 = fby;
                                 let mut whole: i32 = fh;
                                 let mut shift: i32 = 0;
                                 let mut first: i32 = bs;
@@ -7252,7 +7290,7 @@ pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crat
                                         last = be - shift;
                                     }
                                 }
-                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx - pcx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, out);
+                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, out);
                             }
                         }
                     }

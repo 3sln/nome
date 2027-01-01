@@ -915,7 +915,11 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 			want = thi + outerEdges
 		}
 		if tkw == sizing.SzKwFitArg() {
-			var targ int32 = blocklayout.BmAt(model, grid, blocklayout.BmFitArg())
+			var targ int32 = blocklayout.BmFitLength(model, grid, cb)
+			// D2070: a percentage's of `cb`; unknown, `fit-content`'s max.
+			if targ < 0 {
+				targ = thi
+			}
 			if targ < tlo {
 				targ = tlo
 			}

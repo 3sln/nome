@@ -3761,7 +3761,16 @@ func rdKwOf(model *port.Cells, intr *port.Cells, b int32, kw int32, avail int32)
 		return hi
 	}
 	if kw == sizing.SzKwFitArg() {
-		var arg int32 = blocklayout.BmAt(model, b, blocklayout.BmFitArg())
+		var cb int32 = -1
+		// D2070: the containing block is the stretch-fit size with the
+		// box's margins and edges back on (`bl-content-inline` took them off).
+		if avail >= 0 {
+			cb = avail + ((blocklayout.BlMargin(blocklayout.BmAt(model, b, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, b, blocklayout.BmMarginInlineEnd()))) + (lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))))
+		}
+		var arg int32 = blocklayout.BmFitLength(model, b, cb)
+		if arg < 0 {
+			return hi
+		}
 		if blocklayout.BmIsBorderBox(model, b) == 1 {
 			arg -= lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))
 		}
@@ -7573,15 +7582,32 @@ func rdParaLineLeft(facts *port.Cells, model *port.Cells, para int32) int32 {
 
 func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, pp int32, ppage int32, pby int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
 	// `rd-para-bands-at` with placement `pp` read on page `ppage` at
-	// block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+	// physical y `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+	//
+	// D2068: THE ROWS ARE IN THE PARAGRAPH'S OWN FRAME, its flow mode
+	// (`ff-flow`, the mode its lines are broken and set in), not the
+	// page's. A placement is a physical point (D931), so the paragraph's
+	// and each float's border boxes are physical rectangles, and a float's
+	// offset in the paragraph is read back into that mode from line-left
+	// (`gm-inline-offset`, `gm-block-offset`, `wm-ltr` as `rd-place-descend`
+	// placed it), its sizes along the paragraph's axes. In a horizontal
+	// paragraph that is x and y as before; in a vertical one (a vertical
+	// page's, or a `vertical-rl` orthogonal flow root's on a horizontal
+	// page, css-writing-modes-4 7.3) the inline offset is down the page and
+	// the block offset from the right: the rows had been the float's
+	// physical x and y read as inline and block, so its lines ran over it.
 	var pfrag int32 = RdFpAt(placed, pp, RdFpFrag())
 	var pbx int32 = RdFpAt(placed, pp, RdFpInline())
+	var lmode int32 = fragment.FrAt(frags, pfrag, fragment.FfFlow())
+	var pmode int32 = fragment.FrAt(frags, pfrag, fragment.FfMode())
+	var pw int32 = geom.GmWidth(fragment.FrAt(frags, pfrag, fragment.FfInlineSize()), fragment.FrAt(frags, pfrag, fragment.FfBlockSize()), pmode)
+	var ph int32 = geom.GmHeight(fragment.FrAt(frags, pfrag, fragment.FfInlineSize()), fragment.FrAt(frags, pfrag, fragment.FfBlockSize()), pmode)
 	var eb int32 = blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
-	var pcx int32 = (pbx + rdParaLineLeft(facts, model, para)) + RdLwInline(windows, pp)
-	var pcy int32 = (pby + RdLwAt(windows, pp, RdLwShift())) + eb
-	var pwidth int32 = RdLwWidth(windows, pp, fragment.FrAt(frags, pfrag, fragment.FfInlineSize())-(blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd())))
+	var pcx int32 = rdParaLineLeft(facts, model, para) + RdLwInline(windows, pp)
+	var pcy int32 = RdLwAt(windows, pp, RdLwShift()) + eb
+	var pwidth int32 = RdLwWidth(windows, pp, geom.GmInlineSize(pw, ph, lmode)-(blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd())))
 	var windowed int32 = RdLwAt(windows, pp, RdLwTo())
-	var pheight int32 = fragment.FrAt(frags, pfrag, fragment.FfBlockSize()) - (eb + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
+	var pheight int32 = geom.GmBlockSize(pw, ph, lmode) - (eb + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
 	var fhi int32 = RdBixFloatsHi(ix, ppage)
 	var fm int32 = RdBixFloatsLo(ix, ppage)
 	// THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
@@ -7595,27 +7621,32 @@ func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 				var fp int32 = fp0
 				if fp >= 0 {
 					if RdFpAt(placed, fp, RdFpPage()) == ppage {
-						var fbx int32 = RdFpAt(placed, fp, RdFpInline())
-						var fby int32 = RdFpAt(placed, fp, RdFpBlock())
 						var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
+						var fmode int32 = fragment.FrAt(frags, ffrag, fragment.FfMode())
+						var fpw int32 = geom.GmWidth(fragment.FrAt(frags, ffrag, fragment.FfInlineSize()), fragment.FrAt(frags, ffrag, fragment.FfBlockSize()), fmode)
+						var fph int32 = geom.GmHeight(fragment.FrAt(frags, ffrag, fragment.FfInlineSize()), fragment.FrAt(frags, ffrag, fragment.FfBlockSize()), fmode)
+						var fdx int32 = RdFpAt(placed, fp, RdFpInline()) - pbx
+						var fdy int32 = RdFpAt(placed, fp, RdFpBlock()) - pby
+						var fbx int32 = geom.GmInlineOffset(fdx, fdy, lmode, wm.WmLtr(), pw, ph, fpw, fph) - pcx
+						var fby int32 = geom.GmBlockOffset(fdx, fdy, lmode, wm.WmLtr(), pw, ph, fpw, fph) - pcy
 						var side int32 = rdFloatSide(boxes, ix, facts, model, f)
 						var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
 						var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
 						var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
 						var mbe int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockEnd()))
-						var fw int32 = fragment.FrAt(frags, ffrag, fragment.FfInlineSize())
-						var fh int32 = fragment.FrAt(frags, ffrag, fragment.FfBlockSize())
-						var is int32 = (fbx - mis) - pcx
-						var ie int32 = ((fbx + fw) + mie) - pcx
-						var bs int32 = (fby - mbs) - pcy
-						var be int32 = ((fby + fh) + mbe) - pcy
+						var fw int32 = geom.GmInlineSize(fpw, fph, lmode)
+						var fh int32 = geom.GmBlockSize(fpw, fph, lmode)
+						var is int32 = fbx - mis
+						var ie int32 = (fbx + fw) + mie
+						var bs int32 = fby - mbs
+						var be int32 = (fby + fh) + mbe
 						var keep int32 = 0
 						if fragment.FrAt(frags, ffrag, fragment.FfStripSize()) < -1 {
 							if fragment.FrAt(frags, ffrag, fragment.FfStripOffset()) > 0 {
-								bs = fby - pcy
+								bs = fby
 							}
 							if fragment.FrAt(frags, ffrag, fragment.FfBreak()) >= 0 {
-								be = (fby + fh) - pcy
+								be = fby + fh
 							}
 						}
 						if bs != be {
@@ -7660,6 +7691,13 @@ func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 						if keep == 1 {
 							var shaped int32 = exclusion.ExRecFindIx(shapes, shix, f)
 							var sord int32 = exclusion.ExRecOrdIx(shapes, shix, f)
+							// D2068: NOT YET a shape in a vertical paragraph: the
+							// strips read the shape's physical geometry as if its
+							// inline axis were x (`rd-shape-strips`), so there the
+							// float area is its margin box, as `shape-outside: none`'s.
+							if wm.WmVertical(lmode) == 1 {
+								shaped = -1
+							}
 							if shaped < 0 {
 								port.CellsPush(out, para)
 								port.CellsPush(out, side)
@@ -7669,7 +7707,7 @@ func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 								port.CellsPush(out, be)
 							} else {
 								var tag int32 = fragment.FrAt(frags, ffrag, fragment.FfStripSize())
-								var origin int32 = fby - pcy
+								var origin int32 = fby
 								var whole int32 = fh
 								var shift int32 = 0
 								var first int32 = bs
@@ -7685,7 +7723,7 @@ func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 										last = be - shift
 									}
 								}
-								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin-mbs, (origin+whole)+mbe, first, last, fbx-pcx, origin, fw, whole, pwidth, shift, bs-shift, be-shift, out)
+								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin-mbs, (origin+whole)+mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs-shift, be-shift, out)
 							}
 						}
 					}

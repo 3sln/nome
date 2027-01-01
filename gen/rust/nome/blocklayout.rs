@@ -314,6 +314,20 @@ pub fn bm_kw_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D2059: the inline size's keyword (bits 0-2 of `bm-size-kw`).
     return bm_at(model, r#box, bm_size_kw()) % 8;
 }
+pub fn bm_fit_length(model: &mut crate::port::Cells, b: i32, cb: i32) -> i32 {
+    // D2070: box `b`'s `fit-content()` argument as a length of the
+    // `box-sizing` box: its length, or its percentage (kept as -1 - P,
+    // P in 64ths of a percent) of the containing block's inline size
+    // `cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).
+    let arg: i32 = bm_at(model, b, bm_fit_arg());
+    if arg >= 0 {
+        return arg;
+    }
+    if cb < 0 {
+        return -1;
+    }
+    return lu_scale(cb, -1 - arg, 6400);
+}
 pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The computed `max-inline-size`, or `sz-no-max` for a box the arena
     // does not hold -- which is NOT what `bm-at` answers off its end,

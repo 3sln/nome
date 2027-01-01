@@ -3457,7 +3457,16 @@ final class Round {
             return hi;
         }
         if (kw == Sizing.szKwFitArg()) {
-            int arg = Blocklayout.bmAt(model, b, Blocklayout.bmFitArg());
+            int cb = -1;
+            // D2070: the containing block is the stretch-fit size with the
+            // box's margins and edges back on (`bl-content-inline` took them off).
+            if (avail >= 0) {
+                cb = avail + ((Blocklayout.blMargin(Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineEnd()))) + (Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()))));
+            }
+            int arg = Blocklayout.bmFitLength(model, b, cb);
+            if (arg < 0) {
+                return hi;
+            }
             if (Blocklayout.bmIsBorderBox(model, b) == 1) {
                 arg -= Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())) + Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()));
             }
@@ -7107,15 +7116,32 @@ final class Round {
     }
     public static int rdParaBandsOn(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int ppage, int pby, int pbfc, Port.Cells ix, Port.Cells out) {
         // `rd-para-bands-at` with placement `pp` read on page `ppage` at
-        // block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+        // physical y `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
+        // 
+        // D2068: THE ROWS ARE IN THE PARAGRAPH'S OWN FRAME, its flow mode
+        // (`ff-flow`, the mode its lines are broken and set in), not the
+        // page's. A placement is a physical point (D931), so the paragraph's
+        // and each float's border boxes are physical rectangles, and a float's
+        // offset in the paragraph is read back into that mode from line-left
+        // (`gm-inline-offset`, `gm-block-offset`, `wm-ltr` as `rd-place-descend`
+        // placed it), its sizes along the paragraph's axes. In a horizontal
+        // paragraph that is x and y as before; in a vertical one (a vertical
+        // page's, or a `vertical-rl` orthogonal flow root's on a horizontal
+        // page, css-writing-modes-4 7.3) the inline offset is down the page and
+        // the block offset from the right: the rows had been the float's
+        // physical x and y read as inline and block, so its lines ran over it.
         int pfrag = rdFpAt(placed, pp, rdFpFrag());
         int pbx = rdFpAt(placed, pp, rdFpInline());
+        int lmode = Fragment.frAt(frags, pfrag, Fragment.ffFlow());
+        int pmode = Fragment.frAt(frags, pfrag, Fragment.ffMode());
+        int pw = Geom.gmWidth(Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()), Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()), pmode);
+        int ph = Geom.gmHeight(Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()), Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()), pmode);
         int eb = Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
-        int pcx = (pbx + rdParaLineLeft(facts, model, para)) + rdLwInline(windows, pp);
-        int pcy = (pby + rdLwAt(windows, pp, rdLwShift())) + eb;
-        int pwidth = rdLwWidth(windows, pp, Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd())));
+        int pcx = rdParaLineLeft(facts, model, para) + rdLwInline(windows, pp);
+        int pcy = rdLwAt(windows, pp, rdLwShift()) + eb;
+        int pwidth = rdLwWidth(windows, pp, Geom.gmInlineSize(pw, ph, lmode) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd())));
         int windowed = rdLwAt(windows, pp, rdLwTo());
-        int pheight = Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()) - (eb + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockEnd()));
+        int pheight = Geom.gmBlockSize(pw, ph, lmode) - (eb + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockEnd()));
         int fhi = rdBixFloatsHi(ix, ppage);
         int fm = rdBixFloatsLo(ix, ppage);
         // THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
@@ -7129,27 +7155,32 @@ final class Round {
                     int fp = fp0;
                     if (fp >= 0) {
                         if (rdFpAt(placed, fp, rdFpPage()) == ppage) {
-                            int fbx = rdFpAt(placed, fp, rdFpInline());
-                            int fby = rdFpAt(placed, fp, rdFpBlock());
                             int ffrag = rdFpAt(placed, fp, rdFpFrag());
+                            int fmode = Fragment.frAt(frags, ffrag, Fragment.ffMode());
+                            int fpw = Geom.gmWidth(Fragment.frAt(frags, ffrag, Fragment.ffInlineSize()), Fragment.frAt(frags, ffrag, Fragment.ffBlockSize()), fmode);
+                            int fph = Geom.gmHeight(Fragment.frAt(frags, ffrag, Fragment.ffInlineSize()), Fragment.frAt(frags, ffrag, Fragment.ffBlockSize()), fmode);
+                            int fdx = rdFpAt(placed, fp, rdFpInline()) - pbx;
+                            int fdy = rdFpAt(placed, fp, rdFpBlock()) - pby;
+                            int fbx = Geom.gmInlineOffset(fdx, fdy, lmode, Wm.wmLtr(), pw, ph, fpw, fph) - pcx;
+                            int fby = Geom.gmBlockOffset(fdx, fdy, lmode, Wm.wmLtr(), pw, ph, fpw, fph) - pcy;
                             int side = rdFloatSide(boxes, ix, facts, model, f);
                             int mis = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineStart()));
                             int mie = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineEnd()));
                             int mbs = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockStart()));
                             int mbe = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockEnd()));
-                            int fw = Fragment.frAt(frags, ffrag, Fragment.ffInlineSize());
-                            int fh = Fragment.frAt(frags, ffrag, Fragment.ffBlockSize());
-                            int is = (fbx - mis) - pcx;
-                            int ie = ((fbx + fw) + mie) - pcx;
-                            int bs = (fby - mbs) - pcy;
-                            int be = ((fby + fh) + mbe) - pcy;
+                            int fw = Geom.gmInlineSize(fpw, fph, lmode);
+                            int fh = Geom.gmBlockSize(fpw, fph, lmode);
+                            int is = fbx - mis;
+                            int ie = (fbx + fw) + mie;
+                            int bs = fby - mbs;
+                            int be = (fby + fh) + mbe;
                             int keep = 0;
                             if (Fragment.frAt(frags, ffrag, Fragment.ffStripSize()) < -1) {
                                 if (Fragment.frAt(frags, ffrag, Fragment.ffStripOffset()) > 0) {
-                                    bs = fby - pcy;
+                                    bs = fby;
                                 }
                                 if (Fragment.frAt(frags, ffrag, Fragment.ffBreak()) >= 0) {
-                                    be = (fby + fh) - pcy;
+                                    be = fby + fh;
                                 }
                             }
                             if (bs != be) {
@@ -7194,6 +7225,13 @@ final class Round {
                             if (keep == 1) {
                                 int shaped = Exclusion.exRecFindIx(shapes, shix, f);
                                 int sord = Exclusion.exRecOrdIx(shapes, shix, f);
+                                // D2068: NOT YET a shape in a vertical paragraph: the
+                                // strips read the shape's physical geometry as if its
+                                // inline axis were x (`rd-shape-strips`), so there the
+                                // float area is its margin box, as `shape-outside: none`'s.
+                                if (Wm.wmVertical(lmode) == 1) {
+                                    shaped = -1;
+                                }
                                 if (shaped < 0) {
                                     Port.cellsPush(out, para);
                                     Port.cellsPush(out, side);
@@ -7203,7 +7241,7 @@ final class Round {
                                     Port.cellsPush(out, be);
                                 } else {
                                     int tag = Fragment.frAt(frags, ffrag, Fragment.ffStripSize());
-                                    int origin = fby - pcy;
+                                    int origin = fby;
                                     int whole = fh;
                                     int shift = 0;
                                     int first = bs;
@@ -7219,7 +7257,7 @@ final class Round {
                                             last = be - shift;
                                         }
                                     }
-                                    rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx - pcx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, out);
+                                    rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, out);
                                 }
                             }
                         }

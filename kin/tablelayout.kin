@@ -20,7 +20,7 @@
            [nome.tablemeasure :refer [tm-want tm-cell-edges tm-cell-min tm-cell-max tm-measure tm-hints tm-resolve]]
            [nome.running :refer [rn-bg-oracle]]
            [nome.adjoin :refer [af-at af-set af-flow af-bfc af-block af-height-auto af-dir]]
-           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size bm-resolve-edges-in bm-kw-inline bm-fit-arg
+           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size bm-resolve-edges-in bm-kw-inline bm-fit-arg bm-fit-length
                                      bm-margin-inline-start bm-margin-inline-end
                                      bm-edges-inline-start bm-edges-inline-end bm-grid-x bm-grid-w
                                      bm-edges-block-start bm-edges-block-end
@@ -630,7 +630,9 @@
           (if (== tkw (sz-kw-min)) (set want (+ tlo outer-edges)))
           (if (== tkw (sz-kw-max)) (set want (+ thi outer-edges)))
           (if (== tkw (sz-kw-fit-arg))
-            (let [^:mut ^I32 targ (bm-at model grid (bm-fit-arg))]
+            (let [^:mut ^I32 targ (bm-fit-length model grid cb)]
+              (comment "D2070: a percentage's of `cb`; unknown, `fit-content`'s max.")
+              (if (< targ 0) (set targ thi))
               (if (< targ tlo) (set targ tlo))
               (if (> targ thi) (set targ thi))
               (set want (+ targ outer-edges)))))))

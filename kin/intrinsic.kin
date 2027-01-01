@@ -94,7 +94,8 @@
                                       bm-edges-inline-end
                                       bm-flex-dir bm-flex-wrap bm-col-gap
                                       bl-in-stride bl-in-min bl-in-max
-                                      bl-in-at]]
+                                      bl-in-at bm-mc-width bm-mc-count bm-mc-gap]]
+            [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.sizing :refer [sz-is-auto sz-auto sz-no-max sz-kw-min sz-kw-max sz-kw-fit-arg]]
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-anywhere]]
@@ -398,6 +399,21 @@
   (if (or (== beside 0) (< c 0)) (return (lu-max run c)))
   (return (lu-max c (lu-add run c))))
 
+(defn ^:pub ^I32 in-mc-min [^Cells model ^I32 box ^I32 wmin]
+  (comment "D2070 (css-multicol-1 3.4, css-sizing-3 5): A MULTI-COLUMN BOX'S OWN")
+  (comment "MIN-CONTENT SIZE from its content's, `wmin`: with a `column-width`")
+  (comment "the smaller of the two -- its columns may be that narrow, the content")
+  (comment "overflowing them -- and with only a `column-count` N that many")
+  (comment "columns of the content's and N - 1 gaps. A spanner's is its")
+  (comment "container's row, whose column sets are the multicol boxes (D1259),")
+  (comment "so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.")
+  (let [^I32 cw (bm-at model box (bm-mc-width))
+        ^I32 cc (bm-at model box (bm-mc-count))]
+    (if (== (mu-is-multicol cw cc) 0) (return wmin))
+    (if (!= cw (mu-auto)) (return (lu-min cw wmin)))
+    (if (<= cc 1) (return wmin))
+    (return (lu-add (* cc wmin) (* (- cc 1) (lu-max 0 (bm-at model box (bm-mc-gap))))))))
+
 (defn ^I32 in-inner-min [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                          ^Cells intr ^I32 box ^I32 field]
   (comment "Min-content's fold: the largest of every counted child's outer")
@@ -530,6 +546,12 @@
           (return (lu-clamp said)))))
   (if (== (pa-context boxes kids facts box) 1)
     (return (in-at intr box field)))
+  (if (== (mu-is-multicol (bm-at model box (bm-mc-width)) (bm-at model box (bm-mc-count))) 1)
+    (let [^I32 cmin (in-inner-min boxes kids facts model intr box (in-min))
+          ^I32 wmin (in-mc-min model box cmin)]
+      (if (== field (in-max))
+        (return (lu-max wmin (in-inner-max boxes kids facts model intr box field))))
+      (return wmin)))
   (if (== field (in-max))
     (return (in-inner-max boxes kids facts model intr box field)))
   (return (in-inner-min boxes kids facts model intr box field)))
@@ -548,7 +570,9 @@
   (let [^I32 kw (bm-kw-inline model box)]
     (if (== kw (sz-kw-min)) (return (in-inner boxes kids facts model intr box (in-min))))
     (if (== kw (sz-kw-max)) (return (in-inner boxes kids facts model intr box (in-max))))
-    (if (== kw (sz-kw-fit-arg))
+    (comment "D2070: not `fit-content(P%)`, a cyclic percentage: its")
+    (comment "contribution is `fit-content`'s, the box's `auto` one (css-sizing-3 5.2.1).")
+    (if (and (== kw (sz-kw-fit-arg)) (>= (bm-at model box (bm-fit-arg)) 0))
       (let [^I32 lo (in-inner boxes kids facts model intr box (in-min))
             ^I32 hi (in-inner boxes kids facts model intr box (in-max))
             ^:mut ^I32 arg (bm-at model box (bm-fit-arg))]
@@ -756,6 +780,8 @@
                           (set run 0)))))))
           (set c (+ c 1))))
     (set wmax (lu-max wmax run))
+    (set wmin (in-mc-min model box wmin))
+    (set wmax (lu-max wmax wmin))
     (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax)))
   (return 0))
 
@@ -966,10 +992,12 @@
   (comment "the sums may have saturated.")
   (let [^I32 at (in-ft-node r 1)]
     (if (> (cells-at fc (+ at 5)) (lu-limit)) (return 0))
-    (let [^I32 wmin (lu-max 0 (cells-at fc (+ at 4)))
+    (let [^I32 fmin (lu-max 0 (cells-at fc (+ at 4)))
+          ^I32 wmin (in-mc-min model box fmin)
           ^:mut ^I32 wmax (lu-max 0 (cells-at fc (+ at 3)))]
       (if (== (cells-at fc at) 1)
         (set wmax (lu-max wmax (lu-max (cells-at fc (+ at 1)) (cells-at fc (+ at 2))))))
+      (set wmax (lu-max wmax wmin))
       (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax))))
   (return 1))
 

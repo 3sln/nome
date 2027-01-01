@@ -32780,6 +32780,312 @@ func main() {
 			flows("push-past-deferred-120463.html"), "pins 0 relaxed 0 equal true")
 	}
 
+	// D2068 (css-writing-modes-4 7.3, CSS 2.1 9.5): A FLOAT BANDS ITS
+	// PARAGRAPH'S LINES IN THE PARAGRAPH'S OWN WRITING MODE. A placement is a
+	// physical point (D931) and `rd-para-bands-on` had read a float's x and y
+	// as its inline and block offsets: right in a horizontal paragraph, and in
+	// a vertical one -- a `vertical-rl` or `vertical-lr` orthogonal flow root
+	// on a horizontal page, or any paragraph of a vertical page -- the rows
+	// were transposed and the lines ran over the float (fuzz 121720, (ak):
+	// the rows also changed between rounds, a two-state cycle pinned, and
+	// D1991's mark on a 1-page window's anchor, reason 9). Each row lays one
+	// form twice, as a horizontal-tb root on a horizontal page and with its
+	// physical axes swapped in the other frame, and reads every fill (R the
+	// float, G a second float, B 40x30 atomic "words", 30px lines) in the
+	// yellow root's own frame: inline from its line-left side, block from its
+	// block-start side; the two must agree. A horizontal root on a vertical
+	// page was right already (a control). Main: every vertical form differs
+	// but the vertical-lr left float's, where the transposition happens to
+	// land on the same rows.
+	if filter == "" || strings.Contains("D2068 a float bands its paragraph's lines in the paragraph's own writing mode", filter) {
+		be := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		type fill struct {
+			tag        string
+			x, y, w, h int32
+		}
+		fillsOf := func(med nomeapi.Medium, head, body string) (int32, []fill) {
+			d := mustNome(be.Expand(`<!doctype html><style>body{margin:0;font:20px/30px monospace;color:transparent}p{margin:0}i{display:inline-block;vertical-align:top;background:#0000ff}` + head + `</style>` + body))
+			mustNome(d.Resolve(be))
+			pr := mustNome(be.Project(d, med))
+			var out []fill
+			t := port.NewCells()
+			pr.DisplayList(be, d, 0, t)
+			for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+				if displaylist.DlOp(t, a) != displaylist.DlFill() {
+					continue
+				}
+				tag := ""
+				switch displaylist.DlFillColour(t, a) {
+				case -16776961:
+					tag = "B"
+				case -65536:
+					tag = "R"
+				case -16744448:
+					tag = "G"
+				case -256:
+					tag = "Y"
+				default:
+					continue
+				}
+				p, n := displaylist.DlFillPathAt(t, a), displaylist.DlFillPathLen(t, a)
+				b := [4]int32{1 << 30, 1 << 30, -(1 << 30), -(1 << 30)}
+				at := p + 1
+				for r := int32(0); r < port.CellsAt(t, p) && at < p+n; r++ {
+					k := port.CellsAt(t, at)
+					at++
+					for i := int32(0); i < k; i++ {
+						x, y := port.CellsAt(t, at), port.CellsAt(t, at+1)
+						at += 2
+						b[0], b[1], b[2], b[3] = min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)
+					}
+				}
+				out = append(out, fill{tag, b[0], b[1], b[2] - b[0], b[3] - b[1]})
+			}
+			return pr.Pages(), out
+		}
+		// Every fill but the root's, in the root's frame: inline, block,
+		// inline size, block size, in px.
+		framed := func(mode string, med nomeapi.Medium, head, body string) string {
+			n, fs := fillsOf(med, head, body)
+			var root *fill
+			for i := range fs {
+				if fs[i].tag == "Y" {
+					root = &fs[i]
+				}
+			}
+			if root == nil {
+				return "no root"
+			}
+			var got []string
+			for _, f := range fs {
+				if f.tag == "Y" {
+					continue
+				}
+				i, b, is, bs := f.x-root.x, f.y-root.y, f.w, f.h
+				switch mode {
+				case "vertical-rl":
+					i, b, is, bs = f.y-root.y, root.x+root.w-(f.x+f.w), f.h, f.w
+				case "vertical-lr":
+					i, b, is, bs = f.y-root.y, f.x-root.x, f.h, f.w
+				}
+				got = append(got, fmt.Sprint(f.tag, i/64, ",", b/64, ",", is/64, ",", bs/64))
+			}
+			sort.Strings(got)
+			return fmt.Sprint(n, " pages ", strings.Join(got, " "))
+		}
+		hz := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		vp := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
+		words := strings.Repeat("<i></i>", 12)
+		// `h` is the horizontal form; `v` the same with width and height
+		// swapped, `BE` the float's block-end side (left in vertical-rl,
+		// right in vertical-lr).
+		for _, f := range []struct{ name, h, v string }{
+			{"a left float", `<div style="float:left;width:50px;height:45px;background:#ff0000"></div>` + words,
+				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div>` + words},
+			{"a right float", `<div style="float:right;width:50px;height:45px;background:#ff0000"></div>` + words,
+				`<div style="float:right;height:50px;width:45px;background:#ff0000"></div>` + words},
+			{"a float's inline-end and block-end margins", `<div style="float:left;width:50px;height:45px;margin-right:10px;margin-bottom:20px;background:#ff0000"></div>` + words,
+				`<div style="float:left;height:50px;width:45px;margin-bottom:10px;margin-BE:20px;background:#ff0000"></div>` + words},
+			{"a left and a right float", `<div style="float:left;width:50px;height:45px;background:#ff0000"></div><div style="float:right;width:30px;height:75px;background:#008000"></div>` + words,
+				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div><div style="float:right;height:30px;width:75px;background:#008000"></div>` + words},
+			{"a cleared block after the float", `<div style="float:left;width:50px;height:45px;background:#ff0000"></div><i></i><div style="clear:left">` + words + `</div>`,
+				`<div style="float:left;height:50px;width:45px;background:#ff0000"></div><i></i><div style="clear:left">` + words + `</div>`},
+			{"a paragraph's own float", `<p><span style="float:left;width:50px;height:45px;background:#ff0000"></span>` + words + `</p>`,
+				`<p><span style="float:left;height:50px;width:45px;background:#ff0000"></span>` + words + `</p>`},
+		} {
+			want := framed("horizontal-tb", hz, `i{width:40px;height:30px}`, `<div style="background:#ffff00;width:200px;height:150px">`+f.h+`</div>`)
+			vh := `i{height:40px;width:30px}`
+			for _, c := range []struct {
+				frame, mode, head, body string
+				med                     nomeapi.Medium
+			}{
+				{"a vertical-rl root on a horizontal page", "vertical-rl", vh, `<div style="writing-mode:vertical-rl;background:#ffff00;height:200px;width:150px">` + strings.ReplaceAll(f.v, "BE:", "left:") + `</div>`, hz},
+				{"a vertical-lr root on a horizontal page", "vertical-lr", vh, `<div style="writing-mode:vertical-lr;background:#ffff00;height:200px;width:150px">` + strings.ReplaceAll(f.v, "BE:", "right:") + `</div>`, hz},
+				{"a vertical-rl page", "vertical-rl", vh + `html{writing-mode:vertical-rl}`, `<div style="background:#ffff00;height:200px;width:150px">` + strings.ReplaceAll(f.v, "BE:", "left:") + `</div>`, vp},
+				{"(control) a horizontal-tb root on a vertical-rl page", "horizontal-tb", `i{width:40px;height:30px}html{writing-mode:vertical-rl}`, `<div style="writing-mode:horizontal-tb;background:#ffff00;width:200px;height:150px">` + f.h + `</div>`, vp},
+			} {
+				check("D2068 a float bands its paragraph's lines in the paragraph's own writing mode: "+f.name+", "+c.frame,
+					framed(c.mode, c.med, c.head, c.body), want)
+			}
+		}
+		// NOT YET a shape in a vertical paragraph: its float area is the
+		// margin box there (the strips read the shape's geometry with x as
+		// the inline axis), so a vertical-rl root's circle bands as no shape.
+		sh := func(shape string) string {
+			return framed("vertical-rl", hz, `i{height:40px;width:30px}`, `<div style="writing-mode:vertical-rl;background:#ffff00;height:200px;width:150px"><div style="float:left;height:90px;width:90px;shape-outside:`+shape+`;background:#ff0000"></div>`+words+`</div>`)
+		}
+		check("D2068 a float bands its paragraph's lines in the paragraph's own writing mode: a shape in a vertical-rl root bands by the margin box (not yet)",
+			sh("circle(30%)"), sh("none"))
+		// The hunt's document: the flows agree and nothing is pinned (main:
+		// `pins 1`, the two-state cycle).
+		src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d2066/vertical-float-121720.html"))
+		got := fmt.Sprint("unreadable: ", dErr)
+		if dErr == nil {
+			med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+			var pdfs [][]byte
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				fe := mustNome(nomeapi.New(cfg))
+				d := mustNome(fe.Expand(string(src)))
+				mustNome(d.Resolve(fe))
+				pr := mustNome(fe.Project(d, med))
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				pdfs = append(pdfs, mustNome(fe.Render(string(src), med)))
+			}
+			got += fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D2068 a float bands its paragraph's lines in the paragraph's own writing mode: fuzz 121720, a left float in a 40mm vertical-rl box",
+			got, "pins 0 relaxed 0 equal true")
+	}
+
+	// D2069 (css-sizing-3 3.2, CSS 2.1 10.7): A BLOCK-AXIS KEYWORD CLAMP IS
+	// THE CONTENT'S HEIGHT. `min-content`, `max-content`, `fit-content` and
+	// `fit-content()` in the block axis are the automatic size, so `height:
+	// 100px; max-height: min-content` is the smaller of 100px and the
+	// content's height and `height: 10px; min-height: max-content` the
+	// larger; they were read as nought and `none` (D2059), the written height
+	// whole. Each form against the one `height: auto` or the written height
+	// gives. Main: every "short"/"tall" row where the clamp bites differs.
+	//
+	// D2070 (css-sizing-3 3.2, css-multicol-1 3.4): `fit-content(P%)` IS
+	// `fit-content(L)` WITH L P% OF THE CONTAINING BLOCK (it was plain
+	// `fit-content`: the 200px container's width), and A MULTI-COLUMN BOX'S
+	// MIN-CONTENT SIZE IS ITS `column-width` WHERE THAT IS SMALLER THAN ITS
+	// CONTENT'S, or N columns and N - 1 gaps under `column-count: N` (WPT
+	// css-multicol/multicol-width-004: 80px, 150px, 210px, 250px); it was its
+	// content's, 100px. Each against the explicit width those rules give.
+	if filter == "" || strings.Contains("D2069 a block-axis keyword clamp is the content's height", filter) ||
+		strings.Contains("D2070 fit-content(P%) and a multicol's min-content width", filter) {
+		ke := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		kmed := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		kvmed := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
+		kfills := func(med nomeapi.Medium, head, body string) string {
+			d := mustNome(ke.Expand(`<!doctype html><style>body{margin:0;font:20px/30px monospace;color:transparent}p{margin:0}i{display:inline-block;width:40px;height:10px;background:#0000ff}` + head + `</style>` + body))
+			mustNome(d.Resolve(ke))
+			pr := mustNome(ke.Project(d, med))
+			var out []string
+			t := port.NewCells()
+			pr.DisplayList(ke, d, 0, t)
+			for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+				if displaylist.DlOp(t, a) != displaylist.DlFill() {
+					continue
+				}
+				tag := ""
+				switch displaylist.DlFillColour(t, a) {
+				case -16776961:
+					tag = "B"
+				case -65536:
+					tag = "R"
+				case -16744448:
+					tag = "G"
+				case -256:
+					tag = "Y"
+				default:
+					continue
+				}
+				p, n := displaylist.DlFillPathAt(t, a), displaylist.DlFillPathLen(t, a)
+				b := [4]int32{1 << 30, 1 << 30, -(1 << 30), -(1 << 30)}
+				at := p + 1
+				for r := int32(0); r < port.CellsAt(t, p) && at < p+n; r++ {
+					k := port.CellsAt(t, at)
+					at++
+					for i := int32(0); i < k; i++ {
+						x, y := port.CellsAt(t, at), port.CellsAt(t, at+1)
+						at += 2
+						b[0], b[1], b[2], b[3] = min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)
+					}
+				}
+				out = append(out, fmt.Sprint(tag, b[0], ",", b[1], ",", b[2]-b[0], ",", b[3]-b[1]))
+			}
+			return fmt.Sprint(pr.Pages(), " pages ", strings.Join(out, " "))
+		}
+		kh := func(a, b string) (string, string) { return kfills(kmed, "", a), kfills(kmed, "", b) }
+		box := func(style, kid string) string {
+			return `<div style="background:#ffff00;width:100px;` + style + `">` + kid + `</div><div style="height:10px;background:#ff0000"></div>`
+		}
+		k30, k150, k5 := `<div style="height:30px"></div>`, `<div style="height:150px"></div>`, `<div style="height:5px"></div>`
+		for _, kw := range []string{"min-content", "max-content", "fit-content", "fit-content(20px)"} {
+			for _, r := range []struct{ name, a, b string }{
+				{"height:100px; max-height:" + kw + " over 30px of content is 30px (short)", box("height:100px;max-height:"+kw, k30), box("", k30)},
+				{"height:100px; max-height:" + kw + " over 150px of content is 100px", box("height:100px;max-height:"+kw, k150), box("height:100px", k150)},
+				{"height:10px; min-height:" + kw + " over 30px of content is 30px (tall)", box("height:10px;min-height:"+kw, k30), box("", k30)},
+				{"height:10px; min-height:" + kw + " over 5px of content is 10px", box("height:10px;min-height:"+kw, k5), box("height:10px", k5)},
+			} {
+				a, b := kh(r.a, r.b)
+				check("D2069 a block-axis keyword clamp is the content's height: "+r.name, a, b)
+			}
+		}
+		for _, r := range []struct{ name, a, b string }{
+			{"both clamps keywords: the content's 150px (short)", box("height:100px;min-height:min-content;max-height:max-content", k150), box("", k150)},
+			{"a minimum keyword beats a smaller max-height (short)", box("height:10px;min-height:min-content;max-height:20px", k30), box("", k30)},
+			{"a minimum keyword under max-height:50px and height:100px is 50px", box("height:100px;min-height:min-content;max-height:50px", k30), box("height:50px", k30)},
+			{"height:50% of 200px, max-height:min-content, 30px of content (short)", `<div style="height:200px">` + box("height:50%;max-height:min-content", k30) + `</div>`, `<div style="height:200px">` + box("", k30) + `</div>`},
+			{"height:50% of 200px, max-height:min-content, 150px of content", `<div style="height:200px">` + box("height:50%;max-height:min-content", k150) + `</div>`, `<div style="height:200px">` + box("height:100px", k150) + `</div>`},
+			{"height:10% of 200px, min-height:min-content (tall)", `<div style="height:200px">` + box("height:10%;min-height:min-content", k30) + `</div>`, `<div style="height:200px">` + box("", k30) + `</div>`},
+			{"a float (short)", `<div style="float:left;background:#ffff00;width:100px;height:100px;max-height:min-content">` + k30 + `</div>`, `<div style="float:left;background:#ffff00;width:100px">` + k30 + `</div>`},
+			{"an inline-block (short)", `<div style="display:inline-block;vertical-align:top;background:#ffff00;width:100px;height:100px;max-height:min-content">` + k30 + `</div>`, `<div style="display:inline-block;vertical-align:top;background:#ffff00;width:100px">` + k30 + `</div>`},
+			{"border-box, padding 5px (short)", box("box-sizing:border-box;padding:5px;height:100px;max-height:min-content", k30), box("box-sizing:border-box;padding:5px", k30)},
+		} {
+			a, b := kh(r.a, r.b)
+			check("D2069 a block-axis keyword clamp is the content's height: "+r.name, a, b)
+		}
+		vb := func(style string) string {
+			return `<div style="background:#ffff00;height:100px;` + style + `"><div style="width:30px"></div></div>`
+		}
+		vh := `html{writing-mode:vertical-rl}`
+		check("D2069 a block-axis keyword clamp is the content's height: a vertical page's width:100px; max-width:min-content (short)",
+			kfills(kvmed, vh, vb("width:100px;max-width:min-content")), kfills(kvmed, vh, vb("")))
+		check("D2069 a block-axis keyword clamp is the content's height: a vertical page's width:10px; min-width:max-content (tall)",
+			kfills(kvmed, vh, vb("width:10px;min-width:max-content")), kfills(kvmed, vh, vb("")))
+		check("D2069 a block-axis keyword clamp is the content's height: (control) a flex item keeps its written height",
+			kfills(kmed, "", `<div style="display:flex">`+box("height:100px;max-height:min-content", k30)+`</div>`),
+			kfills(kmed, "", `<div style="display:flex">`+box("height:100px", k30)+`</div>`))
+
+		words := strings.Repeat("<i></i>", 12)
+		fc := func(style, kid string) string {
+			return `<div style="width:200px"><div style="background:#ffff00;` + style + `">` + kid + `</div></div>`
+		}
+		for _, sp := range [][2]string{{"fit-content(50%)", "fit-content(100px)"}, {"fit-content(25%)", "fit-content(50px)"}} {
+			for _, r := range []struct{ name, style, kid string }{
+				{"a block", "", words},
+				{"a block whose content is narrower (control)", "", "<i></i>"},
+				{"a float", "float:left;", words},
+				{"an inline-block", "display:inline-block;", words},
+				{"a block with a margin, padding and a border", "margin-left:20px;padding:0 10px;border-left:5px solid;", words},
+				{"a border-box block", "box-sizing:border-box;padding:0 10px;", words},
+				{"a table", "display:table;", words},
+			} {
+				a, b := kh(fc(r.style+"width:"+sp[0], r.kid), fc(r.style+"width:"+sp[1], r.kid))
+				check("D2070 fit-content(P%) and a multicol's min-content width: "+sp[0]+" of 200px is "+sp[1]+", "+r.name, a, b)
+			}
+			a, b := kh(`<div style="width:200px;display:flex"><div style="background:#ffff00;flex:none;width:`+sp[0]+`">`+words+`</div></div>`,
+				`<div style="width:200px;display:flex"><div style="background:#ffff00;flex:none;width:`+sp[1]+`">`+words+`</div></div>`)
+			check("D2070 fit-content(P%) and a multicol's min-content width: "+sp[0]+" of 200px is "+sp[1]+", a flex item", a, b)
+		}
+		mc := func(cols, spanner string) string {
+			return `<div style="width:min-content;background:#ffff00;column-gap:10px;` + cols + `"><div style="width:100px;height:10px"></div><div style="column-span:all;height:10px;background:#ff0000;` + spanner + `"></div><div style="width:100px;height:10px"></div></div>`
+		}
+		mx := func(w, cols, spanner string) string {
+			return strings.Replace(mc(cols, spanner), "width:min-content", "width:"+w, 1)
+		}
+		for _, r := range []struct{ name, cols, spanner, w string }{
+			{"column-width:80px over 100px of content, a 50px spanner: 80px", "column-width:80px", "width:50px", "80px"},
+			{"column-width:80px, a 150px spanner: 150px", "column-width:80px", "width:150px", "150px"},
+			{"column-count:2 over 100px of content, gap 10px: 210px", "column-count:2", "", "210px"},
+			{"column-count:2, a 250px spanner: 250px", "column-count:2", "width:250px", "250px"},
+			{"column-width:150px over 100px of content: 100px", "column-width:150px", "width:50px", "100px"},
+		} {
+			a, b := kh(mc(r.cols, r.spanner), mx(r.w, r.cols, r.spanner))
+			check("D2070 fit-content(P%) and a multicol's min-content width: "+r.name, a, b)
+		}
+		a, b := kh(`<div style="float:left;background:#ffff00;column-count:3;column-gap:5px"><div style="width:20px;height:10px"></div></div>`,
+			`<div style="float:left;background:#ffff00;column-count:3;column-gap:5px;width:70px"><div style="width:20px;height:10px"></div></div>`)
+		check("D2070 fit-content(P%) and a multicol's min-content width: a column-count:3 float's max-content is at least its min-content, 3 x 20px + 2 x 5px", a, b)
+	}
+
 	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED
 	// NAME, so `::\61 fter` is `::after` (D1981 found the whole render
 	// ignoring 20586's `.toc a::\61 fter`). Every row's answer is the plain

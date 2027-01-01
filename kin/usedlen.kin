@@ -1682,6 +1682,17 @@
       (return 0))
     (return (ul-size-kw-at t (ul-from t rows i) (ul-to t rows i)))))
 
+(defn ^:pub ^I32 ul-fit-pct [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "D2070: `fit-content(P%)`'s percentage in 64ths of a percent, or")
+  (comment "`sz-auto` where slot `k` is not that function of a bare percentage.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return (sz-auto)))
+    (let [^I32 from (ul-from t rows i) ^I32 to (ul-to t rows i)]
+      (if (!= (ul-size-kw-at t from to) (sz-kw-fit-arg)) (return (sz-auto)))
+      (let [^I32 open (ul-fit-open t from to)]
+        (return (sz-pct-of-range t open (- to 1)))))))
+
 (defn ^:pub ^I32 ul-has-pct [^Blob t ^Cells rows ^I32 el ^I32 k]
   (comment "1 when slot `k`'s text has a `%` in it anywhere -- bare or")
   (comment "inside a `calc()` -- which makes it layout's (D877, D906).")

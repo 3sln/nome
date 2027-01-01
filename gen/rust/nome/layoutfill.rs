@@ -1355,8 +1355,14 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         }
         if (skw + (nkw + xkw)) > 0 {
             let mut code: i32 = skw + ((nkw * 8) + (xkw * 32));
+            // D2070: `fit-content(P%)` keeps its percentage, -1 - P
+            // (`rd-kw-arg` resolves it); another argument no length
+            // (a `calc()` with a percentage) is `fit-content`'s.
             if skw == sz_kw_fit_arg() {
-                if ul_sort(lens, el, pct_k) == ev_invalid() {
+                let fpct: i32 = ul_fit_pct(t, rows, el, pct_k);
+                if sz_is_auto(fpct) == 0 {
+                    td_cold_put(model, row * bm_stride(), bm_fit_arg(), -1 - fpct);
+                } else if ul_sort(lens, el, pct_k) == ev_invalid() {
                     code = (code - skw) + sz_kw_fit();
                 } else {
                     td_cold_put(model, row * bm_stride(), bm_fit_arg(), ul_length(lens, el, pct_k));
@@ -2115,6 +2121,79 @@ pub(crate) fn lo_table_dirs(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut c
     }
     return 0;
 }
+pub(crate) fn lo_block_kw_clamps(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let up: i32 = crate::port::cells_at(parents, b);
+        if (el >= 0) && (up >= 0) {
+            let vertical: i32 = wm_vertical(lo_mode(wmd, el));
+            let mut bmin_k: i32 = ul_min_height();
+            let mut bmax_k: i32 = ul_max_height();
+            if vertical == 1 {
+                bmin_k = ul_min_width();
+                bmax_k = ul_max_width();
+            }
+            let nkw: i32 = ul_size_kw(t, rows, el, bmin_k);
+            let xkw: i32 = ul_size_kw(t, rows, el, bmax_k);
+            let inner: i32 = bx_at(boxes, b, bf_inner());
+            let pin: i32 = bx_at(boxes, up, bf_inner());
+            let row: i32 = b * bm_stride();
+            if ((nkw != 0) || (xkw != 0)) && (((af_at(facts, b, af_flow()) == 1) || (bm_at(model, b, bm_float()) != 0)) && ((af_at(facts, b, af_replaced()) == 0) && (((inner == it_flow()) || (inner == it_flow_root())) && (((pin != it_flex()) && (pin != it_grid())) && (bm_ortho_mode(model, b) < 0))))) {
+                let h: i32 = crate::port::cells_at(model, row + bm_block_size());
+                let hp: i32 = bm_at(model, b, bm_block_pct());
+                let hadd: i32 = bm_at(model, b, bm_block_pct_add());
+                let xp: i32 = bm_at(model, b, bm_block_bound_pct() + 1);
+                let xv: i32 = bm_at(model, b, bm_max_block());
+                if (sz_is_auto(h) == 0) || (sz_is_auto(hp) == 0) {
+                    if (nkw != 0) && (xkw != 0) {
+                        crate::port::cells_set(model, row + bm_block_size(), sz_auto());
+                        bm_set_block_pct(model, b, sz_auto());
+                        bm_set_block_bound_pct(model, b, 0, sz_auto());
+                        bm_set_block_bound_pct(model, b, 1, sz_auto());
+                        bm_set_block_bounds(model, b, 0, sz_no_max());
+                    }
+                    if (nkw == 0) && (xkw != 0) {
+                        crate::port::cells_set(model, row + bm_block_size(), sz_auto());
+                        bm_set_block_pct(model, b, sz_auto());
+                        if sz_is_auto(hp) == 0 {
+                            bm_set_block_bound_pct(model, b, 1, hp);
+                            if hadd == 0 {
+                                td_cold_put(model, row, bm_max_block(), sz_no_max());
+                            } else {
+                                td_cold_put(model, row, bm_max_block(), hadd);
+                            }
+                        } else {
+                            td_cold_put(model, row, bm_max_block(), h);
+                        }
+                    }
+                    if (nkw != 0) && (xkw == 0) {
+                        let mut nomax: i32 = 0;
+                        if (sz_is_auto(xp) == 1) && (xv == sz_no_max()) {
+                            nomax = 1;
+                        }
+                        if (nomax == 1) || ((sz_is_auto(xp) == 1) && (sz_is_auto(hp) == 1)) {
+                            crate::port::cells_set(model, row + bm_block_size(), sz_auto());
+                            bm_set_block_pct(model, b, sz_auto());
+                            if sz_is_auto(hp) == 0 {
+                                bm_set_block_bound_pct(model, b, 0, hp);
+                                td_cold_put(model, row, bm_min_block(), hadd);
+                            } else if (nomax == 0) && (xv < h) {
+                                td_cold_put(model, row, bm_min_block(), xv);
+                            } else {
+                                td_cold_put(model, row, bm_min_block(), h);
+                            }
+                            td_cold_put(model, row, bm_max_block(), sz_no_max());
+                        }
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub(crate) fn lo_cell_pct_blocks(t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
@@ -2466,6 +2545,7 @@ pub fn lo_layout_facts_present(boxes: &mut crate::port::Cells, kids: &mut crate:
     lo_flip_roots(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     lo_table_dirs(t, rows, wmd, boxes, parents, facts, model);
     lo_cell_pct_blocks(t, rows, imgs, boxes, parents, facts, model);
+    lo_block_kw_clamps(t, rows, lens, wmd, boxes, parents, facts, model);
     // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
     // its column sets are. Each anonymous child of one -- every child
     // but a spanner is in a set -- takes its column cells and becomes

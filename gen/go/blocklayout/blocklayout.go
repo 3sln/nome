@@ -400,6 +400,21 @@ func BmKwInline(model *port.Cells, box int32) int32 {
 	return BmAt(model, box, BmSizeKw()) % 8
 }
 
+func BmFitLength(model *port.Cells, b int32, cb int32) int32 {
+	// D2070: box `b`'s `fit-content()` argument as a length of the
+	// `box-sizing` box: its length, or its percentage (kept as -1 - P,
+	// P in 64ths of a percent) of the containing block's inline size
+	// `cb` -- -1 where that is unknown (css-sizing-3 3.2: `fit-content`).
+	var arg int32 = BmAt(model, b, BmFitArg())
+	if arg >= 0 {
+		return arg
+	}
+	if cb < 0 {
+		return -1
+	}
+	return lu.LuScale(cb, -1-arg, 6400)
+}
+
 func BmMaxOf(model *port.Cells, box int32) int32 {
 	// The computed `max-inline-size`, or `sz-no-max` for a box the arena
 	// does not hold -- which is NOT what `bm-at` answers off its end,

@@ -867,7 +867,11 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
             want = thi + outer_edges;
         }
         if tkw == sz_kw_fit_arg() {
-            let mut targ: i32 = bm_at(model, grid, bm_fit_arg());
+            let mut targ: i32 = bm_fit_length(model, grid, cb);
+            // D2070: a percentage's of `cb`; unknown, `fit-content`'s max.
+            if targ < 0 {
+                targ = thi;
+            }
             if targ < tlo {
                 targ = tlo;
             }

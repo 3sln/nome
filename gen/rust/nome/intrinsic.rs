@@ -10,6 +10,7 @@ use crate::nome::flexmeasure::*;
 use crate::nome::layoutplans::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
+use crate::nome::multicol::*;
 use crate::nome::para::*;
 use crate::nome::running::*;
 use crate::nome::sizing::*;
@@ -301,6 +302,27 @@ pub(crate) fn in_beside(run: i32, c: i32, beside: i32) -> i32 {
     }
     return lu_max(c, lu_add(run, c));
 }
+pub fn in_mc_min(model: &mut crate::port::Cells, r#box: i32, wmin: i32) -> i32 {
+    // D2070 (css-multicol-1 3.4, css-sizing-3 5): A MULTI-COLUMN BOX'S OWN
+    // MIN-CONTENT SIZE from its content's, `wmin`: with a `column-width`
+    // the smaller of the two -- its columns may be that narrow, the content
+    // overflowing them -- and with only a `column-count` N that many
+    // columns of the content's and N - 1 gaps. A spanner's is its
+    // container's row, whose column sets are the multicol boxes (D1259),
+    // so it is not capped. WPT multicol-width-004: 80px, 150px, 210px, 250px.
+    let cw: i32 = bm_at(model, r#box, bm_mc_width());
+    let cc: i32 = bm_at(model, r#box, bm_mc_count());
+    if mu_is_multicol(cw, cc) == 0 {
+        return wmin;
+    }
+    if cw != mu_auto() {
+        return lu_min(cw, wmin);
+    }
+    if cc <= 1 {
+        return wmin;
+    }
+    return lu_add(cc * wmin, (cc - 1) * lu_max(0, bm_at(model, r#box, bm_mc_gap())));
+}
 pub(crate) fn in_inner_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // Min-content's fold: the largest of every counted child's outer
     // contribution. A float counts alongside the in-flow (D982) -- it
@@ -453,6 +475,14 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     if pa_context(boxes, kids, facts, r#box) == 1 {
         return in_at(intr, r#box, field);
     }
+    if mu_is_multicol(bm_at(model, r#box, bm_mc_width()), bm_at(model, r#box, bm_mc_count())) == 1 {
+        let cmin: i32 = in_inner_min(boxes, kids, facts, model, intr, r#box, in_min());
+        let wmin: i32 = in_mc_min(model, r#box, cmin);
+        if field == in_max() {
+            return lu_max(wmin, in_inner_max(boxes, kids, facts, model, intr, r#box, field));
+        }
+        return wmin;
+    }
     if field == in_max() {
         return in_inner_max(boxes, kids, facts, model, intr, r#box, field);
     }
@@ -475,7 +505,9 @@ pub fn in_atomic_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     if kw == sz_kw_max() {
         return in_inner(boxes, kids, facts, model, intr, r#box, in_max());
     }
-    if kw == sz_kw_fit_arg() {
+    // D2070: not `fit-content(P%)`, a cyclic percentage: its
+    // contribution is `fit-content`'s, the box's `auto` one (css-sizing-3 5.2.1).
+    if (kw == sz_kw_fit_arg()) && (bm_at(model, r#box, bm_fit_arg()) >= 0) {
         let lo: i32 = in_inner(boxes, kids, facts, model, intr, r#box, in_min());
         let hi: i32 = in_inner(boxes, kids, facts, model, intr, r#box, in_max());
         let mut arg: i32 = bm_at(model, r#box, bm_fit_arg());
@@ -714,6 +746,8 @@ pub(crate) fn in_fill_fold(boxes: &mut crate::port::Cells, kids: &mut crate::por
         c += 1;
     }
     wmax = lu_max(wmax, run);
+    wmin = in_mc_min(model, r#box, wmin);
+    wmax = lu_max(wmax, wmin);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
     return 0;
 }
@@ -960,11 +994,13 @@ pub(crate) fn in_ft_row(model: &mut crate::port::Cells, mut intr: &mut crate::po
     if crate::port::cells_at(fc, at + 5) > lu_limit() {
         return 0;
     }
-    let wmin: i32 = lu_max(0, crate::port::cells_at(fc, at + 4));
+    let fmin: i32 = lu_max(0, crate::port::cells_at(fc, at + 4));
+    let wmin: i32 = in_mc_min(model, r#box, fmin);
     let mut wmax: i32 = lu_max(0, crate::port::cells_at(fc, at + 3));
     if crate::port::cells_at(fc, at) == 1 {
         wmax = lu_max(wmax, lu_max(crate::port::cells_at(fc, at + 1), crate::port::cells_at(fc, at + 2)));
     }
+    wmax = lu_max(wmax, wmin);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
     return 1;
 }

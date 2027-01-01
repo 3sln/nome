@@ -83,7 +83,7 @@
                                       bm-inline-pct bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
-                                      bm-size-kw bm-fit-arg bm-kw-inline bm-is-border-box bm-border-box
+                                      bm-size-kw bm-fit-arg bm-fit-length bm-kw-inline bm-is-border-box bm-border-box
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build bl-flip bl-flip-start bl-flip-end
                                       bm-grid-w bm-float bl-line-count
@@ -117,7 +117,8 @@
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait fr-note-anchor
                                    fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed ff-grid-reach ff-strip-offset ff-strip-size fr-group-once]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
-            [nome.geom :refer [gm-width gm-height gm-x gm-y gm-inline-offset gm-block-offset]]
+            [nome.geom :refer [gm-width gm-height gm-x gm-y gm-inline-offset gm-block-offset
+                               gm-inline-size gm-block-size]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
@@ -3662,11 +3663,20 @@
     (if (== kw (sz-kw-min)) (return lo))
     (if (== kw (sz-kw-max)) (return hi))
     (if (== kw (sz-kw-fit-arg))
-      (let [^:mut ^I32 arg (bm-at model b (bm-fit-arg))]
-        (if (== (bm-is-border-box model b) 1)
-          (set arg (- arg (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
-                             (lu-clamp (bm-at model b (bm-edges-inline-end)))))))
-        (set room arg)))
+      (let [^:mut ^I32 cb -1]
+        (comment "D2070: the containing block is the stretch-fit size with the")
+        (comment "box's margins and edges back on (`bl-content-inline` took them off).")
+        (if (>= avail 0)
+          (set cb (+ avail (+ (+ (bl-margin (bm-at model b (bm-margin-inline-start)))
+                                 (bl-margin (bm-at model b (bm-margin-inline-end))))
+                              (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                                 (lu-clamp (bm-at model b (bm-edges-inline-end))))))))
+        (let [^:mut ^I32 arg (bm-fit-length model b cb)]
+          (if (< arg 0) (return hi))
+          (if (== (bm-is-border-box model b) 1)
+            (set arg (- arg (+ (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                               (lu-clamp (bm-at model b (bm-edges-inline-end)))))))
+          (set room arg))))
     (if (< room 0)
       (if (== kw (sz-kw-fit-arg)) (set room 0) (return hi)))
     (if (> lo room) (set room lo))
@@ -6952,19 +6962,37 @@
                             ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para ^I32 pp
                             ^I32 ppage ^I32 pby ^I32 pbfc ^Cells ix ^:mut ^Cells out]
   (comment "`rd-para-bands-at` with placement `pp` read on page `ppage` at")
-  (comment "block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).")
+  (comment "physical y `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).")
+  (comment "")
+  (comment "D2068: THE ROWS ARE IN THE PARAGRAPH'S OWN FRAME, its flow mode")
+  (comment "(`ff-flow`, the mode its lines are broken and set in), not the")
+  (comment "page's. A placement is a physical point (D931), so the paragraph's")
+  (comment "and each float's border boxes are physical rectangles, and a float's")
+  (comment "offset in the paragraph is read back into that mode from line-left")
+  (comment "(`gm-inline-offset`, `gm-block-offset`, `wm-ltr` as `rd-place-descend`")
+  (comment "placed it), its sizes along the paragraph's axes. In a horizontal")
+  (comment "paragraph that is x and y as before; in a vertical one (a vertical")
+  (comment "page's, or a `vertical-rl` orthogonal flow root's on a horizontal")
+  (comment "page, css-writing-modes-4 7.3) the inline offset is down the page and")
+  (comment "the block offset from the right: the rows had been the float's")
+  (comment "physical x and y read as inline and block, so its lines ran over it.")
   (let [^I32 pfrag (rd-fp-at placed pp (rd-fp-frag))
         ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
+        ^I32 lmode (fr-at frags pfrag (ff-flow))
+        ^I32 pmode (fr-at frags pfrag (ff-mode))
+        ^I32 pw (gm-width (fr-at frags pfrag (ff-inline-size))
+                          (fr-at frags pfrag (ff-block-size)) pmode)
+        ^I32 ph (gm-height (fr-at frags pfrag (ff-inline-size))
+                           (fr-at frags pfrag (ff-block-size)) pmode)
         ^I32 eb (bm-at model para (bm-edges-block-start))
-        ^I32 pcx (+ (+ pbx (rd-para-line-left facts model para))
-                      (rd-lw-inline windows pp))
-        ^I32 pcy (+ (+ pby (rd-lw-at windows pp (rd-lw-shift))) eb)
+        ^I32 pcx (+ (rd-para-line-left facts model para) (rd-lw-inline windows pp))
+        ^I32 pcy (+ (rd-lw-at windows pp (rd-lw-shift)) eb)
         ^I32 pwidth (rd-lw-width windows pp
-                     (- (fr-at frags pfrag (ff-inline-size))
+                     (- (gm-inline-size pw ph lmode)
                         (+ (bm-at model para (bm-edges-inline-start))
                            (bm-at model para (bm-edges-inline-end)))))
         ^I32 windowed (rd-lw-at windows pp (rd-lw-to))
-        ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
+        ^I32 pheight (- (gm-block-size pw ph lmode)
                         (+ eb (bm-at model para (bm-edges-block-end))))
         ^I32 fhi (rd-bix-floats-hi ix ppage)
         ^:mut ^I32 fm (rd-bix-floats-lo ix ppage)]
@@ -6979,9 +7007,16 @@
               (let [^I32 fp fp0]
                 (if (>= fp 0)
                   (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
-                    (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
-                          ^I32 fby (rd-fp-at placed fp (rd-fp-block))
-                          ^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
+                    (let [^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
+                          ^I32 fmode (fr-at frags ffrag (ff-mode))
+                          ^I32 fpw (gm-width (fr-at frags ffrag (ff-inline-size))
+                                             (fr-at frags ffrag (ff-block-size)) fmode)
+                          ^I32 fph (gm-height (fr-at frags ffrag (ff-inline-size))
+                                              (fr-at frags ffrag (ff-block-size)) fmode)
+                          ^I32 fdx (- (rd-fp-at placed fp (rd-fp-inline)) pbx)
+                          ^I32 fdy (- (rd-fp-at placed fp (rd-fp-block)) pby)
+                          ^I32 fbx (- (gm-inline-offset fdx fdy lmode (wm-ltr) pw ph fpw fph) pcx)
+                          ^I32 fby (- (gm-block-offset fdx fdy lmode (wm-ltr) pw ph fpw fph) pcy)
                           ^I32 side (rd-float-side boxes ix facts model f)
                           ^I32 mis (bl-margin (bm-at model f
                                                      (bm-margin-inline-start)))
@@ -6991,20 +7026,20 @@
                                                      (bm-margin-block-start)))
                           ^I32 mbe (bl-margin (bm-at model f
                                                      (bm-margin-block-end)))
-                          ^I32 fw (fr-at frags ffrag (ff-inline-size))
-                          ^I32 fh (fr-at frags ffrag (ff-block-size))
-                          ^I32 is (- (- fbx mis) pcx)
-                          ^I32 ie (- (+ (+ fbx fw) mie) pcx)
-                          ^:mut ^I32 bs (- (- fby mbs) pcy)
-                          ^:mut ^I32 be (- (+ (+ fby fh) mbe) pcy)
+                          ^I32 fw (gm-inline-size fpw fph lmode)
+                          ^I32 fh (gm-block-size fpw fph lmode)
+                          ^I32 is (- fbx mis)
+                          ^I32 ie (+ (+ fbx fw) mie)
+                          ^:mut ^I32 bs (- fby mbs)
+                          ^:mut ^I32 be (+ (+ fby fh) mbe)
                           ^:mut ^I32 keep 0]
                       ;; The shape includes both margins once, but the
                       ;; placement owns only its untruncated edges.
                       (if (< (fr-at frags ffrag (ff-strip-size)) -1)
                         (do (if (> (fr-at frags ffrag (ff-strip-offset)) 0)
-                              (set bs (- fby pcy)))
+                              (set bs fby))
                             (if (>= (fr-at frags ffrag (ff-break)) 0)
-                              (set be (- (+ fby fh) pcy)))))
+                              (set be (+ fby fh)))))
                       (if (!= bs be)
                         (if (> ie 0)
                           (if (< is pwidth)
@@ -7030,8 +7065,13 @@
                             (if (>= bs be)
                               (set keep 0)))))
                       (if (== keep 1)
-                        (let [^I32 shaped (ex-rec-find-ix shapes shix f)
+                        (let [^:mut ^I32 shaped (ex-rec-find-ix shapes shix f)
                               ^I32 sord (ex-rec-ord-ix shapes shix f)]
+                          (comment "D2068: NOT YET a shape in a vertical paragraph: the")
+                          (comment "strips read the shape's physical geometry as if its")
+                          (comment "inline axis were x (`rd-shape-strips`), so there the")
+                          (comment "float area is its margin box, as `shape-outside: none`'s.")
+                          (if (== (wm-vertical lmode) 1) (set shaped -1))
                           (if (< shaped 0)
                             (do (cells-push out para)
                                 (cells-push out side)
@@ -7040,7 +7080,7 @@
                                 (cells-push out bs)
                                 (cells-push out be))
                             (let [^I32 tag (fr-at frags ffrag (ff-strip-size))
-                                  ^:mut ^I32 origin (- fby pcy)
+                                  ^:mut ^I32 origin fby
                                   ^:mut ^I32 whole fh
                                   ^:mut ^I32 shift 0
                                   ^:mut ^I32 first bs ^:mut ^I32 last be]
@@ -7058,7 +7098,7 @@
                                           (set last (- be shift))))))
                               (rd-strips-memo shapes shix sord shaped model facts f para
                                                side is ie (- origin mbs) (+ (+ origin whole) mbe)
-                                               first last (- fbx pcx) origin fw whole pwidth
+                                               first last fbx origin fw whole pwidth
                                                shift (- bs shift) (- be shift) out))))))))))))
           (set fm (+ fm 1))))
     (return 0)))
