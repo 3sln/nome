@@ -2677,6 +2677,17 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 					depth = -1
 				}
 			}
+			// D2081 (fuzz seed 132295): and the unit before it, the next
+			// window's carried predecessor, is in flow. A floated one is no
+			// class A break's sibling: the next window, laid out from it,
+			// starts its units with no in-flow box before the edge's, so a
+			// forced break there (a `page` change) is no break and its unit
+			// lands on the float's page, short of the token.
+			if (depth == 0) && (u > 0) {
+				if blocklayout.BmAt(model, port.CellsAt(ub, u-1), blocklayout.BmFloat()) != 0 {
+					depth = -1
+				}
+			}
 			// EW7 (c) (D1908): a float the page before left live is no
 			// window's to start without, so an edge is one only where
 			// none is; a page with one is cut inside (2), replayed from an

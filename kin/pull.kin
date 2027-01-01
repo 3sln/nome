@@ -16,7 +16,7 @@
            [nome.fragment :refer [fr-complete fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait]]
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max
                                      bl-token-at bl-consumed-at bl-line-count bl-split-base
-                                     bl-forced bl-break-at]]
+                                     bl-forced bl-break-at bm-at bm-float]]
            [nome.eagerwin :refer [ew-page-weight ew-admits ew-over]]
            [nome.limits :refer [lk-pages]]
            [nome.settings :refer [sk-of sk-eager-window-pages]]
@@ -1899,6 +1899,14 @@
               (comment "no cut takes its later pages (`tall-clipped-box`).")
               (if (and (== depth 0) (>= u 0))
                 (if (!= (cells-at state (cells-at ub u)) p) (set depth -1)))
+              (comment "D2081 (fuzz seed 132295): and the unit before it, the next")
+              (comment "window's carried predecessor, is in flow. A floated one is no")
+              (comment "class A break's sibling: the next window, laid out from it,")
+              (comment "starts its units with no in-flow box before the edge's, so a")
+              (comment "forced break there (a `page` change) is no break and its unit")
+              (comment "lands on the float's page, short of the token.")
+              (if (and (== depth 0) (> u 0))
+                (if (!= (bm-at model (cells-at ub (- u 1)) (bm-float)) 0) (set depth -1)))
               (comment "EW7 (c) (D1908): a float the page before left live is no")
               (comment "window's to start without, so an edge is one only where")
               (comment "none is; a page with one is cut inside (2), replayed from an")

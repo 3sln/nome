@@ -850,6 +850,33 @@ pub(crate) fn tp_hyphen_insert(reg: &[u8], font: &[u8], alt: i32, before: i32, a
     }
     return 1;
 }
+pub(crate) fn tp_hyphen_pair(mut uni: &mut crate::port::Cells, puni: &mut crate::port::Cells, hflags: &mut crate::port::Cells, hglyph: i32, pface: i32, faces: &[&[u8]]) -> i32 {
+    if (hglyph < 0) || (pface < 0) {
+        return 0;
+    }
+    let mut l: i32 = 0;
+    let mut broken: i32 = 0;
+    while (l < crate::port::cells_len(hflags)) && (broken == 0) {
+        if crate::port::cells_at(hflags, l) == 1 {
+            broken = 1;
+        }
+        l += 1;
+    }
+    if broken == 0 {
+        return 0;
+    }
+    let key: i32 = hglyph + ((pface + 1) * sh_face_unit());
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(puni) {
+        if crate::port::cells_at(puni, i) == key {
+            return 0;
+        }
+        i += 2;
+    }
+    crate::port::cells_push(uni, key);
+    crate::port::cells_push(uni, pa_hyphen_source((faces)[(pface) as usize], hglyph));
+    return 1;
+}
 pub(crate) fn tp_hyphen_share_mark(reg: &[u8], memo: &mut crate::port::Cells, faces: &[&[u8]], t: &[u8], rows: &mut crate::port::Cells, element: i32, owner: i32, face: i32, point_size: i32, script: i32, dir: i32, alt: i32, before: i32, mut glyphs: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut advances: &mut crate::port::Cells, mut last: &mut crate::port::Cells) -> i32 {
     if (alt < 0) && (crate::port::cells_len(last) == 5) {
         if (crate::port::cells_at(last, 0) == owner) && (crate::port::cells_at(last, 1) == face) {
@@ -4028,6 +4055,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let puni: &mut crate::port::Cells = &mut crate::port::Cells::new();
     pa_unicode_faced(cps, buf, puni);
     crate::port::cells_append(uni, puni, 0, crate::port::cells_len(puni));
+    tp_hyphen_pair(uni, puni, hflags, hglyph, pface, faces);
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut colour: i32 = 0;
     let mut has_colour: i32 = pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, el, us_color());

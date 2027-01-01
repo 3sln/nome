@@ -829,6 +829,32 @@
         (do (cells-push chars (cells-at made m)) (set m (+ m 1))))))
   (return 1))
 
+;; D2081 (fuzz seed 132970): A HYPHEN THE BREAK INSERTS IS NAMED TOO. The
+;; shaped buffer holds no glyph for it, so `pa-unicode-faced` gave it no pair,
+;; and a paragraph drew it plain only where some other pair named its glyph as
+;; its character (`tp-plain-mark`): a literal hyphen, or a margin box's. A
+;; margin box's pairs are its window's alone (the held pages', D1902, its last
+;; window's), so a write window drew under ActualText the hyphen the whole
+;; render drew plain, and `ef-plain-note`, noting the glyphs its pairs name,
+;; never saw it. With its own pair in the paragraph's table every render reads
+;; it as the body's; a paragraph whose lines break at no inserted hyphen, or
+;; whose table already names the glyph, adds none.
+(defn ^I32 tp-hyphen-pair [^:mut ^Cells uni ^Cells puni ^Cells hflags ^I32 hglyph ^I32 pface
+                           ^Blobs faces]
+  (if (or (< hglyph 0) (< pface 0)) (return 0))
+  (let [^:mut ^I32 l 0 ^:mut ^I32 broken 0]
+    (while (and (< l (cells-len hflags)) (== broken 0))
+      (do (if (== (cells-at hflags l) 1) (set broken 1))
+          (set l (+ l 1))))
+    (if (== broken 0) (return 0))
+    (let [^I32 key (+ hglyph (* (+ pface 1) (sh-face-unit))) ^:mut ^I32 i 0]
+      (while (< i (cells-len puni))
+        (do (if (== (cells-at puni i) key) (return 0))
+            (set i (+ i 2))))
+      (cells-push uni key)
+      (cells-push uni (pa-hyphen-source (blobs-at faces pface) hglyph))
+      (return 1))))
+
 (defn ^I32 tp-hyphen-share-mark [^Blob reg ^Cells memo ^Blobs faces
                                  ^Blob t ^Cells rows ^I32 element ^I32 owner
                                  ^I32 face ^I32 point-size ^I32 script ^I32 dir
@@ -3606,7 +3632,8 @@
     (comment "no earlier paragraph named (`tp-uni-settle`), the table as before.")
     (let [^Cells puni (new-cells)]
       (pa-unicode-faced cps buf puni)
-      (cells-append uni puni 0 (cells-len puni)))
+      (cells-append uni puni 0 (cells-len puni))
+      (tp-hyphen-pair uni puni hflags hglyph pface faces))
     (let [^Cells col (new-cells) ^:mut ^I32 colour 0
           ^:mut ^I32 has-colour (pf-colour t rows (new-cells) (new-cells) (new-cells)
                                         (new-cells) (new-cells) col el (us-color))]

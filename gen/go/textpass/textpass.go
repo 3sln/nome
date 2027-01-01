@@ -890,6 +890,36 @@ func tpHyphenInsert(reg []byte, font []byte, alt int32, before int32, authored i
 	return 1
 }
 
+func tpHyphenPair(uni *port.Cells, puni *port.Cells, hflags *port.Cells, hglyph int32, pface int32, faces [][]byte) int32 {
+	puniV := puni.V
+	hflagsV := hflags.V
+	if (hglyph < 0) || (pface < 0) {
+		return 0
+	}
+	var l int32 = 0
+	var broken int32 = 0
+	for (l < int32(len(hflagsV))) && (broken == 0) {
+		if hflagsV[l] == 1 {
+			broken = 1
+		}
+		l += 1
+	}
+	if broken == 0 {
+		return 0
+	}
+	var key int32 = hglyph + ((pface + 1) * shape.ShFaceUnit())
+	var i int32 = 0
+	for i < int32(len(puniV)) {
+		if puniV[i] == key {
+			return 0
+		}
+		i += 2
+	}
+	port.CellsPush(uni, key)
+	port.CellsPush(uni, para.PaHyphenSource((faces)[pface], hglyph))
+	return 1
+}
+
 func tpHyphenShareMark(reg []byte, memo *port.Cells, faces [][]byte, t []byte, rows *port.Cells, element int32, owner int32, face int32, pointSize int32, script int32, dir int32, alt int32, before int32, glyphs *port.Cells, marks *port.Cells, advances *port.Cells, last *port.Cells) int32 {
 	if (alt < 0) && (port.CellsLen(last) == 5) {
 		if (port.CellsAt(last, 0) == owner) && (port.CellsAt(last, 1) == face) {
@@ -4253,6 +4283,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var puni *port.Cells = port.NewCells()
 	para.PaUnicodeFaced(cps, buf, puni)
 	port.CellsAppend(uni, puni, 0, port.CellsLen(puni))
+	tpHyphenPair(uni, puni, hflags, hglyph, pface, faces)
 	var col *port.Cells = port.NewCells()
 	var colour int32 = 0
 	var hasColour int32 = paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsColor())

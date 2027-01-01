@@ -791,6 +791,33 @@ final class Textpass {
         }
         return 1;
     }
+    public static int tpHyphenPair(Port.Cells uni, Port.Cells puni, Port.Cells hflags, int hglyph, int pface, byte[][] faces) {
+        if ((hglyph < 0) || (pface < 0)) {
+            return 0;
+        }
+        int l = 0;
+        int broken = 0;
+        while ((l < Port.cellsLen(hflags)) && (broken == 0)) {
+            if (Port.cellsAt(hflags, l) == 1) {
+                broken = 1;
+            }
+            l += 1;
+        }
+        if (broken == 0) {
+            return 0;
+        }
+        int key = hglyph + ((pface + 1) * Shape.shFaceUnit());
+        int i = 0;
+        while (i < Port.cellsLen(puni)) {
+            if (Port.cellsAt(puni, i) == key) {
+                return 0;
+            }
+            i += 2;
+        }
+        Port.cellsPush(uni, key);
+        Port.cellsPush(uni, Para.paHyphenSource((faces)[pface], hglyph));
+        return 1;
+    }
     public static int tpHyphenShareMark(byte[] reg, Port.Cells memo, byte[][] faces, byte[] t, Port.Cells rows, int element, int owner, int face, int pointSize, int script, int dir, int alt, int before, Port.Cells glyphs, Port.Cells marks, Port.Cells advances, Port.Cells last) {
         if ((alt < 0) && (Port.cellsLen(last) == 5)) {
             if ((Port.cellsAt(last, 0) == owner) && (Port.cellsAt(last, 1) == face)) {
@@ -3969,6 +3996,7 @@ final class Textpass {
         Port.Cells puni = Port.newCells();
         Para.paUnicodeFaced(cps, buf, puni);
         Port.cellsAppend(uni, puni, 0, Port.cellsLen(puni));
+        tpHyphenPair(uni, puni, hflags, hglyph, pface, faces);
         Port.Cells col = Port.newCells();
         int colour = 0;
         int hasColour = Paintfill.pfColour(t, rows, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), col, el, Usedtext.usColor());
