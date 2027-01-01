@@ -715,3 +715,4 @@ The property table and curated status above govern the rendering claim.
 | `block-ellipsis` | `no-ellipsis`, `auto`, `ellipsis` |
 | `ew-word` | `none`, `left`, `right`, `inline-start`, `inline-end`, `footnote`, `page`, `column`, `auto`, `normal`, `visible`, `recto`, `verso`, `absolute`, `fixed`, `relative`, `sticky` |
 | `ew-call` | `running`, `counter`, `counters`, `target-counter`, `target-text`, `pages` |
+| `size-keyword` | `min-content`, `max-content`, `fit-content` |

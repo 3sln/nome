@@ -11061,3 +11061,192 @@ on the frame path. Local: `bb unit` (1,965 laws a language), `bb limits`,
 ### 73.6 Left
 
 - (ao) 131083's next cut (73.3), a `repro` row.
+
+## 74. The sizing leftovers: keyword clamps past in-flow blocks, `fit-content(calc(P% + L))`, a multicol's max-content width, §69's M9 (D2077-D2079)
+
+§71.5 and §72.7 left five things. Every row below compares a form against
+an equivalent explicit one (the same box with the size the keyword or the
+calc comes to written out, or with `auto`), not a pinned number.
+
+### 74.1 Keyword clamps where `auto` is not the content's height (D2077)
+
+D2069's `lo-block-kw-clamps` rewrites `max-height: min-content` as
+`auto` with `max-height: H` and so on, which holds only where a box's
+`auto` height is its content's. A flex or grid item's `auto` is its line's
+or area's stretch; an absolutely positioned box's is 10.6.4's leftover; a
+table's height is a minimum. So for those (and for a minimum keyword beside
+a percentage height and a length maximum, where there is no length to
+compare when the facts are filled) layoutfill writes flags
+(`bm-block-kw`: 1 a minimum keyword, 2 a maximum one) and layout applies
+css-sizing-3 3.2 itself with C, the box's content block size:
+
+- `bl-block-size` ends with max(MIN, min(MAX, H)) with C in place of the
+  keyword bound. C is the raw content size asked past a definite height
+  (`bl-block-size-raw` with `escaping` -1) less the block edges, and at
+  least the text pass's line total (`bm-kw-content`, C + 1, written by
+  `tp` after `ar-record-content`; a paragraph's lines are not children).
+- A flex row item's stretch: `ca-item-cross` had been passed `ca-none` for
+  both bounds, so a stretched item ignored `max-height: 30px` too
+  (css-flexbox-1 9.4 step 11; main drew it 100px in a 100px line).
+  `bl-flex-cross-bound` gives the outer bound, a keyword's the item's
+  content cross size.
+- A column item (`bl-col-item`): the keyword bound is the item's content
+  main size (`bl-col-content`) for the hypothetical main size and the
+  flexed clamps, in place of the automatic minimum.
+- A grid item (`bl-grid-clamp` takes `have`, the content size as first
+  laid out): the stretch to the area and an explicit height are clamped.
+- An absolute box (`rd-fx-kw-block`): the height 10.6.4 places it by, so
+  `bottom: 0; height: 100px; max-height: min-content` sits on its content.
+- A table or cell: a maximum keyword is `auto` with no maximum (the
+  content is a floor anyway), a minimum one nought.
+
+In the inline axis a TABLE'S `min-width`/`max-width` had drawn its box but
+laid its columns out at the unclamped width (main: `min-width: 200px` on a
+table of two words, columns 92px wide in a 200px box). `tl-bound-width`
+holds the table's used width to its `max-width` and raises it to its
+`min-width` before the columns are laid out (css-tables-3 3.9.3), a
+keyword bound being the columns' min-content or max-content width and
+`fit-content` the `auto` one; a keyword-bound table's own intrinsic row is
+`tl-intrinsic`'s (its `width` had been its row). Fixed layout still needs an
+authored `width`.
+
+### 74.2 `fit-content(calc(P% + L))` and an absolute box's `fit-content(P%)` (D2078)
+
+`ul-fit-split` splits a `calc()` argument that is a percentage plus a
+length into `bm-fit-arg` -1 - P and `bm-fit-add` L; `bm-fit-length` adds
+L after the percentage, never below nought. Anything else with a
+percentage stays `fit-content`. An absolutely positioned box's
+`fit-content(P%)` had been `max-content`'s where its stretch-fit size was
+unknown: `rd-abs-widths` now gives a keyword width its containing block's
+width less margins and edges as the available size, and at its static
+position (both insets `auto`) writes the clamped size too, so P% is of the
+positioned ancestor's padding box, not of the parent's width (a 300px
+containing block through a 100px parent: 150px for 50%).
+
+### 74.3 A multicol's max-content width (D2079)
+
+css-multicol-1 3.4's pseudo-algorithm, read backwards (Blink's rule): the
+narrowest width at which every column takes its content unwrapped is N
+columns, each max(`column-width`, the content's max-content width), and
+N - 1 gaps, N the count or 1 where it is `auto`; at least the min-content
+size (D2070). `in-mc-max` at `in-inner`, `in-fill-fold`'s end and
+`in-ft-row`. Main gave a `column-count: 2` float of two 40px words 92px
+(its content's); now 194px (2 x 92 + 10), against `width: 194px`.
+
+### 74.4 §69's M9 (`in-own-said` reads the written size)
+
+Hunting a form for it found two bugs, both fixed in D2079:
+
+- A KEYWORD BOX'S SUBTREE WAS WALKED AT ITS `auto` WIDTH.
+  `rd-shrink-inline-blocks` walks the content widths (`bl-content-inline`)
+  once, before any keyword size is written, so a `fit-content` inline-block
+  in a `width: min-content` block was shrunk into the block's stretch: the
+  block 40px, the inline-block 92px on one line past it. It now walks a
+  keyword box's subtree again from its own containing width once its size
+  is written (`bl-content-inline-cache` keeps each box's).
+- A KEYWORD CHILD'S CONTRIBUTION WAS ITS FIELD'S ROW. A float holding a
+  `width: min-content` block of two words was 92px wide (the block's
+  max-content row) with the block 40px inside it: css-sizing-3 5.2 makes a
+  keyword box's contribution its keyword's size for both.
+  `in-kw-row` (the rows the folds read) and `in-atomic-inner` (the
+  recursive folds) give it, as the paragraph measure already did for
+  atomics (§69.1).
+
+Before these fixes the mutant told the trees apart on the forms that
+found them (a probe on the generated Go: the inline-block's block 40px,
+the mutant's 92px). On the final tree it survives every form tried (38
+probes, the Go arm with and without the mutant: keyword boxes in
+floats, flex items, grid items, table cells and shrinking inline-block
+chains, a `fit-content` box whose container changes between passes), and
+it is equivalent as far as the pipeline goes: a parent's fold reads a
+written keyword box's cell, not its row (`in-contrib`, D1867), in both;
+the box's own row is read only as the `fit-content` clamp of
+`rd-shrink-inline-blocks`, and the written `fit-content` size is already
+that clamp at the same available width, which each pass's walk gives again
+from the root before the clamp is read. A form would need a `fit-content`
+box whose available width grows between passes after it was written below
+its max-content size; no such form was found.
+
+### 74.5 Rows, mutants
+
+119 engine rows: D2077 99 (19 block-axis forms for each of `min-content`,
+`max-content`, `fit-content` and `fit-content(20px)` -- flex row item over
+a length and over a line, stretched, column, grid, table, cell, absolute by
+height, by insets and at the bottom, minimums, percentage heights -- 4
+stretch and control rows, 19 inline-axis table, flex, grid and absolute
+rows), D2078 10, D2079 10; and D2069's flex-item control, which had pinned
+the item keeping its written height, now a row that it is its content's.
+On main (run 53132032782, main's tree with these rows) 68, 8 and 8 of them
+fail, and the D2069 row.
+
+Each mutant in the kin source, re-emitted, the rows' filter run remotely:
+
+| Mutant | Run | Verdict |
+|---|---|---|
+| M1 `bl-block-size`'s keyword clamp never applied | 53124542124 | RED, 40 of 99 |
+| M2 the stretch's keyword maximum dropped | 53124713337 | RED, 4 |
+| M2b the stretch's length maximum dropped | 53132670147 | RED, 6 |
+| M3 `bl-col-item`'s keyword clamps never applied | 53124780917 | RED, 8 |
+| M4 `bl-grid-clamp`'s keyword maximum dropped | 53124812688 | RED, 4 |
+| M5 a table's maximum keyword not rewritten | 53124850403 | RED, 8 |
+| M6 `rd-fx-kw-block` always the clamped height | 53126536963 | RED, 4 |
+| M7 the text pass records no `bm-kw-content` | 53126568207 | RED, 4 |
+| M8 a minimum keyword beside a percentage and a length max not flagged | 53126602530 | RED, 8 |
+| M9a a table's `min-width` ignored in `tl-bound-width` | 53135102322 | RED, 2 |
+| M9c a table's `max-width` ignored | 53135133025 | RED, 2 |
+| M9b an `auto` table never takes a bound | 53126669117 | RED, 4 |
+| M10 a keyword-bound table's row its `width` (not `tl-intrinsic`) | 53128764374 | RED, 4 |
+| M11 `bm-fit-add` ignored | 53128795821 | RED, 6 of 10 |
+| M12 an absolute box's keyword width given no available size | 53135166284 | RED, 5 |
+| M13 no write at the static position | 53128864347 | RED, 1 |
+| M18 `ul-eval-slot` does not evaluate a calc argument | 53131173753 | RED, 5 |
+| M14 `in-mc-max` off | 53132705614 | RED, 5 of 10 |
+| M15 `in-mc-max` without `column-width` | 53131064803 | RED, 2 |
+| M16 `in-mc-max` without `column-count` | 53131098175 | RED, 4 |
+| M17 a keyword box's subtree not walked again | 53131135014 | RED, 3 |
+| M20 `in-kw-row` reads the field's row | 53132741621 | RED, 2 |
+| M21 `in-inner-min`'s fold through `in-inner`, not `in-atomic-inner` | 53132780317 | survives |
+| M19 = §69's M9, `in-own-said` reads the written size | 53131213137 | survives (360 D20xx rows) |
+
+M1-M8, M9b, M10, M11 and M13 ran on the first form of the code (before
+§74.4's fixes; their code and rows are unchanged since), the rest on the
+fixes. M21 is equivalent by the loop: `in-inner`'s recursive
+folds serve a keyword box's own measure, and a child whose keyword size
+the first pass got wrong there is read at its written size from the next
+pass on (`in-contrib`), which is what the 38 probes show; the change
+stays, as the rule the row folds (`in-kw-row`) follow. M19: 74.4.
+
+The first form of `tl-bound-width` also read a keyword bound itself; its
+mutant (the keyword ignored) survived because `rd-kw-bounds` has written a
+keyword bound as a length before tables are laid out, so that branch was
+dead and is gone.
+
+### 74.6 Gates, inventory
+
+Run 53131356267 on the code commit (ce5852f94, on main 1f5f38e88): engine
+(8,409 of 8,409), unit, identity, limits, gridplace, gridtrack, gridline,
+gridgap, subgrid, flexline, flexcross, flexmain, tables, automin, multicol,
+positioned, absolute, driver, harnesses, the eight `eagerwin --loop`
+groups, `--fuzz` (150 seeds, 0 failures), `bb ci reach`'s bg-stream,
+bglazy, cascade, computed and shape, and fragassert, driverboxtree,
+driverrows, linebox, floats, check: PASS. Inventory
+(data/d2077/inventory-summary.json): 1,916 inputs, 1 changed, the four
+hosts agree. The change is test/flex/css-flexbox-1.html's overview
+example, a `display: table` with `min-width: 672px` and two 300px cells:
+main drew the table 672px wide but laid its columns out at their own
+width (cells 320px and 279px, the rest empty); now the columns fill the
+672px (332px and 315px), so "This is the best computer money can buy, if"
+and "Only capable of printing ASCII art." take one line fewer each (74.1's
+table bound; rendered on both trees' generated Go, the cells' fills as
+above). Local: `bb unit` (1,965 laws a language), `bb limits`, `bb
+api-diff`, `bb eagerwin`: exit 0, no `FAIL`.
+
+### 74.7 Left
+
+- M19 (§69's M9) and M21 survive, argued equivalent (74.4, 74.5).
+- A flex or grid container's own block-axis keyword clamp stays nought or
+  `none` (its `auto` is its lines' or tracks'; not asked here).
+- An orthogonal multicol root's max-content size is 7.3.2's as before.
+- Fixed table layout needs an authored `width`: a `min-width` alone gives
+  an `auto` table its bound but not fixed layout (CSS 2.1 17.5.2.1 asks for
+  a `width` that is not `auto`).

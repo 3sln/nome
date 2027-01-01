@@ -6836,21 +6836,55 @@ smaller of 100px and the content's height and `height: 10px; min-height:
 max-content` the larger (`lo-block-kw-clamps` writes each as the equivalent
 `auto` size with the written height for the other clamp: a maximum keyword
 as `max-height: H`, a minimum one as `min-height: min(M, H)` with no
-maximum, both as no clamp). For an in-flow block or atomic inline and a
-float only -- not a replaced element, a table box, a flex or grid item, an
-orthogonal root or an out-of-flow box, whose `auto` is not its content's
-height; a minimum keyword beside a percentage and a length maximum stays
-nought. `fit-content(P%)` is `fit-content(L)` with L P% of the containing
+maximum, both as no clamp) for an in-flow block or atomic inline and a
+float. Where `auto` is not the content's height -- a flex or grid item, an
+out-of-flow block container -- and for a minimum keyword beside a
+percentage height and a length maximum (no length to compare when the
+facts are filled), the keyword is layout's (D2077, `bm-block-kw`): the
+box's content block size C (10.6.3's rule over its children, a paragraph's
+line total) is the clamp, used max(MIN, min(MAX, H)) with C for the
+keyword's MIN or MAX -- a flex row item's hypothetical cross size and its
+stretch, a column item's hypothetical main size and flexed clamps (in place
+of the automatic minimum), a grid item's size and its stretch to its area,
+an absolutely positioned box's height, and the height 10.6.4 places it by
+(`bottom: 0; height: 100px; max-height: min-content` sits on its content).
+A TABLE'S OR A CELL'S height is a minimum (CSS 2.1 17.5.3), so its used
+size is max(C, clamp(H)): a maximum keyword is `auto` with no maximum, a
+minimum one nought. Not a replaced element's (its natural size) nor an
+orthogonal root's; a flex or grid container's own keyword clamp stays
+nought or `none`. A STRETCHED FLEX ITEM is its line's cross size clamped by
+its `min-height` and `max-height` (css-flexbox-1 9.4 step 11; D2077: they
+were not applied). A TABLE'S `min-width` AND `max-width` (CSS 2.1 17.5.2,
+css-tables-3 3.9.3) hold its columns' width, not only its box's: the
+table's width held to `max-width` and raised to `min-width`, an `auto` one
+whose fit (its max-content width within the room, at least its min-content)
+a bound moves taking that bound; a keyword bound is the table's columns'
+min-content or max-content width (its own intrinsic row is that measure
+then, not its `width`), `fit-content` its `auto` width (`tl-bound-width`).
+`fit-content(P%)` is `fit-content(L)` with L P% of the containing
 block's inline size (D2070; the stretch-fit size with the box's margins and
-edges back on, `bm-fit-length`), where that is known (else `max-content`'s),
-and in its contributions a cyclic percentage (`fit-content`'s, css-sizing-3
-5.2.1); a `calc()` argument
-with a percentage is `fit-content`; a bound's `fit-content()` is
-`fit-content`. A MULTI-COLUMN BOX'S MIN-CONTENT SIZE (D2070, css-multicol-1
-3.4) is the smaller of its `column-width` and its content's, or under only
-`column-count: N` N times its content's and N - 1 gaps (`in-mc-min`), its
-max-content size at least that; a container with spanners folds its column
-sets' and its spanners' rows (D1259), so a spanner is not capped. They had been lengths of nought: `width: min-content` took no
+edges back on, `bm-fit-length`), and in its contributions a cyclic
+percentage (`fit-content`'s, css-sizing-3 5.2.1); `fit-content(calc(P% +
+L))` the same with L added (D2078, `bm-fit-add`, never below nought). An
+absolutely positioned box's is of its containing block (the positioned
+ancestor's padding box, beside an inset and at its static position alike).
+A `calc()` argument that is no percentage plus a length is `fit-content`; a
+bound's `fit-content()` is `fit-content`. A MULTI-COLUMN BOX'S MIN-CONTENT
+SIZE (D2070, css-multicol-1 3.4) is the smaller of its `column-width` and
+its content's, or under only `column-count: N` N times its content's and N
+- 1 gaps (`in-mc-min`); ITS MAX-CONTENT SIZE (D2079, css-multicol-1 3.4's
+pseudo-algorithm read backwards: the width at which its columns take their
+content unwrapped) is N columns -- the count, or one where it is `auto` --
+each the larger of its `column-width` and its content's max-content size,
+and N - 1 gaps, at least its min-content size (`in-mc-max`); a container
+with spanners folds its column sets' and its spanners' rows (D1259), so a
+spanner is not capped. A KEYWORD BOX'S SUBTREE is measured at the size
+written for it (D2079): `rd-shrink-inline-blocks` walks it again from its
+containing width once its keyword size is written, so a shrink-to-fit box
+in a `width: min-content` block fits the block; and a keyword child's
+contribution to its parent's fold is its keyword's size for both
+contributions (`in-kw-row`, css-sizing-3 5.2), so a float holding a
+`width: min-content` block is that block's min-content size wide. They had been lengths of nought: `width: min-content` took no
 room on a line or in a flex container, `max-width: max-content` collapsed a
 block. An ATOMIC INLINE'S LINE ADVANCE is its size clamped by `min-width` and
 `max-width` (D2061, 10.4), as layout draws it.
