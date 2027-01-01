@@ -6045,6 +6045,17 @@ pub fn rd_atomic_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cel
 }
 pub fn rd_atomic_y(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, atomics: &mut crate::port::Cells, p: i32, at: i32) -> i32 {
     // And its page y: the inline offset, down the page, in vertical text.
+    // D2071 (css-writing-modes-4 2.1): `sideways-lr`'s lines run UP the
+    // page from the fragment's bottom edge, as `db-turn-back` turns its
+    // glyphs, so a row's line-left offset i and inline size s put its top
+    // at y + h - i - s (it was placed from the top, down the page).
+    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    if f >= 0 {
+        if fr_at(frags, f, ff_flow()) == wm_sideways_lr() {
+            let h: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+            return (((rd_fp_at(placed, p, rd_fp_block()) + h) - rd_lw_inline(windows, p)) - crate::port::cells_at(atomics, at + 2)) - crate::port::cells_at(atomics, at + 4);
+        }
+    }
     if rd_atomic_turn(frags, placed, p) > 0 {
         return (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 2)) + rd_lw_inline(windows, p);
     }
@@ -6820,7 +6831,28 @@ pub(crate) fn if_rtl(facts: &mut crate::port::Cells, f: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_shape_turn(lmode: i32, axis: i32) -> i32 {
+    // D2072: how a paragraph in flow mode `lmode` turns a shape (axis 0
+    // the inline sign `si`, 1 the block sign `sb`, `ex-rec-turn`), or
+    // nought where its lines are horizontal and the shape is read as
+    // written. Its inline axis runs down the page from line-left, up it
+    // in `sideways-lr`; its block axis rightward in the `-lr` modes and
+    // leftward in the `-rl` ones.
+    if wm_vertical(lmode) == 0 {
+        return 0;
+    }
+    if axis == 0 {
+        if lmode == wm_sideways_lr() {
+            return -1;
+        }
+        return 1;
+    }
+    if (lmode == wm_vertical_lr()) || (lmode == wm_sideways_lr()) {
+        return 1;
+    }
+    return -1;
+}
+pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, lmode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // A float with a `shape-outside` (D1030), as the rows a band reads:
     // its float area cut into STRIPS one CSS pixel tall, aligned to the
     // paragraph's content box, each strip a row whose two inline edges
@@ -6871,6 +6903,13 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
     let frame: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let take: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let si: i32 = rd_shape_turn(lmode, 0);
+    let sb: i32 = rd_shape_turn(lmode, 1);
+    let tgeo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let aux: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // D2072: every number here is in the paragraph's frame, x its
+    // inline axis and y its block axis; a vertical paragraph's shape is
+    // resolved physically and turned into it below.
     // THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
     // the float's own logical ones, so an `rtl` float's start is its
     // right.
@@ -6933,7 +6972,51 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
         crate::port::cells_push(frame, pie);
         crate::port::cells_push(frame, pbe);
     }
-    ex_rec_prepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
+    if si == 0 {
+        ex_rec_prepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
+    } else {
+        let phys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut q: i32 = 0;
+        // D2072: THE SHAPE RESOLVED PHYSICALLY, its reference box at
+        // the origin, `rh` wide (the block axis is x) by `rw` tall, its
+        // thicknesses each left top right bottom again, then turned
+        // into the frame (`ex-rec-turn`): a point's y is its inline
+        // offset from whichever end `si` says, its x its block offset.
+        while q < 3 {
+            let o: i32 = q * 4;
+            if sb < 0 {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o + 3));
+            } else {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o + 1));
+            }
+            if si < 0 {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o + 2));
+            } else {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o));
+            }
+            if sb < 0 {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o + 1));
+            } else {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o + 3));
+            }
+            if si < 0 {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o));
+            } else {
+                crate::port::cells_push(phys, crate::port::cells_at(frame, o + 2));
+            }
+            q += 1;
+        }
+        ex_rec_prepare(shapes, at, 0, 0, rh, rw, fh, fw, phys, geo);
+        let mut oi: i32 = rx;
+        let mut ob: i32 = ry;
+        if si < 0 {
+            oi = rx + rw;
+        }
+        if sb < 0 {
+            ob = ry + rh;
+        }
+        ex_rec_turn(shapes, at, geo, 0, 0, rh, rw, oi, ob, si, sb, tgeo, aux);
+    }
     s = (bs / lu_one()) * lu_one();
     if s > bs {
         s -= lu_one();
@@ -6941,7 +7024,13 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
     while s < be {
         let lo: i32 = lu_max(s, bs);
         let hi: i32 = lu_min(s + lu_one(), be);
-        if ex_rec_take(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take) == 1 {
+        let mut took: i32 = 0;
+        if si == 0 {
+            took = ex_rec_take(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take);
+        } else {
+            took = ex_turned_take(tgeo, aux, side, is, ie, lo, hi, take);
+        }
+        if took == 1 {
             let ts: i32 = crate::port::cells_at(take, 0);
             let te: i32 = crate::port::cells_at(take, 1);
             let mut joined: i32 = 0;
@@ -6974,7 +7063,7 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
     return 0;
 }
 pub fn rd_sm_key_len() -> i32 {
-    return 22;
+    return 23;
 }
 pub fn rd_sm_depth() -> i32 {
     return 4;
@@ -7050,12 +7139,13 @@ pub(crate) fn rd_strips_window(rows: &mut crate::port::Cells, start: i32, count:
     }
     return 0;
 }
-pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, ord: i32, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, shift: i32, low: i32, high: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, ord: i32, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, shift: i32, low: i32, high: i32, lmode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
     // gave for the same key. A record `ex-rec-ord-ix` did not find
-    // (-1) is cut every time.
+    // (-1) is cut every time. D2072: the paragraph's flow mode `lmode`
+    // is in the key (a shape is turned into a vertical one's frame).
     if ord < 0 {
-        return rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs + shift, fbe + shift, low + shift, high + shift, bx, by + shift, fw, fh, pwidth, out);
+        return rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs + shift, fbe + shift, low + shift, high + shift, bx, by + shift, fw, fh, pwidth, lmode, out);
     }
     let base: i32 = rd_sm_ready(shix);
     let nrec: i32 = crate::port::cells_at(shix, 1);
@@ -7085,6 +7175,7 @@ pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut cra
     crate::port::cells_push(key, bm_at(model, f, bm_edges_inline_end()));
     crate::port::cells_push(key, bm_at(model, f, bm_edges_block_start()));
     crate::port::cells_push(key, bm_at(model, f, bm_edges_block_end()));
+    crate::port::cells_push(key, lmode);
     while (e >= 0) && (depth < rd_sm_depth()) {
         let mut c: i32 = 0;
         let mut same: i32 = 1;
@@ -7103,7 +7194,7 @@ pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut cra
     }
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lp: i32 = base + nrec;
-    rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows);
+    rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, lmode, rows);
     let made: i32 = crate::port::cells_len(rows) / 6;
     rd_strips_window(rows, 0, made, para, shift, low, high, out);
     if (crate::port::cells_len(shix) - (lp + 1)) > ((2 * crate::port::cells_at(shix, lp)) + 65536) {
@@ -7258,13 +7349,9 @@ pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crat
                         if keep == 1 {
                             let mut shaped: i32 = ex_rec_find_ix(shapes, shix, f);
                             let sord: i32 = ex_rec_ord_ix(shapes, shix, f);
-                            // D2068: NOT YET a shape in a vertical paragraph: the
-                            // strips read the shape's physical geometry as if its
-                            // inline axis were x (`rd-shape-strips`), so there the
-                            // float area is its margin box, as `shape-outside: none`'s.
-                            if wm_vertical(lmode) == 1 {
-                                shaped = -1;
-                            }
+                            // D2072: a shape in a vertical paragraph is turned into
+                            // its frame (`rd-shape-strips`, `lmode`); D2068 had read
+                            // its margin box there.
                             if shaped < 0 {
                                 crate::port::cells_push(out, para);
                                 crate::port::cells_push(out, side);
@@ -7290,7 +7377,7 @@ pub(crate) fn rd_para_bands_on(frags: &mut crate::port::Cells, placed: &mut crat
                                         last = be - shift;
                                     }
                                 }
-                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, out);
+                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, lmode, out);
                             }
                         }
                     }

@@ -3592,6 +3592,246 @@ internal static class Exclusion {
         }
         return 1;
     }
+    internal static int ExTurnI(int oi, int si, int y) {
+        if (si < 0) {
+            return Lu.LuSub(oi, y);
+        }
+        return Lu.LuAdd(oi, y);
+    }
+    internal static int ExTurnPushSeg(Port.Cells @out, int oi, int ob, int si, int sb, int x0, int y0, int x1, int y1) {
+        Port.CellsPush(@out, ExTurnI(oi, si, y0));
+        Port.CellsPush(@out, ExTurnI(ob, sb, x0));
+        Port.CellsPush(@out, ExTurnI(oi, si, y1));
+        Port.CellsPush(@out, ExTurnI(ob, sb, x1));
+        return 0;
+    }
+    internal static int ExTurnPushRect(Port.Cells @out, int oi, int ob, int si, int sb, int x0, int y0, int x1, int y1) {
+        // An axis-aligned rectangle turned: its two corners' images, low
+        // then high in each axis.
+        int ia = ExTurnI(oi, si, y0);
+        int ib = ExTurnI(oi, si, y1);
+        int ba = ExTurnI(ob, sb, x0);
+        int bb = ExTurnI(ob, sb, x1);
+        Port.CellsPush(@out, Lu.LuMin(ia, ib));
+        Port.CellsPush(@out, Lu.LuMin(ba, bb));
+        Port.CellsPush(@out, Lu.LuMax(ia, ib));
+        Port.CellsPush(@out, Lu.LuMax(ba, bb));
+        return 0;
+    }
+    internal static int ExTurnRadii(Port.Cells geo, int si, int sb, Port.Cells radii) {
+        // A box's eight physical radii (top-left across and down, then
+        // top-right, bottom-right, bottom-left) as the turned box's: its
+        // corner at the inline side I and block side B is the physical one
+        // at x side B and y side I, each flipped where its axis runs back,
+        // and its across radius (inline) is that corner's down one.
+        Port.CellsDrop(radii, 0);
+        int k = 0;
+        while (k < 4) {
+            int ih = 0;
+            int bh = 0;
+            int pc = 0;
+            if ((k == 1) || (k == 2)) {
+                ih = 1;
+            }
+            if (k >= 2) {
+                bh = 1;
+            }
+            if (sb < 0) {
+                bh = 1 - bh;
+            }
+            if (si < 0) {
+                ih = 1 - ih;
+            }
+            // The physical corner whose x side is bh and y side ih.
+            if ((bh == 1) && (ih == 0)) {
+                pc = 1;
+            }
+            if ((bh == 1) && (ih == 1)) {
+                pc = 2;
+            }
+            if ((bh == 0) && (ih == 1)) {
+                pc = 3;
+            }
+            Port.CellsPush(radii, ExRadiusAt(geo, (pc * 2) + 1));
+            Port.CellsPush(radii, ExRadiusAt(geo, pc * 2));
+            k += 1;
+        }
+        return 0;
+    }
+    public static int ExRecTurn(Port.Cells shapes, int at, Port.Cells geo, int rx, int ry, int rw, int rh, int oi, int ob, int si, int sb, Port.Cells @out, Port.Cells aux) {
+        // Record `at` (prepared as `geo`, its reference box physical at
+        // (`rx`, `ry`), `rw` by `rh`) turned into a paragraph's frame, as
+        // above. `ex-rec-span`'s resolution, kind by kind.
+        Port.CellsDrop(@out, 0);
+        Port.CellsDrop(aux, 0);
+        int shapefn = ExRecAt(shapes, at, ExRecFn());
+        int m = Lu.LuMax(ExRecAt(shapes, at, ExRecMargin()), 0);
+        Port.CellsPush(@out, 4);
+        Port.CellsPush(@out, m);
+        if ((shapefn == ExFnBox()) || (shapefn == ExFnInset())) {
+            int x0 = rx;
+            int y0 = ry;
+            int x1 = Lu.LuAdd(rx, rw);
+            int y1 = Lu.LuAdd(ry, rh);
+            if (shapefn == ExFnInset()) {
+                x0 = Lu.LuAdd(rx, ExInsetEdge(shapes, at, rw, rh, 3));
+                y0 = Lu.LuAdd(ry, ExInsetEdge(shapes, at, rw, rh, 0));
+                x1 = Lu.LuSub(Lu.LuAdd(rx, rw), ExInsetEdge(shapes, at, rw, rh, 1));
+                y1 = Lu.LuSub(Lu.LuAdd(ry, rh), ExInsetEdge(shapes, at, rw, rh, 2));
+            }
+            // `ex-rect-span`'s empty box (x0 > x1) stays empty turned.
+            if (x0 > x1) {
+                return 0;
+            }
+            Port.CellsSet(@out, 0, 0);
+            ExTurnPushRect(@out, oi, ob, si, sb, x0, y0, x1, y1);
+            if (ExGeoRound(geo) == 1) {
+                ExTurnRadii(geo, si, sb, aux);
+            }
+            return 0;
+        }
+        if (((shapefn == ExFnPath()) || (shapefn == ExFnShape())) || (shapefn == ExFnRoundPolygon())) {
+            if (Port.CellsLen(geo) < 5) {
+                return 0;
+            }
+            Port.CellsSet(@out, 0, 2);
+            Port.CellsPush(aux, Port.CellsAt(geo, 0));
+            int n = (Port.CellsLen(geo) - 1) / 4;
+            int g = 0;
+            while (g < n) {
+                ExTurnPushSeg(aux, oi, ob, si, sb, Port.CellsAt(geo, (g * 4) + 1), Port.CellsAt(geo, (g * 4) + 2), Port.CellsAt(geo, (g * 4) + 3), Port.CellsAt(geo, (g * 4) + 4));
+                g += 1;
+            }
+            return 0;
+        }
+        if (shapefn == ExFnPolygon()) {
+            int n = ExRecAt(shapes, at, ExRecCount()) / 4;
+            int e = 0;
+            if (n < 2) {
+                return 0;
+            }
+            Port.CellsSet(@out, 0, 2);
+            Port.CellsPush(aux, 0);
+            while (e < n) {
+                int nx = (e + 1) % n;
+                ExTurnPushSeg(aux, oi, ob, si, sb, ExVx(shapes, at, e, rx, rw), ExVy(shapes, at, e, ry, rh), ExVx(shapes, at, nx, rx, rw), ExVy(shapes, at, nx, ry, rh));
+                e += 1;
+            }
+            return 0;
+        }
+        if (shapefn == ExFnImage()) {
+            int n = Port.CellsLen(geo) / 4;
+            int g = 0;
+            Port.CellsSet(@out, 0, 3);
+            while (g < n) {
+                ExTurnPushRect(aux, oi, ob, si, sb, Port.CellsAt(geo, g * 4), Port.CellsAt(geo, (g * 4) + 1), Port.CellsAt(geo, (g * 4) + 2), Port.CellsAt(geo, (g * 4) + 3));
+                g += 1;
+            }
+            return 0;
+        }
+        if (shapefn == ExFnCircle()) {
+            int cx = Lu.LuAdd(rx, ExRes(ExVal(shapes, at, 3), ExVal(shapes, at, 4), rw));
+            int cy = Lu.LuAdd(ry, ExRes(ExVal(shapes, at, 5), ExVal(shapes, at, 6), rh));
+            int mode = ExVal(shapes, at, 0);
+            int rad = 0;
+            if (mode == ExRadiusLength()) {
+                long sq = ((((long) rw) * ((long) rw)) + (((long) rh) * ((long) rh))) / ((long) 2);
+                rad = ExRes(ExVal(shapes, at, 1), ExVal(shapes, at, 2), Lu.LuRoot(sq));
+            } else {
+                int hx = ExAxisRadius(mode, 0, 0, rw, cx, rx, Lu.LuAdd(rx, rw));
+                int hy = ExAxisRadius(mode, 0, 0, rh, cy, ry, Lu.LuAdd(ry, rh));
+                if (mode == ExRadiusClosest()) {
+                    rad = Lu.LuMin(hx, hy);
+                } else {
+                    rad = Lu.LuMax(hx, hy);
+                }
+            }
+            if (rad < 0) {
+                return 0;
+            }
+            rad = Lu.LuAdd(rad, m);
+            Port.CellsSet(@out, 0, 1);
+            Port.CellsPush(@out, ExTurnI(oi, si, cy));
+            Port.CellsPush(@out, ExTurnI(ob, sb, cx));
+            Port.CellsPush(@out, rad);
+            Port.CellsPush(@out, rad);
+            Port.CellsPush(@out, 0);
+            return 0;
+        }
+        if (shapefn == ExFnEllipse()) {
+            int ex = Lu.LuAdd(rx, ExRes(ExVal(shapes, at, 6), ExVal(shapes, at, 7), rw));
+            int ey = Lu.LuAdd(ry, ExRes(ExVal(shapes, at, 8), ExVal(shapes, at, 9), rh));
+            int erx = ExAxisRadius(ExVal(shapes, at, 0), ExVal(shapes, at, 1), ExVal(shapes, at, 2), rw, ex, rx, Lu.LuAdd(rx, rw));
+            int ery = ExAxisRadius(ExVal(shapes, at, 3), ExVal(shapes, at, 4), ExVal(shapes, at, 5), rh, ey, ry, Lu.LuAdd(ry, rh));
+            if (ery < 0) {
+                return 0;
+            }
+            if (erx < 0) {
+                return 0;
+            }
+            Port.CellsSet(@out, 0, 1);
+            Port.CellsPush(@out, ExTurnI(oi, si, ey));
+            Port.CellsPush(@out, ExTurnI(ob, sb, ex));
+            Port.CellsPush(@out, ery);
+            Port.CellsPush(@out, erx);
+            if (m > 0) {
+                Port.CellsPush(@out, 1);
+            } else {
+                Port.CellsPush(@out, 0);
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int ExTurnedSpan(Port.Cells tgeo, Port.Cells aux, int from, int to, int which) {
+        // `ex-rec-span` over a turned record (`ex-rec-turn`): the band
+        // `[from, to]` along the paragraph's block axis, the answer along
+        // its inline axis.
+        if (Port.CellsLen(tgeo) < 2) {
+            return 0;
+        }
+        int kind = Port.CellsAt(tgeo, 0);
+        int m = Port.CellsAt(tgeo, 1);
+        if (kind == 0) {
+            if (ExGeoRound(aux) == 1) {
+                return ExRoundSpan(aux, Port.CellsAt(tgeo, 2), Port.CellsAt(tgeo, 3), Port.CellsAt(tgeo, 4), Port.CellsAt(tgeo, 5), m, from, to, which);
+            }
+            return ExRectSpan(Port.CellsAt(tgeo, 2), Port.CellsAt(tgeo, 3), Port.CellsAt(tgeo, 4), Port.CellsAt(tgeo, 5), m, from, to, which);
+        }
+        if (kind == 1) {
+            if (Port.CellsAt(tgeo, 6) == 1) {
+                return ExOvalSweep(Port.CellsAt(tgeo, 2), Port.CellsAt(tgeo, 3), Port.CellsAt(tgeo, 4), Port.CellsAt(tgeo, 5), m, from, to, which);
+            }
+            return ExOvalSpan(Port.CellsAt(tgeo, 2), Port.CellsAt(tgeo, 3), Port.CellsAt(tgeo, 4), Port.CellsAt(tgeo, 5), from, to, which);
+        }
+        if (kind == 2) {
+            return ExPathSpan(aux, m, from, to, which);
+        }
+        if (kind == 3) {
+            return ExImageSpan(aux, m, from, to, which);
+        }
+        return 0;
+    }
+    public static int ExTurnedTake(Port.Cells tgeo, Port.Cells aux, int side, int mstart, int mend, int from, int to, Port.Cells @out) {
+        // `ex-rec-take` over a turned record.
+        Port.CellsDrop(@out, 0);
+        if (ExTurnedSpan(tgeo, aux, from, to, 0) == 0) {
+            return 0;
+        }
+        int s = Lu.LuMax(ExTurnedSpan(tgeo, aux, from, to, 1), mstart);
+        int e = Lu.LuMin(ExTurnedSpan(tgeo, aux, from, to, 2), mend);
+        if (s > e) {
+            return 0;
+        }
+        if (side == ExSideStart()) {
+            Port.CellsPush(@out, mstart);
+            Port.CellsPush(@out, e);
+        } else {
+            Port.CellsPush(@out, s);
+            Port.CellsPush(@out, mend);
+        }
+        return 1;
+    }
     public static int Probe(Port.Cells @out, Port.Cells work, Port.Cells pts) {
         // Through the identity gate: every shape over bands that walk
         // past both of its ends, a polygon whose vertices are not

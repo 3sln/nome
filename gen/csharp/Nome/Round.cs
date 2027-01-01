@@ -6012,6 +6012,17 @@ internal static class Round {
     }
     public static int RdAtomicY(Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells atomics, int p, int at) {
         // And its page y: the inline offset, down the page, in vertical text.
+        // D2071 (css-writing-modes-4 2.1): `sideways-lr`'s lines run UP the
+        // page from the fragment's bottom edge, as `db-turn-back` turns its
+        // glyphs, so a row's line-left offset i and inline size s put its top
+        // at y + h - i - s (it was placed from the top, down the page).
+        int f = RdFpAt(placed, p, RdFpFrag());
+        if (f >= 0) {
+            if (Fragment.FrAt(frags, f, Fragment.FfFlow()) == Wm.WmSidewaysLr()) {
+                int h = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+                return (((RdFpAt(placed, p, RdFpBlock()) + h) - RdLwInline(windows, p)) - Port.CellsAt(atomics, at + 2)) - Port.CellsAt(atomics, at + 4);
+            }
+        }
         if (RdAtomicTurn(frags, placed, p) > 0) {
             return (RdFpAt(placed, p, RdFpBlock()) + Port.CellsAt(atomics, at + 2)) + RdLwInline(windows, p);
         }
@@ -6787,7 +6798,28 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdShapeStrips(Port.Cells shapes, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, Port.Cells @out) {
+    internal static int RdShapeTurn(int lmode, int axis) {
+        // D2072: how a paragraph in flow mode `lmode` turns a shape (axis 0
+        // the inline sign `si`, 1 the block sign `sb`, `ex-rec-turn`), or
+        // nought where its lines are horizontal and the shape is read as
+        // written. Its inline axis runs down the page from line-left, up it
+        // in `sideways-lr`; its block axis rightward in the `-lr` modes and
+        // leftward in the `-rl` ones.
+        if (Wm.WmVertical(lmode) == 0) {
+            return 0;
+        }
+        if (axis == 0) {
+            if (lmode == Wm.WmSidewaysLr()) {
+                return -1;
+            }
+            return 1;
+        }
+        if ((lmode == Wm.WmVerticalLr()) || (lmode == Wm.WmSidewaysLr())) {
+            return 1;
+        }
+        return -1;
+    }
+    internal static int RdShapeStrips(Port.Cells shapes, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, int lmode, Port.Cells @out) {
         // A float with a `shape-outside` (D1030), as the rows a band reads:
         // its float area cut into STRIPS one CSS pixel tall, aligned to the
         // paragraph's content box, each strip a row whose two inline edges
@@ -6838,6 +6870,13 @@ internal static class Round {
         Port.Cells frame = Port.NewCells();
         Port.Cells geo = Port.NewCells();
         Port.Cells take = Port.NewCells();
+        int si = RdShapeTurn(lmode, 0);
+        int sb = RdShapeTurn(lmode, 1);
+        Port.Cells tgeo = Port.NewCells();
+        Port.Cells aux = Port.NewCells();
+        // D2072: every number here is in the paragraph's frame, x its
+        // inline axis and y its block axis; a vertical paragraph's shape is
+        // resolved physically and turned into it below.
         // THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
         // the float's own logical ones, so an `rtl` float's start is its
         // right.
@@ -6900,7 +6939,51 @@ internal static class Round {
             Port.CellsPush(frame, pie);
             Port.CellsPush(frame, pbe);
         }
-        Exclusion.ExRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
+        if (si == 0) {
+            Exclusion.ExRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
+        } else {
+            Port.Cells phys = Port.NewCells();
+            int q = 0;
+            // D2072: THE SHAPE RESOLVED PHYSICALLY, its reference box at
+            // the origin, `rh` wide (the block axis is x) by `rw` tall, its
+            // thicknesses each left top right bottom again, then turned
+            // into the frame (`ex-rec-turn`): a point's y is its inline
+            // offset from whichever end `si` says, its x its block offset.
+            while (q < 3) {
+                int o = q * 4;
+                if (sb < 0) {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o + 3));
+                } else {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o + 1));
+                }
+                if (si < 0) {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o + 2));
+                } else {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o));
+                }
+                if (sb < 0) {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o + 1));
+                } else {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o + 3));
+                }
+                if (si < 0) {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o));
+                } else {
+                    Port.CellsPush(phys, Port.CellsAt(frame, o + 2));
+                }
+                q += 1;
+            }
+            Exclusion.ExRecPrepare(shapes, at, 0, 0, rh, rw, fh, fw, phys, geo);
+            int oi = rx;
+            int ob = ry;
+            if (si < 0) {
+                oi = rx + rw;
+            }
+            if (sb < 0) {
+                ob = ry + rh;
+            }
+            Exclusion.ExRecTurn(shapes, at, geo, 0, 0, rh, rw, oi, ob, si, sb, tgeo, aux);
+        }
         s = (bs / Lu.LuOne()) * Lu.LuOne();
         if (s > bs) {
             s -= Lu.LuOne();
@@ -6908,7 +6991,13 @@ internal static class Round {
         while (s < be) {
             int lo = Lu.LuMax(s, bs);
             int hi = Lu.LuMin(s + Lu.LuOne(), be);
-            if (Exclusion.ExRecTake(shapes, at, geo, side, rx, ry, rw, rh, @is, ie, lo, hi, take) == 1) {
+            int took = 0;
+            if (si == 0) {
+                took = Exclusion.ExRecTake(shapes, at, geo, side, rx, ry, rw, rh, @is, ie, lo, hi, take);
+            } else {
+                took = Exclusion.ExTurnedTake(tgeo, aux, side, @is, ie, lo, hi, take);
+            }
+            if (took == 1) {
                 int ts = Port.CellsAt(take, 0);
                 int te = Port.CellsAt(take, 1);
                 int joined = 0;
@@ -6941,7 +7030,7 @@ internal static class Round {
         return 0;
     }
     public static int RdSmKeyLen() {
-        return 22;
+        return 23;
     }
     public static int RdSmDepth() {
         return 4;
@@ -7017,12 +7106,13 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdStripsMemo(Port.Cells shapes, Port.Cells shix, int ord, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, int shift, int low, int high, Port.Cells @out) {
+    internal static int RdStripsMemo(Port.Cells shapes, Port.Cells shix, int ord, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, int shift, int low, int high, int lmode, Port.Cells @out) {
         // `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
         // gave for the same key. A record `ex-rec-ord-ix` did not find
-        // (-1) is cut every time.
+        // (-1) is cut every time. D2072: the paragraph's flow mode `lmode`
+        // is in the key (a shape is turned into a vertical one's frame).
         if (ord < 0) {
-            return RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs + shift, fbe + shift, low + shift, high + shift, bx, by + shift, fw, fh, pwidth, @out);
+            return RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs + shift, fbe + shift, low + shift, high + shift, bx, by + shift, fw, fh, pwidth, lmode, @out);
         }
         int @base = RdSmReady(shix);
         int nrec = Port.CellsAt(shix, 1);
@@ -7052,6 +7142,7 @@ internal static class Round {
         Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesInlineEnd()));
         Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesBlockStart()));
         Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesBlockEnd()));
+        Port.CellsPush(key, lmode);
         while ((e >= 0) && (depth < RdSmDepth())) {
             int c = 0;
             int same = 1;
@@ -7070,7 +7161,7 @@ internal static class Round {
         }
         Port.Cells rows = Port.NewCells();
         int lp = @base + nrec;
-        RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows);
+        RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, lmode, rows);
         int made = Port.CellsLen(rows) / 6;
         RdStripsWindow(rows, 0, made, para, shift, low, high, @out);
         if ((Port.CellsLen(shix) - (lp + 1)) > ((2 * Port.CellsAt(shix, lp)) + 65536)) {
@@ -7225,13 +7316,9 @@ internal static class Round {
                             if (keep == 1) {
                                 int shaped = Exclusion.ExRecFindIx(shapes, shix, f);
                                 int sord = Exclusion.ExRecOrdIx(shapes, shix, f);
-                                // D2068: NOT YET a shape in a vertical paragraph: the
-                                // strips read the shape's physical geometry as if its
-                                // inline axis were x (`rd-shape-strips`), so there the
-                                // float area is its margin box, as `shape-outside: none`'s.
-                                if (Wm.WmVertical(lmode) == 1) {
-                                    shaped = -1;
-                                }
+                                // D2072: a shape in a vertical paragraph is turned into
+                                // its frame (`rd-shape-strips`, `lmode`); D2068 had read
+                                // its margin box there.
                                 if (shaped < 0) {
                                     Port.CellsPush(@out, para);
                                     Port.CellsPush(@out, side);
@@ -7257,7 +7344,7 @@ internal static class Round {
                                             last = be - shift;
                                         }
                                     }
-                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, @out);
+                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, lmode, @out);
                                 }
                             }
                         }

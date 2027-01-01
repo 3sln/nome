@@ -3592,6 +3592,246 @@ final class Exclusion {
         }
         return 1;
     }
+    public static int exTurnI(int oi, int si, int y) {
+        if (si < 0) {
+            return Lu.luSub(oi, y);
+        }
+        return Lu.luAdd(oi, y);
+    }
+    public static int exTurnPushSeg(Port.Cells out, int oi, int ob, int si, int sb, int x0, int y0, int x1, int y1) {
+        Port.cellsPush(out, exTurnI(oi, si, y0));
+        Port.cellsPush(out, exTurnI(ob, sb, x0));
+        Port.cellsPush(out, exTurnI(oi, si, y1));
+        Port.cellsPush(out, exTurnI(ob, sb, x1));
+        return 0;
+    }
+    public static int exTurnPushRect(Port.Cells out, int oi, int ob, int si, int sb, int x0, int y0, int x1, int y1) {
+        // An axis-aligned rectangle turned: its two corners' images, low
+        // then high in each axis.
+        int ia = exTurnI(oi, si, y0);
+        int ib = exTurnI(oi, si, y1);
+        int ba = exTurnI(ob, sb, x0);
+        int bb = exTurnI(ob, sb, x1);
+        Port.cellsPush(out, Lu.luMin(ia, ib));
+        Port.cellsPush(out, Lu.luMin(ba, bb));
+        Port.cellsPush(out, Lu.luMax(ia, ib));
+        Port.cellsPush(out, Lu.luMax(ba, bb));
+        return 0;
+    }
+    public static int exTurnRadii(Port.Cells geo, int si, int sb, Port.Cells radii) {
+        // A box's eight physical radii (top-left across and down, then
+        // top-right, bottom-right, bottom-left) as the turned box's: its
+        // corner at the inline side I and block side B is the physical one
+        // at x side B and y side I, each flipped where its axis runs back,
+        // and its across radius (inline) is that corner's down one.
+        Port.cellsDrop(radii, 0);
+        int k = 0;
+        while (k < 4) {
+            int ih = 0;
+            int bh = 0;
+            int pc = 0;
+            if ((k == 1) || (k == 2)) {
+                ih = 1;
+            }
+            if (k >= 2) {
+                bh = 1;
+            }
+            if (sb < 0) {
+                bh = 1 - bh;
+            }
+            if (si < 0) {
+                ih = 1 - ih;
+            }
+            // The physical corner whose x side is bh and y side ih.
+            if ((bh == 1) && (ih == 0)) {
+                pc = 1;
+            }
+            if ((bh == 1) && (ih == 1)) {
+                pc = 2;
+            }
+            if ((bh == 0) && (ih == 1)) {
+                pc = 3;
+            }
+            Port.cellsPush(radii, exRadiusAt(geo, (pc * 2) + 1));
+            Port.cellsPush(radii, exRadiusAt(geo, pc * 2));
+            k += 1;
+        }
+        return 0;
+    }
+    public static int exRecTurn(Port.Cells shapes, int at, Port.Cells geo, int rx, int ry, int rw, int rh, int oi, int ob, int si, int sb, Port.Cells out, Port.Cells aux) {
+        // Record `at` (prepared as `geo`, its reference box physical at
+        // (`rx`, `ry`), `rw` by `rh`) turned into a paragraph's frame, as
+        // above. `ex-rec-span`'s resolution, kind by kind.
+        Port.cellsDrop(out, 0);
+        Port.cellsDrop(aux, 0);
+        int shapefn = exRecAt(shapes, at, exRecFn());
+        int m = Lu.luMax(exRecAt(shapes, at, exRecMargin()), 0);
+        Port.cellsPush(out, 4);
+        Port.cellsPush(out, m);
+        if ((shapefn == exFnBox()) || (shapefn == exFnInset())) {
+            int x0 = rx;
+            int y0 = ry;
+            int x1 = Lu.luAdd(rx, rw);
+            int y1 = Lu.luAdd(ry, rh);
+            if (shapefn == exFnInset()) {
+                x0 = Lu.luAdd(rx, exInsetEdge(shapes, at, rw, rh, 3));
+                y0 = Lu.luAdd(ry, exInsetEdge(shapes, at, rw, rh, 0));
+                x1 = Lu.luSub(Lu.luAdd(rx, rw), exInsetEdge(shapes, at, rw, rh, 1));
+                y1 = Lu.luSub(Lu.luAdd(ry, rh), exInsetEdge(shapes, at, rw, rh, 2));
+            }
+            // `ex-rect-span`'s empty box (x0 > x1) stays empty turned.
+            if (x0 > x1) {
+                return 0;
+            }
+            Port.cellsSet(out, 0, 0);
+            exTurnPushRect(out, oi, ob, si, sb, x0, y0, x1, y1);
+            if (exGeoRound(geo) == 1) {
+                exTurnRadii(geo, si, sb, aux);
+            }
+            return 0;
+        }
+        if (((shapefn == exFnPath()) || (shapefn == exFnShape())) || (shapefn == exFnRoundPolygon())) {
+            if (Port.cellsLen(geo) < 5) {
+                return 0;
+            }
+            Port.cellsSet(out, 0, 2);
+            Port.cellsPush(aux, Port.cellsAt(geo, 0));
+            int n = (Port.cellsLen(geo) - 1) / 4;
+            int g = 0;
+            while (g < n) {
+                exTurnPushSeg(aux, oi, ob, si, sb, Port.cellsAt(geo, (g * 4) + 1), Port.cellsAt(geo, (g * 4) + 2), Port.cellsAt(geo, (g * 4) + 3), Port.cellsAt(geo, (g * 4) + 4));
+                g += 1;
+            }
+            return 0;
+        }
+        if (shapefn == exFnPolygon()) {
+            int n = exRecAt(shapes, at, exRecCount()) / 4;
+            int e = 0;
+            if (n < 2) {
+                return 0;
+            }
+            Port.cellsSet(out, 0, 2);
+            Port.cellsPush(aux, 0);
+            while (e < n) {
+                int nx = (e + 1) % n;
+                exTurnPushSeg(aux, oi, ob, si, sb, exVx(shapes, at, e, rx, rw), exVy(shapes, at, e, ry, rh), exVx(shapes, at, nx, rx, rw), exVy(shapes, at, nx, ry, rh));
+                e += 1;
+            }
+            return 0;
+        }
+        if (shapefn == exFnImage()) {
+            int n = Port.cellsLen(geo) / 4;
+            int g = 0;
+            Port.cellsSet(out, 0, 3);
+            while (g < n) {
+                exTurnPushRect(aux, oi, ob, si, sb, Port.cellsAt(geo, g * 4), Port.cellsAt(geo, (g * 4) + 1), Port.cellsAt(geo, (g * 4) + 2), Port.cellsAt(geo, (g * 4) + 3));
+                g += 1;
+            }
+            return 0;
+        }
+        if (shapefn == exFnCircle()) {
+            int cx = Lu.luAdd(rx, exRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw));
+            int cy = Lu.luAdd(ry, exRes(exVal(shapes, at, 5), exVal(shapes, at, 6), rh));
+            int mode = exVal(shapes, at, 0);
+            int rad = 0;
+            if (mode == exRadiusLength()) {
+                long sq = ((((long) rw) * ((long) rw)) + (((long) rh) * ((long) rh))) / ((long) 2);
+                rad = exRes(exVal(shapes, at, 1), exVal(shapes, at, 2), Lu.luRoot(sq));
+            } else {
+                int hx = exAxisRadius(mode, 0, 0, rw, cx, rx, Lu.luAdd(rx, rw));
+                int hy = exAxisRadius(mode, 0, 0, rh, cy, ry, Lu.luAdd(ry, rh));
+                if (mode == exRadiusClosest()) {
+                    rad = Lu.luMin(hx, hy);
+                } else {
+                    rad = Lu.luMax(hx, hy);
+                }
+            }
+            if (rad < 0) {
+                return 0;
+            }
+            rad = Lu.luAdd(rad, m);
+            Port.cellsSet(out, 0, 1);
+            Port.cellsPush(out, exTurnI(oi, si, cy));
+            Port.cellsPush(out, exTurnI(ob, sb, cx));
+            Port.cellsPush(out, rad);
+            Port.cellsPush(out, rad);
+            Port.cellsPush(out, 0);
+            return 0;
+        }
+        if (shapefn == exFnEllipse()) {
+            int ex = Lu.luAdd(rx, exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw));
+            int ey = Lu.luAdd(ry, exRes(exVal(shapes, at, 8), exVal(shapes, at, 9), rh));
+            int erx = exAxisRadius(exVal(shapes, at, 0), exVal(shapes, at, 1), exVal(shapes, at, 2), rw, ex, rx, Lu.luAdd(rx, rw));
+            int ery = exAxisRadius(exVal(shapes, at, 3), exVal(shapes, at, 4), exVal(shapes, at, 5), rh, ey, ry, Lu.luAdd(ry, rh));
+            if (ery < 0) {
+                return 0;
+            }
+            if (erx < 0) {
+                return 0;
+            }
+            Port.cellsSet(out, 0, 1);
+            Port.cellsPush(out, exTurnI(oi, si, ey));
+            Port.cellsPush(out, exTurnI(ob, sb, ex));
+            Port.cellsPush(out, ery);
+            Port.cellsPush(out, erx);
+            if (m > 0) {
+                Port.cellsPush(out, 1);
+            } else {
+                Port.cellsPush(out, 0);
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int exTurnedSpan(Port.Cells tgeo, Port.Cells aux, int from, int to, int which) {
+        // `ex-rec-span` over a turned record (`ex-rec-turn`): the band
+        // `[from, to]` along the paragraph's block axis, the answer along
+        // its inline axis.
+        if (Port.cellsLen(tgeo) < 2) {
+            return 0;
+        }
+        int kind = Port.cellsAt(tgeo, 0);
+        int m = Port.cellsAt(tgeo, 1);
+        if (kind == 0) {
+            if (exGeoRound(aux) == 1) {
+                return exRoundSpan(aux, Port.cellsAt(tgeo, 2), Port.cellsAt(tgeo, 3), Port.cellsAt(tgeo, 4), Port.cellsAt(tgeo, 5), m, from, to, which);
+            }
+            return exRectSpan(Port.cellsAt(tgeo, 2), Port.cellsAt(tgeo, 3), Port.cellsAt(tgeo, 4), Port.cellsAt(tgeo, 5), m, from, to, which);
+        }
+        if (kind == 1) {
+            if (Port.cellsAt(tgeo, 6) == 1) {
+                return exOvalSweep(Port.cellsAt(tgeo, 2), Port.cellsAt(tgeo, 3), Port.cellsAt(tgeo, 4), Port.cellsAt(tgeo, 5), m, from, to, which);
+            }
+            return exOvalSpan(Port.cellsAt(tgeo, 2), Port.cellsAt(tgeo, 3), Port.cellsAt(tgeo, 4), Port.cellsAt(tgeo, 5), from, to, which);
+        }
+        if (kind == 2) {
+            return exPathSpan(aux, m, from, to, which);
+        }
+        if (kind == 3) {
+            return exImageSpan(aux, m, from, to, which);
+        }
+        return 0;
+    }
+    public static int exTurnedTake(Port.Cells tgeo, Port.Cells aux, int side, int mstart, int mend, int from, int to, Port.Cells out) {
+        // `ex-rec-take` over a turned record.
+        Port.cellsDrop(out, 0);
+        if (exTurnedSpan(tgeo, aux, from, to, 0) == 0) {
+            return 0;
+        }
+        int s = Lu.luMax(exTurnedSpan(tgeo, aux, from, to, 1), mstart);
+        int e = Lu.luMin(exTurnedSpan(tgeo, aux, from, to, 2), mend);
+        if (s > e) {
+            return 0;
+        }
+        if (side == exSideStart()) {
+            Port.cellsPush(out, mstart);
+            Port.cellsPush(out, e);
+        } else {
+            Port.cellsPush(out, s);
+            Port.cellsPush(out, mend);
+        }
+        return 1;
+    }
     public static int probe(Port.Cells out, Port.Cells work, Port.Cells pts) {
         // Through the identity gate: every shape over bands that walk
         // past both of its ends, a polygon whose vertices are not

@@ -3777,6 +3777,255 @@ func ExRecTake(shapes *port.Cells, at int32, geo *port.Cells, side int32, rx int
 	return 1
 }
 
+func exTurnI(oi int32, si int32, y int32) int32 {
+	if si < 0 {
+		return lu.LuSub(oi, y)
+	}
+	return lu.LuAdd(oi, y)
+}
+
+func exTurnPushSeg(out *port.Cells, oi int32, ob int32, si int32, sb int32, x0 int32, y0 int32, x1 int32, y1 int32) int32 {
+	port.CellsPush(out, exTurnI(oi, si, y0))
+	port.CellsPush(out, exTurnI(ob, sb, x0))
+	port.CellsPush(out, exTurnI(oi, si, y1))
+	port.CellsPush(out, exTurnI(ob, sb, x1))
+	return 0
+}
+
+func exTurnPushRect(out *port.Cells, oi int32, ob int32, si int32, sb int32, x0 int32, y0 int32, x1 int32, y1 int32) int32 {
+	// An axis-aligned rectangle turned: its two corners' images, low
+	// then high in each axis.
+	var ia int32 = exTurnI(oi, si, y0)
+	var ib int32 = exTurnI(oi, si, y1)
+	var ba int32 = exTurnI(ob, sb, x0)
+	var bb int32 = exTurnI(ob, sb, x1)
+	port.CellsPush(out, lu.LuMin(ia, ib))
+	port.CellsPush(out, lu.LuMin(ba, bb))
+	port.CellsPush(out, lu.LuMax(ia, ib))
+	port.CellsPush(out, lu.LuMax(ba, bb))
+	return 0
+}
+
+func exTurnRadii(geo *port.Cells, si int32, sb int32, radii *port.Cells) int32 {
+	// A box's eight physical radii (top-left across and down, then
+	// top-right, bottom-right, bottom-left) as the turned box's: its
+	// corner at the inline side I and block side B is the physical one
+	// at x side B and y side I, each flipped where its axis runs back,
+	// and its across radius (inline) is that corner's down one.
+	port.CellsDrop(radii, 0)
+	var k int32 = 0
+	for k < 4 {
+		var ih int32 = 0
+		var bh int32 = 0
+		var pc int32 = 0
+		if (k == 1) || (k == 2) {
+			ih = 1
+		}
+		if k >= 2 {
+			bh = 1
+		}
+		if sb < 0 {
+			bh = 1 - bh
+		}
+		if si < 0 {
+			ih = 1 - ih
+		}
+		// The physical corner whose x side is bh and y side ih.
+		if (bh == 1) && (ih == 0) {
+			pc = 1
+		}
+		if (bh == 1) && (ih == 1) {
+			pc = 2
+		}
+		if (bh == 0) && (ih == 1) {
+			pc = 3
+		}
+		port.CellsPush(radii, ExRadiusAt(geo, (pc*2)+1))
+		port.CellsPush(radii, ExRadiusAt(geo, pc*2))
+		k += 1
+	}
+	return 0
+}
+
+func ExRecTurn(shapes *port.Cells, at int32, geo *port.Cells, rx int32, ry int32, rw int32, rh int32, oi int32, ob int32, si int32, sb int32, out *port.Cells, aux *port.Cells) int32 {
+	geoV := geo.V
+	// Record `at` (prepared as `geo`, its reference box physical at
+	// (`rx`, `ry`), `rw` by `rh`) turned into a paragraph's frame, as
+	// above. `ex-rec-span`'s resolution, kind by kind.
+	port.CellsDrop(out, 0)
+	port.CellsDrop(aux, 0)
+	var shapefn int32 = ExRecAt(shapes, at, ExRecFn())
+	var m int32 = lu.LuMax(ExRecAt(shapes, at, ExRecMargin()), 0)
+	port.CellsPush(out, 4)
+	port.CellsPush(out, m)
+	if (shapefn == ExFnBox()) || (shapefn == ExFnInset()) {
+		var x0 int32 = rx
+		var y0 int32 = ry
+		var x1 int32 = lu.LuAdd(rx, rw)
+		var y1 int32 = lu.LuAdd(ry, rh)
+		if shapefn == ExFnInset() {
+			x0 = lu.LuAdd(rx, exInsetEdge(shapes, at, rw, rh, 3))
+			y0 = lu.LuAdd(ry, exInsetEdge(shapes, at, rw, rh, 0))
+			x1 = lu.LuSub(lu.LuAdd(rx, rw), exInsetEdge(shapes, at, rw, rh, 1))
+			y1 = lu.LuSub(lu.LuAdd(ry, rh), exInsetEdge(shapes, at, rw, rh, 2))
+		}
+		// `ex-rect-span`'s empty box (x0 > x1) stays empty turned.
+		if x0 > x1 {
+			return 0
+		}
+		port.CellsSet(out, 0, 0)
+		exTurnPushRect(out, oi, ob, si, sb, x0, y0, x1, y1)
+		if exGeoRound(geo) == 1 {
+			exTurnRadii(geo, si, sb, aux)
+		}
+		return 0
+	}
+	if ((shapefn == ExFnPath()) || (shapefn == ExFnShape())) || (shapefn == ExFnRoundPolygon()) {
+		if int32(len(geoV)) < 5 {
+			return 0
+		}
+		port.CellsSet(out, 0, 2)
+		port.CellsPush(aux, geoV[0])
+		var n int32 = (int32(len(geoV)) - 1) / 4
+		var g int32 = 0
+		for g < n {
+			exTurnPushSeg(aux, oi, ob, si, sb, geoV[(g*4)+1], geoV[(g*4)+2], geoV[(g*4)+3], geoV[(g*4)+4])
+			g += 1
+		}
+		return 0
+	}
+	if shapefn == ExFnPolygon() {
+		var n int32 = ExRecAt(shapes, at, ExRecCount()) / 4
+		var e int32 = 0
+		if n < 2 {
+			return 0
+		}
+		port.CellsSet(out, 0, 2)
+		port.CellsPush(aux, 0)
+		for e < n {
+			var nx int32 = (e + 1) % n
+			exTurnPushSeg(aux, oi, ob, si, sb, exVx(shapes, at, e, rx, rw), exVy(shapes, at, e, ry, rh), exVx(shapes, at, nx, rx, rw), exVy(shapes, at, nx, ry, rh))
+			e += 1
+		}
+		return 0
+	}
+	if shapefn == ExFnImage() {
+		var n int32 = int32(len(geoV)) / 4
+		var g int32 = 0
+		port.CellsSet(out, 0, 3)
+		for g < n {
+			exTurnPushRect(aux, oi, ob, si, sb, geoV[g*4], geoV[(g*4)+1], geoV[(g*4)+2], geoV[(g*4)+3])
+			g += 1
+		}
+		return 0
+	}
+	if shapefn == ExFnCircle() {
+		var cx int32 = lu.LuAdd(rx, ExRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw))
+		var cy int32 = lu.LuAdd(ry, ExRes(exVal(shapes, at, 5), exVal(shapes, at, 6), rh))
+		var mode int32 = exVal(shapes, at, 0)
+		var rad int32 = 0
+		if mode == ExRadiusLength() {
+			var sq int64 = ((int64(rw) * int64(rw)) + (int64(rh) * int64(rh))) / int64(2)
+			rad = ExRes(exVal(shapes, at, 1), exVal(shapes, at, 2), lu.LuRoot(sq))
+		} else {
+			var hx int32 = exAxisRadius(mode, 0, 0, rw, cx, rx, lu.LuAdd(rx, rw))
+			var hy int32 = exAxisRadius(mode, 0, 0, rh, cy, ry, lu.LuAdd(ry, rh))
+			if mode == ExRadiusClosest() {
+				rad = lu.LuMin(hx, hy)
+			} else {
+				rad = lu.LuMax(hx, hy)
+			}
+		}
+		if rad < 0 {
+			return 0
+		}
+		rad = lu.LuAdd(rad, m)
+		port.CellsSet(out, 0, 1)
+		port.CellsPush(out, exTurnI(oi, si, cy))
+		port.CellsPush(out, exTurnI(ob, sb, cx))
+		port.CellsPush(out, rad)
+		port.CellsPush(out, rad)
+		port.CellsPush(out, 0)
+		return 0
+	}
+	if shapefn == ExFnEllipse() {
+		var ex int32 = lu.LuAdd(rx, ExRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw))
+		var ey int32 = lu.LuAdd(ry, ExRes(exVal(shapes, at, 8), exVal(shapes, at, 9), rh))
+		var erx int32 = exAxisRadius(exVal(shapes, at, 0), exVal(shapes, at, 1), exVal(shapes, at, 2), rw, ex, rx, lu.LuAdd(rx, rw))
+		var ery int32 = exAxisRadius(exVal(shapes, at, 3), exVal(shapes, at, 4), exVal(shapes, at, 5), rh, ey, ry, lu.LuAdd(ry, rh))
+		if ery < 0 {
+			return 0
+		}
+		if erx < 0 {
+			return 0
+		}
+		port.CellsSet(out, 0, 1)
+		port.CellsPush(out, exTurnI(oi, si, ey))
+		port.CellsPush(out, exTurnI(ob, sb, ex))
+		port.CellsPush(out, ery)
+		port.CellsPush(out, erx)
+		if m > 0 {
+			port.CellsPush(out, 1)
+		} else {
+			port.CellsPush(out, 0)
+		}
+		return 0
+	}
+	return 0
+}
+
+func ExTurnedSpan(tgeo *port.Cells, aux *port.Cells, from int32, to int32, which int32) int32 {
+	tgeoV := tgeo.V
+	// `ex-rec-span` over a turned record (`ex-rec-turn`): the band
+	// `[from, to]` along the paragraph's block axis, the answer along
+	// its inline axis.
+	if int32(len(tgeoV)) < 2 {
+		return 0
+	}
+	var kind int32 = tgeoV[0]
+	var m int32 = tgeoV[1]
+	if kind == 0 {
+		if exGeoRound(aux) == 1 {
+			return ExRoundSpan(aux, tgeoV[2], tgeoV[3], tgeoV[4], tgeoV[5], m, from, to, which)
+		}
+		return ExRectSpan(tgeoV[2], tgeoV[3], tgeoV[4], tgeoV[5], m, from, to, which)
+	}
+	if kind == 1 {
+		if tgeoV[6] == 1 {
+			return ExOvalSweep(tgeoV[2], tgeoV[3], tgeoV[4], tgeoV[5], m, from, to, which)
+		}
+		return ExOvalSpan(tgeoV[2], tgeoV[3], tgeoV[4], tgeoV[5], from, to, which)
+	}
+	if kind == 2 {
+		return ExPathSpan(aux, m, from, to, which)
+	}
+	if kind == 3 {
+		return ExImageSpan(aux, m, from, to, which)
+	}
+	return 0
+}
+
+func ExTurnedTake(tgeo *port.Cells, aux *port.Cells, side int32, mstart int32, mend int32, from int32, to int32, out *port.Cells) int32 {
+	// `ex-rec-take` over a turned record.
+	port.CellsDrop(out, 0)
+	if ExTurnedSpan(tgeo, aux, from, to, 0) == 0 {
+		return 0
+	}
+	var s int32 = lu.LuMax(ExTurnedSpan(tgeo, aux, from, to, 1), mstart)
+	var e int32 = lu.LuMin(ExTurnedSpan(tgeo, aux, from, to, 2), mend)
+	if s > e {
+		return 0
+	}
+	if side == ExSideStart() {
+		port.CellsPush(out, mstart)
+		port.CellsPush(out, e)
+	} else {
+		port.CellsPush(out, s)
+		port.CellsPush(out, mend)
+	}
+	return 1
+}
+
 func Probe(out *port.Cells, work *port.Cells, pts *port.Cells) int32 {
 	// Through the identity gate: every shape over bands that walk
 	// past both of its ends, a polygon whose vertices are not

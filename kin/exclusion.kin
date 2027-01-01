@@ -3303,6 +3303,215 @@
       (do (cells-push out s) (cells-push out mend)))
     (return 1)))
 
+;; D2072 (css-shapes-1 1.3, css-writing-modes-4 7.3): A SHAPE IN A VERTICAL
+;; PARAGRAPH. A shape's geometry is physical (its reference box, its `at`
+;; position, an inset's sides, a path's points), and `ex-rec-span` answers
+;; the x extent over a band of y: a horizontal paragraph's inline extent over
+;; a band of its lines. A vertical paragraph's lines run down (or, in
+;; `sideways-lr`, up) the page and stack across it, so its band is one of x
+;; and its answer one of y. `ex-rec-turn` resolves the record physically, in
+;; a frame whose reference box is at (`rx`, `ry`), and writes it in the
+;; paragraph's frame as one of four plain forms: a point (X, Y) goes to
+;; inline `oi + si Y` and block `ob + sb X` (`si`, `sb` 1 or -1: a block axis
+;; that runs leftward, an inline axis that runs up). `ex-turned-span` reads
+;; it with the same spans, their x the inline axis and their y the block
+;; axis -- a transpose of the same geometry, so nothing below learns a new
+;; curve. The turned forms, in `out` after the kind and the margin:
+;;
+;;   0 a box       i0 b0 i1 b1; `aux` its eight radii (none square)
+;;   1 an ellipse  ci cb ri rb, then 1 where the margin sweeps it
+;;   2 segments    `aux` a path's slack, then i b i b a segment (a
+;;                 polygon's edges with no slack, `ex-poly-span`'s walk)
+;;   3 rectangles  `aux` an image's, i0 b0 i1 b1 each
+;;   4 nothing
+
+(defn ^I32 ex-turn-i [^I32 oi ^I32 si ^I32 y]
+  (if (< si 0) (return (lu-sub oi y)))
+  (return (lu-add oi y)))
+
+(defn ^I32 ex-turn-push-seg [^:mut ^Cells out ^I32 oi ^I32 ob ^I32 si ^I32 sb
+                             ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (cells-push out (ex-turn-i oi si y0))
+  (cells-push out (ex-turn-i ob sb x0))
+  (cells-push out (ex-turn-i oi si y1))
+  (cells-push out (ex-turn-i ob sb x1))
+  (return 0))
+
+(defn ^I32 ex-turn-push-rect [^:mut ^Cells out ^I32 oi ^I32 ob ^I32 si ^I32 sb
+                              ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (comment "An axis-aligned rectangle turned: its two corners' images, low")
+  (comment "then high in each axis.")
+  (let [^I32 ia (ex-turn-i oi si y0) ^I32 ib (ex-turn-i oi si y1)
+        ^I32 ba (ex-turn-i ob sb x0) ^I32 bb (ex-turn-i ob sb x1)]
+    (cells-push out (lu-min ia ib))
+    (cells-push out (lu-min ba bb))
+    (cells-push out (lu-max ia ib))
+    (cells-push out (lu-max ba bb)))
+  (return 0))
+
+(defn ^I32 ex-turn-radii [^Cells geo ^I32 si ^I32 sb ^:mut ^Cells radii]
+  (comment "A box's eight physical radii (top-left across and down, then")
+  (comment "top-right, bottom-right, bottom-left) as the turned box's: its")
+  (comment "corner at the inline side I and block side B is the physical one")
+  (comment "at x side B and y side I, each flipped where its axis runs back,")
+  (comment "and its across radius (inline) is that corner's down one.")
+  (cells-drop radii 0)
+  (let [^:mut ^I32 k 0]
+    (while (< k 4)
+      (let [^:mut ^I32 ih 0 ^:mut ^I32 bh 0 ^:mut ^I32 pc 0]
+        (if (or (== k 1) (== k 2)) (set ih 1))
+        (if (>= k 2) (set bh 1))
+        (if (< sb 0) (set bh (- 1 bh)))
+        (if (< si 0) (set ih (- 1 ih)))
+        (comment "The physical corner whose x side is bh and y side ih.")
+        (if (and (== bh 1) (== ih 0)) (set pc 1))
+        (if (and (== bh 1) (== ih 1)) (set pc 2))
+        (if (and (== bh 0) (== ih 1)) (set pc 3))
+        (cells-push radii (ex-radius-at geo (+ (* pc 2) 1)))
+        (cells-push radii (ex-radius-at geo (* pc 2)))
+        (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ex-rec-turn [^Cells shapes ^I32 at ^Cells geo ^I32 rx ^I32 ry
+                              ^I32 rw ^I32 rh ^I32 oi ^I32 ob ^I32 si ^I32 sb
+                              ^:mut ^Cells out ^:mut ^Cells aux]
+  (comment "Record `at` (prepared as `geo`, its reference box physical at")
+  (comment "(`rx`, `ry`), `rw` by `rh`) turned into a paragraph's frame, as")
+  (comment "above. `ex-rec-span`'s resolution, kind by kind.")
+  (cells-drop out 0)
+  (cells-drop aux 0)
+  (let [^I32 shapefn (ex-rec-at shapes at (ex-rec-fn))
+        ^I32 m (lu-max (ex-rec-at shapes at (ex-rec-margin)) 0)]
+    (cells-push out 4)
+    (cells-push out m)
+    (if (or (== shapefn (ex-fn-box)) (== shapefn (ex-fn-inset)))
+      (let [^:mut ^I32 x0 rx ^:mut ^I32 y0 ry
+            ^:mut ^I32 x1 (lu-add rx rw) ^:mut ^I32 y1 (lu-add ry rh)]
+        (if (== shapefn (ex-fn-inset))
+          (do (set x0 (lu-add rx (ex-inset-edge shapes at rw rh 3)))
+              (set y0 (lu-add ry (ex-inset-edge shapes at rw rh 0)))
+              (set x1 (lu-sub (lu-add rx rw) (ex-inset-edge shapes at rw rh 1)))
+              (set y1 (lu-sub (lu-add ry rh) (ex-inset-edge shapes at rw rh 2)))))
+        (comment "`ex-rect-span`'s empty box (x0 > x1) stays empty turned.")
+        (if (> x0 x1) (return 0))
+        (cells-set out 0 0)
+        (ex-turn-push-rect out oi ob si sb x0 y0 x1 y1)
+        (if (== (ex-geo-round geo) 1)
+          (ex-turn-radii geo si sb aux))
+        (return 0)))
+    (if (or (or (== shapefn (ex-fn-path)) (== shapefn (ex-fn-shape)))
+            (== shapefn (ex-fn-round-polygon)))
+      (do (if (< (cells-len geo) 5) (return 0))
+          (cells-set out 0 2)
+          (cells-push aux (cells-at geo 0))
+          (let [^I32 n (quot (- (cells-len geo) 1) 4) ^:mut ^I32 g 0]
+            (while (< g n)
+              (do (ex-turn-push-seg aux oi ob si sb
+                                    (cells-at geo (+ (* g 4) 1)) (cells-at geo (+ (* g 4) 2))
+                                    (cells-at geo (+ (* g 4) 3)) (cells-at geo (+ (* g 4) 4)))
+                  (set g (+ g 1)))))
+          (return 0)))
+    (if (== shapefn (ex-fn-polygon))
+      (let [^I32 n (quot (ex-rec-at shapes at (ex-rec-count)) 4) ^:mut ^I32 e 0]
+        (if (< n 2) (return 0))
+        (cells-set out 0 2)
+        (cells-push aux 0)
+        (while (< e n)
+          (let [^I32 nx (rem (+ e 1) n)]
+            (ex-turn-push-seg aux oi ob si sb
+                              (ex-vx shapes at e rx rw) (ex-vy shapes at e ry rh)
+                              (ex-vx shapes at nx rx rw) (ex-vy shapes at nx ry rh))
+            (set e (+ e 1))))
+        (return 0)))
+    (if (== shapefn (ex-fn-image))
+      (let [^I32 n (quot (cells-len geo) 4) ^:mut ^I32 g 0]
+        (cells-set out 0 3)
+        (while (< g n)
+          (do (ex-turn-push-rect aux oi ob si sb
+                                 (cells-at geo (* g 4)) (cells-at geo (+ (* g 4) 1))
+                                 (cells-at geo (+ (* g 4) 2)) (cells-at geo (+ (* g 4) 3)))
+              (set g (+ g 1))))
+        (return 0)))
+    (if (== shapefn (ex-fn-circle))
+      (let [^I32 cx (lu-add rx (ex-res (ex-val shapes at 3) (ex-val shapes at 4) rw))
+            ^I32 cy (lu-add ry (ex-res (ex-val shapes at 5) (ex-val shapes at 6) rh))
+            ^I32 mode (ex-val shapes at 0)
+            ^:mut ^I32 rad 0]
+        (if (== mode (ex-radius-length))
+          (let [^I64 sq (quot (+ (* (i64 rw) (i64 rw)) (* (i64 rh) (i64 rh))) (i64 2))]
+            (set rad (ex-res (ex-val shapes at 1) (ex-val shapes at 2) (lu-root sq))))
+          (let [^I32 hx (ex-axis-radius mode 0 0 rw cx rx (lu-add rx rw))
+                ^I32 hy (ex-axis-radius mode 0 0 rh cy ry (lu-add ry rh))]
+            (if (== mode (ex-radius-closest))
+              (set rad (lu-min hx hy))
+              (set rad (lu-max hx hy)))))
+        (if (< rad 0) (return 0))
+        (set rad (lu-add rad m))
+        (cells-set out 0 1)
+        (cells-push out (ex-turn-i oi si cy))
+        (cells-push out (ex-turn-i ob sb cx))
+        (cells-push out rad)
+        (cells-push out rad)
+        (cells-push out 0)
+        (return 0)))
+    (if (== shapefn (ex-fn-ellipse))
+      (let [^I32 ex (lu-add rx (ex-res (ex-val shapes at 6) (ex-val shapes at 7) rw))
+            ^I32 ey (lu-add ry (ex-res (ex-val shapes at 8) (ex-val shapes at 9) rh))
+            ^I32 erx (ex-axis-radius (ex-val shapes at 0) (ex-val shapes at 1)
+                                     (ex-val shapes at 2) rw ex rx (lu-add rx rw))
+            ^I32 ery (ex-axis-radius (ex-val shapes at 3) (ex-val shapes at 4)
+                                     (ex-val shapes at 5) rh ey ry (lu-add ry rh))]
+        (if (< ery 0) (return 0))
+        (if (< erx 0) (return 0))
+        (cells-set out 0 1)
+        (cells-push out (ex-turn-i oi si ey))
+        (cells-push out (ex-turn-i ob sb ex))
+        (cells-push out ery)
+        (cells-push out erx)
+        (if (> m 0) (cells-push out 1) (cells-push out 0))
+        (return 0))))
+  (return 0))
+
+(defn ^:pub ^I32 ex-turned-span [^Cells tgeo ^Cells aux ^I32 from ^I32 to ^I32 which]
+  (comment "`ex-rec-span` over a turned record (`ex-rec-turn`): the band")
+  (comment "`[from, to]` along the paragraph's block axis, the answer along")
+  (comment "its inline axis.")
+  (if (< (cells-len tgeo) 2) (return 0))
+  (let [^I32 kind (cells-at tgeo 0) ^I32 m (cells-at tgeo 1)]
+    (if (== kind 0)
+      (do (if (== (ex-geo-round aux) 1)
+            (return (ex-round-span aux (cells-at tgeo 2) (cells-at tgeo 3)
+                                   (cells-at tgeo 4) (cells-at tgeo 5) m from to which)))
+          (return (ex-rect-span (cells-at tgeo 2) (cells-at tgeo 3)
+                                (cells-at tgeo 4) (cells-at tgeo 5) m from to which))))
+    (if (== kind 1)
+      (do (if (== (cells-at tgeo 6) 1)
+            (return (ex-oval-sweep (cells-at tgeo 2) (cells-at tgeo 3) (cells-at tgeo 4)
+                                   (cells-at tgeo 5) m from to which)))
+          (return (ex-oval-span (cells-at tgeo 2) (cells-at tgeo 3) (cells-at tgeo 4)
+                                (cells-at tgeo 5) from to which))))
+    (if (== kind 2)
+      (return (ex-path-span aux m from to which)))
+    (if (== kind 3)
+      (return (ex-image-span aux m from to which))))
+  (return 0))
+
+(defn ^:pub ^I32 ex-turned-take [^Cells tgeo ^Cells aux ^I32 side
+                                 ^I32 mstart ^I32 mend ^I32 from ^I32 to
+                                 ^:mut ^Cells out]
+  (comment "`ex-rec-take` over a turned record.")
+  (cells-drop out 0)
+  (if (== (ex-turned-span tgeo aux from to 0) 0)
+    (return 0))
+  (let [^I32 s (lu-max (ex-turned-span tgeo aux from to 1) mstart)
+        ^I32 e (lu-min (ex-turned-span tgeo aux from to 2) mend)]
+    (if (> s e)
+      (return 0))
+    (if (== side (ex-side-start))
+      (do (cells-push out mstart) (cells-push out e))
+      (do (cells-push out s) (cells-push out mend)))
+    (return 1)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells work
                         ^:mut ^Cells pts]
   (comment "Through the identity gate: every shape over bands that walk")

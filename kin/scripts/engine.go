@@ -32803,7 +32803,18 @@ func main() {
 	// vertical-rl form, the shape row and 121720 (`pins 1`); vertical-lr's
 	// left float, margins and own float happen to land on the same rows
 	// transposed (its block axis starts at x, its inline at y).
-	if filter == "" || strings.Contains("D2068 a float bands its paragraph's lines in the paragraph's own writing mode", filter) {
+	//
+	// D2071 (css-writing-modes-4 2.1): A `sideways-lr` LINE RUNS UP THE PAGE
+	// from its line-left bottom, its over side the left, and its atomic
+	// inlines go where its glyphs go. They were placed from the line's top,
+	// down the page (`rd-atomic-y` read `sideways-lr` as `vertical-lr`), with
+	// or without a float: the same forms, a `sideways-lr` root on a
+	// horizontal page and a `sideways-lr` page, read in the root's frame
+	// (inline up from its bottom edge, block rightward from its left) against
+	// the horizontal form. Main: every one differs.
+	if filter == "" || strings.Contains("D2068 a float bands its paragraph's lines in the paragraph's own writing mode", filter) ||
+		strings.Contains("D2071 a sideways-lr line's atomic inlines run up from its line-left bottom", filter) ||
+		strings.Contains("D2072 a shape bands a vertical paragraph's lines in its own frame", filter) {
 		be := mustNome(nomeapi.New(nomeapi.NewConfig()))
 		type fill struct {
 			tag        string
@@ -32873,6 +32884,8 @@ func main() {
 					i, b, is, bs = f.y-root.y, root.x+root.w-(f.x+f.w), f.h, f.w
 				case "vertical-lr":
 					i, b, is, bs = f.y-root.y, f.x-root.x, f.h, f.w
+				case "sideways-lr":
+					i, b, is, bs = root.y+root.h-(f.y+f.h), f.x-root.x, f.h, f.w
 				}
 				got = append(got, fmt.Sprint(f.tag, i/64, ",", b/64, ",", is/64, ",", bs/64))
 			}
@@ -32881,6 +32894,7 @@ func main() {
 		}
 		hz := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		vp := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
+		slp := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmSidewaysLr(), Dir: wm.WmLtr()}
 		words := strings.Repeat("<i></i>", 12)
 		// `h` is the horizontal form; `v` the same with width and height
 		// swapped, `BE` the float's block-end side (left in vertical-rl,
@@ -32917,15 +32931,159 @@ func main() {
 				check("D2068 a float bands its paragraph's lines in the paragraph's own writing mode: "+f.name+", "+c.frame,
 					framed(c.mode, c.med, c.head, c.body), want)
 			}
+			// sideways-lr's inline end is its top and its block end its right.
+			slr := strings.ReplaceAll(strings.ReplaceAll(f.v, "BE:", "right:"), "margin-bottom:10px", "margin-top:10px")
+			for _, c := range []struct {
+				frame, body string
+				med         nomeapi.Medium
+			}{
+				{"a sideways-lr root on a horizontal page", `<div style="writing-mode:sideways-lr;background:#ffff00;height:200px;width:150px">` + slr + `</div>`, hz},
+				{"a sideways-lr page", `<div style="background:#ffff00;height:200px;width:150px">` + slr + `</div>`, slp},
+			} {
+				head := vh
+				if c.med.Mode == wm.WmSidewaysLr() {
+					head += `html{writing-mode:sideways-lr}`
+				}
+				check("D2071 a sideways-lr line's atomic inlines run up from its line-left bottom: "+f.name+", "+c.frame,
+					framed("sideways-lr", c.med, head, c.body), want)
+			}
 		}
-		// NOT YET a shape in a vertical paragraph: its float area is the
-		// margin box there (the strips read the shape's geometry with x as
-		// the inline axis), so a vertical-rl root's circle bands as no shape.
-		sh := func(shape string) string {
-			return framed("vertical-rl", hz, `i{height:40px;width:30px}`, `<div style="writing-mode:vertical-rl;background:#ffff00;height:200px;width:150px"><div style="float:left;height:90px;width:90px;shape-outside:`+shape+`;background:#ff0000"></div>`+words+`</div>`)
+		// D2071: the words alone, no float.
+		check("D2071 a sideways-lr line's atomic inlines run up from its line-left bottom: the words alone, a sideways-lr root",
+			framed("sideways-lr", hz, `i{height:40px;width:30px}`, `<div style="writing-mode:sideways-lr;background:#ffff00;height:200px;width:150px">`+words+`</div>`),
+			framed("horizontal-tb", hz, `i{width:40px;height:30px}`, `<div style="background:#ffff00;width:200px;height:150px">`+words+`</div>`))
+		// D2072 (css-shapes-1 1.3, css-writing-modes-4 7.3): A SHAPE IN A
+		// VERTICAL PARAGRAPH bands its lines in the paragraph's frame. The
+		// shape is physical, so each form is written for a 90px square float
+		// in the horizontal root and, mapped point by point, for the same
+		// float in each vertical root -- (x, y) to (90 - y, x) in vertical-rl,
+		// (y, x) in vertical-lr, (y, 90 - x) in sideways-lr, its sides and
+		// corners with them -- and the two must band alike. D2068 read the
+		// margin box there (main: every form differs but the control).
+		type shapeMap struct {
+			mode, box       string
+			pt              func(x, y int) (int, int)
+			top, right, bot string
+			left            string
 		}
-		check("D2068 a float bands its paragraph's lines in the paragraph's own writing mode: a shape in a vertical-rl root bands by the margin box (not yet)",
-			sh("circle(30%)"), sh("none"))
+		ident := shapeMap{"horizontal-tb", "", func(x, y int) (int, int) { return x, y }, "top", "right", "bottom", "left"}
+		maps := []shapeMap{
+			{"vertical-rl", "writing-mode:vertical-rl", func(x, y int) (int, int) { return 90 - y, x }, "right", "bottom", "left", "top"},
+			{"vertical-lr", "writing-mode:vertical-lr", func(x, y int) (int, int) { return y, x }, "left", "bottom", "right", "top"},
+			{"sideways-lr", "writing-mode:sideways-lr", func(x, y int) (int, int) { return y, 90 - x }, "left", "top", "right", "bottom"},
+		}
+		side := func(m shapeMap, s string) string {
+			switch s {
+			case "top":
+				return m.top
+			case "right":
+				return m.right
+			case "bottom":
+				return m.bot
+			}
+			return m.left
+		}
+		corner := func(m shapeMap, x, y int) string {
+			X, Y := m.pt(x, y)
+			v, h := "top", "left"
+			if Y > 45 {
+				v = "bottom"
+			}
+			if X > 45 {
+				h = "right"
+			}
+			return v + "-" + h
+		}
+		pts := func(m shapeMap, xy ...int) string {
+			var out []string
+			for k := 0; k < len(xy); k += 2 {
+				X, Y := m.pt(xy[k], xy[k+1])
+				out = append(out, fmt.Sprintf("%dpx %dpx", X, Y))
+			}
+			return strings.Join(out, ",")
+		}
+		swapped := func(m shapeMap, a, b string) string {
+			if m.mode == "horizontal-tb" {
+				return a + " " + b
+			}
+			return b + " " + a
+		}
+		rect := func(m shapeMap, x0, y0, x1, y1 int) string {
+			X0, Y0 := m.pt(x0, y0)
+			X1, Y1 := m.pt(x1, y1)
+			return fmt.Sprintf("%dpx %dpx %dpx %dpx", min(Y0, Y1), 90-max(X0, X1), 90-max(Y0, Y1), min(X0, X1))
+		}
+		// A 90px alpha triangle, opaque where x < 90 - y, as each frame
+		// sees it.
+		tri := func(m shapeMap) string {
+			img := image.NewNRGBA(image.Rect(0, 0, 90, 90))
+			for x := 0; x < 90; x++ {
+				for y := 0; y < 90; y++ {
+					if x+y < 90 {
+						// Pixel (x, y) spans [x, x + 1): an axis the map
+						// runs back puts it at 89 - x, not 90 - x.
+						X, Y := m.pt(x, y)
+						if X0, Y0 := m.pt(0, 0); X0 == 90 {
+							X--
+						} else if Y0 == 90 {
+							Y--
+						}
+						img.SetNRGBA(X, Y, color.NRGBA{0, 0, 0, 255})
+					}
+				}
+			}
+			var b bytes.Buffer
+			png.Encode(&b, img)
+			return "url(data:image/png;base64," + base64pkg.StdEncoding.EncodeToString(b.Bytes()) + ")"
+		}
+		for _, sf := range []struct {
+			name string
+			css  func(m shapeMap) string
+		}{
+			{"circle(30% at 36px 27px)", func(m shapeMap) string { return "shape-outside:circle(30% at " + pts(m, 36, 27) + ")" }},
+			{"ellipse(40px 20px at 30px 50px)", func(m shapeMap) string {
+				return "shape-outside:ellipse(" + swapped(m, "40px", "20px") + " at " + pts(m, 30, 50) + ")"
+			}},
+			{"an ellipse with shape-margin: 8px (swept)", func(m shapeMap) string {
+				return "shape-margin:8px;shape-outside:ellipse(" + swapped(m, "30px", "15px") + " at " + pts(m, 20, 45) + ")"
+			}},
+			{"polygon(0 0, 80px 10px, 20px 90px)", func(m shapeMap) string { return "shape-outside:polygon(" + pts(m, 0, 0, 80, 10, 20, 90) + ")" }},
+			{"a polygon with shape-margin: 6px", func(m shapeMap) string {
+				return "shape-margin:6px;shape-outside:polygon(" + pts(m, 0, 0, 60, 10, 10, 80) + ")"
+			}},
+			{"path(M0 0 L90 0 L0 90 Z)", func(m shapeMap) string {
+				a, b := m.pt(0, 0)
+				c, d := m.pt(90, 0)
+				e, f := m.pt(0, 90)
+				return fmt.Sprintf("shape-outside:path('M%d %d L%d %d L%d %d Z')", a, b, c, d, e, f)
+			}},
+			{"inset(10px 20px 30px 5px round 20px / 5px)", func(m shapeMap) string {
+				return "shape-outside:inset(" + rect(m, 5, 10, 70, 60) + " round " + strings.Replace(swapped(m, "20px", "5px"), " ", " / ", 1) + ")"
+			}},
+			{"border-box, one elliptical corner (40px 20px at the block-start inline-start)", func(m shapeMap) string {
+				return "shape-outside:border-box;border-" + corner(m, 0, 0) + "-radius:" + swapped(m, "40px", "20px")
+			}},
+			{"content-box, asymmetric margins and padding", func(m shapeMap) string {
+				return "box-sizing:content-box;shape-outside:circle(50%) content-box;margin-" + side(m, "top") + ":5px;margin-" + side(m, "right") + ":10px;margin-" +
+					side(m, "bottom") + ":3px;margin-" + side(m, "left") + ":4px;padding-" + side(m, "left") + ":12px;padding-" + side(m, "bottom") + ":6px"
+			}},
+			{"url(), an image's alpha", func(m shapeMap) string { return "shape-outside:" + tri(m) }},
+		} {
+			for _, fl := range []string{"left", "right"} {
+				float := func(m shapeMap) string {
+					return `<div style="float:` + fl + `;width:90px;height:90px;background:#ff0000;` + sf.css(m) + `"></div>`
+				}
+				want := framed("horizontal-tb", hz, `i{width:40px;height:30px}`, `<div style="background:#ffff00;width:200px;height:150px">`+float(ident)+words+`</div>`)
+				for _, m := range maps {
+					check("D2072 a shape bands a vertical paragraph's lines in its own frame: "+sf.name+", float: "+fl+", a "+m.mode+" root",
+						framed(m.mode, hz, `i{height:40px;width:30px}`, `<div style="`+m.box+`;background:#ffff00;height:200px;width:150px">`+float(m)+words+`</div>`), want)
+				}
+			}
+		}
+		// (control) each horizontal form is no margin box: the shape bands.
+		check("D2072 a shape bands a vertical paragraph's lines in its own frame: (control) the horizontal circle is not its margin box",
+			fmt.Sprint(framed("horizontal-tb", hz, `i{width:40px;height:30px}`, `<div style="background:#ffff00;width:200px;height:150px"><div style="float:left;width:90px;height:90px;background:#ff0000;shape-outside:circle(30% at 36px 27px)"></div>`+words+`</div>`) ==
+				framed("horizontal-tb", hz, `i{width:40px;height:30px}`, `<div style="background:#ffff00;width:200px;height:150px"><div style="float:left;width:90px;height:90px;background:#ff0000"></div>`+words+`</div>`)), "false")
 		// The hunt's document: the flows agree and nothing is pinned (main:
 		// `pins 1`, the two-state cycle).
 		src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d2066/vertical-float-121720.html"))

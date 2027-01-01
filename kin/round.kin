@@ -98,7 +98,7 @@
             [nome.breakprop :refer [pr-propagate pr-no-context]]
             [nome.multicol :refer [mu-is-multicol]]
             [nome.exclusion :refer [ex-rec-find ex-rec-find-ix ex-rec-ord-ix ex-rec-at ex-rec-ref
-                                    ex-rec-take ex-rec-prepare ex-ref-margin ex-ref-border
+                                    ex-rec-take ex-rec-prepare ex-rec-turn ex-turned-take ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
             [nome.flexcross :refer [ca-stretch ca-flex-start ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread mn-justify-normal mn-flex-end mn-center mn-space-around mn-space-evenly]]
@@ -5963,6 +5963,19 @@
 (defn ^:pub ^I32 rd-atomic-y [^Cells frags ^Cells placed ^Cells windows ^Cells atomics
                               ^I32 p ^I32 at]
   (comment "And its page y: the inline offset, down the page, in vertical text.")
+  (comment "D2071 (css-writing-modes-4 2.1): `sideways-lr`'s lines run UP the")
+  (comment "page from the fragment's bottom edge, as `db-turn-back` turns its")
+  (comment "glyphs, so a row's line-left offset i and inline size s put its top")
+  (comment "at y + h - i - s (it was placed from the top, down the page).")
+  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (if (>= f 0)
+      (if (== (fr-at frags f (ff-flow)) (wm-sideways-lr))
+        (let [^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                                (fr-at frags f (ff-mode)))]
+          (return (- (- (- (+ (rd-fp-at placed p (rd-fp-block)) h)
+                           (rd-lw-inline windows p))
+                        (cells-at atomics (+ at 2)))
+                     (cells-at atomics (+ at 4))))))))
   (if (> (rd-atomic-turn frags placed p) 0)
     (return (+ (+ (rd-fp-at placed p (rd-fp-block)) (cells-at atomics (+ at 2)))
                (rd-lw-inline windows p))))
@@ -6679,10 +6692,24 @@
     (return 1))
   (return 0))
 
+(defn ^I32 rd-shape-turn [^I32 lmode ^I32 axis]
+  (comment "D2072: how a paragraph in flow mode `lmode` turns a shape (axis 0")
+  (comment "the inline sign `si`, 1 the block sign `sb`, `ex-rec-turn`), or")
+  (comment "nought where its lines are horizontal and the shape is read as")
+  (comment "written. Its inline axis runs down the page from line-left, up it")
+  (comment "in `sideways-lr`; its block axis rightward in the `-lr` modes and")
+  (comment "leftward in the `-rl` ones.")
+  (if (== (wm-vertical lmode) 0) (return 0))
+  (if (== axis 0)
+    (do (if (== lmode (wm-sideways-lr)) (return -1))
+        (return 1)))
+  (if (or (== lmode (wm-vertical-lr)) (== lmode (wm-sideways-lr))) (return 1))
+  (return -1))
+
 (defn ^I32 rd-shape-strips [^Cells shapes ^I32 at ^Cells model ^Cells facts
                             ^I32 f ^I32 para ^I32 side ^I32 is ^I32 ie
                             ^I32 fbs ^I32 fbe ^I32 bs ^I32 be ^I32 bx ^I32 by
-                            ^I32 fw ^I32 fh ^I32 pwidth ^:mut ^Cells out]
+                            ^I32 fw ^I32 fh ^I32 pwidth ^I32 lmode ^:mut ^Cells out]
   (comment "A float with a `shape-outside` (D1030), as the rows a band reads:")
   (comment "its float area cut into STRIPS one CSS pixel tall, aligned to the")
   (comment "paragraph's content box, each strip a row whose two inline edges")
@@ -6732,7 +6759,14 @@
         ^:mut ^I32 s 0
         ^Cells frame (new-cells)
         ^Cells geo (new-cells)
-        ^Cells take (new-cells)]
+        ^Cells take (new-cells)
+        ^I32 si (rd-shape-turn lmode 0)
+        ^I32 sb (rd-shape-turn lmode 1)
+        ^Cells tgeo (new-cells)
+        ^Cells aux (new-cells)]
+    (comment "D2072: every number here is in the paragraph's frame, x its")
+    (comment "inline axis and y its block axis; a vertical paragraph's shape is")
+    (comment "resolved physically and turned into it below.")
     (comment "THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are")
     (comment "the float's own logical ones, so an `rtl` float's start is its")
     (comment "right.")
@@ -6771,16 +6805,37 @@
           (cells-push frame bie) (cells-push frame bbe)
           (cells-push frame pis) (cells-push frame pbs)
           (cells-push frame pie) (cells-push frame pbe)))
-    (ex-rec-prepare shapes at rx ry rw rh fw fh frame geo)
+    (if (== si 0)
+      (ex-rec-prepare shapes at rx ry rw rh fw fh frame geo)
+      (let [^Cells phys (new-cells) ^:mut ^I32 q 0]
+        (comment "D2072: THE SHAPE RESOLVED PHYSICALLY, its reference box at")
+        (comment "the origin, `rh` wide (the block axis is x) by `rw` tall, its")
+        (comment "thicknesses each left top right bottom again, then turned")
+        (comment "into the frame (`ex-rec-turn`): a point's y is its inline")
+        (comment "offset from whichever end `si` says, its x its block offset.")
+        (while (< q 3)
+          (let [^I32 o (* q 4)]
+            (if (< sb 0) (cells-push phys (cells-at frame (+ o 3))) (cells-push phys (cells-at frame (+ o 1))))
+            (if (< si 0) (cells-push phys (cells-at frame (+ o 2))) (cells-push phys (cells-at frame o)))
+            (if (< sb 0) (cells-push phys (cells-at frame (+ o 1))) (cells-push phys (cells-at frame (+ o 3))))
+            (if (< si 0) (cells-push phys (cells-at frame o)) (cells-push phys (cells-at frame (+ o 2))))
+            (set q (+ q 1))))
+        (ex-rec-prepare shapes at 0 0 rh rw fh fw phys geo)
+        (let [^:mut ^I32 oi rx ^:mut ^I32 ob ry]
+          (if (< si 0) (set oi (+ rx rw)))
+          (if (< sb 0) (set ob (+ ry rh)))
+          (ex-rec-turn shapes at geo 0 0 rh rw oi ob si sb tgeo aux))))
     (set s (* (quot bs (lu-one)) (lu-one)))
     (if (> s bs)
       (set s (- s (lu-one))))
     (while (< s be)
       (do (let [^I32 lo (lu-max s bs)
-                ^I32 hi (lu-min (+ s (lu-one)) be)]
-            (if (== (ex-rec-take shapes at geo side rx ry rw rh is ie lo hi
-                                 take)
-                    1)
+                ^I32 hi (lu-min (+ s (lu-one)) be)
+                ^:mut ^I32 took 0]
+            (if (== si 0)
+              (set took (ex-rec-take shapes at geo side rx ry rw rh is ie lo hi take))
+              (set took (ex-turned-take tgeo aux side is ie lo hi take)))
+            (if (== took 1)
               (let [^I32 ts (cells-at take 0)
                     ^I32 te (cells-at take 1)
                     ^:mut ^I32 joined 0]
@@ -6819,7 +6874,7 @@
 ;; fifth dropped. The entries are written again from the heads when the dead
 ;; ones pass the live.
 
-(defn ^:pub ^I32 rd-sm-key-len [] (return 22))
+(defn ^:pub ^I32 rd-sm-key-len [] (return 23))
 (defn ^:pub ^I32 rd-sm-depth [] (return 4))
 
 (defn ^I32 rd-sm-ready [^:mut ^Cells shix]
@@ -6883,14 +6938,16 @@
 (defn ^I32 rd-strips-memo [^Cells shapes ^:mut ^Cells shix ^I32 ord ^I32 at ^Cells model ^Cells facts
                            ^I32 f ^I32 para ^I32 side ^I32 is ^I32 ie
                            ^I32 fbs ^I32 fbe ^I32 bs ^I32 be ^I32 bx ^I32 by
-                           ^I32 fw ^I32 fh ^I32 pwidth ^I32 shift ^I32 low ^I32 high ^:mut ^Cells out]
+                           ^I32 fw ^I32 fh ^I32 pwidth ^I32 shift ^I32 low ^I32 high
+                           ^I32 lmode ^:mut ^Cells out]
   (comment "`rd-shape-strips`, or the rows one of record `ord`'s kept cuts")
   (comment "gave for the same key. A record `ex-rec-ord-ix` did not find")
-  (comment "(-1) is cut every time.")
+  (comment "(-1) is cut every time. D2072: the paragraph's flow mode `lmode`")
+  (comment "is in the key (a shape is turned into a vertical one's frame).")
   (if (< ord 0)
     (return (rd-shape-strips shapes at model facts f para side is ie
                              (+ fbs shift) (+ fbe shift) (+ low shift) (+ high shift)
-                             bx (+ by shift) fw fh pwidth out)))
+                             bx (+ by shift) fw fh pwidth lmode out)))
   (let [^I32 base (rd-sm-ready shix)
         ^I32 nrec (cells-at shix 1)
         ^I32 kl (rd-sm-key-len)
@@ -6909,6 +6966,7 @@
     (cells-push key (bm-at model f (bm-edges-inline-end)))
     (cells-push key (bm-at model f (bm-edges-block-start)))
     (cells-push key (bm-at model f (bm-edges-block-end)))
+    (cells-push key lmode)
     (while (and (>= e 0) (< depth (rd-sm-depth)))
       (let [^:mut ^I32 c 0 ^:mut ^I32 same 1]
         (while (and (== same 1) (< c kl))
@@ -6921,7 +6979,7 @@
         (set depth (+ depth 1))))
     (let [^Cells rows (new-cells) ^I32 lp (+ base nrec)]
       (rd-shape-strips shapes at model facts f para side is ie fbs fbe bs be bx by
-                       fw fh pwidth rows)
+                       fw fh pwidth lmode rows)
       (let [^I32 made (quot (cells-len rows) 6)]
         (rd-strips-window rows 0 made para shift low high out))
       (if (> (- (cells-len shix) (+ lp 1)) (+ (* 2 (cells-at shix lp)) 65536))
@@ -7067,11 +7125,9 @@
                       (if (== keep 1)
                         (let [^:mut ^I32 shaped (ex-rec-find-ix shapes shix f)
                               ^I32 sord (ex-rec-ord-ix shapes shix f)]
-                          (comment "D2068: NOT YET a shape in a vertical paragraph: the")
-                          (comment "strips read the shape's physical geometry as if its")
-                          (comment "inline axis were x (`rd-shape-strips`), so there the")
-                          (comment "float area is its margin box, as `shape-outside: none`'s.")
-                          (if (== (wm-vertical lmode) 1) (set shaped -1))
+                          (comment "D2072: a shape in a vertical paragraph is turned into")
+                          (comment "its frame (`rd-shape-strips`, `lmode`); D2068 had read")
+                          (comment "its margin box there.")
                           (if (< shaped 0)
                             (do (cells-push out para)
                                 (cells-push out side)
@@ -7099,7 +7155,7 @@
                               (rd-strips-memo shapes shix sord shaped model facts f para
                                                side is ie (- origin mbs) (+ (+ origin whole) mbe)
                                                first last fbx origin fw whole pwidth
-                                               shift (- bs shift) (- be shift) out))))))))))))
+                                               shift (- bs shift) (- be shift) lmode out))))))))))))
           (set fm (+ fm 1))))
     (return 0)))
 

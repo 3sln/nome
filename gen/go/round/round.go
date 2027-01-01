@@ -6403,6 +6403,17 @@ func RdAtomicX(frags *port.Cells, placed *port.Cells, windows *port.Cells, atomi
 func RdAtomicY(frags *port.Cells, placed *port.Cells, windows *port.Cells, atomics *port.Cells, p int32, at int32) int32 {
 	atomicsV := atomics.V
 	// And its page y: the inline offset, down the page, in vertical text.
+	// D2071 (css-writing-modes-4 2.1): `sideways-lr`'s lines run UP the
+	// page from the fragment's bottom edge, as `db-turn-back` turns its
+	// glyphs, so a row's line-left offset i and inline size s put its top
+	// at y + h - i - s (it was placed from the top, down the page).
+	var f int32 = RdFpAt(placed, p, RdFpFrag())
+	if f >= 0 {
+		if fragment.FrAt(frags, f, fragment.FfFlow()) == wm.WmSidewaysLr() {
+			var h int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+			return (((RdFpAt(placed, p, RdFpBlock()) + h) - RdLwInline(windows, p)) - atomicsV[at+2]) - atomicsV[at+4]
+		}
+	}
 	if RdAtomicTurn(frags, placed, p) > 0 {
 		return (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+2]) + RdLwInline(windows, p)
 	}
@@ -7243,7 +7254,29 @@ func ifRtl(facts *port.Cells, f int32) int32 {
 	return 0
 }
 
-func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, out *port.Cells) int32 {
+func rdShapeTurn(lmode int32, axis int32) int32 {
+	// D2072: how a paragraph in flow mode `lmode` turns a shape (axis 0
+	// the inline sign `si`, 1 the block sign `sb`, `ex-rec-turn`), or
+	// nought where its lines are horizontal and the shape is read as
+	// written. Its inline axis runs down the page from line-left, up it
+	// in `sideways-lr`; its block axis rightward in the `-lr` modes and
+	// leftward in the `-rl` ones.
+	if wm.WmVertical(lmode) == 0 {
+		return 0
+	}
+	if axis == 0 {
+		if lmode == wm.WmSidewaysLr() {
+			return -1
+		}
+		return 1
+	}
+	if (lmode == wm.WmVerticalLr()) || (lmode == wm.WmSidewaysLr()) {
+		return 1
+	}
+	return -1
+}
+
+func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, lmode int32, out *port.Cells) int32 {
 	// A float with a `shape-outside` (D1030), as the rows a band reads:
 	// its float area cut into STRIPS one CSS pixel tall, aligned to the
 	// paragraph's content box, each strip a row whose two inline edges
@@ -7294,6 +7327,13 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 	var frame *port.Cells = port.NewCells()
 	var geo *port.Cells = port.NewCells()
 	var take *port.Cells = port.NewCells()
+	var si int32 = rdShapeTurn(lmode, 0)
+	var sb int32 = rdShapeTurn(lmode, 1)
+	var tgeo *port.Cells = port.NewCells()
+	var aux *port.Cells = port.NewCells()
+	// D2072: every number here is in the paragraph's frame, x its
+	// inline axis and y its block axis; a vertical paragraph's shape is
+	// resolved physically and turned into it below.
 	// THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
 	// the float's own logical ones, so an `rtl` float's start is its
 	// right.
@@ -7356,7 +7396,51 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 		port.CellsPush(frame, pie)
 		port.CellsPush(frame, pbe)
 	}
-	exclusion.ExRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo)
+	if si == 0 {
+		exclusion.ExRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo)
+	} else {
+		var phys *port.Cells = port.NewCells()
+		var q int32 = 0
+		// D2072: THE SHAPE RESOLVED PHYSICALLY, its reference box at
+		// the origin, `rh` wide (the block axis is x) by `rw` tall, its
+		// thicknesses each left top right bottom again, then turned
+		// into the frame (`ex-rec-turn`): a point's y is its inline
+		// offset from whichever end `si` says, its x its block offset.
+		for q < 3 {
+			var o int32 = q * 4
+			if sb < 0 {
+				port.CellsPush(phys, port.CellsAt(frame, o+3))
+			} else {
+				port.CellsPush(phys, port.CellsAt(frame, o+1))
+			}
+			if si < 0 {
+				port.CellsPush(phys, port.CellsAt(frame, o+2))
+			} else {
+				port.CellsPush(phys, port.CellsAt(frame, o))
+			}
+			if sb < 0 {
+				port.CellsPush(phys, port.CellsAt(frame, o+1))
+			} else {
+				port.CellsPush(phys, port.CellsAt(frame, o+3))
+			}
+			if si < 0 {
+				port.CellsPush(phys, port.CellsAt(frame, o))
+			} else {
+				port.CellsPush(phys, port.CellsAt(frame, o+2))
+			}
+			q += 1
+		}
+		exclusion.ExRecPrepare(shapes, at, 0, 0, rh, rw, fh, fw, phys, geo)
+		var oi int32 = rx
+		var ob int32 = ry
+		if si < 0 {
+			oi = rx + rw
+		}
+		if sb < 0 {
+			ob = ry + rh
+		}
+		exclusion.ExRecTurn(shapes, at, geo, 0, 0, rh, rw, oi, ob, si, sb, tgeo, aux)
+	}
 	s = (bs / lu.LuOne()) * lu.LuOne()
 	if s > bs {
 		s -= lu.LuOne()
@@ -7364,7 +7448,13 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 	for s < be {
 		var lo int32 = lu.LuMax(s, bs)
 		var hi int32 = lu.LuMin(s+lu.LuOne(), be)
-		if exclusion.ExRecTake(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take) == 1 {
+		var took int32 = 0
+		if si == 0 {
+			took = exclusion.ExRecTake(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take)
+		} else {
+			took = exclusion.ExTurnedTake(tgeo, aux, side, is, ie, lo, hi, take)
+		}
+		if took == 1 {
 			var ts int32 = port.CellsAt(take, 0)
 			var te int32 = port.CellsAt(take, 1)
 			var joined int32 = 0
@@ -7398,7 +7488,7 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 }
 
 func RdSmKeyLen() int32 {
-	return 22
+	return 23
 }
 
 func RdSmDepth() int32 {
@@ -7481,12 +7571,13 @@ func rdStripsWindow(rows *port.Cells, start int32, count int32, para int32, shif
 	return 0
 }
 
-func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, shift int32, low int32, high int32, out *port.Cells) int32 {
+func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, shift int32, low int32, high int32, lmode int32, out *port.Cells) int32 {
 	// `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
 	// gave for the same key. A record `ex-rec-ord-ix` did not find
-	// (-1) is cut every time.
+	// (-1) is cut every time. D2072: the paragraph's flow mode `lmode`
+	// is in the key (a shape is turned into a vertical one's frame).
 	if ord < 0 {
-		return rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs+shift, fbe+shift, low+shift, high+shift, bx, by+shift, fw, fh, pwidth, out)
+		return rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs+shift, fbe+shift, low+shift, high+shift, bx, by+shift, fw, fh, pwidth, lmode, out)
 	}
 	var base int32 = rdSmReady(shix)
 	var nrec int32 = port.CellsAt(shix, 1)
@@ -7516,6 +7607,7 @@ func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, mod
 	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesInlineEnd()))
 	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesBlockStart()))
 	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesBlockEnd()))
+	port.CellsPush(key, lmode)
 	for (e >= 0) && (depth < RdSmDepth()) {
 		var c int32 = 0
 		var same int32 = 1
@@ -7534,7 +7626,7 @@ func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, mod
 	}
 	var rows *port.Cells = port.NewCells()
 	var lp int32 = base + nrec
-	rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows)
+	rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, lmode, rows)
 	var made int32 = port.CellsLen(rows) / 6
 	rdStripsWindow(rows, 0, made, para, shift, low, high, out)
 	if (port.CellsLen(shix) - (lp + 1)) > ((2 * port.CellsAt(shix, lp)) + 65536) {
@@ -7691,13 +7783,9 @@ func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 						if keep == 1 {
 							var shaped int32 = exclusion.ExRecFindIx(shapes, shix, f)
 							var sord int32 = exclusion.ExRecOrdIx(shapes, shix, f)
-							// D2068: NOT YET a shape in a vertical paragraph: the
-							// strips read the shape's physical geometry as if its
-							// inline axis were x (`rd-shape-strips`), so there the
-							// float area is its margin box, as `shape-outside: none`'s.
-							if wm.WmVertical(lmode) == 1 {
-								shaped = -1
-							}
+							// D2072: a shape in a vertical paragraph is turned into
+							// its frame (`rd-shape-strips`, `lmode`); D2068 had read
+							// its margin box there.
 							if shaped < 0 {
 								port.CellsPush(out, para)
 								port.CellsPush(out, side)
@@ -7723,7 +7811,7 @@ func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 										last = be - shift
 									}
 								}
-								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin-mbs, (origin+whole)+mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs-shift, be-shift, out)
+								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin-mbs, (origin+whole)+mbe, first, last, fbx, origin, fw, whole, pwidth, shift, bs-shift, be-shift, lmode, out)
 							}
 						}
 					}

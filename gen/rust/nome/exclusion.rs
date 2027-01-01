@@ -3597,6 +3597,246 @@ pub fn ex_rec_take(shapes: &mut crate::port::Cells, at: i32, geo: &mut crate::po
     }
     return 1;
 }
+pub(crate) fn ex_turn_i(oi: i32, si: i32, y: i32) -> i32 {
+    if si < 0 {
+        return lu_sub(oi, y);
+    }
+    return lu_add(oi, y);
+}
+pub(crate) fn ex_turn_push_seg(mut out: &mut crate::port::Cells, oi: i32, ob: i32, si: i32, sb: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    crate::port::cells_push(out, ex_turn_i(oi, si, y0));
+    crate::port::cells_push(out, ex_turn_i(ob, sb, x0));
+    crate::port::cells_push(out, ex_turn_i(oi, si, y1));
+    crate::port::cells_push(out, ex_turn_i(ob, sb, x1));
+    return 0;
+}
+pub(crate) fn ex_turn_push_rect(mut out: &mut crate::port::Cells, oi: i32, ob: i32, si: i32, sb: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    // An axis-aligned rectangle turned: its two corners' images, low
+    // then high in each axis.
+    let ia: i32 = ex_turn_i(oi, si, y0);
+    let ib: i32 = ex_turn_i(oi, si, y1);
+    let ba: i32 = ex_turn_i(ob, sb, x0);
+    let bb: i32 = ex_turn_i(ob, sb, x1);
+    crate::port::cells_push(out, lu_min(ia, ib));
+    crate::port::cells_push(out, lu_min(ba, bb));
+    crate::port::cells_push(out, lu_max(ia, ib));
+    crate::port::cells_push(out, lu_max(ba, bb));
+    return 0;
+}
+pub(crate) fn ex_turn_radii(geo: &mut crate::port::Cells, si: i32, sb: i32, mut radii: &mut crate::port::Cells) -> i32 {
+    // A box's eight physical radii (top-left across and down, then
+    // top-right, bottom-right, bottom-left) as the turned box's: its
+    // corner at the inline side I and block side B is the physical one
+    // at x side B and y side I, each flipped where its axis runs back,
+    // and its across radius (inline) is that corner's down one.
+    crate::port::cells_drop(radii, 0);
+    let mut k: i32 = 0;
+    while k < 4 {
+        let mut ih: i32 = 0;
+        let mut bh: i32 = 0;
+        let mut pc: i32 = 0;
+        if (k == 1) || (k == 2) {
+            ih = 1;
+        }
+        if k >= 2 {
+            bh = 1;
+        }
+        if sb < 0 {
+            bh = 1 - bh;
+        }
+        if si < 0 {
+            ih = 1 - ih;
+        }
+        // The physical corner whose x side is bh and y side ih.
+        if (bh == 1) && (ih == 0) {
+            pc = 1;
+        }
+        if (bh == 1) && (ih == 1) {
+            pc = 2;
+        }
+        if (bh == 0) && (ih == 1) {
+            pc = 3;
+        }
+        crate::port::cells_push(radii, ex_radius_at(geo, (pc * 2) + 1));
+        crate::port::cells_push(radii, ex_radius_at(geo, pc * 2));
+        k += 1;
+    }
+    return 0;
+}
+pub fn ex_rec_turn(shapes: &mut crate::port::Cells, at: i32, geo: &mut crate::port::Cells, rx: i32, ry: i32, rw: i32, rh: i32, oi: i32, ob: i32, si: i32, sb: i32, mut out: &mut crate::port::Cells, mut aux: &mut crate::port::Cells) -> i32 {
+    // Record `at` (prepared as `geo`, its reference box physical at
+    // (`rx`, `ry`), `rw` by `rh`) turned into a paragraph's frame, as
+    // above. `ex-rec-span`'s resolution, kind by kind.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(aux, 0);
+    let shapefn: i32 = ex_rec_at(shapes, at, ex_rec_fn());
+    let m: i32 = lu_max(ex_rec_at(shapes, at, ex_rec_margin()), 0);
+    crate::port::cells_push(out, 4);
+    crate::port::cells_push(out, m);
+    if (shapefn == ex_fn_box()) || (shapefn == ex_fn_inset()) {
+        let mut x0: i32 = rx;
+        let mut y0: i32 = ry;
+        let mut x1: i32 = lu_add(rx, rw);
+        let mut y1: i32 = lu_add(ry, rh);
+        if shapefn == ex_fn_inset() {
+            x0 = lu_add(rx, ex_inset_edge(shapes, at, rw, rh, 3));
+            y0 = lu_add(ry, ex_inset_edge(shapes, at, rw, rh, 0));
+            x1 = lu_sub(lu_add(rx, rw), ex_inset_edge(shapes, at, rw, rh, 1));
+            y1 = lu_sub(lu_add(ry, rh), ex_inset_edge(shapes, at, rw, rh, 2));
+        }
+        // `ex-rect-span`'s empty box (x0 > x1) stays empty turned.
+        if x0 > x1 {
+            return 0;
+        }
+        crate::port::cells_set(out, 0, 0);
+        ex_turn_push_rect(out, oi, ob, si, sb, x0, y0, x1, y1);
+        if ex_geo_round(geo) == 1 {
+            ex_turn_radii(geo, si, sb, aux);
+        }
+        return 0;
+    }
+    if ((shapefn == ex_fn_path()) || (shapefn == ex_fn_shape())) || (shapefn == ex_fn_round_polygon()) {
+        if crate::port::cells_len(geo) < 5 {
+            return 0;
+        }
+        crate::port::cells_set(out, 0, 2);
+        crate::port::cells_push(aux, crate::port::cells_at(geo, 0));
+        let n: i32 = (crate::port::cells_len(geo) - 1) / 4;
+        let mut g: i32 = 0;
+        while g < n {
+            ex_turn_push_seg(aux, oi, ob, si, sb, crate::port::cells_at(geo, (g * 4) + 1), crate::port::cells_at(geo, (g * 4) + 2), crate::port::cells_at(geo, (g * 4) + 3), crate::port::cells_at(geo, (g * 4) + 4));
+            g += 1;
+        }
+        return 0;
+    }
+    if shapefn == ex_fn_polygon() {
+        let n: i32 = ex_rec_at(shapes, at, ex_rec_count()) / 4;
+        let mut e: i32 = 0;
+        if n < 2 {
+            return 0;
+        }
+        crate::port::cells_set(out, 0, 2);
+        crate::port::cells_push(aux, 0);
+        while e < n {
+            let nx: i32 = (e + 1) % n;
+            ex_turn_push_seg(aux, oi, ob, si, sb, ex_vx(shapes, at, e, rx, rw), ex_vy(shapes, at, e, ry, rh), ex_vx(shapes, at, nx, rx, rw), ex_vy(shapes, at, nx, ry, rh));
+            e += 1;
+        }
+        return 0;
+    }
+    if shapefn == ex_fn_image() {
+        let n: i32 = crate::port::cells_len(geo) / 4;
+        let mut g: i32 = 0;
+        crate::port::cells_set(out, 0, 3);
+        while g < n {
+            ex_turn_push_rect(aux, oi, ob, si, sb, crate::port::cells_at(geo, g * 4), crate::port::cells_at(geo, (g * 4) + 1), crate::port::cells_at(geo, (g * 4) + 2), crate::port::cells_at(geo, (g * 4) + 3));
+            g += 1;
+        }
+        return 0;
+    }
+    if shapefn == ex_fn_circle() {
+        let cx: i32 = lu_add(rx, ex_res(ex_val(shapes, at, 3), ex_val(shapes, at, 4), rw));
+        let cy: i32 = lu_add(ry, ex_res(ex_val(shapes, at, 5), ex_val(shapes, at, 6), rh));
+        let mode: i32 = ex_val(shapes, at, 0);
+        let mut rad: i32 = 0;
+        if mode == ex_radius_length() {
+            let sq: i64 = (((rw as i64) * (rw as i64)) + ((rh as i64) * (rh as i64))) / (2 as i64);
+            rad = ex_res(ex_val(shapes, at, 1), ex_val(shapes, at, 2), lu_root(sq));
+        } else {
+            let hx: i32 = ex_axis_radius(mode, 0, 0, rw, cx, rx, lu_add(rx, rw));
+            let hy: i32 = ex_axis_radius(mode, 0, 0, rh, cy, ry, lu_add(ry, rh));
+            if mode == ex_radius_closest() {
+                rad = lu_min(hx, hy);
+            } else {
+                rad = lu_max(hx, hy);
+            }
+        }
+        if rad < 0 {
+            return 0;
+        }
+        rad = lu_add(rad, m);
+        crate::port::cells_set(out, 0, 1);
+        crate::port::cells_push(out, ex_turn_i(oi, si, cy));
+        crate::port::cells_push(out, ex_turn_i(ob, sb, cx));
+        crate::port::cells_push(out, rad);
+        crate::port::cells_push(out, rad);
+        crate::port::cells_push(out, 0);
+        return 0;
+    }
+    if shapefn == ex_fn_ellipse() {
+        let ex: i32 = lu_add(rx, ex_res(ex_val(shapes, at, 6), ex_val(shapes, at, 7), rw));
+        let ey: i32 = lu_add(ry, ex_res(ex_val(shapes, at, 8), ex_val(shapes, at, 9), rh));
+        let erx: i32 = ex_axis_radius(ex_val(shapes, at, 0), ex_val(shapes, at, 1), ex_val(shapes, at, 2), rw, ex, rx, lu_add(rx, rw));
+        let ery: i32 = ex_axis_radius(ex_val(shapes, at, 3), ex_val(shapes, at, 4), ex_val(shapes, at, 5), rh, ey, ry, lu_add(ry, rh));
+        if ery < 0 {
+            return 0;
+        }
+        if erx < 0 {
+            return 0;
+        }
+        crate::port::cells_set(out, 0, 1);
+        crate::port::cells_push(out, ex_turn_i(oi, si, ey));
+        crate::port::cells_push(out, ex_turn_i(ob, sb, ex));
+        crate::port::cells_push(out, ery);
+        crate::port::cells_push(out, erx);
+        if m > 0 {
+            crate::port::cells_push(out, 1);
+        } else {
+            crate::port::cells_push(out, 0);
+        }
+        return 0;
+    }
+    return 0;
+}
+pub fn ex_turned_span(tgeo: &mut crate::port::Cells, aux: &mut crate::port::Cells, from: i32, to: i32, which: i32) -> i32 {
+    // `ex-rec-span` over a turned record (`ex-rec-turn`): the band
+    // `[from, to]` along the paragraph's block axis, the answer along
+    // its inline axis.
+    if crate::port::cells_len(tgeo) < 2 {
+        return 0;
+    }
+    let kind: i32 = crate::port::cells_at(tgeo, 0);
+    let m: i32 = crate::port::cells_at(tgeo, 1);
+    if kind == 0 {
+        if ex_geo_round(aux) == 1 {
+            return ex_round_span(aux, crate::port::cells_at(tgeo, 2), crate::port::cells_at(tgeo, 3), crate::port::cells_at(tgeo, 4), crate::port::cells_at(tgeo, 5), m, from, to, which);
+        }
+        return ex_rect_span(crate::port::cells_at(tgeo, 2), crate::port::cells_at(tgeo, 3), crate::port::cells_at(tgeo, 4), crate::port::cells_at(tgeo, 5), m, from, to, which);
+    }
+    if kind == 1 {
+        if crate::port::cells_at(tgeo, 6) == 1 {
+            return ex_oval_sweep(crate::port::cells_at(tgeo, 2), crate::port::cells_at(tgeo, 3), crate::port::cells_at(tgeo, 4), crate::port::cells_at(tgeo, 5), m, from, to, which);
+        }
+        return ex_oval_span(crate::port::cells_at(tgeo, 2), crate::port::cells_at(tgeo, 3), crate::port::cells_at(tgeo, 4), crate::port::cells_at(tgeo, 5), from, to, which);
+    }
+    if kind == 2 {
+        return ex_path_span(aux, m, from, to, which);
+    }
+    if kind == 3 {
+        return ex_image_span(aux, m, from, to, which);
+    }
+    return 0;
+}
+pub fn ex_turned_take(tgeo: &mut crate::port::Cells, aux: &mut crate::port::Cells, side: i32, mstart: i32, mend: i32, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `ex-rec-take` over a turned record.
+    crate::port::cells_drop(out, 0);
+    if ex_turned_span(tgeo, aux, from, to, 0) == 0 {
+        return 0;
+    }
+    let s: i32 = lu_max(ex_turned_span(tgeo, aux, from, to, 1), mstart);
+    let e: i32 = lu_min(ex_turned_span(tgeo, aux, from, to, 2), mend);
+    if s > e {
+        return 0;
+    }
+    if side == ex_side_start() {
+        crate::port::cells_push(out, mstart);
+        crate::port::cells_push(out, e);
+    } else {
+        crate::port::cells_push(out, s);
+        crate::port::cells_push(out, mend);
+    }
+    return 1;
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pts: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every shape over bands that walk
     // past both of its ends, a polygon whose vertices are not
